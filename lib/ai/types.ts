@@ -1,0 +1,156 @@
+// The AI provider abstraction — one interface, three adapters.
+//
+// Generalized from lib/aiFeedbackSuggestions.ts, which already had the right
+// instincts (AbortController timeout, never throw, caller-supplied sanitizer,
+// strip the code fences the model emits despite being told not to). What it
+// lacked, and what ai_runs needs, is usage/latency/status reporting and
+// retries — so the null-or-value return becomes a typed result that carries
+// those, and a caller that only wants the old behaviour collapses it with
+// `result.data`.
+
+export type AIProviderName = 'groq' | 'anthropic' | 'openai';
+
+export const AI_PROVIDER_NAMES: readonly AIProviderName[] = ['groq', 'anthropic', 'openai'] as const;
+
+/**
+ * Mirrors ai_runs.status exactly, including 'pending' — the row is INSERTed
+ * before the provider is called, so the lifecycle starts there and the
+ * provider layer reports one of the terminal values.
+ *
+ *   ok             usable, sanitized output
+ *   timeout        the request outlived req.timeoutMs
+ *   provider_error non-retryable HTTP failure, or retries exhausted
+ *   schema_invalid replied, but never in a shape the sanitizer accepted
+ *   refused        policy said this call must not happen (see dataClass)
+ *   no_key         the adapter has no API key configured
+ */
+export type AIRunStatus = 'pending' | 'ok' | 'timeout' | 'provider_error' | 'schema_invalid' | 'refused' | 'no_key';
+
+/**
+ * What KIND of data this request carries. Required, and deliberately not
+ * defaulted.
+ *
+ * This is the type-level half of the rule that no real customer text reaches
+ * an unapproved provider; lib/ai/providerPolicy.ts is the runtime half. A
+ * default would make the safe case the one you have to remember, which is
+ * exactly the kind of discipline that fails silently the first time somebody
+ * adds a new call site.
+ *
+ *   fixture    hand-written or anonymised — eval sets, tests, seed data
+ *   real_lead  anything derived from the leads table or a real conversation
+ */
+export type AIDataClass = 'fixture' | 'real_lead';
+
+export interface AIPromptBlock {
+  /** Short name, shown to the model as the block's heading. */
+  label: string;
+  content: string;
+  /**
+   * True for anything a customer wrote. Untrusted blocks are fenced, labelled
+   * as data, and have fence-lookalike sequences stripped from their content
+   * so a block cannot close its own fence and escape into the instructions.
+   */
+  untrusted?: boolean;
+}
+
+export interface AIRequest {
+  system: string;
+  blocks: AIPromptBlock[];
+  maxTokens: number;
+  temperature: number;
+  timeoutMs: number;
+  dataClass: AIDataClass;
+}
+
+export interface AIUsage {
+  promptTokens: number;
+  completionTokens: number;
+}
+
+export interface AIResult<T> {
+  ok: boolean;
+  /** Null unless ok — a sanitizer that rejected the reply yields no data. */
+  data: T | null;
+  status: AIRunStatus;
+  /**
+   * Provider-REPORTED counts where the response supplies them, zeroes where
+   * it does not. Never the char/4 heuristic: that is for pre-flight budget
+   * decisions only, and billing off an estimate would be wrong by ~15% on
+   * English and worse on Gujarati, where one character is often several
+   * tokens.
+   */
+  usage: AIUsage;
+  latencyMs: number;
+  provider: string;
+  model: string;
+  errorMessage: string;
+  /** Provider calls actually made, retries included. */
+  attempts: number;
+}
+
+/** Validates and narrows a parsed JSON reply, or returns null to reject it. */
+export type Sanitizer<T> = (raw: unknown) => T | null;
+
+export interface AIProvider {
+  readonly name: AIProviderName;
+  readonly model: string;
+  /** Key presence. The per-adapter half of the feature flag. */
+  available(): boolean;
+  /** Never throws. Always resolves to a result. */
+  complete<T>(req: AIRequest, sanitize: Sanitizer<T>): Promise<AIResult<T>>;
+}
+
+/** Per-million-token rates, read from appConfig — never hard-coded. */
+export interface AIPricing {
+  inputPerMTok: number;
+  outputPerMTok: number;
+}
+
+/**
+ * The ai.* slice of appConfigStore. Flags live here rather than in env
+ * because they are operational decisions an admin makes per department, not
+ * deployment facts — only the API keys stay in env.
+ */
+export interface AiSettings {
+  enabled: boolean;
+  enabledDepartmentIds: string[];
+  provider: AIProviderName;
+  model: string;
+  pricing: Partial<Record<AIProviderName, AIPricing>>;
+  knowledgeTokenBudget: number;
+  maxOutputTokens: number;
+  timeoutMs: number;
+  storeRawPrompts: boolean;
+  retentionDays: number;
+  /**
+   * Providers cleared to receive REAL lead data. Empty by default, so the
+   * answer to "may this provider see a customer's words" starts as no for
+   * every provider including Groq, and becomes yes only when somebody says
+   * so in Settings. See lib/ai/providerPolicy.ts.
+   */
+  realLeadDataApprovedProviders: AIProviderName[];
+  /**
+   * Whether the scheduled eval may spend money. False keeps /api/cron/ai-eval
+   * on Groq's free tier regardless of what else is configured.
+   */
+  evalPaidProvidersEnabled: boolean;
+}
+
+export const AI_SETTINGS_DEFAULTS: AiSettings = {
+  enabled: false,
+  enabledDepartmentIds: [],
+  provider: 'groq',
+  model: '',
+  pricing: {},
+  knowledgeTokenBudget: 6000,
+  maxOutputTokens: 1200,
+  timeoutMs: 30000,
+  storeRawPrompts: false,
+  retentionDays: 90,
+  realLeadDataApprovedProviders: [],
+  evalPaidProvidersEnabled: false
+};
+
+export function isAIProviderName(value: unknown): value is AIProviderName {
+  return typeof value === 'string' && (AI_PROVIDER_NAMES as readonly string[]).includes(value);
+}
