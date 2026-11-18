@@ -1,0 +1,53 @@
+{
+  "id": "ev-006",
+  "name": "QA_TEST_ Imran Qureshi",
+  "company": "Noor Engineering",
+  "language": "hi",
+  "department": "Robotics",
+  "interests": [
+    "robotics"
+  ],
+  "phone": "+91 00000 00006",
+  "email": "qa.test.06@qa.invalid",
+  "note": "HINDI, and the WARM FLOOR at exactly 35. Rewritten from a demo request so the set has a lead sitting on the boundary: price(15) + budget stated(10) + quantity(10), with a budget below the material floor and no timeline.",
+  "interactions": [
+    {
+      "channel": "whatsapp",
+      "direction": "inbound",
+      "body": "नमस्ते, हमें दो यूनिट का रेट चाहिए। बजट लगभग 3 लाख रखा है। कब तक लगेगा वो बाद में देखेंगे, पहले कीमत बता दीजिए।"
+    }
+  ],
+  "expected": {
+    "intent": "price_request",
+    "intent_confidence": 0.82,
+    "hasContact": true,
+    "citations": [
+      "k1"
+    ],
+    "fields": {
+      "quantity": {
+        "value": 2,
+        "confidence": 0.9,
+        "source_quote": "दो यूनिट"
+      },
+      "budget": {
+        "value": 300000,
+        "confidence": 0.85,
+        "source_quote": "बजट लगभग 3 लाख रखा है"
+      },
+      "timeline_days": {
+        "value": null,
+        "confidence": 0.9,
+        "source_quote": ""
+      },
+      "open_questions": {
+        "value": 1,
+        "confidence": 0.9,
+        "source_quote": ""
+      }
+    },
+    "band": "warm",
+    "score": 35,
+    "handoff_required": false
+  }
+}

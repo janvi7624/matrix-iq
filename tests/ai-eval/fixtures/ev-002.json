@@ -1,0 +1,53 @@
+{
+  "id": "ev-002",
+  "name": "QA_TEST_ Nilesh Shah",
+  "company": "Arya Auto",
+  "language": "en",
+  "department": "Robotics",
+  "interests": [
+    "robotics"
+  ],
+  "phone": "+91 00000 00002",
+  "email": "qa.test.02@qa.invalid",
+  "note": "Demo intent with quantity, no budget. Warm without being close.",
+  "interactions": [
+    {
+      "channel": "email",
+      "direction": "inbound",
+      "body": "Can we see a demo of the welding cells? We would need three of them for the Sanand plant, probably in the next couple of months. No budget approved yet."
+    }
+  ],
+  "expected": {
+    "intent": "demo_request",
+    "intent_confidence": 0.9,
+    "hasContact": true,
+    "citations": [
+      "k1"
+    ],
+    "fields": {
+      "quantity": {
+        "value": 3,
+        "confidence": 0.9,
+        "source_quote": "We would need three of them"
+      },
+      "timeline_days": {
+        "value": 60,
+        "confidence": 0.7,
+        "source_quote": "in the next couple of months"
+      },
+      "budget": {
+        "value": null,
+        "confidence": 0.9,
+        "source_quote": ""
+      },
+      "open_questions": {
+        "value": 1,
+        "confidence": 0.9,
+        "source_quote": ""
+      }
+    },
+    "band": "warm",
+    "score": 38,
+    "handoff_required": false
+  }
+}
