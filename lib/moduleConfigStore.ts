@@ -209,11 +209,14 @@ const SEED_MODULES: Omit<ModuleConfigRecord, 'id'>[] = [
   { key: 'product-manager', label: 'My Products', desc: 'Products you created, their Pending/Won/Lost value across every quotation, and your own feedback/action/plan log.', icon: 'package', href: '/product-manager', section: 'Workspace', order: 97, enabled: true, isCustom: false, visibleToRoles: ALL_ROLES },
   // The admin side — every Product Manager's rollup in one place. Strictly
   // admin/superadmin, see PRODUCT_MANAGER_ADMIN_RESTRICTED_KEYS below.
-  // AI Sales Agent. enabled: FALSE on purpose — see the note below the
-  // seed array. The API routes exist and are gated; the pages do not exist
-  // yet, and a tile that 404s is worse than no tile.
-  { key: 'ai-sales-agent', label: 'AI Settings', desc: 'Provider, spend policy, data approval and the per-department pilot switch.', icon: 'settings', href: '/admin/ai/settings', section: 'Administration', order: 94, enabled: false, isCustom: false, visibleToRoles: ['superadmin', 'admin'] },
-  { key: 'ai-knowledge', label: 'AI Knowledge', desc: 'Approved product knowledge the AI may cite, per department, with conflicts flagged.', icon: 'library', href: '/admin/ai/knowledge', section: 'Administration', order: 95, enabled: false, isCustom: false, visibleToRoles: ['superadmin', 'admin'] },
+  // AI Sales Agent. Enabled now that the pages exist — they were seeded
+  // disabled while only the APIs did, because a tile that 404s is worse than
+  // no tile. Two tiles cover four screens: these are the entry points, and
+  // AiAdminTabs moves between Settings / Scoring Rules / Run Log / Knowledge
+  // once you are inside. Four tiles for one job would make the
+  // Administration section longer without making anything easier to find.
+  { key: 'ai-sales-agent', label: 'AI Settings', desc: 'Provider, spend policy, data approval and the per-department pilot switch.', icon: 'settings', href: '/admin/ai/settings', section: 'Administration', order: 94, enabled: true, isCustom: false, visibleToRoles: ['superadmin', 'admin'] },
+  { key: 'ai-knowledge', label: 'AI Knowledge', desc: 'Approved product knowledge the AI may cite, per department, with conflicts flagged.', icon: 'library', href: '/admin/ai/knowledge', section: 'Administration', order: 95, enabled: true, isCustom: false, visibleToRoles: ['superadmin', 'admin'] },
   { key: 'admin-product-managers', label: 'Product Managers', desc: "Every Product Manager's Pending/Won/Lost rollup, by person.", icon: 'package', href: '/admin/product-managers', section: 'Administration', order: 96, enabled: true, isCustom: false, visibleToRoles: ['superadmin', 'admin'] },
   { key: 'projects', label: 'Project Dashboard', desc: 'Every sales project — site visit to close — with a full pipeline timeline.', icon: 'folder-kanban', href: '/projects', section: 'Sales', order: 1, enabled: true, isCustom: false, visibleToRoles: SALES_ROLES_WITH_TMS },
   // my-quotations absorbed as a second tab on this same page — see
