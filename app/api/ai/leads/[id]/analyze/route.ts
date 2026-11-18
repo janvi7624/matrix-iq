@@ -13,6 +13,7 @@ import { buildConversationText, loadApprovedKnowledge } from '@/lib/ai/leadConve
 import { resolveProvider } from '@/lib/ai/registry';
 import { ANALYSIS_PROMPT_VERSION, analysisSystemPrompt } from '@/lib/ai/analysisPrompt';
 import { listScoreRules } from '@/lib/ai/scoreRuleStore';
+import { resolveLeadDepartmentId } from '@/lib/ai/leadDepartment';
 
 // POST /api/ai/leads/[id]/analyze — change B.
 //
@@ -47,6 +48,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
     const settings = await getAiSettings();
 
+    // Resolved before anything else needs it, so the claim, the gate and the
+    // knowledge pack all read one answer.
+    const facts = await loadLeadFacts(id);
+    if (!facts) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+
     // Release any lock abandoned by a killed process before trying to claim.
     // Cheap (one indexed UPDATE) and it means a crashed run does not block
     // this lead until the cron happens to come round.
@@ -54,18 +60,18 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
     const outcome = await analyzeLead(id, {
       settings,
-      claimRun: async (leadId) => {
-        const lead = await db.Lead.findOne({ where: { id: leadId } as never, attributes: ['id'] });
-        if (!lead) return { claimed: false, runId: null };
-        return claimRun({
+      // The department is resolved once, by loadLeadFacts, and reused here.
+      // Resolving it twice invited the run row and the knowledge pack to
+      // disagree about which department a lead belonged to.
+      claimRun: async (leadId) =>
+        claimRun({
           leadId,
-          departmentId: viewer.partnerId ? null : await departmentIdForLead(leadId),
+          departmentId: facts?.departmentId ?? null,
           triggeredById: viewer.userId,
           retentionDays: settings.retentionDays
-        });
-      },
+        }),
       finishRun,
-      loadLead: async (leadId) => loadLeadFacts(leadId),
+      loadLead: async () => facts,
       loadKnowledge: (departmentId) => loadApprovedKnowledge(departmentId, settings.knowledgeTokenBudget),
       loadConversation: buildConversationText,
       loadRules: listScoreRules,
@@ -142,11 +148,6 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   }
 }
 
-async function departmentIdForLead(leadId: string): Promise<string | null> {
-  const facts = await loadLeadFacts(leadId);
-  return facts?.departmentId ?? null;
-}
-
 /**
  * The whitelisted lead fields, and nothing else.
  *
@@ -171,8 +172,7 @@ async function loadLeadFacts(leadId: string) {
       'email',
       'created_by',
       'assigned_to_id'
-    ],
-    include: [{ association: 'creator', attributes: ['departmentId'] }]
+    ]
   });
   if (!row) return null;
 
@@ -187,10 +187,19 @@ async function loadLeadFacts(leadId: string) {
     p.budget ? `Stated budget: ${p.budget}` : ''
   ].filter(Boolean);
 
-  const creator = p.creator as { departmentId?: string } | null;
+  // NOT the creator's department. A Meta Lead Ads import can have no
+  // creator at all, so reading it from the creator meant those leads could
+  // never be analysed — and a robotics enquiry captured by a Sales rep would
+  // have been analysed against Sales' knowledge. See lib/ai/leadDepartment.
+  const departmentId = await resolveLeadDepartmentId({
+    interests: p.interests,
+    assigned_to_id: (p.assigned_to_id as string) ?? null,
+    created_by: (p.created_by as string) ?? null
+  });
+
   return {
     id: p.id as string,
-    departmentId: creator?.departmentId ?? null,
+    departmentId,
     summary: summaryLines.join('\n'),
     // Facts for the scoring rules, which read the row rather than the model.
     hasContact: Boolean(p.mobile || p.email)
