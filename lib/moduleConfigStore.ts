@@ -98,6 +98,23 @@ const PRODUCT_MANAGER_ADMIN_RESTRICTED_KEYS = new Set(['admin-product-managers']
 // being enough on its own to reach the portal.
 const PARTNER_RESTRICTED_KEYS = new Set<string>(PARTNER_PORTAL_MODULE_KEYS);
 
+// AI Sales Agent, for the same structural reason as TMS/HR/Accounts above.
+// These screens hold the provider choice, the spend log, the real-lead
+// data-approval list and the scoring weights — commercial and privacy
+// controls, not department preferences. visibleToRoles alone cannot keep
+// 'manager' out, because isModuleAccessAllowed's generic isPrivileged bypass
+// is true for every manager account and would return true before the role
+// list was ever consulted. Listing the keys here routes them through
+// AI_MODULE_ROLES instead.
+//
+// Deliberately the same two roles as lib/ai/aiAccess.ts's AI_ADMIN_ROLES, and
+// the API routes check that function directly rather than relying on this —
+// two independent gates on the same rule, so a Module Manager edit cannot
+// widen API access and this cannot drift into being the only thing stopping
+// it.
+const AI_MODULE_ROLES: UserRole[] = ['superadmin', 'admin'];
+const AI_RESTRICTED_KEYS = new Set(['ai-sales-agent', 'ai-knowledge']);
+
 /**
  * Whether a portal tile is meant for this partner account's role.
  *
@@ -192,6 +209,11 @@ const SEED_MODULES: Omit<ModuleConfigRecord, 'id'>[] = [
   { key: 'product-manager', label: 'My Products', desc: 'Products you created, their Pending/Won/Lost value across every quotation, and your own feedback/action/plan log.', icon: 'package', href: '/product-manager', section: 'Workspace', order: 97, enabled: true, isCustom: false, visibleToRoles: ALL_ROLES },
   // The admin side — every Product Manager's rollup in one place. Strictly
   // admin/superadmin, see PRODUCT_MANAGER_ADMIN_RESTRICTED_KEYS below.
+  // AI Sales Agent. enabled: FALSE on purpose — see the note below the
+  // seed array. The API routes exist and are gated; the pages do not exist
+  // yet, and a tile that 404s is worse than no tile.
+  { key: 'ai-sales-agent', label: 'AI Settings', desc: 'Provider, spend policy, data approval and the per-department pilot switch.', icon: 'settings', href: '/admin/ai/settings', section: 'Administration', order: 94, enabled: false, isCustom: false, visibleToRoles: ['superadmin', 'admin'] },
+  { key: 'ai-knowledge', label: 'AI Knowledge', desc: 'Approved product knowledge the AI may cite, per department, with conflicts flagged.', icon: 'library', href: '/admin/ai/knowledge', section: 'Administration', order: 95, enabled: false, isCustom: false, visibleToRoles: ['superadmin', 'admin'] },
   { key: 'admin-product-managers', label: 'Product Managers', desc: "Every Product Manager's Pending/Won/Lost rollup, by person.", icon: 'package', href: '/admin/product-managers', section: 'Administration', order: 96, enabled: true, isCustom: false, visibleToRoles: ['superadmin', 'admin'] },
   { key: 'projects', label: 'Project Dashboard', desc: 'Every sales project — site visit to close — with a full pipeline timeline.', icon: 'folder-kanban', href: '/projects', section: 'Sales', order: 1, enabled: true, isCustom: false, visibleToRoles: SALES_ROLES_WITH_TMS },
   // my-quotations absorbed as a second tab on this same page — see
@@ -997,7 +1019,9 @@ export async function isModuleAccessAllowed(
         ? ACCOUNTS_MODULE_ROLES.includes(viewer.role)
         : PRODUCT_MANAGER_ADMIN_RESTRICTED_KEYS.has(key)
           ? PRODUCT_MANAGER_ADMIN_ROLES.includes(viewer.role)
-          : viewer.isPrivileged;
+          : AI_RESTRICTED_KEYS.has(key)
+            ? AI_MODULE_ROLES.includes(viewer.role)
+            : viewer.isPrivileged;
 
   if (!departmentAllowsModule(config, viewer.department, isPrivilegedHere)) return false;
   if (isPrivilegedHere) return true;
