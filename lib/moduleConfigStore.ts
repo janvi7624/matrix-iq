@@ -4,6 +4,7 @@ import { ModuleConfigRecord, UserRole } from './types';
 import { db, isUuid } from './db';
 import { cached, invalidateCache } from './memoCache';
 import { TMS_ROLE_KEYS, TMS_DEPARTMENTS } from './tmsConstants';
+import { AI_ADMIN_ROLES } from './ai/aiAccess';
 import {
   PARTNER_MARKETING_SECTION,
   PARTNER_PORTAL_MODULE_KEYS,
@@ -105,14 +106,13 @@ const PARTNER_RESTRICTED_KEYS = new Set<string>(PARTNER_PORTAL_MODULE_KEYS);
 // 'manager' out, because isModuleAccessAllowed's generic isPrivileged bypass
 // is true for every manager account and would return true before the role
 // list was ever consulted. Listing the keys here routes them through
-// AI_MODULE_ROLES instead.
+// AI_ADMIN_ROLES instead.
 //
-// Deliberately the same two roles as lib/ai/aiAccess.ts's AI_ADMIN_ROLES, and
-// the API routes check that function directly rather than relying on this —
-// two independent gates on the same rule, so a Module Manager edit cannot
-// widen API access and this cannot drift into being the only thing stopping
-// it.
-const AI_MODULE_ROLES: UserRole[] = ['superadmin', 'admin'];
+// That list is IMPORTED from lib/ai/aiAccess.ts, not re-declared here. The
+// API routes check it directly, so a second copy could drift — and the drift
+// would be invisible, with the nav no longer matching what the endpoints
+// allow, in whichever direction the stale copy happened to point. One list,
+// two enforcement points.
 const AI_RESTRICTED_KEYS = new Set(['ai-sales-agent', 'ai-knowledge']);
 
 /**
@@ -1020,7 +1020,7 @@ export async function isModuleAccessAllowed(
         : PRODUCT_MANAGER_ADMIN_RESTRICTED_KEYS.has(key)
           ? PRODUCT_MANAGER_ADMIN_ROLES.includes(viewer.role)
           : AI_RESTRICTED_KEYS.has(key)
-            ? AI_MODULE_ROLES.includes(viewer.role)
+            ? AI_ADMIN_ROLES.includes(viewer.role)
             : viewer.isPrivileged;
 
   if (!departmentAllowsModule(config, viewer.department, isPrivilegedHere)) return false;
