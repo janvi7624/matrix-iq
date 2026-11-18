@@ -38,20 +38,24 @@ export interface ResolvedProvider {
  * quality and must be visible in ai_runs — and because the data-class policy
  * is checked against whichever provider actually ends up being used.
  *
- * A FREE PROVIDER IS NEVER SUBSTITUTED WITH A PAID ONE.
+ * THE ONLY PERMITTED SUBSTITUTION IS PAID -> FREE.
  *
- * That rule is the fix for a real hole: with a plain "use whatever has a key"
- * fallback, a deployment whose GROQ_API_KEY was missing or expired would
- * silently promote every configured-as-Groq call to Anthropic and start
- * billing — including the scheduled eval, which change F exists specifically
- * to keep on the free tier. Convenience may fill in a missing key; it may not
- * decide to start spending money. Going the other way (a paid provider
- * falling back to a free one) is allowed: it costs less, not more, and is
- * reported.
+ * Never free -> paid: with a plain "use whatever has a key" fallback, a
+ * deployment whose GROQ_API_KEY was missing or expired would silently promote
+ * every configured-as-Groq call to Anthropic and start billing — including
+ * the scheduled eval, which change F exists specifically to keep on the free
+ * tier. Convenience may fill in a missing key; it may not decide to start
+ * spending money.
  *
- * Returns null when no substitutable provider has a key. Callers treat that
- * as "feature unavailable", not as an error worth alarming a salesperson
- * with.
+ * And never paid -> paid either. Swapping Anthropic for OpenAI keeps the
+ * spending but changes which vendor receives the data and which model
+ * produced the answer, silently, under a config that names neither — a
+ * substitution nobody chose, costing money nobody approved, with eval
+ * numbers filed against the wrong model. Paid -> free is the one case worth
+ * having: it costs less rather than more, and it is reported.
+ *
+ * Returns null when no free provider has a key. Callers treat that as
+ * "feature unavailable", not as an error worth alarming a salesperson with.
  */
 export function resolveProvider(
   settings: Pick<AiSettings, 'provider' | 'model'>,
@@ -62,15 +66,14 @@ export function resolveProvider(
     return { provider: configured, substituted: false, reason: '' };
   }
 
-  const configuredIsFree = !isPaidProvider(settings.provider);
-
   // Model from settings is NOT carried to a substitute: ai.model names a
   // model belonging to the configured provider, and handing 'claude-opus-5-5'
   // to Groq would fail on every call. Each adapter's own default applies.
   const order = options?.order ?? (['groq', 'anthropic', 'openai'] as AIProviderName[]);
   for (const name of order) {
     if (name === settings.provider) continue;
-    if (configuredIsFree && isPaidProvider(name)) continue;
+    // Candidates are free providers only — see the note above.
+    if (isPaidProvider(name)) continue;
     const candidate = createProvider(name, { deps: options?.deps });
     if (candidate.available()) {
       return {

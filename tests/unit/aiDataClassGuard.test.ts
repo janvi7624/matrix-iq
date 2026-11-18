@@ -1,15 +1,14 @@
-import { describe, it, expect, afterEach, beforeEach } from 'vitest';
+import { describe, it, expect, afterEach } from 'vitest';
 import { buildRealLeadRequest, type AnalysisRequestInput } from '../../lib/ai/request';
-import {
-  armFixtureBuilder,
-  buildFixtureRequest,
-  isFixtureBuilderArmed,
-  __resetFixtureBuilder
-} from '../../lib/ai/eval/fixtureRequest';
 import { providerAllowedForDataClass } from '../../lib/ai/providerPolicy';
 import { AI_SETTINGS_DEFAULTS } from '../../lib/ai/types';
 import { resolveProvider, providerForEvalRun, createProvider } from '../../lib/ai/registry';
 import { anthropicSpec } from '../../lib/ai/anthropicProvider';
+
+// The production request builder and the eval provider path.
+//
+// The fixture-builder capability is covered in aiReasoningBudget.test.ts,
+// alongside the follow-up that introduced it.
 
 const INPUT: AnalysisRequestInput = {
   system: 'analyse this lead',
@@ -35,9 +34,7 @@ afterEach(() => {
   }
 });
 
-describe('fix 5 — dataClass can no longer be self-declared', () => {
-  beforeEach(() => __resetFixtureBuilder());
-
+describe('dataClass can no longer be self-declared', () => {
   it('the production builder always says real_lead, whatever it is given', () => {
     // There is no dataClass parameter to get wrong — that is the guarantee.
     expect(buildRealLeadRequest(INPUT).dataClass).toBe('real_lead');
@@ -47,11 +44,8 @@ describe('fix 5 — dataClass can no longer be self-declared', () => {
 
   it('always marks the conversation untrusted, and never the knowledge', () => {
     const req = buildRealLeadRequest(INPUT);
-    const conversation = req.blocks.find((b) => b.label === 'Conversation');
-    const knowledge = req.blocks.find((b) => b.label === 'Approved knowledge');
-
-    expect(conversation?.untrusted).toBe(true);
-    expect(knowledge?.untrusted).toBeFalsy();
+    expect(req.blocks.find((b) => b.label === 'Conversation')?.untrusted).toBe(true);
+    expect(req.blocks.find((b) => b.label === 'Approved knowledge')?.untrusted).toBeFalsy();
   });
 
   it('a real-lead request is refused on an unapproved provider', () => {
@@ -60,73 +54,51 @@ describe('fix 5 — dataClass can no longer be self-declared', () => {
     expect(providerAllowedForDataClass('groq', req.dataClass, AI_SETTINGS_DEFAULTS).allowed).toBe(false);
   });
 
-  it('the fixture builder REFUSES until the eval runner arms it', () => {
-    expect(isFixtureBuilderArmed()).toBe(false);
-    expect(() => buildFixtureRequest(INPUT)).toThrow(/only the eval runner/i);
+  it('uses the reasoning-safe output budget', () => {
+    // 6000, sized to the ~75s per-attempt allowance at the assumed 80 tok/s.
+    expect(buildRealLeadRequest(INPUT).maxTokens).toBe(6000);
   });
 
-  it('throws rather than silently downgrading to real_lead', () => {
-    // A downgrade would make the eval refuse every call and look like a
-    // policy misconfiguration instead of a coding mistake.
-    let built: unknown = 'not built';
-    try {
-      built = buildFixtureRequest(INPUT);
-    } catch {
-      built = 'threw';
-    }
-    expect(built).toBe('threw');
-  });
-
-  it('builds a fixture request once armed', () => {
-    armFixtureBuilder();
-    const req = buildFixtureRequest(INPUT);
-    expect(req.dataClass).toBe('fixture');
-    expect(providerAllowedForDataClass('groq', req.dataClass, AI_SETTINGS_DEFAULTS).allowed).toBe(true);
-  });
-
-  it('arming does not leak across resets', () => {
-    armFixtureBuilder();
-    expect(isFixtureBuilderArmed()).toBe(true);
-    __resetFixtureBuilder();
-    expect(() => buildFixtureRequest(INPUT)).toThrow();
-  });
-
-  it('uses the raised output budget by default', () => {
-    expect(buildRealLeadRequest(INPUT).maxTokens).toBe(16000);
+  it('pins temperature to 0 — this is extraction, not writing', () => {
+    expect(buildRealLeadRequest(INPUT).temperature).toBe(0);
   });
 });
 
-describe('fix 1 — a free provider is never substituted with a paid one', () => {
-  it('returns null rather than promoting Groq to Anthropic', () => {
+describe('substitution never increases spend or changes vendor silently', () => {
+  it('refuses free -> paid: Groq does not become Anthropic', () => {
     // The hole: a missing or expired GROQ_API_KEY would silently start
     // billing Anthropic for every configured-as-Groq call, the scheduled
     // eval included.
     onlyKeys({ ANTHROPIC_API_KEY: 'x' });
-    const resolved = resolveProvider({ ...AI_SETTINGS_DEFAULTS, provider: 'groq', model: '' });
-    expect(resolved).toBeNull();
+    expect(resolveProvider({ ...AI_SETTINGS_DEFAULTS, provider: 'groq', model: '' })).toBeNull();
   });
 
-  it('will not promote Groq to OpenAI either', () => {
+  it('refuses free -> paid for OpenAI too', () => {
     onlyKeys({ OPENAI_API_KEY: 'x' });
     expect(resolveProvider({ ...AI_SETTINGS_DEFAULTS, provider: 'groq', model: '' })).toBeNull();
   });
 
-  it('still allows a PAID provider to fall back to the free one', () => {
-    // Costs less, not more — and it is reported.
+  it('refuses paid -> paid: same spend, different vendor and model', () => {
+    onlyKeys({ OPENAI_API_KEY: 'x' });
+    expect(resolveProvider({ ...AI_SETTINGS_DEFAULTS, provider: 'anthropic', model: '' })).toBeNull();
+  });
+
+  it('allows paid -> free, and reports it', () => {
     onlyKeys({ GROQ_API_KEY: 'x' });
     const resolved = resolveProvider({ ...AI_SETTINGS_DEFAULTS, provider: 'anthropic', model: '' });
     expect(resolved?.provider.name).toBe('groq');
     expect(resolved?.substituted).toBe(true);
   });
 
-  it('allows a paid-to-paid substitution', () => {
-    onlyKeys({ OPENAI_API_KEY: 'x' });
+  it('uses the configured provider untouched when it has a key', () => {
+    onlyKeys({ ANTHROPIC_API_KEY: 'x' });
     const resolved = resolveProvider({ ...AI_SETTINGS_DEFAULTS, provider: 'anthropic', model: '' });
-    expect(resolved?.provider.name).toBe('openai');
+    expect(resolved?.provider.name).toBe('anthropic');
+    expect(resolved?.substituted).toBe(false);
   });
 });
 
-describe('fix 1 — the eval path has no fallback at all', () => {
+describe('the eval path has no fallback at all', () => {
   it('builds exactly the provider change F chose, and reports it unavailable', () => {
     onlyKeys({ ANTHROPIC_API_KEY: 'x' });
     const out = providerForEvalRun({ ...AI_SETTINGS_DEFAULTS, provider: 'anthropic' });
@@ -147,6 +119,7 @@ describe('fix 1 — the eval path has no fallback at all', () => {
     );
     expect(result.status).toBe('no_key');
     expect(result.provider).toBe('groq');
+    expect(result.usageUnknown).toBe(false);
   });
 
   it('runs on the paid provider when it is explicitly enabled and keyed', () => {
@@ -168,10 +141,14 @@ describe('fix 1 — the eval path has no fallback at all', () => {
   });
 });
 
-describe('fix 4 — truncation detection per provider', () => {
+describe('truncation detection per provider', () => {
   it('anthropic reads stop_reason max_tokens', () => {
     const spec = anthropicSpec();
     expect(spec.detectTruncation?.({ stop_reason: 'max_tokens' })).toBe(true);
     expect(spec.detectTruncation?.({ stop_reason: 'end_turn' })).toBe(false);
+  });
+
+  it('anthropic is declared a reasoning model, so its timeouts are not retried', () => {
+    expect(anthropicSpec().reasoning).toBe(true);
   });
 });
