@@ -81,6 +81,10 @@ function makeDeps(
   const deps: AnalyzeDeps = {
     settings: {
       ...AI_SETTINGS_DEFAULTS,
+      // The department flag must be on, or analyzeLead returns 'unavailable'
+      // before it ever claims a run (see analyzeLeadFailure.test.ts item 2).
+      enabled: true,
+      enabledDepartmentIds: ['dept-robotics'],
       // Anthropic approved, so a real_lead request is permitted to proceed.
       realLeadDataApprovedProviders: ['anthropic'],
       ...options.settings
@@ -100,6 +104,7 @@ function makeDeps(
     }),
     loadConversation: async () => 'we need 3 units next month',
     loadRules: async () => RULES,
+    hasCurrentAssessment: async () => false,
     resolveProvider: () => ({ provider, substituted: false, reason: '' }),
     saveAssessment: async (input) => {
       rec.assessments.push(input);

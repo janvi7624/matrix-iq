@@ -23,8 +23,21 @@ export const AI_PROVIDER_NAMES: readonly AIProviderName[] = ['groq', 'anthropic'
  *   schema_invalid replied, but never in a shape the sanitizer accepted
  *   refused        policy said this call must not happen (see dataClass)
  *   no_key         the adapter has no API key configured
+ *   internal_error OUR exception, not the provider's — a dropped connection
+ *                  in a store, a constraint violation, a bug. Distinct from
+ *                  provider_error on purpose: blaming the provider for our
+ *                  own throw sends the next reader of the log to the wrong
+ *                  place entirely.
  */
-export type AIRunStatus = 'pending' | 'ok' | 'timeout' | 'provider_error' | 'schema_invalid' | 'refused' | 'no_key';
+export type AIRunStatus =
+  | 'pending'
+  | 'ok'
+  | 'timeout'
+  | 'provider_error'
+  | 'schema_invalid'
+  | 'refused'
+  | 'no_key'
+  | 'internal_error';
 
 /**
  * What KIND of data this request carries. Required, and deliberately not

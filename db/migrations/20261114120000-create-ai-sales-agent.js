@@ -275,7 +275,10 @@ module.exports = {
       cost_usd: { type: Sequelize.DECIMAL(10, 6), allowNull: false, defaultValue: 0 },
       latency_ms: { type: Sequelize.INTEGER, allowNull: false, defaultValue: 0 },
       // 'pending' | 'ok' | 'timeout' | 'provider_error' | 'schema_invalid'
-      // | 'refused' | 'no_key'
+      // | 'refused' | 'no_key' | 'internal_error'
+      //
+      // STRING, not ENUM, which is why adding 'internal_error' needed no
+      // migration of its own.
       //
       // 'pending' is the DEFAULT and the in-flight lock: /analyze inserts
       // the row, calls the provider, then updates this to a final value. The

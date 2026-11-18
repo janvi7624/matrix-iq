@@ -29,7 +29,10 @@ module.exports = (sequelize, DataTypes) => {
     cost_usd: { type: DataTypes.DECIMAL(10, 6), allowNull: false, defaultValue: 0 },
     latency_ms: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
     // 'pending' | 'ok' | 'timeout' | 'provider_error' | 'schema_invalid'
-    // | 'refused' | 'no_key'
+    // | 'refused' | 'no_key' | 'internal_error'
+    //
+    // 'internal_error' is OUR exception rather than the provider's, and is
+    // kept distinct so the log does not blame a provider for our own throw.
     //
     // 'pending' is the DEFAULT and doubles as the /analyze in-flight lock: the
     // row is INSERTed before the provider is called, and the partial unique
