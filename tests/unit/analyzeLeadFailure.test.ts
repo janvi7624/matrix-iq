@@ -1,8 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { analyzeLead, type AnalyzeDeps, type LeadFacts } from '../../lib/ai/analyzeLead';
 import { AI_SETTINGS_DEFAULTS, type AIProvider, type AiSettings } from '../../lib/ai/types';
-import { canReadLeadInteractions, INTERACTION_ACCESS_PLAN } from '../../lib/ai/interactionAccess';
-import type { VisibilityScope } from '../../lib/departmentScope';
+import { INTERACTION_ACCESS_PLAN } from '../../lib/ai/interactionAccess';
 import type { ScoreRule } from '../../lib/leadScoring';
 
 // Review items 1-4: the lock is always released, the flag is checked before
@@ -250,48 +249,97 @@ describe('item 3 — a failed run does not destroy a good assessment', () => {
   });
 });
 
-describe('item 4 — change C: reading is visibility, writing is work', () => {
-  const scope = (over: Partial<VisibilityScope> = {}): VisibilityScope => ({
-    seesOrgWide: false,
-    scopedUserIds: ['u-rep', 'u-manager'],
-    ...over
+describe('item 2 — the catch path carries spend that was already incurred', () => {
+  it('loadRules throwing AFTER a paid call reports internal_error AND the tokens', async () => {
+    const { deps, rec } = makeDeps({ loadRules: async () => BOOM() });
+    const outcome = await analyzeLead('lead-1', deps);
+
+    expect(outcome.status).toBe('failed');
+    if (outcome.status !== 'failed') throw new Error('unreachable');
+    expect(outcome.runStatus).toBe('internal_error');
+
+    const patch = rec.finished[rec.finished.length - 1].patch;
+    expect(patch.status).toBe('internal_error');
+    // The call happened and was billed. Filing it with zeroes would make a
+    // spend report read as reassurance while quietly losing the expensive
+    // failures.
+    expect(patch.prompt_tokens).toBe(10);
+    expect(patch.completion_tokens).toBe(2);
+    expect(patch.total_tokens).toBe(12);
+    expect(patch.usage_unknown).toBe(false);
+    expect(patch.latency_ms).toBe(5);
+    expect(patch.attempts).toBe(1);
+    expect(patch.provider).toBe('anthropic');
+    expect(patch.model).toBe('claude-opus-5-5');
   });
 
-  it('lets an org-wide viewer read any lead', () => {
-    expect(
-      canReadLeadInteractions(scope({ seesOrgWide: true, scopedUserIds: null }), {
-        created_by: 'u-stranger',
-        assigned_to_id: null
-      })
-    ).toBe(true);
+  it('saveAssessment throwing after a paid call also keeps the tokens', async () => {
+    const { deps, rec } = makeDeps({ saveAssessment: async () => BOOM() });
+    const outcome = await analyzeLead('lead-1', deps);
+
+    expect(outcome.status).toBe('failed');
+    const patch = rec.finished[rec.finished.length - 1].patch;
+    expect(patch.status).toBe('internal_error');
+    expect(patch.total_tokens).toBe(12);
   });
 
-  it('matches on the creator OR the assignee', () => {
-    expect(canReadLeadInteractions(scope(), { created_by: 'u-rep', assigned_to_id: null })).toBe(true);
-    expect(canReadLeadInteractions(scope(), { created_by: 'u-stranger', assigned_to_id: 'u-rep' })).toBe(true);
+  it('reports ZERO spend when the throw happened before the provider was called', async () => {
+    // loadKnowledge runs before guardedComplete, so there is genuinely
+    // nothing to report — and claiming otherwise would be its own lie.
+    const { deps, rec } = makeDeps({ loadKnowledge: async () => BOOM() });
+    await analyzeLead('lead-1', deps);
+
+    const patch = rec.finished[rec.finished.length - 1].patch;
+    expect(patch.status).toBe('internal_error');
+    expect(patch.total_tokens).toBeUndefined();
+    expect(patch.prompt_tokens).toBeUndefined();
+  });
+});
+
+describe('item 3 — the lock is held until the assessment is current', () => {
+  it('writes the assessment BEFORE marking the run ok', async () => {
+    const order: string[] = [];
+    const { deps } = makeDeps({
+      saveAssessment: async () => {
+        order.push('saveAssessment');
+      },
+      finishRun: async (_runId, patch) => {
+        order.push(`finishRun:${patch.status}`);
+      }
+    });
+
+    const outcome = await analyzeLead('lead-1', deps);
+    expect(outcome.status).toBe('ok');
+
+    // The other order has a window: finishRun releases the lock, then
+    // saveAssessment throws, and the lead is left with a successful run and
+    // no assessment — which the panel reads as "analysed, nothing to show".
+    expect(order).toEqual(['saveAssessment', 'finishRun:ok']);
   });
 
-  it('refuses a lead belonging to nobody in scope', () => {
-    expect(canReadLeadInteractions(scope(), { created_by: 'u-stranger', assigned_to_id: 'u-other' })).toBe(false);
-  });
+  it('leaves the lead looking un-analysed when the assessment write fails', async () => {
+    const { deps, rec } = makeDeps({ saveAssessment: async () => BOOM() });
+    const outcome = await analyzeLead('lead-1', deps);
 
-  it('fails CLOSED on a null id list when not org-wide', () => {
-    expect(
-      canReadLeadInteractions({ seesOrgWide: false, scopedUserIds: null }, {
-        created_by: 'u-rep',
-        assigned_to_id: null
-      })
-    ).toBe(false);
+    expect(outcome.status).toBe('failed');
+    // No run was ever marked 'ok', so nothing claims an analysis that does
+    // not exist.
+    expect(rec.finished.some((f) => f.patch.status === 'ok')).toBe(false);
+    expect(rec.finished[rec.finished.length - 1].patch.status).toBe('internal_error');
   });
+});
 
-  it('refuses a lead with no owner at all', () => {
-    expect(canReadLeadInteractions(scope(), { created_by: null, assigned_to_id: null })).toBe(false);
-  });
-
-  it('keeps the two methods on DIFFERENT checks', () => {
-    // If somebody "simplifies" the route to one check for both, this fails.
-    expect(INTERACTION_ACCESS_PLAN.GET).toBe('resolveVisibilityScope');
+describe('item 4 — change C keeps the two methods on different checks', () => {
+  it('names the two store functions, not one shared rule', () => {
+    // Both checks live in lib/leadStore, where the leads table's semantics
+    // live — canViewLead runs the Leads list's own filter against one id, and
+    // canWorkLead resolves ownership. The read rule used to be reimplemented
+    // here as a predicate over { created_by, assigned_to_id }; it was removed
+    // because those names mean user IDS on the row and USERNAMES on
+    // LeadRecord. See tests/unit/canViewLead.test.ts.
+    expect(INTERACTION_ACCESS_PLAN.GET).toBe('canViewLead');
     expect(INTERACTION_ACCESS_PLAN.POST).toBe('canWorkLead');
+    // If somebody "simplifies" the route to one check for both, this fails.
     expect(INTERACTION_ACCESS_PLAN.GET).not.toBe(INTERACTION_ACCESS_PLAN.POST);
   });
 });

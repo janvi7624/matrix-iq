@@ -202,6 +202,21 @@ export function staleRunCutoff(now: Date, maxDurationMs: number): Date {
   return new Date(now.getTime() - Math.max(0, maxDurationMs));
 }
 
+/**
+ * Spend from a provider call that has already happened, shared with the
+ * lock-releasing catch in analyzeLead.
+ *
+ * A mutable carrier rather than a return value, because the whole point is
+ * that the catch can read it on a path where runAnalysis never returns. Once
+ * guardedComplete resolves, the tokens are spent whether or not the rest of
+ * the function survives — so a throw in loadRules after a paid call must not
+ * file a run with zeroes. A spend report that silently loses the expensive
+ * failures is worse than no spend report, because it reads as reassurance.
+ */
+interface SpendCarrier {
+  patch: Record<string, unknown>;
+}
+
 /** Truncated to fit ai_runs.error_message's readers, not the column (TEXT). */
 function describeThrow(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
@@ -246,8 +261,9 @@ export async function analyzeLead(leadId: string, deps: AnalyzeDeps): Promise<An
   const runId = claim.runId;
 
   // 3. From here on, the lock is ours and must always be released.
+  const spend: SpendCarrier = { patch: {} };
   try {
-    return await runAnalysis(leadId, lead, runId, deps);
+    return await runAnalysis(leadId, lead, runId, deps, spend);
   } catch (error) {
     // Any dependency can throw: a dropped connection in loadKnowledge, a
     // constraint violation in saveAssessment, a bug in loadRules. Whatever it
@@ -258,7 +274,13 @@ export async function analyzeLead(leadId: string, deps: AnalyzeDeps): Promise<An
     const reason = describeThrow(error);
     if (runId) {
       try {
-        await deps.finishRun(runId, { status: 'internal_error', error_message: reason });
+        // ...spend.patch is empty when the throw happened before the
+        // provider was called, and carries the real usage when it did not.
+        await deps.finishRun(runId, {
+          status: 'internal_error',
+          error_message: reason,
+          ...spend.patch
+        });
       } catch {
         // finishRun itself threw. Nothing further can be done here — the
         // stale-lock sweep is the backstop for exactly this case, which is
@@ -274,7 +296,8 @@ async function runAnalysis(
   leadId: string,
   lead: LeadFacts,
   runId: string | null,
-  deps: AnalyzeDeps
+  deps: AnalyzeDeps,
+  spend: SpendCarrier
 ): Promise<AnalyzeOutcome> {
   const finishFailed = async (runStatus: string, reason: string, extra: Record<string, unknown> = {}) => {
     if (runId) await deps.finishRun(runId, { status: runStatus, error_message: reason, ...extra });
@@ -338,7 +361,8 @@ async function runAnalysis(
     deps.settings
   );
 
-  const runPatch = {
+  // Published to the carrier immediately, so every later throw reports it.
+  spend.patch = {
     provider: result.provider,
     model: result.model,
     prompt_version: deps.promptVersion,
@@ -352,6 +376,7 @@ async function runAnalysis(
     knowledge_entry_count: knowledge.entries.length,
     estimated_prompt_tokens: estimateTokens(knowledgeText) + estimateTokens(conversation)
   };
+  const runPatch = spend.patch;
 
   if (!result.ok || !result.data) {
     await finishFailed(result.status, result.errorMessage, runPatch);
@@ -388,8 +413,16 @@ async function runAnalysis(
     openQuestions: output.open_questions
   });
 
-  if (runId) await deps.finishRun(runId, { status: 'ok', error_message: '', output_json: output, ...runPatch });
-
+  // ITEM 3 — ORDER MATTERS. The assessment is written BEFORE the run is
+  // marked 'ok', so the lock is held until the lead actually has a current
+  // assessment. The other order has a window: finishRun releases the lock,
+  // then saveAssessment throws, and the lead is left with a successful run
+  // row and no assessment — a state the panel reads as "analysed, nothing to
+  // show", and which a re-analyse would be free to race against. Written
+  // this way, a throw from saveAssessment reaches the catch in analyzeLead,
+  // which closes the run as 'internal_error' WITH the spend (item 2), and
+  // the lead is correctly left looking un-analysed rather than wrongly
+  // looking done.
   await deps.saveAssessment({
     lead_id: leadId,
     ai_run_id: runId,
@@ -412,6 +445,8 @@ async function runAnalysis(
     prompt_version: deps.promptVersion,
     is_current: true
   });
+
+  if (runId) await deps.finishRun(runId, { status: 'ok', error_message: '', output_json: output, ...runPatch });
 
   return {
     status: 'ok',
