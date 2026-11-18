@@ -9,6 +9,7 @@ const BASE_SPEC: ProviderSpec = {
   name: 'groq',
   model: 'test-model',
   url: 'https://example.invalid/v1/chat',
+  reasoning: false,
   headers: (apiKey) => ({ Authorization: `Bearer ${apiKey}` }),
   body: (_req, userText, repromptNote) => ({ prompt: `${userText}${repromptNote}` }),
   extractContent: (body) => (body as { content?: string })?.content ?? null,
@@ -104,9 +105,10 @@ describe('fix 3 — overall duration bound', () => {
       deadlineMs: 90_000
     });
 
-    expect(result.status).toBe('timeout');
-    expect(result.errorMessage).toContain('deadline');
-    // The reprompt was never sent: the budget was already gone.
+    // The REAL failure, not the clock: the reply was rejected by the
+    // sanitizer, and the reprompt was skipped for want of time.
+    expect(result.status).toBe('schema_invalid');
+    expect(result.errorMessage).toContain('skipped: insufficient time for another attempt');
     expect(calls).toBe(1);
     expect(result.attempts).toBe(1);
     // Usage from the call that did happen is still reported.
@@ -128,14 +130,17 @@ describe('fix 3 — overall duration bound', () => {
       fetchImpl,
       sleep: async (ms) => clock.advance(ms),
       now: clock.now,
-      deadlineMs: 25_000
+      deadlineMs: 40_000
     });
 
     expect(result.status).toBe('timeout');
-    // Attempt 1 got min(30000, 25000) = 25000. Attempt 2 started with only
-    // 4500ms left and was given exactly that, not the configured 30000 —
-    // without the clamp a single attempt could overshoot the whole budget.
-    expect(result.errorMessage).toContain('4500ms');
+    // Attempt 1 got min(30000, 40000) = 30000. Attempt 2 started with 19500ms
+    // left and was given exactly that, not the configured 30000 — without the
+    // clamp a single attempt could overshoot the whole budget. The deadline
+    // chosen here leaves enough for attempt 2 to be worth starting at all;
+    // below MIN_USEFUL_ATTEMPT_MS it would be skipped instead, which is a
+    // different rule tested separately.
+    expect(result.errorMessage).toContain('19500ms');
     expect(result.attempts).toBe(2);
   });
 

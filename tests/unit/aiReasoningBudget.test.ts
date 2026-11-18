@@ -170,6 +170,105 @@ describe('follow-up 1 — reasoning models get one long attempt, not three short
   });
 });
 
+describe('follow-up 4 — never start an attempt that cannot finish', () => {
+  it('a 75s reasoning reply that fails the sanitizer reports schema_invalid, not timeout', async () => {
+    const clock = fakeClock();
+    let calls = 0;
+    // Burns 75s and returns something the sanitizer rejects. 15s remain of
+    // the 90s, below the 30s a reasoning attempt needs to be worth starting.
+    const fetchImpl: FetchLike = async () => {
+      calls += 1;
+      clock.advance(75_000);
+      return { ok: true, status: 200, json: async () => ({ content: 'not json' }) };
+    };
+
+    const result = await runJsonCompletion(REASONING_SPEC, 'k', REQ, sanitize, {
+      fetchImpl,
+      sleep: async (ms) => clock.advance(ms),
+      now: clock.now,
+      deadlineMs: 90_000
+    });
+
+    // The real diagnosis survives. Previously the doomed reprompt aborted and
+    // its 'timeout' overwrote this, sending a reader after a slow provider
+    // instead of a bad reply.
+    expect(result.status).toBe('schema_invalid');
+    expect(result.errorMessage).toContain('skipped: insufficient time for another attempt');
+    expect(result.attempts).toBe(1);
+    expect(calls).toBe(1);
+    // Nothing was aborted, so the token count is known — not 'unknown'.
+    expect(result.usageUnknown).toBe(false);
+  });
+
+  it('skips a doomed RETRY too, keeping the HTTP error as the status', async () => {
+    const clock = fakeClock();
+    let calls = 0;
+    const fetchImpl: FetchLike = async () => {
+      calls += 1;
+      clock.advance(70_000);
+      return { ok: false, status: 503, json: async () => ({}) };
+    };
+
+    const result = await runJsonCompletion(REASONING_SPEC, 'k', REQ, sanitize, {
+      fetchImpl,
+      sleep: async (ms) => clock.advance(ms),
+      now: clock.now,
+      deadlineMs: 90_000
+    });
+
+    expect(result.status).toBe('provider_error');
+    expect(result.errorMessage).toContain('HTTP 503');
+    expect(result.errorMessage).toContain('skipped: insufficient time');
+    expect(calls).toBe(1);
+  });
+
+  it('uses the lower 5s minimum for a non-reasoning model', async () => {
+    const clock = fakeClock();
+    let calls = 0;
+    const fetchImpl: FetchLike = async () => {
+      calls += 1;
+      clock.advance(10_000);
+      return { ok: true, status: 200, json: async () => ({ content: 'not json' }) };
+    };
+
+    // 10s used, 10s left: too little for a reasoning attempt (30s), plenty
+    // for a standard one (5s), so the reprompt DOES go out.
+    const result = await runJsonCompletion(PLAIN_SPEC, 'k', REQ, sanitize, {
+      fetchImpl,
+      sleep: async (ms) => clock.advance(ms),
+      now: clock.now,
+      deadlineMs: 20_000
+    });
+
+    expect(calls).toBe(2);
+    expect(result.attempts).toBe(2);
+    expect(result.status).toBe('schema_invalid');
+  });
+
+  it('reports timeout when there was never time for even one attempt', async () => {
+    const clock = fakeClock();
+    let calls = 0;
+    const fetchImpl: FetchLike = async () => {
+      calls += 1;
+      return { ok: true, status: 200, json: async () => ({ content: '{"ok":true}' }) };
+    };
+
+    const result = await runJsonCompletion(REASONING_SPEC, 'k', REQ, sanitize, {
+      fetchImpl,
+      sleep: async () => {},
+      now: clock.now,
+      deadlineMs: 1_000
+    });
+
+    // No attempt ran, so there is no real failure to report and the clock
+    // genuinely was the problem.
+    expect(result.status).toBe('timeout');
+    expect(result.attempts).toBe(0);
+    expect(calls).toBe(0);
+    expect(result.usageUnknown).toBe(false);
+  });
+});
+
 describe('follow-up 2 — the fixture builder is a capability, not a flag', () => {
   const INPUT: AnalysisRequestInput = {
     system: 'analyse',

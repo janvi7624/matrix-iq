@@ -113,6 +113,24 @@ const OVERALL_DEADLINE_MS = 90_000;
  */
 const REASONING_ATTEMPT_MS = 75_000;
 
+/**
+ * The shortest attempt worth STARTING.
+ *
+ * Without this the loop would begin an attempt with whatever time was left —
+ * 15s, say — clamp its timeout to that, and watch it abort. Three things
+ * went wrong at once: the provider was billed for the tokens it generated
+ * before we hung up; usageUnknown got set, so a perfectly well-understood
+ * run was filed as "billed, amount unknown"; and worst, the resulting
+ * 'timeout' OVERWROTE the real failure, so a reply that had been rejected by
+ * the sanitizer was reported as a provider timeout and whoever read the log
+ * went looking for a slow provider instead of a bad reply.
+ *
+ * 30s for a reasoning model, 5s otherwise: an attempt that cannot plausibly
+ * produce an answer in the time left is not worth the money, and skipping it
+ * preserves the diagnosis we already have.
+ */
+const MIN_USEFUL_ATTEMPT_MS = { reasoning: 30_000, standard: 5_000 };
+
 /** Applied after attempt 1 and attempt 2 respectively, within a round. */
 const BACKOFF_MS = [500, 1500];
 
@@ -293,6 +311,9 @@ export async function runJsonCompletion<T>(
   }
 
   const userText = renderBlocks(req.blocks);
+  const minUsefulAttemptMs = spec.reasoning
+    ? MIN_USEFUL_ATTEMPT_MS.reasoning
+    : MIN_USEFUL_ATTEMPT_MS.standard;
   let status: AIRunStatus = 'provider_error';
   let message = 'no attempt completed';
 
@@ -308,12 +329,25 @@ export async function runJsonCompletion<T>(
       }
 
       const remaining = deadlineAt - now();
-      if (remaining <= 0) {
+      if (remaining < minUsefulAttemptMs) {
+        // Nothing has run yet, so there is no real failure to report and the
+        // deadline genuinely was the problem.
+        if (attempts === 0) {
+          return finish({
+            ok: false,
+            data: null,
+            status: 'timeout',
+            errorMessage:
+              `skipped: insufficient time for another attempt ` +
+              `(${Math.max(0, remaining)}ms left, ${minUsefulAttemptMs}ms needed)`
+          });
+        }
+        // Something HAS run. Report what actually went wrong, not the clock.
         return finish({
           ok: false,
           data: null,
-          status: 'timeout',
-          errorMessage: `overall deadline of ${deps.deadlineMs ?? OVERALL_DEADLINE_MS}ms reached`
+          status,
+          errorMessage: `${message} — skipped: insufficient time for another attempt`
         });
       }
 
@@ -339,13 +373,14 @@ export async function runJsonCompletion<T>(
       if (!outcome.retryable || tryIndex === MAX_HTTP_ATTEMPTS_PER_ROUND - 1) break;
 
       const backoff = BACKOFF_MS[tryIndex];
-      // Don't burn the remaining budget sleeping only to be cut off.
-      if (deadlineAt - now() <= backoff) {
+      // Don't sleep a backoff that leaves no room for the retry it precedes.
+      // Accounts for both the sleep and the minimum useful attempt after it.
+      if (deadlineAt - now() - backoff < minUsefulAttemptMs) {
         return finish({
           ok: false,
           data: null,
-          status: 'timeout',
-          errorMessage: `overall deadline reached before retry (last error: ${message})`
+          status,
+          errorMessage: `${message} — skipped: insufficient time for another attempt`
         });
       }
       await sleep(backoff);

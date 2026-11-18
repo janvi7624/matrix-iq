@@ -40,6 +40,7 @@ function spyProvider(name: AIProvider['name'] = 'groq') {
         data: { ok: true } as never,
         status: 'ok',
         usage: { promptTokens: 1, completionTokens: 1 },
+        usageUnknown: false,
         latencyMs: 1,
         provider: name,
         model: 'spy-model',

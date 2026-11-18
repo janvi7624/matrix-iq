@@ -10,6 +10,7 @@ const SPEC: ProviderSpec = {
   name: 'groq',
   model: 'test-model',
   url: 'https://example.invalid/v1/chat',
+  reasoning: false,
   headers: (apiKey) => ({ Authorization: `Bearer ${apiKey}` }),
   body: (_req, userText, repromptNote) => ({ prompt: `${userText}${repromptNote}` }),
   extractContent: (body) => (body as { content?: string })?.content ?? null,
