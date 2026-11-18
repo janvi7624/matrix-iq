@@ -1,10 +1,10 @@
 import { AIProvider, AIProviderName, AiSettings } from './types';
 import { CallDeps } from './jsonCall';
+import { isPaidProvider, providerForEval } from './providerPolicy';
 import { createAnthropicProvider } from './anthropicProvider';
 import { createGroqProvider, createOpenAIProvider } from './chatCompletions';
 
-// Turning a provider NAME into a provider. Separate from providerPolicy.ts so
-// that file stays free of adapter imports and its tests stay pure.
+// Turning a provider NAME into a provider.
 
 export function createProvider(
   name: AIProviderName,
@@ -31,16 +31,27 @@ export interface ResolvedProvider {
 /**
  * The configured provider, or an explanation.
  *
- * Falls back to any other provider that HAS a key, rather than returning the
- * configured-but-keyless one, so a half-finished deployment degrades to
- * "works, on a different provider, and says so" instead of "every call
- * returns no_key". The substitution is reported rather than silent, because
- * a provider swap changes both cost and output quality and must be visible in
- * ai_runs — and because the data-class policy is checked against whichever
- * provider actually ends up being used, never against the configured one.
+ * Falls back to another provider that HAS a key, so a half-finished
+ * deployment degrades to "works, on a different provider, and says so"
+ * instead of "every call returns no_key". The substitution is reported
+ * rather than silent, because a provider swap changes both cost and output
+ * quality and must be visible in ai_runs — and because the data-class policy
+ * is checked against whichever provider actually ends up being used.
  *
- * Returns null only when no provider has a key at all. Callers treat that as
- * "feature unavailable", not as an error worth alarming a salesperson with.
+ * A FREE PROVIDER IS NEVER SUBSTITUTED WITH A PAID ONE.
+ *
+ * That rule is the fix for a real hole: with a plain "use whatever has a key"
+ * fallback, a deployment whose GROQ_API_KEY was missing or expired would
+ * silently promote every configured-as-Groq call to Anthropic and start
+ * billing — including the scheduled eval, which change F exists specifically
+ * to keep on the free tier. Convenience may fill in a missing key; it may not
+ * decide to start spending money. Going the other way (a paid provider
+ * falling back to a free one) is allowed: it costs less, not more, and is
+ * reported.
+ *
+ * Returns null when no substitutable provider has a key. Callers treat that
+ * as "feature unavailable", not as an error worth alarming a salesperson
+ * with.
  */
 export function resolveProvider(
   settings: Pick<AiSettings, 'provider' | 'model'>,
@@ -51,12 +62,15 @@ export function resolveProvider(
     return { provider: configured, substituted: false, reason: '' };
   }
 
+  const configuredIsFree = !isPaidProvider(settings.provider);
+
   // Model from settings is NOT carried to a substitute: ai.model names a
   // model belonging to the configured provider, and handing 'claude-opus-5-5'
   // to Groq would fail on every call. Each adapter's own default applies.
   const order = options?.order ?? (['groq', 'anthropic', 'openai'] as AIProviderName[]);
   for (const name of order) {
     if (name === settings.provider) continue;
+    if (configuredIsFree && isPaidProvider(name)) continue;
     const candidate = createProvider(name, { deps: options?.deps });
     if (candidate.available()) {
       return {
@@ -68,4 +82,33 @@ export function resolveProvider(
   }
 
   return null;
+}
+
+/**
+ * The provider for a SCHEDULED EVAL run. No fallback, by design.
+ *
+ * resolveProvider() must not be used on this path. Its fallback — even with
+ * the free-to-paid rule above — is the wrong shape for the eval: the eval has
+ * already had its provider decided by change F's policy, and any
+ * substitution at this point would run a comparison against a provider
+ * nobody chose and record the numbers as if they were the configured one's.
+ *
+ * So: resolve the policy's answer and build exactly that. A missing key
+ * yields a provider whose available() is false and whose calls return
+ * 'no_key'; the eval runner skips rather than silently re-pointing.
+ */
+export function providerForEvalRun(
+  settings: Pick<AiSettings, 'provider' | 'evalPaidProvidersEnabled'>,
+  options?: { deps?: CallDeps }
+): { provider: AIProvider; forced: boolean; reason: string; available: boolean } {
+  const decision = providerForEval(settings);
+  // No `model` passed: ai.model belongs to settings.provider, which may not
+  // be the provider change F just selected.
+  const provider = createProvider(decision.provider, { deps: options?.deps });
+  return {
+    provider,
+    forced: decision.forced,
+    reason: decision.reason,
+    available: provider.available()
+  };
 }
