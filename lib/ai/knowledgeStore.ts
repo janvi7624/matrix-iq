@@ -92,11 +92,47 @@ export async function createKnowledgeDraft(input: KnowledgeInput, createdBy: str
   return row.get('id') as string;
 }
 
-export async function updateKnowledgeDraft(id: string, input: Partial<KnowledgeInput>): Promise<boolean> {
+/** The fields whose change invalidates an approval. */
+const CONTENT_FIELDS = ['title', 'body', 'kind', 'attributes'] as const;
+
+export function isContentEdit(input: Partial<KnowledgeInput>): boolean {
+  return CONTENT_FIELDS.some((field) => input[field] !== undefined);
+}
+
+/**
+ * Edit an entry. A CONTENT edit to an APPROVED entry sends it back to draft.
+ *
+ * This was a hole: approval is what lets text reach a prompt, and editing in
+ * place meant the approved flag survived while the words under it changed.
+ * Someone could approve a harmless FAQ and then rewrite its body into a price
+ * nobody signed off, and the analysis would cite it as approved knowledge.
+ *
+ * Only CONTENT counts. Moving review_by or effective_from does not rewrite
+ * what the model would read, so those do not cost a re-approval — otherwise
+ * extending a review date would silently pull an entry out of every prompt
+ * until someone noticed.
+ *
+ * Returns what happened, so the caller can tell the user rather than
+ * silently changing the entry's status under them.
+ */
+export async function updateKnowledgeDraft(
+  id: string,
+  input: Partial<KnowledgeInput>
+): Promise<{ ok: boolean; unapproved: boolean }> {
   const row = await db.KnowledgeEntry.findByPk(id);
-  if (!row) return false;
+  if (!row) return { ok: false, unapproved: false };
+
+  const wasApproved = row.get('status') === 'approved';
+  const unapproved = wasApproved && isContentEdit(input);
 
   const patch: Record<string, unknown> = {};
+  if (unapproved) {
+    patch.status = 'draft';
+    // Cleared along with the status: leaving them set would show an entry
+    // that reads as approved-by-someone while sitting in draft.
+    patch.approved_at = null;
+    patch.approved_by_id = null;
+  }
   if (input.title !== undefined) patch.title = input.title;
   if (input.body !== undefined) patch.body = input.body;
   if (input.kind !== undefined) patch.kind = input.kind;
@@ -108,7 +144,7 @@ export async function updateKnowledgeDraft(id: string, input: Partial<KnowledgeI
   }
 
   await row.update(patch as never);
-  return true;
+  return { ok: true, unapproved };
 }
 
 /**

@@ -32,6 +32,7 @@ interface Payload {
   comparable: number;
   withoutAttributes: number;
   managedDepartmentIds?: string[];
+  isAiAdmin?: boolean;
 }
 
 interface Department {
@@ -62,7 +63,7 @@ export default function AiKnowledgeView() {
   async function load() {
     setError('');
     try {
-      const response = await fetch('/api/admin/ai/knowledge');
+      const response = await fetch('/api/ai/knowledge');
       if (!response.ok) throw new Error(String(response.status));
       setData((await response.json()) as Payload);
     } catch {
@@ -84,7 +85,7 @@ export default function AiKnowledgeView() {
     setBusyId(entry.id);
     setError('');
     try {
-      const response = await fetch('/api/admin/ai/knowledge', {
+      const response = await fetch('/api/ai/knowledge', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id: entry.id, status })
@@ -103,7 +104,7 @@ export default function AiKnowledgeView() {
     setCreating(true);
     setError('');
     try {
-      const response = await fetch('/api/admin/ai/knowledge', {
+      const response = await fetch('/api/ai/knowledge', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ departmentId: newDept, title: newTitle, kind: newKind, body: newBody })
@@ -123,7 +124,7 @@ export default function AiKnowledgeView() {
     error ? <div className={historyStyles.loginError}>{error}</div> : <SkeletonRows rows={6} />
   ) : (
     <>
-      <AiAdminTabs active="/admin/ai/knowledge" />
+      <AiAdminTabs active="/ai/knowledge" isAiAdmin={Boolean(data.isAiAdmin)} />
       {error && <div className={historyStyles.loginError}>{error}</div>}
 
       <div className={historyStyles.historyCard}>
@@ -131,6 +132,11 @@ export default function AiKnowledgeView() {
           Only <strong>approved</strong> entries ever reach the model, and every factual claim in a drafted
           reply has to cite one. An entry past its review date is still sent, but labelled as possibly out of
           date &mdash; dropping it would quietly make the AI less useful, while flagging it gets it fixed.
+        </p>
+        <p className={historyStyles.sub}>
+          <strong>Editing the title, body, kind or attributes of an approved entry returns it to draft.</strong>{' '}
+          Approval is what lets text reach a prompt, so changed words need approving again. Changing only the
+          review or effective date does not.
         </p>
       </div>
 

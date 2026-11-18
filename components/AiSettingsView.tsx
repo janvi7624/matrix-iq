@@ -92,7 +92,7 @@ export default function AiSettingsView() {
     error ? <div className={historyStyles.loginError}>{error}</div> : <SkeletonRows rows={6} />
   ) : (
     <>
-      <AiAdminTabs active="/admin/ai/settings" />
+      <AiAdminTabs active="/admin/ai/settings" isAiAdmin />
 
       {error && <div className={historyStyles.loginError}>{error}</div>}
       {saved && <div className={historyStyles.followUpOk}>{saved}</div>}

@@ -2,25 +2,27 @@
 
 import Link from 'next/link';
 import historyStyles from './quotationHistory.module.css';
+import { aiTabsFor } from '@/lib/ai/aiAdminTabs';
 
-// One nav across the four AI admin screens.
+// One nav across the AI admin screens.
 //
-// Four pages behind two module tiles: the tiles are the entry points
-// (AI Settings and AI Knowledge) and these tabs are how you move between
-// them once inside. Registering four tiles for what is one job would make
-// the Administration section longer without making anything easier to find.
+// Three of the four are AI-admin-only (Settings, Scoring Rules, Run Log hold
+// the provider choice, the spend policy, the data-approval list and the
+// scoring weights). Knowledge is not: it belongs to the department that owns
+// the products, so a department manager reaches it and nothing else.
+//
+// So the tab list is filtered rather than fixed. Offering a department
+// manager three tabs that 403 would be a worse screen than offering them one
+// that works — and this is display only; every target enforces its own rule.
 
-const TABS = [
-  { href: '/admin/ai/settings', label: 'Settings' },
-  { href: '/admin/ai/score-rules', label: 'Scoring Rules' },
-  { href: '/admin/ai/runs', label: 'Run Log' },
-  { href: '/admin/ai/knowledge', label: 'Knowledge' }
-];
+export default function AiAdminTabs({ active, isAiAdmin }: { active: string; isAiAdmin: boolean }) {
+  const tabs = aiTabsFor(isAiAdmin);
+  // A single tab is a label, not a choice — don't render a tab bar for it.
+  if (tabs.length < 2) return null;
 
-export default function AiAdminTabs({ active }: { active: string }) {
   return (
     <div className={historyStyles.tabBar}>
-      {TABS.map((tab) => (
+      {tabs.map((tab) => (
         <Link
           key={tab.href}
           href={tab.href}

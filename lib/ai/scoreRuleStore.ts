@@ -17,7 +17,12 @@ function toRule(row: { get(key?: unknown): unknown }): ScoreRule {
     // '0.600') and parsed inside scoreLead. Coercing here would hide the one
     // place that has to care, and the string form is what the tests pin.
     min_confidence: p.min_confidence as string | number,
-    status: (p.status as string) ?? 'active'
+    status: (p.status as string) ?? 'active',
+    // NULL = company-wide. Returned because a rule is identified by
+    // (key, department_id), not by key — an override and its company-wide
+    // parent share a key on purpose, and an editor that only knows the key
+    // cannot tell them apart.
+    department_id: (p.department_id as string) ?? null
   };
 }
 

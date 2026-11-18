@@ -73,7 +73,7 @@ export default function AiRunLogView() {
     error ? <div className={historyStyles.loginError}>{error}</div> : <SkeletonRows rows={8} />
   ) : (
     <>
-      <AiAdminTabs active="/admin/ai/runs" />
+      <AiAdminTabs active="/admin/ai/runs" isAiAdmin />
       {error && <div className={historyStyles.loginError}>{error}</div>}
 
       <div className={historyStyles.summaryCardGrid}>

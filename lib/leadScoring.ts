@@ -28,6 +28,13 @@ export interface ScoreRule {
   /** DECIMAL from Postgres — arrives as a string like '0.600'. */
   min_confidence: NumericLike;
   status?: string;
+  /**
+   * NULL means every department. Carried so an editor can tell a
+   * company-wide rule from a department override that shares its key — the
+   * scoring engine itself never reads it, because listScoreRules has already
+   * selected the rules that apply.
+   */
+  department_id?: string | null;
 }
 
 /** One AI-extracted field: the value, how sure, and the words it came from. */

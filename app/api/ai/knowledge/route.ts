@@ -15,14 +15,19 @@ import {
   updateKnowledgeDraft
 } from '@/lib/ai/knowledgeStore';
 
-// /api/admin/ai/knowledge — change A's other half.
+// /api/ai/knowledge — change A's other half.
 //
-// NOT the strict admin list. Knowledge belongs to the departments that own
-// the products, so a department manager edits and approves their own and
-// nobody else's — two managers editing each other's pricing rules is the
-// failure being prevented, and knowledge entries carry prices. AI admins
-// reach every department, because somebody has to be able to fix a
-// department whose manager has left.
+// NOT under /api/admin, deliberately. ADMIN_ONLY_PREFIXES includes
+// '/api/admin', so sitting there would have locked out the department
+// managers this endpoint exists to serve — the authorisation said "your
+// department" while the routing said "admins only".
+//
+// Knowledge belongs to the department that owns the products, so a
+// department manager edits and approves their own and nobody else's: two
+// managers editing each other's pricing rules is the failure being
+// prevented, and knowledge entries carry prices. AI admins reach every
+// department, because somebody has to be able to fix a department whose
+// manager has left.
 
 export const dynamic = 'force-dynamic';
 
@@ -49,14 +54,30 @@ export async function GET(request: NextRequest) {
       // Manages nothing and is not an AI admin: no department whose
       // knowledge this person owns. Empty rather than 403 — the screen is
       // reachable, it simply has nothing in it for them.
-      return NextResponse.json({ entries: [], conflicts: [], comparable: 0, withoutAttributes: 0, managedDepartmentIds });
+      return NextResponse.json({
+        entries: [],
+        conflicts: [],
+        comparable: 0,
+        withoutAttributes: 0,
+        managedDepartmentIds,
+        isAiAdmin: canAdministerAi(viewer.role)
+      });
     }
 
     const entries = await listKnowledge(readableIds);
     // Conflicts are computed over what this viewer can see, so a manager is
     // never shown a conflict they cannot open either side of.
     const { conflicts, comparable, withoutAttributes } = detectConflicts(entries);
-    return NextResponse.json({ entries, conflicts, comparable, withoutAttributes, managedDepartmentIds });
+    // isAiAdmin drives the tab list only — every target enforces its own
+    // rule, so this is a display hint, not a permission.
+    return NextResponse.json({
+      entries,
+      conflicts,
+      comparable,
+      withoutAttributes,
+      managedDepartmentIds,
+      isAiAdmin: canAdministerAi(viewer.role)
+    });
   } catch (error) {
     return apiErrorResponse(error);
   }
@@ -163,7 +184,7 @@ export async function PATCH(request: NextRequest) {
     if (!canViewKnowledgeForDepartment(scope, departmentId)) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
-    const ok = await updateKnowledgeDraft(id, {
+    const result = await updateKnowledgeDraft(id, {
       title: body.title !== undefined ? String(body.title).slice(0, 255) : undefined,
       body: body.body !== undefined ? String(body.body) : undefined,
       kind: body.kind !== undefined && VALID_KINDS.includes(body.kind) ? body.kind : undefined,
@@ -171,8 +192,26 @@ export async function PATCH(request: NextRequest) {
       effectiveFrom: body.effectiveFrom !== undefined ? String(body.effectiveFrom || '') : undefined,
       attributes: body.attributes !== undefined && typeof body.attributes === 'object' ? body.attributes : undefined
     });
-    if (!ok) return NextResponse.json({ error: 'Not found' }, { status: 404 });
-    return NextResponse.json({ ok: true });
+    if (!result.ok) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+
+    if (result.unapproved) {
+      // Worth an audit line of its own: an entry leaving 'approved' changes
+      // what the model may cite, and it happened as a side effect of an edit
+      // rather than as an explicit act.
+      await logAudit({
+        by: viewer.username,
+        role: viewer.role,
+        entityType: 'department',
+        entityId: `ai-knowledge:${id}`,
+        action: 'AI knowledge returned to draft by edit',
+        previousStatus: 'approved',
+        newStatus: 'draft',
+        remarks: 'Content changed after approval',
+        ip: getClientIp(request)
+      });
+    }
+
+    return NextResponse.json({ ok: true, unapproved: result.unapproved });
   } catch (error) {
     return apiErrorResponse(error);
   }
