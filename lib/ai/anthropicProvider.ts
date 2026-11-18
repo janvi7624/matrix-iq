@@ -92,6 +92,9 @@ export function anthropicSpec(model = DEFAULT_MODEL, effort = DEFAULT_EFFORT): P
     name: 'anthropic',
     model,
     url: ANTHROPIC_URL,
+    // Thinking is always on for this family and cannot be disabled, so every
+    // call reasons before answering. Timeouts are therefore not retried.
+    reasoning: true,
     headers: (apiKey) => ({
       'x-api-key': apiKey,
       'anthropic-version': ANTHROPIC_VERSION

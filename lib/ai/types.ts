@@ -80,6 +80,16 @@ export interface AIResult<T> {
    * tokens.
    */
   usage: AIUsage;
+  /**
+   * True when an attempt was aborted mid-flight, so the provider generated
+   * and billed tokens we never received.
+   *
+   * Without this, an aborted call reports usage 0 — which reads as "free" in
+   * a spend report when it was anything but. ai_runs stores it so the report
+   * can say "billed, amount unknown" and prompt somebody to reconcile
+   * against the provider's own invoice, rather than quietly under-counting.
+   */
+  usageUnknown: boolean;
   latencyMs: number;
   provider: string;
   model: string;
@@ -143,16 +153,24 @@ export const AI_SETTINGS_DEFAULTS: AiSettings = {
   model: '',
   pricing: {},
   knowledgeTokenBudget: 6000,
-  // 16000, not the 1200 this started at. Both production candidates are
-  // REASONING models: on Opus 5.5 thinking is always on and cannot be
-  // disabled, and gpt-oss-120b reasons too — and those tokens count against
-  // max_tokens. A budget sized for the ~900-token JSON payload alone gets
-  // eaten by reasoning and truncates before any answer is emitted.
+  // 6000. Both production candidates are REASONING models — thinking is
+  // always on and undisableable on Opus 5.5, gpt-oss-120b reasons too — and
+  // those tokens count against max_tokens, so the original 1200 would be
+  // eaten by reasoning and truncate before any answer appeared.
   //
-  // Raising a ceiling is free: max_tokens caps what MAY be generated and only
-  // tokens actually produced are billed. A truncated analysis, by contrast,
-  // is a call paid for in full that has to be made again.
-  maxOutputTokens: 16000,
+  // But a ceiling is NOT free once a deadline exists, which is where 16000
+  // was wrong: tokens take time to generate, and the route has 90s total.
+  // LATENCY ASSUMPTION: a sustained floor of ~80 output tokens/sec, so 6000
+  // tokens is ~75s worst case — exactly REASONING_ATTEMPT_MS in jsonCall.ts.
+  // 16000 at that rate would be ~200s, which no per-attempt timeout inside a
+  // 90s budget can accommodate: every call that actually used the budget
+  // would be aborted after being billed.
+  //
+  // Configurable because it is a guess until the eval reports real p50/p95
+  // latency and output tokens per provider. If measurement says reasoning
+  // runs slower than 80 tok/s, this number comes down — it does not get more
+  // time, because the time belongs to a route a salesperson is waiting on.
+  maxOutputTokens: 6000,
   timeoutMs: 30000,
   storeRawPrompts: false,
   retentionDays: 90,

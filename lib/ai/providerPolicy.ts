@@ -115,6 +115,8 @@ export function refusedResult<T>(provider: string, model: string, reason: string
     data: null,
     status: 'refused',
     usage: { promptTokens: 0, completionTokens: 0 },
+    // Nothing was sent, so 0 is the truth here, not an unknown.
+    usageUnknown: false,
     latencyMs: 0,
     provider,
     model,

@@ -32,11 +32,17 @@ function extractChatUsage(body: unknown): AIUsage {
   };
 }
 
-function chatCompletionsSpec(name: AIProviderName, model: string, url: string): ProviderSpec {
+function chatCompletionsSpec(
+  name: AIProviderName,
+  model: string,
+  url: string,
+  reasoning: boolean
+): ProviderSpec {
   return {
     name,
     model,
     url,
+    reasoning,
     headers: (apiKey) => ({ Authorization: `Bearer ${apiKey}` }),
     body: (req: AIRequest, userText: string, repromptNote: string): ChatCompletionsBody => ({
       model,
@@ -76,7 +82,9 @@ const GROQ_MODEL = 'openai/gpt-oss-120b';
 const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
 
 export function createGroqProvider(options?: { model?: string; deps?: CallDeps }): AIProvider {
-  const spec = chatCompletionsSpec('groq', options?.model || GROQ_MODEL, GROQ_URL);
+  // gpt-oss-120b reasons before answering, so it gets the reasoning rules:
+  // a longer per-attempt allowance and no retry on timeout.
+  const spec = chatCompletionsSpec('groq', options?.model || GROQ_MODEL, GROQ_URL, true);
   return {
     name: 'groq',
     model: spec.model,
@@ -96,7 +104,9 @@ const OPENAI_URL = 'https://api.openai.com/v1/chat/completions';
  * ai.model deliberately before reading anything into its eval numbers.
  */
 export function createOpenAIProvider(options?: { model?: string; deps?: CallDeps }): AIProvider {
-  const spec = chatCompletionsSpec('openai', options?.model || OPENAI_MODEL, OPENAI_URL);
+  // gpt-4.1-mini does not reason before answering, so a timeout here is
+  // worth one retry and the configured timeout is the right allowance.
+  const spec = chatCompletionsSpec('openai', options?.model || OPENAI_MODEL, OPENAI_URL, false);
   return {
     name: 'openai',
     model: spec.model,

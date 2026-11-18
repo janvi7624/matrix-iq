@@ -2,10 +2,10 @@ import { AIRequest, AIResult, AIRunStatus, AIUsage, AIProviderName, Sanitizer } 
 import { parseJsonReply, renderBlocks } from './prompt';
 
 // The one HTTP/retry/validate loop every adapter shares. Each provider
-// contributes only its URL, headers, request shape and the extractors — so
-// "what counts as a retry", "when do we give up" and "how long may this take
-// in total" are decided once, not three times with three sets of
-// off-by-ones.
+// contributes only its URL, headers, request shape, the extractors, and
+// whether its model reasons before answering — so "what counts as a retry",
+// "when do we give up" and "how long may this take in total" are decided
+// once, not three times with three sets of off-by-ones.
 
 /** Minimal shape so tests can stub without constructing a real Response. */
 export interface HttpResponseLike {
@@ -20,11 +20,23 @@ export interface ProviderSpec {
   name: AIProviderName;
   model: string;
   url: string;
-  headers(apiKey: string): Record<string, string>;
+  /**
+   * Does this model reason before answering?
+   *
+   * Load-bearing, not descriptive. A reasoning model spends tokens — and
+   * therefore seconds — before the first character of the answer appears, so
+   * two of this loop's rules flip for it: a timeout is NOT retried (the
+   * second attempt would be just as slow, billed again, and would spend the
+   * rest of the budget), and the per-attempt allowance is raised to
+   * REASONING_ATTEMPT_MS because the configured 30s is simply the wrong
+   * number for a model that may legitimately take a minute.
+   */
+  reasoning: boolean;
   /** `userText` is the rendered prompt; `repromptNote` is '' on the first try. */
   body(req: AIRequest, userText: string, repromptNote: string): unknown;
   extractContent(body: unknown): string | null;
   extractUsage(body: unknown): AIUsage;
+  headers(apiKey: string): Record<string, string>;
   /**
    * Did the provider DECLINE on policy grounds? Returns a reason, or null.
    *
@@ -43,8 +55,7 @@ export interface ProviderSpec {
    * finish_reason 'length'. Truncated JSON is unparseable, so without this
    * hook it reads as a model that cannot follow instructions and earns a
    * reprompt — which produces the same truncation again at the same cost.
-   * The fix is a bigger budget, not another attempt, so this fails fast and
-   * says exactly that.
+   * The fix is a bigger budget, not another attempt.
    */
   detectTruncation?(body: unknown): boolean;
 }
@@ -66,10 +77,8 @@ const MAX_HTTP_ATTEMPTS_PER_ROUND = 3;
  * Without it the worst case was 2 rounds x 3 attempts = 6 calls, which at a
  * 30s per-call timeout plus backoff is ~184s — comfortably past the
  * /analyze route's maxDuration, so the platform would kill the request
- * mid-flight and leave its ai_runs row stuck in 'pending' until the
- * stale-lock sweep released the lead. Four calls is enough for the cases
- * worth surviving (one transient 429, or one reprompt) and not enough to
- * run the clock out.
+ * mid-flight and leave its ai_runs row stuck in 'pending', holding the
+ * lead's in-flight lock until the stale-lock sweep released it.
  */
 const MAX_TOTAL_ATTEMPTS = 4;
 
@@ -86,6 +95,23 @@ const MAX_TOTAL_ATTEMPTS = 4;
  * If maxDuration changes, change this with it — the comment is the contract.
  */
 const OVERALL_DEADLINE_MS = 90_000;
+
+/**
+ * What a single attempt on a REASONING model may use, out of the 90s.
+ *
+ * LATENCY ASSUMPTION, and the number to replace with measurement: a
+ * sustained floor of ~80 output tokens/sec. At that rate the 6000-token
+ * reasoning budget (ai.maxOutputTokens) needs ~75s in the worst case where
+ * the model uses all of it. Leaves ~15s inside the deadline for a reprompt
+ * round or the final bookkeeping.
+ *
+ * Both halves of that sum are guesses until the eval reports real p50/p95
+ * latency and output-token counts per provider — see lib/ai/evalMetrics.ts.
+ * If measurement says reasoning runs slower than 80 tok/s, the output budget
+ * comes down; it does not get more time, because the time belongs to a
+ * route the user is waiting on.
+ */
+const REASONING_ATTEMPT_MS = 75_000;
 
 /** Applied after attempt 1 and attempt 2 respectively, within a round. */
 const BACKOFF_MS = [500, 1500];
@@ -128,8 +154,7 @@ interface AttemptOutcome {
  * 429 and 5xx are the provider's problem and usually transient. 4xx other
  * than 429 is our problem — a bad key, a model name that does not exist, a
  * malformed body — and retrying it just spends the same money to be told the
- * same thing. A timeout is retried because a cold model load is a real and
- * recoverable cause.
+ * same thing.
  */
 function isRetryableStatus(status: number): boolean {
   return status === 429 || status >= 500;
@@ -189,7 +214,16 @@ async function attemptOnce(
   } catch (error) {
     const err = error as { name?: string; message?: string };
     if (err?.name === 'AbortError' || err?.name === 'TimeoutError') {
-      return { kind: 'fail', status: 'timeout', message: `timed out after ${timeoutMs}ms`, retryable: true };
+      return {
+        kind: 'fail',
+        status: 'timeout',
+        message: `timed out after ${timeoutMs}ms`,
+        // A reasoning model that was too slow once will be too slow again,
+        // and the retry is billed for the tokens it generates before being
+        // cut off a second time. Fail fast and let the caller lower the
+        // output budget instead.
+        retryable: !spec.reasoning
+      };
     }
     // Network-level failure (DNS, reset, TLS). Transient often enough to retry.
     return { kind: 'fail', status: 'provider_error', message: err?.message || 'network error', retryable: true };
@@ -224,6 +258,18 @@ export async function runJsonCompletion<T>(
   // rejected and then reprompted cost two calls, and ai_runs must say so.
   const usage: AIUsage = zeroUsage();
   let attempts = 0;
+  /**
+   * Set when an attempt was aborted mid-flight. The provider generated — and
+   * billed — an unknown number of tokens that we never received, so the
+   * honest report is "billed, amount unknown" rather than the 0 that a
+   * missing response body would otherwise imply.
+   *
+   * An abort before the connection was established is indistinguishable from
+   * one after, so this errs toward "unknown". For a spend report that is the
+   * safe direction: it prompts someone to check the provider's own invoice
+   * instead of quietly under-counting.
+   */
+  let usageUnknown = false;
 
   const addUsage = (part?: AIUsage) => {
     if (!part) return;
@@ -233,7 +279,14 @@ export async function runJsonCompletion<T>(
 
   const finish = (
     partial: Pick<AIResult<T>, 'ok' | 'data' | 'status' | 'errorMessage'>
-  ): AIResult<T> => ({ ...partial, ...base, usage, attempts, latencyMs: Math.max(0, now() - startedAt) });
+  ): AIResult<T> => ({
+    ...partial,
+    ...base,
+    usage,
+    usageUnknown,
+    attempts,
+    latencyMs: Math.max(0, now() - startedAt)
+  });
 
   if (!apiKey) {
     return finish({ ok: false, data: null, status: 'no_key', errorMessage: `${spec.name}: no API key configured` });
@@ -264,11 +317,17 @@ export async function runJsonCompletion<T>(
         });
       }
 
-      // Clamped, so the loop cannot overshoot the deadline by a whole attempt.
-      const perAttemptTimeout = Math.min(req.timeoutMs, remaining);
+      // A reasoning model gets REASONING_ATTEMPT_MS even when the configured
+      // timeout is lower, because 30s against a 6000-token reasoning budget
+      // would abort every legitimate call. Still clamped to what is left, so
+      // the loop cannot overshoot the deadline by a whole attempt.
+      const attemptBudget = spec.reasoning ? Math.max(req.timeoutMs, REASONING_ATTEMPT_MS) : req.timeoutMs;
+      const perAttemptTimeout = Math.min(attemptBudget, remaining);
+
       attempts++;
       const outcome = await attemptOnce(spec, apiKey, req, userText, repromptNote, perAttemptTimeout, fetchImpl);
       addUsage(outcome.usage);
+      if (outcome.status === 'timeout') usageUnknown = true;
 
       if (outcome.kind === 'ok') {
         content = outcome.content as string;
