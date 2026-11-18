@@ -274,6 +274,12 @@ module.exports = {
       // rate. Reads back as a STRING from pg; parse at the store boundary.
       cost_usd: { type: Sequelize.DECIMAL(10, 6), allowNull: false, defaultValue: 0 },
       latency_ms: { type: Sequelize.INTEGER, allowNull: false, defaultValue: 0 },
+      // True when an attempt was aborted mid-flight, so the provider
+      // generated and billed tokens we never received. Without this column a
+      // timed-out call reports usage 0, which reads as FREE in a spend report
+      // when it was anything but — the report can now say "billed, amount
+      // unknown" and prompt a reconcile against the provider's invoice.
+      usage_unknown: { type: Sequelize.BOOLEAN, allowNull: false, defaultValue: false },
       // 'pending' | 'ok' | 'timeout' | 'provider_error' | 'schema_invalid'
       // | 'refused' | 'no_key' | 'internal_error'
       //

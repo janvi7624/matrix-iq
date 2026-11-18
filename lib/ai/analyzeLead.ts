@@ -1,7 +1,6 @@
 import { AIProvider, AIResult, AiSettings } from './types';
 import { buildRealLeadRequest } from './request';
 import { aiEnabledForDepartment, guardedComplete } from './providerPolicy';
-import { estimateTokens } from './prompt';
 import {
   decideHandoff,
   scoreLead,
@@ -373,8 +372,7 @@ async function runAnalysis(
     latency_ms: result.latencyMs,
     attempts: result.attempts,
     retrieval_mode: knowledge.mode,
-    knowledge_entry_count: knowledge.entries.length,
-    estimated_prompt_tokens: estimateTokens(knowledgeText) + estimateTokens(conversation)
+    knowledge_entry_count: knowledge.entries.length
   };
   const runPatch = spend.patch;
 

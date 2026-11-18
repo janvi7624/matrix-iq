@@ -28,6 +28,9 @@ module.exports = (sequelize, DataTypes) => {
     // `>=` goes lexical, or until `+` concatenates instead of adding.
     cost_usd: { type: DataTypes.DECIMAL(10, 6), allowNull: false, defaultValue: 0 },
     latency_ms: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+    // Aborted mid-flight: billed, amount unseen. Reporting 0 would read as
+    // free. See AIResult.usageUnknown in lib/ai/types.ts.
+    usage_unknown: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
     // 'pending' | 'ok' | 'timeout' | 'provider_error' | 'schema_invalid'
     // | 'refused' | 'no_key' | 'internal_error'
     //
