@@ -44,6 +44,17 @@ module.exports = (sequelize, DataTypes) => {
     // reads came back undefined — the settings checkboxes appeared to
     // untick themselves the moment the page reloaded.
     partnerCreatorIds: { type: DataTypes.JSONB, allowNull: false, defaultValue: [] },
+    // The ai.* settings slice (migration 20261118120000). JSONB rather than a
+    // column per field because this table is underscored:false — every column
+    // is camelCase and each new one costs a migration, a model edit and a line
+    // in modelRegistration's expectations — and this slice will keep gaining
+    // fields. Shape is validated in TypeScript (AiSettings in lib/ai/types.ts);
+    // same trade quotationTerms and notificationTemplates already make here.
+    //
+    // Stored defaults are deliberately {} — the real defaults are
+    // AI_SETTINGS_DEFAULTS and the store merges this over them, so there is one
+    // source of truth and `enabled: false` cannot be baked into a database.
+    aiSettings: { type: DataTypes.JSONB, allowNull: false, defaultValue: {} },
     // Day-of-month by which a Reimbursement sheet must be submitted — null
     // means no deadline enforced. See db/models/reimbursementDeadlineExtension.js
     // for the per-month override that can push a specific period's cutoff
