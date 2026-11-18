@@ -429,6 +429,44 @@ export async function canWorkLead(
   return canAccessOwnedRecord(viewerUsername, lead.created_by);
 }
 
+/**
+ * May this viewer READ this one lead?
+ *
+ * Answered by running the LEADS LIST's own filter against a single id, rather
+ * than by a second rule that happens to agree. leadVisibilityWhere is already
+ * the single source for the list and the badge counts — its own comment says
+ * it was extracted so those two could not drift — and a third reader asking
+ * the same question a different way is how the first disagreement arrives.
+ *
+ * This matters more than it looks because of a naming trap in this module.
+ * The leads TABLE stores created_by and assigned_to_id as USER IDS, which is
+ * what leadVisibilityWhere matches against scope.scopedUserIds. But
+ * LeadRecord — the mapped shape the API returns — carries created_by and
+ * assigned_to as USERNAMES, which is what canWorkLead compares against the
+ * viewer's username, and what canAccessOwnedRecord looks up by username to
+ * resolve an id. Same field names, two vocabularies, one layer apart. Writing
+ * a fresh predicate against "created_by" is therefore a coin flip on which
+ * one you get, and the wrong answer fails open: usernames never appear in
+ * scopedUserIds, so every comparison returns false and the check quietly
+ * refuses everything — or, with the arms the other way round, admits
+ * everything.
+ *
+ * Delegating to the query removes the choice.
+ *
+ * Note this is READ access only. Posting into a lead's conversation is a
+ * different question with a deliberately narrower answer — see canWorkLead
+ * and lib/ai/interactionAccess.ts.
+ */
+export async function canViewLead(viewerUsername: string, leadId: string): Promise<boolean> {
+  // Guarded because a stale bookmark or an old-format id makes Postgres throw
+  // "invalid input syntax for type uuid" rather than simply matching nothing
+  // — see isUuid in lib/db.ts.
+  if (!isUuid(leadId)) return false;
+  const where = { id: leadId, ...(await leadVisibilityWhere(viewerUsername)) };
+  const matches = await db.Lead.count({ where: where as never });
+  return matches > 0;
+}
+
 export interface AssignLeadsResult {
   assigned: number;
   failed: string[];
