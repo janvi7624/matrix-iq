@@ -143,7 +143,16 @@ export const AI_SETTINGS_DEFAULTS: AiSettings = {
   model: '',
   pricing: {},
   knowledgeTokenBudget: 6000,
-  maxOutputTokens: 1200,
+  // 16000, not the 1200 this started at. Both production candidates are
+  // REASONING models: on Opus 5.5 thinking is always on and cannot be
+  // disabled, and gpt-oss-120b reasons too — and those tokens count against
+  // max_tokens. A budget sized for the ~900-token JSON payload alone gets
+  // eaten by reasoning and truncates before any answer is emitted.
+  //
+  // Raising a ceiling is free: max_tokens caps what MAY be generated and only
+  // tokens actually produced are billed. A truncated analysis, by contrast,
+  // is a call paid for in full that has to be made again.
+  maxOutputTokens: 16000,
   timeoutMs: 30000,
   storeRawPrompts: false,
   retentionDays: 90,

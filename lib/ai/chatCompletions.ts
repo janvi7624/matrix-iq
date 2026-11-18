@@ -48,7 +48,13 @@ function chatCompletionsSpec(name: AIProviderName, model: string, url: string): 
       max_tokens: req.maxTokens
     }),
     extractContent: extractChatContent,
-    extractUsage: extractChatUsage
+    extractUsage: extractChatUsage,
+    // The chat-completions spelling of the same thing Anthropic calls
+    // stop_reason 'max_tokens'.
+    detectTruncation: (body) => {
+      const choice = (body as { choices?: unknown[] })?.choices?.[0];
+      return (choice as { finish_reason?: unknown })?.finish_reason === 'length';
+    }
     // No detectRefusal: neither provider signals a policy decline in-band the
     // way Anthropic's stop_reason does. A refusal from these arrives as
     // ordinary prose, which the sanitizer rejects — reported as

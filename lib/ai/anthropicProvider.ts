@@ -108,7 +108,11 @@ export function anthropicSpec(model = DEFAULT_MODEL, effort = DEFAULT_EFFORT): P
     }),
     extractContent: extractAnthropicText,
     extractUsage: extractAnthropicUsage,
-    detectRefusal: detectAnthropicRefusal
+    detectRefusal: detectAnthropicRefusal,
+    // stop_reason 'max_tokens' means the reply was cut off. Truncated JSON is
+    // unparseable, so without this it reads as a model that cannot follow
+    // instructions and earns a reprompt that truncates identically.
+    detectTruncation: (body) => (body as { stop_reason?: unknown })?.stop_reason === 'max_tokens'
   };
 }
 
