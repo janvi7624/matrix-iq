@@ -122,3 +122,19 @@
     flex-wrap: wrap;
     row-gap: 8px;
 }
+
+/* ---------- Redesigned Delivery Challans list ---------- */
+.boTabRow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.boStatRow { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.awaitingStrip { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 14px; border-radius: var(--mx-radius-md); background: var(--mx-warning-subtle); border: 1px solid var(--mx-amber-200); }
+.awaitingLabel { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; color: var(--mx-amber-800); white-space: nowrap; }
+.awaitingChips { display: flex; flex-wrap: wrap; gap: 6px; }
+
+@media (max-width: 900px) {
+  .boStatRow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* Challans tab wrapper while a Generate / Manual DC form is open. */
+.boStack { display: flex; flex-direction: column; gap: 14px; margin-top: 14px; }
+.boStack > * { margin-top: 0 !important; margin-bottom: 0 !important; }
+.dcNumberCell { white-space: nowrap; }

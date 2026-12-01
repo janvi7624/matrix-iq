@@ -1,10 +1,11 @@
 'use client';
 
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, ReactNode, useEffect, useMemo, useState } from 'react';
 import { ModuleConfigRecord, ModulePermissionAction, RoleRecord, UserRole } from '@/lib/types';
 import { TMS_ROLE_LABEL } from '@/lib/tmsLabels';
 import AppShell from './AppShell';
 import historyStyles from './quotationHistory.module.css';
+import tu from './tmsUsers.module.css';
 import { useToast } from './ui/ToastProvider';
 import { SkeletonTable } from './ui/Skeleton';
 
@@ -22,9 +23,11 @@ interface TmsTabAccessViewProps {
   /** Renders without its own AppShell/Sidebar — for hosting inside a tabbed
       parent page (see components/TmsTeamView.tsx) instead of as its own route. */
   embedded?: boolean;
+  /** Tab switcher from the parent page. */
+  tabs?: ReactNode;
 }
 
-export default function TmsTabAccessView({ currentUser, embedded }: TmsTabAccessViewProps) {
+export default function TmsTabAccessView({ currentUser, embedded, tabs }: TmsTabAccessViewProps) {
   void currentUser;
   const toast = useToast();
   const [roles, setRoles] = useState<RoleRecord[]>([]);
@@ -75,6 +78,7 @@ export default function TmsTabAccessView({ currentUser, embedded }: TmsTabAccess
 
   const content = (
     <>
+      {tabs && <div className={tu.tabRow}>{tabs}</div>}
       {firstLoad ? (
         <SkeletonTable columns={6} rows={8} />
       ) : (

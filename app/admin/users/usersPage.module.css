@@ -2,9 +2,10 @@
    top/left/width stay inline (computed from a live getBoundingClientRect()),
    only its static position/z-index moved here. */
 
-.menuPanel { position: fixed; z-index: 1000; }
+.menuPanel { position: fixed; z-index: var(--mx-z-dropdown, 1200); }
 
-.pageActionsRow { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 18px; }
+.pageActionsRow { display: flex; gap: 10px; align-items: center; justify-content: flex-end; flex-wrap: wrap; margin-bottom: 18px; }
+.pageActionsRow > :first-child { order: 2; }
 .iconMr7 { margin-right: 7px; }
 
 .addFormPanel { margin-bottom: 22px; }

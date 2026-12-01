@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { UserRole } from '@/lib/types';
 import AppShell from './AppShell';
-import historyStyles from './quotationHistory.module.css';
+import SegmentedToggle from './ui/SegmentedToggle';
 import TmsUsersView from './TmsUsersView';
 import TmsTabAccessView from './TmsTabAccessView';
 
@@ -31,27 +31,21 @@ export default function TmsTeamView({ currentUser, canSeeTabAccess }: TmsTeamVie
   // afterward is plain client state, same as every other in-page tab bar here.
   const initialTab = useSearchParams().get('tab') === 'tab-access' ? 'tab-access' : 'users';
   const [tab, setTab] = useState<'users' | 'tab-access'>(initialTab);
+  // Handed to the active tab, which shows it left of its own buttons.
+  const tabs = canSeeTabAccess ? (
+    <SegmentedToggle<'users' | 'tab-access'>
+      value={tab}
+      onChange={setTab}
+      options={TABS.map((t) => ({ value: t.key, label: t.label }))}
+    />
+  ) : undefined;
 
   return (
     <AppShell fillPage title="Users & Tab Access" subtitle="Manage technical team accounts and which TMS roles can view, create, edit, delete, approve, or manage each tab.">
-      {canSeeTabAccess && (
-        <div className={historyStyles.tabBar}>
-          {TABS.map((t) => (
-            <button
-              key={t.key}
-              type="button"
-              className={`${historyStyles.tabBtn} ${tab === t.key ? historyStyles.tabBtnActive : ''}`}
-              onClick={() => setTab(t.key)}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
-      )}
       {tab === 'users' || !canSeeTabAccess ? (
-        <TmsUsersView currentUser={currentUser} embedded />
+        <TmsUsersView currentUser={currentUser} embedded tabs={tabs} />
       ) : (
-        <TmsTabAccessView currentUser={currentUser} embedded />
+        <TmsTabAccessView currentUser={currentUser} embedded tabs={tabs} />
       )}
     </AppShell>
   );

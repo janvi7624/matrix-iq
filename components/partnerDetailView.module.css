@@ -1,0 +1,52 @@
+/* components/PartnerDetailView.tsx — header card, tabs, detail cards, modals.
+   (The older partnerDetail.module.css still styles the credential box and
+   table cells.) */
+
+.topRow { display: flex; align-items: center; margin-bottom: 12px; }
+
+/* ---------- Header ---------- */
+.header { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 18px 20px; border-radius: var(--mx-radius-lg); background: var(--mx-surface); border: 1px solid var(--mx-border); box-shadow: var(--mx-shadow-xs); }
+.avatar { width: 56px; height: 56px; flex-shrink: 0; border-radius: var(--mx-radius-full); display: inline-flex; align-items: center; justify-content: center; font-size: 19px; font-weight: 800; color: var(--mx-brand); background: var(--mx-brand-subtle); }
+.headerText { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1 1 260px; }
+.nameRow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.name { margin: 0; font-size: 20px; font-weight: 800; color: var(--mx-ink); }
+.code { font-family: var(--mx-font-mono, monospace); font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: var(--mx-radius-sm); background: var(--mx-surface-sunken); color: var(--mx-ink-muted); }
+.meta { font-size: 13px; color: var(--mx-ink-muted); }
+.headerActions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-left: auto; }
+
+.pill { display: inline-flex; align-items: center; font-size: 11.5px; font-weight: 700; padding: 3px 10px; border-radius: var(--mx-radius-full); white-space: nowrap; }
+.pillGood { color: var(--mx-success); background: var(--mx-success-subtle); }
+.pillWarn { color: var(--mx-warning); background: var(--mx-warning-subtle); }
+.pillBad { color: var(--mx-danger); background: var(--mx-danger-subtle); }
+.pillMuted { color: var(--mx-ink-muted); background: var(--mx-surface-sunken); }
+
+.tabRow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 16px 0 14px; }
+
+/* ---------- Details cards ---------- */
+.cardGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 14px; align-items: start; }
+.card { display: flex; flex-direction: column; gap: 12px; padding: 16px 18px; border-radius: var(--mx-radius-lg); background: var(--mx-surface); border: 1px solid var(--mx-border); box-shadow: var(--mx-shadow-xs); min-width: 0; }
+.cardWide { grid-column: 1 / -1; }
+.cardHead { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.cardTitle { margin: 0; font-size: 14px; font-weight: 700; color: var(--mx-ink); }
+.facts { display: flex; flex-direction: column; gap: 10px; margin: 0; }
+.fact { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 10px; align-items: baseline; }
+.fact dt { font-size: 12px; font-weight: 600; color: var(--mx-ink-muted); }
+.fact dd { margin: 0; font-size: 13.5px; font-weight: 600; color: var(--mx-ink); overflow-wrap: anywhere; }
+.mono { font-family: var(--mx-font-mono, monospace); font-size: 12.5px !important; }
+.muted { color: var(--mx-ink-faint); font-weight: 400; font-size: 12.5px; }
+.notes { margin: 0; font-size: 13.5px; line-height: 1.55; color: var(--mx-ink); white-space: pre-wrap; }
+
+/* ---------- Modals ---------- */
+.formStack { display: flex; flex-direction: column; gap: 12px; }
+.formSection { margin: 4px 0 0; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: var(--mx-tracking-caps, 0.05em); color: var(--mx-ink-muted); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: var(--mx-radius-full); border: 1px solid var(--mx-border); background: var(--mx-surface); font-size: 13px; font-weight: 600; color: var(--mx-ink-muted); cursor: pointer; }
+.chip:hover { border-color: var(--mx-border-strong); }
+.chipOn { border-color: var(--mx-brand); background: var(--mx-brand-subtle); color: var(--mx-ink); }
+.chip input { width: 15px; height: 15px; }
+.checkRow { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--mx-radius-md); background: var(--mx-surface-sunken); font-size: 13px; font-weight: 600; color: var(--mx-ink); cursor: pointer; }
+
+@media (max-width: 640px) {
+  .fact { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .headerActions { margin-left: 0; }
+}

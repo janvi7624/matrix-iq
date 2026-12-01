@@ -62,6 +62,13 @@ const EMPTY_MODULES: ModuleConfigRecord[] = [];
 // render must match the server HTML).
 const sidebarCache: { mountedBefore: boolean; scrollTop: number } = { mountedBefore: false, scrollTop: 0 };
 
+// Old module URLs kept as redirects — map them to where they land so the
+// sidebar highlights the right item on that page.
+const SIDEBAR_HREF_ALIASES: Record<string, string> = {
+  '/tms/users': '/tms/team',
+  '/tms/tab-access': '/tms/team'
+};
+
 export default function Sidebar() {
   const router = useRouter();
   const pathname = usePathname();
@@ -331,7 +338,10 @@ export default function Sidebar() {
 
   function isActive(href: string): boolean {
     if (href === '/') return pathname === '/';
-    return pathname === href || pathname.startsWith(`${href}/`);
+    // A tile saved with an old URL that now redirects still lights up on the
+    // page it lands on (e.g. /tms/users → /tms/team).
+    const target = SIDEBAR_HREF_ALIASES[href] ?? href;
+    return pathname === target || pathname.startsWith(`${target}/`);
   }
 
   async function handleLogout() {

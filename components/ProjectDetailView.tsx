@@ -2,7 +2,7 @@
 
 import { FormEvent, KeyboardEvent, useEffect, useMemo, useState } from 'react';
 import Link from '@/components/ui/AppLink';
-import { AlertTriangle, ArrowRightLeft, FileText, Handshake, Lock, MapPin, MessageSquare, Monitor, MoreVertical, Package, Paperclip, Receipt, StickyNote, UserPlus, Users, Wrench, Clock, Hourglass, Download, Pencil, CheckCircle2, XCircle, Check, X } from 'lucide-react';
+import { AlertTriangle, ArrowRightLeft, FileText, Handshake, Lock, MapPin, MessageSquare, Monitor, Package, Paperclip, Receipt, StickyNote, UserPlus, Users, Wrench, Clock, Hourglass, Download, Pencil, CheckCircle2, XCircle, Check, X, Printer, MoreVertical } from 'lucide-react';
 import {
   CustomerResponseRecord,
   DeadlineExtensionReason,
@@ -38,13 +38,13 @@ import AppShell from './AppShell';
 import CommonButton from './ui/CommonButton';
 import PageBackButton from './ui/PageBackButton';
 import { SkeletonDetail } from './ui/Skeleton';
-import StatCard, { StatCardGrid } from './ui/StatCard';
 import historyStyles from './quotationHistory.module.css';
 import { downloadQuotationFromRecord } from '@/lib/quotationPdfFromRecord';
 import calcStyles from './calculator.module.css';
 import ProjectDepartmentField from './ui/ProjectDepartmentField';
 import { DepartmentAmounts, ProjectDepartment, formatProjectDepartments } from '@/lib/projectDepartmentOptions';
 import styles from './projectDetail.module.css';
+import sp from './salesProjectDetail.module.css';
 import { todayDateInputValue } from '@/lib/dateHelpers';
 import { useToast } from './ui/ToastProvider';
 import { useConfirm } from './ui/ConfirmDialog';
@@ -1188,13 +1188,29 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
   // field were empty.
   const salesOwnerActionLabel = project.sales_person ? 'Change Sales Person' : 'Assign Sales Person';
   const lastActivity = [...project.timeline].sort((a, b) => (a.at < b.at ? 1 : -1))[0];
+  const tabCounts: Partial<Record<TabKey, number>> = {
+    timeline: project.timeline.length,
+    quotations: quotations.length,
+    siteVisits: siteVisits.length,
+    demo: demos.length,
+    responses: responses.length,
+    negotiations: negotiations.length,
+    dc: deliveryChallans.length,
+    marketing: marketingRequests.length,
+    po: purchaseOrders.length,
+    installation: installations.length,
+    documents: project.attachments.length,
+    notes: project.notes.length,
+    deadline: deadlineExtensions.length
+  };
 
   return (
     <AppShell title={project.client_name || project.company || `Project ${project.id}`} subtitle={`Project ${project.id} — the central workspace for this deal.`}>
-        <div className={styles.topActionsRow}>
+        <div className={sp.topBar}>
           <PageBackButton fallbackRoute="/projects" />
-          <CommonButton variant="secondary" onClick={handleExportPdf}>Export Timeline PDF</CommonButton>
-          <CommonButton variant="secondary" onClick={() => window.print()}>Print</CommonButton>
+          <span className={sp.grow} />
+          <CommonButton variant="secondary" leadingIcon={<Download />} onClick={handleExportPdf}>Export Timeline PDF</CommonButton>
+          <CommonButton variant="secondary" leadingIcon={<Printer />} onClick={() => window.print()}>Print</CommonButton>
         </div>
 
         {linkedLead && (
@@ -1316,51 +1332,45 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
           );
         })}
 
-        {/* Header summary: name / ID / client / sales person / stage / status / progress% */}
-        <div className={`${historyStyles.detailPanel} ${historyStyles.detailPanelFlush}`}>
-          <div className={historyStyles.projectHeaderTop}>
-            <div>
-              <div className={styles.clientNameHeading}>{project.client_name || project.company || 'Unnamed client'}</div>
-              <div className={historyStyles.projectHeaderMeta}>
-                {/* <span>ID: <strong>{project.id}</strong></span> */}
-                <span>Client: <strong>{project.client_name || '-'}</strong></span>
-                <span>Sales Person: <strong>{project.sales_person_name || project.sales_person}</strong></span>
-                <span>Stage: <strong>{STAGE_LABEL[project.stage]}</strong></span>
-                <span>
-                  Status:{' '}
-                  {project.status === 'won' || project.status === 'lost' ? (
-                    <StatusBadge tone={project.status} label={project.status === 'lost' ? 'Closed Lost' : STATUS_LABEL[project.status]} />
-                  ) : (
-                    <strong>{STATUS_LABEL[project.status]}</strong>
-                  )}
-                </span>
-              </div>
+        {/* ---- Hero: who, where in the pipeline, how far ---- */}
+        <section className={sp.hero}>
+          <div className={sp.heroMain}>
+            <div className={sp.heroTitleRow}>
+              <h2 className={sp.heroTitle}>{project.client_name || project.company || 'Unnamed client'}</h2>
+              <span className={`${sp.stagePill} ${isClosed && project.status === 'lost' ? sp.pillDanger : project.status === 'won' ? sp.pillSuccess : sp.pillInfo}`}>
+                {project.status === 'lost' ? 'Closed Lost' : project.status === 'won' ? STATUS_LABEL[project.status] : STAGE_LABEL[project.stage]}
+              </span>
+              <span className={sp.pillNeutral}>{PRIORITY_LABEL[project.priority]} priority</span>
+              {isOverdue && <span className={sp.pillDanger}><AlertTriangle size={12} aria-hidden="true" /> Follow-up overdue</span>}
             </div>
-            <div className={historyStyles.projectProgressRing}>
-              <div className={historyStyles.projectProgressRingValue}>{progressPercent}%</div>
-              <div className={historyStyles.projectProgressRingLabel}>Progress</div>
-            </div>
+            <dl className={sp.heroFacts}>
+              <div><dt>Company</dt><dd>{project.company || '—'}</dd></div>
+              <div><dt>Contact</dt><dd>{project.client_name || '—'}{project.phone ? ` · ${project.phone}` : ''}</dd></div>
+              <div><dt>Sales person</dt><dd>{project.sales_person_name || project.sales_person || '—'}</dd></div>
+              <div><dt>Status</dt><dd>{project.status === 'lost' ? 'Closed Lost' : STATUS_LABEL[project.status]}</dd></div>
+            </dl>
           </div>
-        </div>
+          <div
+            className={`${sp.ring} ${project.status === 'lost' ? sp.ringLost : project.status === 'won' ? sp.ringWon : ''}`}
+            style={{ ['--pct' as string]: `${progressPercent}` }}
+            role="img"
+            aria-label={`${progressPercent}% progress`}
+          >
+            <span className={sp.ringValue}>{progressPercent}%</span>
+            <span className={sp.ringLabel}>Progress</span>
+          </div>
+        </section>
 
-        {/* Always visible, independent of which tab is open — the problem
-            this exists for: a technical person landing on this page could
-            not tell what the project actually was without reading through
-            Quotations/Negotiations/Notes looking for it. Read-only here;
-            edited from the Overview tab's own Project Brief field above. */}
-        <div className={styles.briefPanel}>
-          <div className={styles.briefPanelTitle}>Project Brief</div>
+        {/* Always visible, independent of the open tab — a technical person
+            landing here needs to know what the project actually is. Edited
+            from the Overview tab's Project Brief field. */}
+        <section className={sp.brief}>
+          <span className={sp.briefLabel}><FileText size={14} aria-hidden="true" /> Project brief</span>
           {project.project_brief ? (
-            <div className={styles.briefPanelBody}>{project.project_brief}</div>
+            <p className={sp.briefText}>{project.project_brief}</p>
           ) : (
-            <div className={styles.briefPanelEmpty}>
-              {/* The wording depends on whether the Won gate is still ahead
-                  of this deal. Telling an ALREADY-won project that the brief
-                  is "required before this project can close as Won" cites a
-                  precondition that is behind it — which is how this read as
-                  nonsense on the 14 of 16 won projects that got there before
-                  the PO and installation routes applied the gate at all.
-                  Asking for the brief is still right; the reason changes. */}
+            <p className={sp.briefEmpty}>
+              {/* Wording depends on whether the Won gate is still ahead of this deal. */}
               {project.status === 'won'
                 ? 'Not written yet — the technical team taking this over needs it.'
                 : 'Not written yet — required before this project can close as Won.'}
@@ -1370,79 +1380,86 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
                   <CommonButton variant="link" size="sm" onClick={() => setTab('overview')}>Add it in Overview</CommonButton>
                 </>
               )}
-            </div>
+            </p>
           )}
-        </div>
+        </section>
 
-        {/* Project Progress Timeline — green done, blue current, grey pending, red delayed */}
-        <h2 className={calcStyles.h2}>Project Progress</h2>
-        <div className={historyStyles.progressTrack}>
-          <div
-            className={`${historyStyles.progressFill} ${project.status === 'lost' ? historyStyles.progressFillLost : project.status === 'won' ? historyStyles.progressFillWon : historyStyles.progressFillActive}`}
-            style={{ width: `${progressPercent}%` }}
-          />
-        </div>
-        <div className={historyStyles.stepper}>
+        {/* ---- Pipeline stepper ---- */}
+        <section className={sp.pipeline}>
           {isClosed && project.stage === 'closed_lost' ? (
-            // The reason is shown, not just stored: a required field nobody
-            // can read back is just an obstacle.
-            <span className={`${historyStyles.step} ${historyStyles.stepLost}`}>
-              ✕ Closed Lost
+            // The reason is shown, not just stored.
+            <span className={sp.lostLine}>
+              <XCircle size={16} aria-hidden="true" /> Closed Lost
               {project.lost_reason ? ` — ${LOST_REASON_LABEL[project.lost_reason as LostReason] ?? project.lost_reason}` : ''}
             </span>
           ) : (
-            FORWARD_STAGES.map((s, idx) => {
-              const skipped = skippedStages.includes(s);
-              const cls = skipped
-                ? styles.stepSkipped
-                : idx < currentIdx ? historyStyles.stepDone : idx === currentIdx ? (isOverdue ? historyStyles.stepDelayed : historyStyles.stepCurrent) : '';
-              return (
-                <span key={s} className={`${historyStyles.step} ${cls}`} title={skipped ? 'Marked as not required for this project' : undefined}>
-                  {skipped ? '— ' : idx < currentIdx ? '✓ ' : idx === currentIdx && isOverdue ? <AlertTriangle size={14} className={styles.alertIcon} /> : ''}
-                  {STAGE_LABEL[s]}
-                  {skipped && <span className={styles.stepSkippedNote}> not required</span>}
-                </span>
-              );
-            })
+            <ol className={sp.steps}>
+              {FORWARD_STAGES.map((s, idx) => {
+                const skipped = skippedStages.includes(s);
+                const state = skipped ? 'skipped' : idx < currentIdx ? 'done' : idx === currentIdx ? (isOverdue ? 'late' : 'current') : 'todo';
+                return (
+                  <li key={s} className={`${sp.step} ${sp[`step_${state}`]}`} title={skipped ? 'Marked as not required for this project' : undefined}>
+                    <span className={sp.stepDot}>
+                      {state === 'done' ? <Check size={12} /> : state === 'late' ? <AlertTriangle size={12} /> : state === 'skipped' ? '–' : idx + 1}
+                    </span>
+                    <span className={sp.stepLabel}>{STAGE_LABEL[s]}</span>
+                    {skipped && <span className={sp.stepNote}>not required</span>}
+                  </li>
+                );
+              })}
+            </ol>
           )}
-        </div>
 
-        {/* Marking a stage not required — the case this exists for is a demo
-            given virtually, where nobody visits the site, so Site Visit is not
-            pending, it simply does not apply. Saved on the spot: it is a single
-            choice per stage, not something typed. */}
-        {canEdit && !isClosed && (
-          <div className={styles.skipStagesRow}>
-            <span className={calcStyles.small}>Not required for this project:</span>
-            {FORWARD_STAGES.filter((s) => s !== project.stage).map((s) => (
-              <label key={s} className={styles.skipStageChip}>
-                <input
-                  type="checkbox"
-                  checked={skippedStages.includes(s)}
-                  disabled={savingSkipped}
-                  onChange={(e) => void toggleSkippedStage(s, e.target.checked)}
-                />
-                {STAGE_LABEL[s]}
-              </label>
-            ))}
+          {/* Marking a stage not required — e.g. a virtual demo means no site
+              visit. Saved on the spot. */}
+          {canEdit && !isClosed && (
+            <div className={sp.skipRow}>
+              <span className={sp.skipLabel}>Not required:</span>
+              {FORWARD_STAGES.filter((s) => s !== project.stage).map((s) => (
+                <label key={s} className={`${sp.skipChip} ${skippedStages.includes(s) ? sp.skipChipOn : ''}`}>
+                  <input
+                    type="checkbox"
+                    checked={skippedStages.includes(s)}
+                    disabled={savingSkipped}
+                    onChange={(e) => void toggleSkippedStage(s, e.target.checked)}
+                  />
+                  {STAGE_LABEL[s]}
+                </label>
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* ---- Key facts ---- */}
+        <div className={sp.factGrid}>
+          <div className={sp.factCard}>
+            <span className={sp.factLabel}><Receipt size={14} aria-hidden="true" /> Quotation amount</span>
+            <strong className={sp.factValue}>{latestQuotation ? `₹${latestQuotation.total.toLocaleString('en-IN')}` : '—'}</strong>
+            <span className={sp.factSub}>{latestQuotation ? latestQuotation.quotation_number : 'No quotation yet'}</span>
           </div>
-        )}
-
-        {/* Summary cards */}
-        <StatCardGrid>
-          <StatCard valueSize="sm" label="Client Details" value={project.company || '-'} sub={`${project.client_name || '-'} · ${project.phone || '-'}`} />
-          <StatCard valueSize="sm" label="Sales Team" value={salesTeam.length ? salesTeam.join(', ') : '-'} />
-          <StatCard valueSize="sm" label="Assigned Technical Team" value={technicalTeam.length ? technicalTeam.join(', ') : 'Unassigned'} />
-          <StatCard label="Quotation Amount" value={latestQuotation ? `₹${latestQuotation.total.toLocaleString('en-IN')}` : '-'} />
-          <StatCard valueSize="sm" label="Expected Closure" value={formatDate(project.expected_closing_date)} />
-          <StatCard valueSize="sm" label="Priority" value={PRIORITY_LABEL[project.priority]} />
-          <StatCard valueSize="sm" label="Last Activity" value={lastActivity ? lastActivity.label : '-'} sub={lastActivity ? formatDateTime(lastActivity.at) : undefined} />
-          <StatCard valueSize="sm"
-            label="Next Follow-up"
-            tone={isOverdue ? 'danger' : 'default'}
-            value={<>{formatDate(project.next_follow_up_date)}{isOverdue ? ' (overdue)' : ''}</>}
-          />
-        </StatCardGrid>
+          <div className={sp.factCard}>
+            <span className={sp.factLabel}><Hourglass size={14} aria-hidden="true" /> Expected closure</span>
+            <strong className={sp.factValue}>{formatDate(project.expected_closing_date)}</strong>
+          </div>
+          <div className={`${sp.factCard} ${isOverdue ? sp.factDanger : ''}`}>
+            <span className={sp.factLabel}><Clock size={14} aria-hidden="true" /> Next follow-up</span>
+            <strong className={sp.factValue}>{formatDate(project.next_follow_up_date)}</strong>
+            {isOverdue && <span className={sp.factSub}>Overdue</span>}
+          </div>
+          <div className={sp.factCard}>
+            <span className={sp.factLabel}><Users size={14} aria-hidden="true" /> Sales team</span>
+            <strong className={sp.factValueSm} title={salesTeam.join(', ')}>{salesTeam.length ? salesTeam.join(', ') : '—'}</strong>
+          </div>
+          <div className={sp.factCard}>
+            <span className={sp.factLabel}><Wrench size={14} aria-hidden="true" /> Technical team</span>
+            <strong className={sp.factValueSm} title={technicalTeam.join(', ')}>{technicalTeam.length ? technicalTeam.join(', ') : 'Unassigned'}</strong>
+          </div>
+          <div className={sp.factCard}>
+            <span className={sp.factLabel}><MessageSquare size={14} aria-hidden="true" /> Last activity</span>
+            <strong className={sp.factValueSm} title={lastActivity?.label}>{lastActivity ? lastActivity.label : '—'}</strong>
+            {lastActivity && <span className={sp.factSub}>{formatDateTime(lastActivity.at)}</span>}
+          </div>
+        </div>
 
         {/* Quick actions */}
         <h2 className={calcStyles.h2}>Quick Actions</h2>
@@ -1456,10 +1473,7 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
           <Link href={`/demo-schedule?projectId=${project.id}`} className={historyStyles.quickActionBtn}>
             <span className={historyStyles.quickActionIcon}><Monitor size={20} /></span> Schedule Demo
           </Link>
-          {/* Below ~480px this second group collapses behind "More actions"
-              — the 3 buttons above (start something new) stay immediately
-              visible; the rest (in-page tab shortcuts + admin actions) don't
-              need to fight for space on a phone screen by default. */}
+          {/* Below ~480px this second group collapses behind "More actions". */}
           <div className={`${historyStyles.quickActionOverflow} ${showMoreActions ? historyStyles.quickActionOverflowOpen : ''}`}>
             <button type="button" className={historyStyles.quickActionBtn} onClick={() => setTab('responses')}>
               <span className={historyStyles.quickActionIcon}><MessageSquare size={20} /></span> Customer Response
@@ -1490,20 +1504,14 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
             <button type="button" className={historyStyles.quickActionBtn} onClick={() => setTab('documents')}>
               <span className={historyStyles.quickActionIcon}><Paperclip size={20} /></span> Upload Documents
             </button>
-            {/* Assign Team only relabels the sales person. Anyone who gets the
-                real ownership-moving action below is deliberately NOT offered
-                it as well: two near-identically named buttons, one of which
-                silently does half the job, is how a project ends up labelled
-                for one person while still sitting in someone else's pipeline. */}
+            {/* Assign Team only relabels the sales person; whoever gets the
+                real ownership-moving action below is not offered it as well. */}
             {canEdit && !isPrivileged && !isTechnical && (
               <button type="button" className={historyStyles.quickActionBtn} onClick={handleAssignTeam}>
                 <span className={historyStyles.quickActionIcon}><Users size={20} /></span> Assign Team
               </button>
             )}
-            {/* Admins/managers (any project) and the technical person who
-                created it — canAssignSalesPerson is the server's answer, not a
-                guess made here. Hidden while a handover is pending: the server
-                refuses it until that is settled (lib/projectSalesOwner.ts). */}
+            {/* canAssignSalesPerson is the server's answer; hidden while a handover is pending. */}
             {canAssignSalesPerson && !pendingHandover && (
               <button type="button" className={historyStyles.quickActionBtn} onClick={openSalesOwnerPicker}>
                 <span className={historyStyles.quickActionIcon}><UserPlus size={20} /></span> {salesOwnerActionLabel}
@@ -1730,12 +1738,23 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
         )}
 
         {/* Tabs */}
-        <div className={historyStyles.tabBar}>
-          {TABS.map((t) => (
-            <button key={t.key} type="button" className={`${historyStyles.tabBtn} ${tab === t.key ? historyStyles.tabBtnActive : ''}`} onClick={() => setTab(t.key)}>
-              {t.label}
-            </button>
-          ))}
+        <div className={sp.tabBar} role="tablist" aria-label="Project sections">
+          {TABS.map((t) => {
+            const n = tabCounts[t.key];
+            return (
+              <button
+                key={t.key}
+                type="button"
+                role="tab"
+                aria-selected={tab === t.key}
+                className={`${sp.tab} ${tab === t.key ? sp.tabActive : ''}`}
+                onClick={() => setTab(t.key)}
+              >
+                {t.label}
+                {n ? <span className={sp.tabCount}>{n}</span> : null}
+              </button>
+            );
+          })}
         </div>
 
         {tab === 'overview' && (

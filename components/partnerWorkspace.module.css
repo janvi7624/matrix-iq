@@ -59,3 +59,36 @@
     border-color: var(--mx-brand);
     background: var(--mx-surface-2, rgba(127, 127, 127, 0.05));
 }
+
+/* ---------- Redesigned list (PartnerWorkspaceView) ---------- */
+.statRow { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+
+.fitTable.fitTable { table-layout: fixed; width: 100%; }
+.fitTable td, .fitTable th { overflow: hidden; }
+.cPartner { width: 30%; }
+.cStatus { width: 120px; }
+.cOnboarding { width: 32%; }
+.cRm { width: 18%; }
+.cOpen { width: 72px; }
+
+.person { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.avatar { width: 32px; height: 32px; flex-shrink: 0; border-radius: var(--mx-radius-full); display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; color: var(--mx-brand); background: var(--mx-brand-subtle); }
+.twoLine { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.lineMain { font-weight: 700; color: var(--mx-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lineSub { font-family: var(--mx-font-mono, monospace); font-size: 11.5px; color: var(--mx-ink-muted); }
+.clip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.muted { color: var(--mx-ink-faint); }
+
+.statusPill { display: inline-flex; align-items: center; font-size: 11.5px; font-weight: 700; padding: 3px 10px; border-radius: var(--mx-radius-full); white-space: nowrap; text-transform: capitalize; color: var(--mx-ink-muted); background: var(--mx-surface-sunken); }
+.st_active { color: var(--mx-success); background: var(--mx-success-subtle); }
+.st_pending { color: var(--mx-warning); background: var(--mx-warning-subtle); }
+.st_suspended { color: var(--mx-danger); background: var(--mx-danger-subtle); }
+
+/* Onboarding pill: filled tints instead of outlines, and it clips cleanly. */
+.onboardingPill { max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-weight: 600; border: none; padding: 3px 10px; }
+.onboardingPill.ok { background: var(--mx-success-subtle); }
+.onboardingPill.wait { background: var(--mx-warning-subtle); }
+.onboardingPill.todo { background: var(--mx-surface-sunken); }
+.onboardingPill svg { flex-shrink: 0; }
+
+.rowNeedsMe td:first-child { box-shadow: inset 3px 0 0 var(--mx-warning); }

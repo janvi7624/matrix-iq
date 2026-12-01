@@ -1,12 +1,10 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { Target as TargetIcon } from 'lucide-react';
+import { FileText, Pencil, Plus, Save, Target as TargetIcon } from 'lucide-react';
 import AppShell from './AppShell';
-import StatTile from './ui/StatTile';
 import Table from './ui/Table';
 import StatusBadge, { StatusTone } from './ui/StatusBadge';
-import ToolbarButton from './ui/ToolbarButton';
 import CommonButton from './ui/CommonButton';
 import ErrorState from './ui/ErrorState';
 import EmptyState from './ui/EmptyState';
@@ -14,6 +12,7 @@ import { SkeletonStatCards, SkeletonTable } from './ui/Skeleton';
 import { useToast } from './ui/ToastProvider';
 import TargetDrilldownModal from './TargetDrilldownModal';
 import TargetFormDialog from './TargetFormDialog';
+import StatTile from './ui/StatTile';
 import { currentFiscalYear, fiscalYearOptions, listPeriodOptions, periodContainingDate, TargetPeriodType } from '@/lib/targetPeriod';
 import { formatMoney } from '@/lib/format';
 import calcStyles from './calculator.module.css';
@@ -21,6 +20,11 @@ import historyStyles from './quotationHistory.module.css';
 import styles from './targetDetails.module.css';
 import { RefreshButton } from './ui/ListControls';
 import Select from './ui/Select';
+import TablePager, { usePagination } from './ui/TablePager';
+import FilterBar from './ui/FilterBar';
+import SearchInput from './ui/SearchInput';
+import Dropdown from './ui/Dropdown';
+import SegmentedToggle from './ui/SegmentedToggle';
 
 const PERIOD_TYPE_LABEL: Record<TargetPeriodType, string> = {
   monthly: 'Monthly',
@@ -140,12 +144,18 @@ export default function TargetDetailsView() {
       title="Target Details"
       subtitle={data?.displayPeriod ? `Sales Team targets vs achievement — showing ${data.displayPeriod}` : 'Sales Team targets vs achievement, by period.'}
     >
-      <div className={styles.tabRow}>
-        <button type="button" className={tab === 'overview' ? styles.tabActive : styles.tab} onClick={() => setTab('overview')}>Overview</button>
-        <button type="button" className={tab === 'weekly' ? styles.tabActive : styles.tab} onClick={() => setTab('weekly')}>Weekly Update</button>
+      <div className={styles.tabBar}>
+        <SegmentedToggle<'overview' | 'weekly'>
+          value={tab}
+          onChange={setTab}
+          options={[
+            { value: 'overview', label: 'Overview' },
+            { value: 'weekly', label: 'Weekly Update' }
+          ]}
+        />
       </div>
 
-      <div className={historyStyles.toolbar}>
+      <FilterBar>
         <span className={historyStyles.filterDateGroup}>
           <label className={historyStyles.filterDateGroupLabel} htmlFor="targetPeriodType">View by</label>
           <Select auto id="targetPeriodType" value={periodType} onChange={(e) => handlePeriodTypeChange(e.target.value as TargetPeriodType)}>
@@ -173,13 +183,13 @@ export default function TargetDetailsView() {
           </span>
         )}
         <RefreshButton onRefresh={load} loading={loading} pushRight />
-      </div>
+      </FilterBar>
 
       {loading ? (
         tab === 'overview' ? (
           <>
-            <SkeletonStatCards count={7} withIcon={false} />
-            <div style={{ marginTop: 16 }}><SkeletonTable columns={8} rows={6} /></div>
+            <SkeletonStatCards count={4} withIcon={false} />
+            <SkeletonTable columns={7} rows={6} />
           </>
         ) : (
           <SkeletonTable columns={4} rows={6} />
@@ -235,6 +245,20 @@ export default function TargetDetailsView() {
   );
 }
 
+function initials(name: string): string {
+  return (name || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? '').join('') || '?';
+}
+
+/** Achievement bar: green at/over target, amber partway, red when at risk. */
+function ProgressBar({ percent, status }: { percent: number; status?: string }) {
+  const tone = status === 'at_risk' ? styles.fillBad : percent >= 100 ? styles.fillGood : styles.fillMid;
+  return (
+    <span className={styles.progressTrack} aria-hidden="true">
+      <span className={`${styles.progressFill} ${tone}`} style={{ width: `${Math.min(100, Math.max(0, percent))}%` }} />
+    </span>
+  );
+}
+
 function OverviewTab({
   data,
   onOpenDrilldown,
@@ -245,58 +269,104 @@ function OverviewTab({
   onOpenForm: (row: EmployeeRow) => void;
 }) {
   const { summary } = data;
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<string[]>([]);
+
+  const rows = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return data.employees
+      .filter((r) => !statusFilter.length || statusFilter.includes(r.status))
+      .filter((r) => !q || `${r.name} ${r.username} ${r.designation}`.toLowerCase().includes(q))
+      // Who needs attention first: people with a target, lowest achievement first.
+      .sort((a, b) => Number(!a.targetId) - Number(!b.targetId) || a.achievementPercent - b.achievementPercent);
+  }, [data.employees, search, statusFilter]);
+
+  const pager = usePagination(rows, 25);
+  const remaining = Math.max(0, summary.totalTarget - summary.totalAchieved);
+
   return (
     <>
-      <div className={styles.statsRow}>
-        <StatTile value={formatMoney(summary.totalTarget)} label="Total Sales Target" />
-        <StatTile value={formatMoney(summary.totalAchieved)} label="Total Achievement" tone="success" />
-        <StatTile value={`${summary.achievementPercent}%`} label="Achievement %" tone="info" />
-        <StatTile value={formatMoney(Math.max(0, summary.totalTarget - summary.totalAchieved))} label="Remaining Target" tone="warning" />
-        <StatTile value={summary.employeeCount} label="Sales Employees" />
-        <StatTile value={summary.achievedCount + summary.exceededCount} label="Employees Achieved" tone="success" />
-        <StatTile value={summary.atRiskCount} label="Employees At Risk" tone="danger" />
+      {/* One slim strip — the table below gets the screen. */}
+      <div className={styles.tileRow}>
+        <StatTile label="Total target" value={formatMoney(summary.totalTarget)} tone="info" />
+        <StatTile label="Achieved" value={formatMoney(summary.totalAchieved)} tone="success" />
+        <StatTile label="Remaining" value={formatMoney(remaining)} tone="warning" />
+        <StatTile label="Achievement %" value={`${summary.achievementPercent}%`} tone="brand" />
+        <StatTile label="Achieved / exceeded" value={summary.achievedCount + summary.exceededCount} tone="success" onClick={() => setStatusFilter(['achieved', 'exceeded'])} />
+        <StatTile label="At risk" value={summary.atRiskCount} tone={summary.atRiskCount ? 'danger' : 'default'} onClick={() => setStatusFilter(['at_risk'])} />
       </div>
 
-      {data.employees.length === 0 ? (
-        <EmptyState icon={TargetIcon} title="No Sales Team employees found" message="Add employees to the Sales or GEM - Sales department to manage their targets here." />
-      ) : (
-        <Table
-          columns={[
-            {
-              key: 'employee',
-              header: 'Employee',
-              render: (row: EmployeeRow) => (
-                <CommonButton variant="link" size="sm" onClick={() => onOpenDrilldown(row.employeeId, row.name)}>
-                  {row.name}
-                </CommonButton>
-              )
-            },
-            { key: 'target', header: 'Target', render: (row: EmployeeRow) => (row.targetId ? formatMoney(row.targetAmount) : '—') },
-            { key: 'achievement', header: 'Achievement', render: (row: EmployeeRow) => formatMoney(row.achievedAmount) },
-            { key: 'achievementPercent', header: 'Achievement %', render: (row: EmployeeRow) => (row.targetId ? `${row.achievementPercent}%` : '—') },
-            { key: 'remaining', header: 'Remaining', render: (row: EmployeeRow) => (row.targetId ? formatMoney(Math.max(0, row.targetAmount - row.achievedAmount)) : '—') },
-            {
-              key: 'status',
-              header: 'Status',
-              render: (row: EmployeeRow) => (
-                <StatusBadge tone={row.status === 'achieved' ? 'won' : (row.status as StatusTone)} label={TARGET_STATUS_LABEL[row.status] || row.status} />
-              )
-            },
-            { key: 'updatedAt', header: 'Last Updated', render: (row: EmployeeRow) => (row.updatedAt ? new Date(row.updatedAt).toLocaleDateString('en-IN') : '—') },
-            {
-              key: 'actions',
-              header: '',
-              render: (row: EmployeeRow) => (
-                <CommonButton variant="secondary" size="sm" onClick={() => onOpenForm(row)}>
-                  {row.targetId ? 'Edit' : 'Set Target'}
-                </CommonButton>
-              )
-            }
-          ]}
-          rows={data.employees}
-          rowKey={(row) => row.employeeId}
+      <FilterBar>
+        <SearchInput value={search} onChange={(v) => setSearch(v)} placeholder="Search employee…" />
+        <Dropdown
+          multiselect
+          value={statusFilter}
+          onChange={setStatusFilter}
+          options={Object.entries(TARGET_STATUS_LABEL).map(([value, label]) => ({ value, label }))}
+          placeholder="All statuses"
+          label="Status"
         />
-      )}
+      </FilterBar>
+
+      <Table
+        columns={[
+          {
+            key: 'employee',
+            header: 'Employee',
+            render: (row: EmployeeRow) => (
+              <button type="button" className={styles.personBtn} onClick={() => onOpenDrilldown(row.employeeId, row.name)}>
+                <span className={styles.avatar} aria-hidden="true">{initials(row.name)}</span>
+                <span className={styles.personText}>
+                  <span className={styles.personName}>{row.name}</span>
+                  <span className={styles.personSub}>{row.designation || `@${row.username}`}</span>
+                </span>
+              </button>
+            )
+          },
+          { key: 'target', header: 'Target', headerClassName: styles.num, cellClassName: styles.num, render: (row: EmployeeRow) => (row.targetId ? formatMoney(row.targetAmount) : <span className={styles.muted}>Not set</span>) },
+          {
+            key: 'achievement',
+            header: 'Achievement',
+            render: (row: EmployeeRow) => (
+              <div className={styles.achCell}>
+                <div className={styles.achTop}>
+                  <span className={styles.achAmount}>{formatMoney(row.achievedAmount)}</span>
+                  {row.targetId && <span className={styles.achPercent}>{row.achievementPercent}%</span>}
+                </div>
+                {row.targetId && <ProgressBar percent={row.achievementPercent} status={row.status} />}
+              </div>
+            )
+          },
+          { key: 'remaining', header: 'Remaining', headerClassName: styles.num, cellClassName: styles.num, render: (row: EmployeeRow) => (row.targetId ? formatMoney(Math.max(0, row.targetAmount - row.achievedAmount)) : '—') },
+          {
+            key: 'status',
+            header: 'Status',
+            render: (row: EmployeeRow) => (
+              <StatusBadge tone={row.status === 'achieved' ? 'won' : (row.status as StatusTone)} label={TARGET_STATUS_LABEL[row.status] || row.status} />
+            )
+          },
+          { key: 'updatedAt', header: 'Updated', render: (row: EmployeeRow) => <span className={styles.muted}>{row.updatedAt ? new Date(row.updatedAt).toLocaleDateString('en-IN') : '—'}</span> },
+          {
+            key: 'actions',
+            header: '',
+            render: (row: EmployeeRow) => (
+              <CommonButton variant={row.targetId ? 'ghost' : 'primary'} size="sm" leadingIcon={row.targetId ? <Pencil /> : <Plus />} onClick={() => onOpenForm(row)}>
+                {row.targetId ? 'Edit' : 'Set target'}
+              </CommonButton>
+            )
+          }
+        ]}
+        rows={pager.rows}
+        rowKey={(row) => row.employeeId}
+        empty={
+          <EmptyState
+            icon={TargetIcon}
+            title={data.employees.length === 0 ? 'No Sales Team employees found' : 'No employees match'}
+            message={data.employees.length === 0 ? 'Add employees to the Sales or GEM - Sales department to manage their targets here.' : 'Try a different search or status.'}
+          />
+        }
+      />
+      <TablePager {...pager.props} noun="employees" />
     </>
   );
 }
@@ -396,14 +466,32 @@ function WeeklyUpdateTab({
     }
   }
 
+  const selectedRow = data.employees.find((e) => e.employeeId === employeeId) ?? null;
+
   return (
-    <>
-      <div className={historyStyles.toolbar}>
-        <Select auto value={employeeId} onChange={(e) => setEmployeeId(e.target.value)} aria-label="Employee">
-          {data.employees.map((e) => (
-            <option key={e.employeeId} value={e.employeeId}>{e.name}</option>
-          ))}
-        </Select>
+    <div className={styles.weeklyStack}>
+      <div className={styles.weeklyTop}>
+        <Dropdown
+          searchable
+          value={employeeId}
+          onChange={(v) => setEmployeeId(v)}
+          options={data.employees.map((e) => ({ value: e.employeeId, label: e.name, description: e.designation || e.username }))}
+          placeholder="Select an employee…"
+          label="Employee"
+          className={styles.employeePicker}
+        />
+        {selectedRow && (
+          <div className={styles.weeklySummary}>
+            <span className={styles.avatar} aria-hidden="true">{initials(selectedRow.name)}</span>
+            <div className={styles.weeklyFigures}>
+              <span className={styles.personSub}>
+                {selectedRow.targetId ? `${formatMoney(selectedRow.achievedAmount)} of ${formatMoney(selectedRow.targetAmount)}` : 'No target set for this period'}
+              </span>
+              {selectedRow.targetId && <ProgressBar percent={selectedRow.achievementPercent} status={selectedRow.status} />}
+            </div>
+            {selectedRow.targetId && <span className={styles.achPercent}>{selectedRow.achievementPercent}%</span>}
+          </div>
+        )}
       </div>
 
       {loading ? (
@@ -414,9 +502,9 @@ function WeeklyUpdateTab({
         <>
           <Table
             columns={[
-              { key: 'quotationNumber', header: 'Billing / Quotation Ref', render: (q: WeeklyQuotation) => q.quotationNumber },
+              { key: 'quotationNumber', header: 'Billing / Quotation Ref', render: (q: WeeklyQuotation) => <span className={styles.personName}>{q.quotationNumber}</span> },
               { key: 'clientProject', header: 'Client / Project', render: (q: WeeklyQuotation) => q.project?.label || q.clientName || '—' },
-              { key: 'total', header: 'Amount', render: (q: WeeklyQuotation) => formatMoney(q.total) },
+              { key: 'total', header: 'Amount', headerClassName: styles.num, cellClassName: styles.num, render: (q: WeeklyQuotation) => formatMoney(q.total) },
               {
                 key: 'status',
                 header: 'Sales Status',
@@ -438,16 +526,28 @@ function WeeklyUpdateTab({
             ]}
             rows={quotations ?? []}
             rowKey={(q) => q.id}
-            empty="No quotations recorded for this employee in the selected period."
+            empty={<EmptyState icon={FileText} title="No quotations this period" message="No quotations recorded for this employee in the selected period." />}
           />
 
-          <div className={calcStyles.field} style={{ marginTop: 16 }}>
-            <label>Notes for this period</label>
-            <textarea className={calcStyles.formControl} rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="e.g. Following up with Acme Corp on Thursday" />
-            <ToolbarButton onClick={saveNotes}>Save Notes</ToolbarButton>
-          </div>
+          <section className={styles.notesCard}>
+            <label className={styles.notesLabel} htmlFor="target-notes">Notes for this period</label>
+            <textarea
+              id="target-notes"
+              className={calcStyles.formControl}
+              rows={3}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="e.g. Following up with Acme Corp on Thursday"
+            />
+            <div className={styles.notesActions}>
+              {!targetId && <span className={styles.muted}>Set a target for this period to add notes.</span>}
+              <CommonButton variant="primary" size="sm" leadingIcon={<Save />} onClick={saveNotes} disabled={!targetId}>
+                Save notes
+              </CommonButton>
+            </div>
+          </section>
         </>
       )}
-    </>
+    </div>
   );
 }

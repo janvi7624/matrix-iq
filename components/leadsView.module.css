@@ -383,3 +383,30 @@
     font-weight: 600;
     white-space: nowrap;
 }
+
+/* ---------- Redesign: top bar, one-line tiles, More filters ---------- */
+.topBar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.topActions { display: flex; align-items: center; gap: 8px; margin-left: auto; flex-wrap: wrap; }
+
+/* Every count on one line; scrolls sideways rather than wrapping when the
+   screen is narrow, so the table keeps its height. */
+.statsOneLine.statsOneLine { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(128px, 1fr); grid-template-columns: none; gap: 10px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: thin; }
+
+.moreFilters { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; border-radius: var(--mx-radius-md); background: var(--mx-surface); border: 1px solid var(--mx-border); }
+
+/* ---------- Overview tab: leads by source ---------- */
+.ovPanel { display: flex; flex-direction: column; gap: 12px; margin-top: 14px; padding: 16px 18px; border-radius: var(--mx-radius-lg); background: var(--mx-surface); border: 1px solid var(--mx-border); box-shadow: var(--mx-shadow-xs); }
+.ovHead { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.ovTitle { margin: 0; font-size: 14px; font-weight: 700; color: var(--mx-ink); }
+.ovBars { display: flex; flex-direction: column; gap: 4px; }
+.ovBarRow { display: grid; grid-template-columns: minmax(120px, 220px) minmax(0, 1fr) 48px; align-items: center; gap: 12px; padding: 6px 8px; border: none; border-radius: var(--mx-radius-sm); background: none; font: inherit; text-align: left; cursor: pointer; }
+.ovBarRow:hover { background: var(--mx-surface-sunken); }
+.ovBarLabel { font-size: 13px; color: var(--mx-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ovBarTrack { height: 8px; border-radius: var(--mx-radius-full); background: var(--mx-surface-sunken); overflow: hidden; }
+.ovBarFill { display: block; height: 100%; border-radius: inherit; background: var(--mx-brand); }
+.ovBarCount { font-size: 13px; font-weight: 700; color: var(--mx-ink); text-align: right; font-variant-numeric: tabular-nums; }
+
+/* Overview tiles: a grid, several per row like every other page (as a flex
+   row each tile stretched to the full width and they stacked). */
+.statsRow { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; align-items: stretch; }
+.statsRow > * { min-width: 0; width: auto; }

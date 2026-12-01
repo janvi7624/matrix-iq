@@ -2,7 +2,7 @@
 
 import { FormEvent, Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { UserCheck, Wrench, Send, FileText, Eye, CheckCircle2, Ban, Trash2 } from 'lucide-react';
+import { UserCheck, Wrench, Send, FileText, Eye, CheckCircle2, Ban, Trash2, Plus, Presentation } from 'lucide-react';
 import approvalStyles from './demoApproval.module.css';
 import { DemoMode, DemoOutcome, DemoPriority, DemoProductLine, DemoRequestStatus, DemoScheduleRecord, DomainKey, QuotationRecord, UserRole } from '@/lib/types';
 import { TechnicalRosterEntry } from '@/lib/technicalRoster';
@@ -21,7 +21,6 @@ import { useConfirm } from './ui/ConfirmDialog';
 import ProjectSelect from './ui/ProjectSelect';
 import Button from './ui/Button';
 import CommonButton from './ui/CommonButton';
-import CommonChip from './ui/CommonChip';
 import StatusBadge, { StatusTone } from './ui/StatusBadge';
 import { DEMO_STATUS_LABEL, stagesForMode } from '@/lib/demoStages';
 import WorkflowStepper, { StepperStep } from './ui/WorkflowStepper';
@@ -31,6 +30,15 @@ import briefStyles from './demoBrief.module.css';
 import { SkeletonTable } from './ui/Skeleton';
 import RowActions from './ui/RowActions';
 import Select from '@/components/ui/Select';
+import Modal from './ui/Modal';
+import StatTile from './ui/StatTile';
+import FilterBar from './ui/FilterBar';
+import SearchInput from './ui/SearchInput';
+import EmptyState from './ui/EmptyState';
+import ErrorState from './ui/ErrorState';
+import TablePager, { usePagination } from './ui/TablePager';
+import { RefreshButton } from './ui/ListControls';
+import dm from './demoSchedule.module.css';
 
 
 const EMPTY_FORM = {
@@ -611,7 +619,6 @@ function DemoScheduleContent({ currentUser }: { currentUser: { username: string;
   const toast = useToast();
   const confirm = useConfirm();
   const [view, setView] = useState<'action' | 'upcoming' | 'done' | 'all'>('all');
-  const [viewChosen, setViewChosen] = useState(false);
 
   const actionOf = (r: DemoScheduleRecord) => pendingActionFor(r, currentUser, technicalRoster, managersByDepartment);
   const actionCount = records.filter((r) => actionOf(r)).length;
@@ -623,11 +630,6 @@ function DemoScheduleContent({ currentUser }: { currentUser: { username: string;
     // Anything waiting on me first, then the soonest demo.
     .sort((a, b) => Number(!!actionOf(b)) - Number(!!actionOf(a)) || (a.scheduled_at || '').localeCompare(b.scheduled_at || ''));
 
-  // Open on "Needs my action" when something is waiting (once per visit).
-  if (!viewChosen && loaded && technicalRoster.length > 0 && actionCount > 0 && view !== 'action') {
-    setView('action');
-    setViewChosen(true);
-  }
 
   async function load() {
     setStatus('Loading...');
@@ -684,6 +686,7 @@ function DemoScheduleContent({ currentUser }: { currentUser: { username: string;
       });
       if (!response.ok) throw new Error(String(response.status));
       setForm(EMPTY_FORM);
+      setShowForm(false);
       await load();
     } catch {
       toast.error('Could not save this demo request. Please try again.');
@@ -741,12 +744,118 @@ function DemoScheduleContent({ currentUser }: { currentUser: { username: string;
     }
   }
 
+  // ---- List: counts as tiles, search, paged ----
+  const [search, setSearch] = useState('');
+  // Arriving with ?projectId= (from a project or site visit) opens the form.
+  const [showForm, setShowForm] = useState(() => canCreate && Boolean(searchParams.get('projectId')));
+  const upcomingCount = records.filter((r) => !DONE.includes(r.status) && r.status !== 'draft').length;
+  const doneCount = records.filter((r) => DONE.includes(r.status)).length;
+  const q = search.trim().toLowerCase();
+  const shown = q
+    ? visible.filter((r) => `${r.client_name || ''} ${r.company || ''} ${r.created_by || ''} ${r.location || ''}`.toLowerCase().includes(q))
+    : visible;
+  const pager = usePagination(shown, 25);
+  const pickView = (next: typeof view) => setView(next);
+
   return (
-    <AppShell fillPage={!canCreate} title="Demo Schedule" subtitle="Request a demo — technical availability, then manager approval, then Back Office handles materials.">
-        {canCreate && (
-        <>
-        <h2 className={`${calcStyles.h2} ${calcStyles.h2Flush}`}>Request a demo</h2>
-        <form className={calcStyles.sectionPanel} onSubmit={(e) => handleCreate(e, true)}>
+    <AppShell fillPage title="Demo Schedule" subtitle="Request a demo — technical availability, then manager approval, then Back Office handles materials.">
+        <div className={dm.statRow}>
+          <StatTile label="All demos" value={loaded ? records.length : '…'} onClick={() => pickView('all')} active={view === 'all'} />
+          <StatTile label="Needs my action" value={loaded ? actionCount : '…'} tone={actionCount ? 'danger' : 'default'} onClick={() => pickView('action')} active={view === 'action'} />
+          <StatTile label="Upcoming" value={loaded ? upcomingCount : '…'} tone="info" onClick={() => pickView('upcoming')} active={view === 'upcoming'} />
+          <StatTile label="Completed" value={loaded ? doneCount : '…'} tone="success" onClick={() => pickView('done')} active={view === 'done'} />
+        </div>
+
+        <FilterBar>
+          <SearchInput value={search} onChange={(v) => setSearch(v)} placeholder="Search client, company, location, requested by…" />
+          <RefreshButton onRefresh={load} loading={!loaded && status === 'Loading...'} label="Refresh demos" pushRight />
+          {canCreate && (
+            <CommonButton variant="primary" leadingIcon={<Plus />} onClick={() => setShowForm(true)}>
+              Request a demo
+            </CommonButton>
+          )}
+        </FilterBar>
+
+        {!loaded && status === 'Loading...' ? (
+          <SkeletonTable columns={9} rows={6} />
+        ) : !loaded ? (
+          <ErrorState message={status} onRetry={load} />
+        ) : (
+          <>
+            <div className={historyStyles.tableWrap}>
+            <table className={historyStyles.table}>
+              <thead>
+                <tr>
+                  <th></th>
+                  <th>Scheduled</th>
+                  <th>Client</th>
+                  <th>Domain(s) / Products</th>
+                  <th>Priority</th>
+                  <th>Assigned Technical</th>
+                  <th>Status</th>
+                  <th>Requested By</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                {shown.length === 0 ? (
+                  <tr>
+                    <td colSpan={9}>
+                      <EmptyState
+                        icon={Presentation}
+                        title={records.length === 0 ? 'No demo requests yet' : view === 'action' && !q ? 'Nothing is waiting on you right now 🎉' : 'No demos in this view'}
+                        message={records.length === 0 ? 'Request a demo to start the approval flow.' : 'Try another view or clear the search.'}
+                        action={records.length === 0 && canCreate ? <CommonButton variant="primary" leadingIcon={<Plus />} onClick={() => setShowForm(true)}>Request a demo</CommonButton> : undefined}
+                      />
+                    </td>
+                  </tr>
+                ) : (
+                  pager.rows.map((r) => (
+                    <DemoRow
+                      key={r.id}
+                      record={r}
+                      currentUser={currentUser}
+                      technicalRoster={technicalRoster}
+                      managersByDepartment={managersByDepartment}
+                      onCancel={handleCancel}
+                      onSubmitDraft={handleSubmitDraft}
+                      onAssignTechnical={handleAssignTechnical}
+                      onMarkCompleted={handleMarkCompleted}
+                      onDelete={handleDelete}
+                      onSaveReport={patchRecord}
+                      onApprovalDone={handleApprovalDone}
+                    />
+                  ))
+                )}
+              </tbody>
+            </table>
+            </div>
+            <TablePager {...pager.props} noun="demos" />
+          </>
+        )}
+
+        {canCreate && showForm && (
+          <Modal
+            title="Request a demo"
+            ariaLabel="Request a demo"
+            size="wide"
+            onClose={() => setShowForm(false)}
+            dismissible={!creating}
+            footer={
+              <>
+                <CommonButton variant="ghost" disabled={creating} onClick={() => setShowForm(false)}>
+                  Cancel
+                </CommonButton>
+                <CommonButton variant="secondary" disabled={creating} onClick={(e) => handleCreate(e, false)}>
+                  Save as Draft
+                </CommonButton>
+                <CommonButton type="submit" form="demo-request-form" variant="primary" loading={creating} loadingLabel="Sending…">
+                  Submit for Technical Approval
+                </CommonButton>
+              </>
+            }
+          >
+          <form id="demo-request-form" onSubmit={(e) => handleCreate(e, true)}>
           <div className={`${calcStyles.row} ${calcStyles.columns}`}>
             <div className={calcStyles.field}>
               <label className={calcStyles.label}>Project *</label>
@@ -822,10 +931,6 @@ function DemoScheduleContent({ currentUser }: { currentUser: { username: string;
               <input type="datetime-local" className={calcStyles.formControl} min={nowDatetimeInputValue()} value={form.scheduledAt} onChange={(e) => setForm((f) => ({ ...f, scheduledAt: e.target.value }))} required />
             </div>
             <div className={calcStyles.field}>
-              <label className={calcStyles.label}>Location</label>
-              <input className={calcStyles.formControl} value={form.location} onChange={(e) => setForm((f) => ({ ...f, location: e.target.value }))} />
-            </div>
-            <div className={calcStyles.field}>
               <label className={calcStyles.label}>Priority</label>
               <Select value={form.priority} onChange={(e) => setForm((f) => ({ ...f, priority: e.target.value as DemoPriority }))}>
                 <option value="low">Low</option>
@@ -868,92 +973,10 @@ function DemoScheduleContent({ currentUser }: { currentUser: { username: string;
               This request will need approval from: {domainLeadLabels(form.productDomains)} (technical), then a manager.
             </div>
           )}
-          <div className={calcStyles.formActionsRow}>
-            <CommonButton type="submit" variant="primary" loading={creating} loadingLabel="Sending…">
-              Submit for Technical Approval
-            </CommonButton>
-            <CommonButton variant="secondary" disabled={creating} onClick={(e) => handleCreate(e, false)}>
-              Save as Draft
-            </CommonButton>
-          </div>
         </form>
-        </>
-      )}
+          </Modal>
+        )}
 
-        <div className={`${historyStyles.toolbar} ${historyStyles.toolbarSpaced}`} style={{ flexWrap: 'wrap', gap: 8 }}>
-          {(
-            [
-              ['action', `Needs my action (${actionCount})`],
-              ['upcoming', 'Upcoming'],
-              ['done', 'Completed'],
-              ['all', `All (${records.length})`]
-            ] as const
-          ).map(([key, label]) => (
-            <CommonChip
-              key={key}
-              selected={view === key}
-              onClick={() => {
-                setView(key);
-                setViewChosen(true);
-              }}
-            >
-              {label}
-            </CommonChip>
-          ))}
-          <CommonButton onClick={load} style={{ marginLeft: 'auto' }}>
-            Refresh
-          </CommonButton>
-        </div>
-        {!loaded && status === 'Loading...' ? (
-          <SkeletonTable columns={9} rows={6} />
-        ) : (
-          <div className={historyStyles.status}>{status}</div>
-        )}
-        {loaded && (
-          <div className={historyStyles.tableWrap}>
-          <table className={historyStyles.table}>
-            <thead>
-              <tr>
-                <th></th>
-                <th>Scheduled</th>
-                <th>Client</th>
-                <th>Domain(s) / Products</th>
-                <th>Priority</th>
-                <th>Assigned Technical</th>
-                <th>Status</th>
-                <th>Requested By</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {visible.length === 0 ? (
-                <tr>
-                  <td colSpan={9} className={historyStyles.empty}>
-                    {records.length === 0 ? 'No demo requests yet.' : view === 'action' ? 'Nothing is waiting on you right now. 🎉' : 'No demos in this view.'}
-                  </td>
-                </tr>
-              ) : (
-                visible.map((r) => (
-                  <DemoRow
-                    key={r.id}
-                    record={r}
-                    currentUser={currentUser}
-                    technicalRoster={technicalRoster}
-                    managersByDepartment={managersByDepartment}
-                    onCancel={handleCancel}
-                    onSubmitDraft={handleSubmitDraft}
-                    onAssignTechnical={handleAssignTechnical}
-                    onMarkCompleted={handleMarkCompleted}
-                    onDelete={handleDelete}
-                    onSaveReport={patchRecord}
-                    onApprovalDone={handleApprovalDone}
-                  />
-                ))
-              )}
-            </tbody>
-          </table>
-          </div>
-        )}
     </AppShell>
   );
 }

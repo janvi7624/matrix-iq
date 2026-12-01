@@ -1,6 +1,7 @@
 'use client';
 
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import Link from '@/components/ui/AppLink';
 import { ProjectRecord, TravelScheduleRecord, UserRole } from '@/lib/types';
 import { TRAVEL_STATUS_LABEL, TRAVEL_STATUS_TONE, travelPendingLabel } from '@/lib/travelLabels';
@@ -9,16 +10,23 @@ import StatusBadge from './ui/StatusBadge';
 import { useToast } from './ui/ToastProvider';
 import TravelScheduleForm, { EMPTY_TRAVEL_EXTRA_FIELDS, travelExtraFieldsToPayload } from './TravelScheduleForm';
 import ProjectSelect from './ui/ProjectSelect';
-import { Plus } from 'lucide-react';
+import { Download, Plane, Plus } from 'lucide-react';
 import CommonButton from './ui/CommonButton';
 import CommonChip from './ui/CommonChip';
-import historyStyles from './quotationHistory.module.css';
 import calcStyles from './calculator.module.css';
 import styles from './travelScheduleView.module.css';
 import { SkeletonTable } from './ui/Skeleton';
 import { fetchCached, OPTIONS_TTL_MS } from '@/lib/fetchCached';
 import { RefreshButton } from './ui/ListControls';
 import Select from './ui/Select';
+import Table, { TableColumn } from './ui/Table';
+import TablePager, { usePagination } from './ui/TablePager';
+import StatTile from './ui/StatTile';
+import FilterBar from './ui/FilterBar';
+import SearchInput from './ui/SearchInput';
+import Dropdown from './ui/Dropdown';
+import EmptyState from './ui/EmptyState';
+import ErrorState from './ui/ErrorState';
 
 interface UserOption {
   id: string;
@@ -43,12 +51,21 @@ function formatDate(iso: string): string {
   try { return new Date(iso).toLocaleDateString('en-IN'); } catch { return iso; }
 }
 
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+function daysBetween(start: string, end: string): number {
+  if (!start || !end) return 0;
+  const ms = new Date(end.slice(0, 10) + 'T00:00:00').getTime() - new Date(start.slice(0, 10) + 'T00:00:00').getTime();
+  return Math.max(0, Math.round(ms / 86400000));
+}
+
 interface TravelScheduleViewProps {
   currentUser: { username: string; role: UserRole };
 }
 
 export default function TravelScheduleView({ currentUser }: TravelScheduleViewProps) {
   const toast = useToast();
+  const router = useRouter();
   const [records, setRecords] = useState<TravelScheduleRecord[]>([]);
   const [users, setUsers] = useState<UserOption[]>([]);
   const [projects, setProjects] = useState<ProjectRecord[]>([]);
@@ -78,6 +95,129 @@ export default function TravelScheduleView({ currentUser }: TravelScheduleViewPr
     fetchCached('/api/projects', OPTIONS_TTL_MS).then(setProjects).catch(() => setProjects([]));
   }, []);
 
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<string[]>([]);
+  const [monthFilter, setMonthFilter] = useState<string[]>([]);
+
+  const monthOptions = useMemo(() => {
+    const keys = [...new Set(records.map((r) => (r.start_date || '').slice(0, 7)).filter(Boolean))].sort().reverse();
+    return keys.map((k) => ({ value: k, label: `${MONTH_NAMES[Number(k.slice(5, 7)) - 1]} ${k.slice(0, 4)}` }));
+  }, [records]);
+
+  const statusOptions = useMemo(
+    () => [...new Set(records.map((r) => r.status))].map((s) => ({ value: s, label: travelPendingLabel(s) })),
+    [records]
+  );
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    // Latest travel date first.
+    const sorted = [...records].sort((a, b) => (b.start_date || '').localeCompare(a.start_date || ''));
+    return sorted.filter((r) => {
+      if (statusFilter.length && !statusFilter.includes(r.status)) return false;
+      if (monthFilter.length && !monthFilter.includes((r.start_date || '').slice(0, 7))) return false;
+      if (!q) return true;
+      return [r.request_code, r.origin, r.destination, r.purpose, r.created_by, ...(r.companion_names || [])]
+        .some((v) => (v || '').toLowerCase().includes(q));
+    });
+  }, [records, search, statusFilter, monthFilter]);
+
+  const pager = usePagination(filtered, 25);
+
+  const stats = useMemo(() => {
+    const today = new Date().toISOString().slice(0, 10);
+    return {
+      inProgress: records.filter((r) => !['completed', 'draft', 'changes_requested'].includes(r.status)).length,
+      changes: records.filter((r) => r.status === 'changes_requested').length,
+      upcoming: records.filter((r) => (r.start_date || '') >= today && r.status !== 'completed').length,
+      completed: records.filter((r) => r.status === 'completed').length
+    };
+  }, [records]);
+
+  const columns: TableColumn<TravelScheduleRecord>[] = [
+    {
+      key: 'trip',
+      header: 'Trip',
+      render: (r) => (
+        <div className={styles.tripCell}>
+          <span className={styles.tripRoute}>
+            {r.origin || '—'} <span className={styles.tripArrow}>→</span> {r.destination}
+          </span>
+          <span className={styles.tripSub}>
+            <Link href={`/travel-schedule/${r.id}`} className={styles.brandLink} onClick={(e) => e.stopPropagation()}>
+              {r.request_code || '—'}
+            </Link>
+            {r.purpose ? ` · ${r.purpose}` : ''}
+          </span>
+        </div>
+      )
+    },
+    {
+      key: 'dates',
+      header: 'Dates',
+      render: (r) => (
+        <div className={styles.tripCell}>
+          <span className={styles.dateMain}>
+            {formatDate(r.start_date)}
+            {r.end_date && r.end_date !== r.start_date ? ` – ${formatDate(r.end_date)}` : ''}
+          </span>
+          {r.end_date && r.end_date !== r.start_date && (
+            <span className={styles.tripSub}>{daysBetween(r.start_date, r.end_date) + 1} days</span>
+          )}
+        </div>
+      )
+    },
+    { key: 'status', header: 'Status', render: (r) => <StatusBadge tone={TRAVEL_STATUS_TONE[r.status] || 'pending'} label={travelPendingLabel(r.status)} /> },
+    {
+      key: 'people',
+      header: 'Travellers',
+      render: (r) => (
+        <div className={styles.tripCell}>
+          <span className={styles.dateMain}>{r.created_by}</span>
+          {r.companion_names && r.companion_names.length > 0 && (
+            <span className={styles.tripSub} title={r.companion_names.join(', ')}>
+              + {r.companion_names.length === 1 ? r.companion_names[0] : `${r.companion_names.length} companions`}
+            </span>
+          )}
+        </div>
+      )
+    },
+    {
+      key: 'tickets',
+      header: 'Tickets',
+      render: (r) =>
+        r.ticket_documents && r.ticket_documents.length > 0 ? (
+          <div className={styles.ticketRow}>
+            {r.ticket_documents.map((url, i) => {
+              const ext = url.split('.').pop() || '';
+              const project = (r.project_name || '').replace(/[^a-zA-Z0-9]/g, '');
+              const person = (r.created_by || '').replace(/[^a-zA-Z0-9.]/g, '');
+              const from = (r.origin || '').replace(/[^a-zA-Z0-9]/g, '');
+              const to = (r.destination || '').replace(/[^a-zA-Z0-9]/g, '');
+              const fileName = `${project || 'NoProject'}_${person}_${from}_${to}_Ticket${r.ticket_documents.length > 1 ? i + 1 : ''}.${ext}`;
+              return (
+                <a key={url} href={url} target="_blank" rel="noreferrer" download={fileName} className={styles.ticketLink} onClick={(e) => e.stopPropagation()}>
+                  <Download aria-hidden="true" />
+                  {r.ticket_documents.length === 1 ? 'Ticket' : `Ticket ${i + 1}`}
+                </a>
+              );
+            })}
+          </div>
+        ) : (
+          <span className={styles.mutedDash}>Not booked</span>
+        )
+    },
+    {
+      key: 'view',
+      header: '',
+      render: (r) => (
+        <CommonButton href={`/travel-schedule/${r.id}`} variant="link" size="sm" onClick={(e) => e.stopPropagation()}>
+          View
+        </CommonButton>
+      )
+    }
+  ];
+
   async function handleCreate(e: FormEvent) {
     e.preventDefault();
     if (!form.destination.trim() || !form.startDate) {
@@ -105,12 +245,22 @@ export default function TravelScheduleView({ currentUser }: TravelScheduleViewPr
 
   return (
     <AppShell fillPage={!showForm} title="Travel Schedule" subtitle="Manage employee travel requests and approvals.">
-      <div className={historyStyles.toolbar}>
-        <CommonButton variant="secondary" size="md" leadingIcon={showForm ? undefined : <Plus />} onClick={() => setShowForm((v) => !v)}>
+      <div className={styles.statRow}>
+        <StatTile value={records.length} label="Travel requests" tone="brand" />
+        <StatTile value={stats.inProgress} label="In approval / booking" tone={stats.inProgress ? 'info' : 'default'} />
+        <StatTile value={stats.upcoming} label="Upcoming trips" tone={stats.upcoming ? 'warning' : 'default'} />
+        <StatTile value={stats.changes} label="Changes requested" tone={stats.changes ? 'danger' : 'default'} />
+      </div>
+
+      <FilterBar>
+        <SearchInput value={search} onChange={(v) => setSearch(v)} placeholder="Search code, place, purpose, traveller…" />
+        <Dropdown multiselect value={statusFilter} onChange={setStatusFilter} options={statusOptions} placeholder="All statuses" label="Status" />
+        <Dropdown multiselect value={monthFilter} onChange={setMonthFilter} options={monthOptions} placeholder="All months" label="Month" />
+        <RefreshButton onRefresh={load} pushRight />
+        <CommonButton variant={showForm ? 'secondary' : 'primary'} size="md" leadingIcon={showForm ? undefined : <Plus />} onClick={() => setShowForm((v) => !v)}>
           {showForm ? 'Cancel' : 'New Travel Request'}
         </CommonButton>
-        <RefreshButton onRefresh={load} pushRight />
-      </div>
+      </FilterBar>
 
       {showForm && (
         <>
@@ -234,82 +384,26 @@ export default function TravelScheduleView({ currentUser }: TravelScheduleViewPr
       )}
 
       {!loaded && status === 'Loading...' ? (
-        <SkeletonTable columns={10} rows={6} />
+        <SkeletonTable columns={8} rows={6} />
+      ) : !loaded ? (
+        <ErrorState message={status} onRetry={load} />
       ) : (
-        <div className={historyStyles.status}>{status}</div>
-      )}
-      {loaded && (
-        // Wrapped so a table wider than the window scrolls inside its own
-        // box instead of giving the whole PAGE a horizontal scrollbar — the
-        // convention every other table in the app already follows.
-        <div className={historyStyles.tableWrap}>
-        <table className={historyStyles.table}>
-          <thead>
-            <tr>
-              <th>Code</th>
-              <th>Dates</th>
-              <th>Origin</th>
-              <th>Destination</th>
-              <th>Purpose</th>
-              <th>Status</th>
-              <th>Requested By</th>
-              <th>Companions</th>
-              <th>Tickets</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            {records.length === 0 ? (
-              <tr>
-                <td colSpan={10} className={historyStyles.empty}>No travel requests yet.</td>
-              </tr>
-            ) : (
-              records.map((r) => (
-                <tr key={r.id}>
-                  <td><Link href={`/travel-schedule/${r.id}`} className={styles.brandLink}>{r.request_code || '-'}</Link></td>
-                  <td>
-                    {formatDate(r.start_date)}
-                    {r.end_date && r.end_date !== r.start_date ? ` - ${formatDate(r.end_date)}` : ''}
-                  </td>
-                  <td>{r.origin || '-'}</td>
-                  <td>{r.destination}</td>
-                  <td>{r.purpose || '-'}</td>
-                  <td>
-                    <StatusBadge
-                      tone={TRAVEL_STATUS_TONE[r.status] || 'pending'}
-                      label={travelPendingLabel(r.status)}
-                    />
-                  </td>
-                  <td>{r.created_by}</td>
-                  <td>{r.companion_names && r.companion_names.length > 0 ? r.companion_names.join(', ') : <span className={styles.mutedDash}>-</span>}</td>
-                  <td>
-                    {r.ticket_documents && r.ticket_documents.length > 0 ? (
-                      r.ticket_documents.map((url, i) => {
-                        const ext = url.split('.').pop() || '';
-                        const project = (r.project_name || '').replace(/[^a-zA-Z0-9]/g, '');
-                        const person = (r.created_by || '').replace(/[^a-zA-Z0-9.]/g, '');
-                        const from = (r.origin || '').replace(/[^a-zA-Z0-9]/g, '');
-                        const to = (r.destination || '').replace(/[^a-zA-Z0-9]/g, '');
-                        const fileName = `${project || 'NoProject'}_${person}_${from}_${to}_Ticket${r.ticket_documents.length > 1 ? i + 1 : ''}.${ext}`;
-                        return (
-                          <a key={url} href={url} target="_blank" rel="noreferrer" download={fileName} className={styles.brandLinkSpaced}>
-                            {r.ticket_documents.length === 1 ? 'Download' : `Ticket ${i + 1}`}
-                          </a>
-                        );
-                      })
-                    ) : (
-                      <span className={styles.mutedDash}>-</span>
-                    )}
-                  </td>
-                  <td>
-                    <CommonButton href={`/travel-schedule/${r.id}`} variant="secondary" size="sm">View</CommonButton>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-        </div>
+        <>
+          <Table
+            columns={columns}
+            rows={pager.rows}
+            rowKey={(r) => r.id}
+            onRowClick={(r) => router.push(`/travel-schedule/${r.id}`)}
+            empty={
+              <EmptyState
+                icon={Plane}
+                title={records.length === 0 ? 'No travel requests yet' : 'No requests match'}
+                message={records.length === 0 ? 'Create a travel request to get it approved and booked.' : 'Try a different search, status or month.'}
+              />
+            }
+          />
+          <TablePager {...pager.props} noun="requests" />
+        </>
       )}
     </AppShell>
   );

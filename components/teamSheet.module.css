@@ -73,12 +73,17 @@
 /* --- legend --- */
 
 .legend {
+  composes: mx-block from global;
   display: flex;
   flex-wrap: wrap;
-  gap: 14px;
-  margin: 4px 0 8px;
+  gap: 8px 16px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--mx-surface);
+  border: 1px solid var(--mx-border);
   font-size: 12px;
-  color: var(--mx-text-muted, #64748b);
+  font-weight: 600;
+  color: var(--mx-ink-muted);
 }
 
 .legend span {
@@ -101,9 +106,10 @@
 .gridWrap {
   composes: mx-rtable-wrap from global;
   overflow: auto;
-  border: 1px solid var(--mx-border, #e2e8f0);
-  border-radius: 8px;
-  background: var(--mx-surface, #fff);
+  border: 1px solid var(--mx-border);
+  border-radius: var(--mx-radius-lg, 14px);
+  background: var(--mx-surface);
+  box-shadow: var(--mx-shadow-xs);
 }
 
 .grid {
@@ -128,8 +134,8 @@
   z-index: 2;
   background: var(--mx-surface, #fff);
   text-align: left;
-  min-width: 210px;
-  border-right: 1px solid var(--mx-border, #e2e8f0);
+  min-width: 230px;
+  border-right: 1px solid var(--mx-border);
 }
 
 .stickyHead {
@@ -189,12 +195,11 @@
   font: inherit;
 }
 
-.nameBtn:hover { background: var(--mx-surface-muted, #f8fafc); }
+.nameBtn:hover { background: var(--mx-surface-sunken); }
+.nameBtn:hover .name { color: var(--mx-brand); }
 
-.chevron {
-  color: var(--mx-text-muted, #94a3b8);
-  font-size: 11px;
-}
+.rowAvatar { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 28px; height: 28px; border-radius: 50%; font-size: 10.5px; font-weight: 800; color: var(--mx-brand); background: var(--mx-brand-subtle); }
+.nameText { min-width: 0; }
 
 .name {
   display: block;
@@ -220,16 +225,16 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 24px;
-  border-radius: 4px;
+  width: 28px;
+  height: 26px;
+  border-radius: 7px;
   font-size: 11.5px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 
 .square[role='button'] { cursor: pointer; }
-.square[role='button']:hover { outline: 2px solid #1a4a8a; }
+.square[role='button']:hover { outline: 2px solid var(--mx-brand); outline-offset: 1px; }
 
 .cellOk { background: #dcfce7; color: #166534; }
 .cellLate { background: #fef3c7; color: #92400e; }
@@ -254,38 +259,46 @@
 /* --- the workbook tab strip --- */
 
 .tabStrip {
+  composes: mx-menu-scroll from global;
   display: flex;
-  gap: 2px;
+  gap: 4px;
   margin: 12px 0 0;
-  padding-bottom: 2px;
+  padding: 5px 5px 3px;
   overflow-x: auto;
-  border-bottom: 2px solid var(--mx-border, #e2e8f0);
+  overflow-y: hidden;
+  border-radius: 14px;
+  background: var(--mx-surface-sunken);
+  border: 1px solid var(--mx-border);
 }
 
 .tab {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 7px 14px;
-  border: 1px solid var(--mx-border, #e2e8f0);
-  border-bottom: none;
-  border-radius: 7px 7px 0 0;
-  background: var(--mx-surface-muted, #f1f5f9);
-  color: var(--mx-text-muted, #475569);
+  flex-shrink: 0;
+  padding: 6px 12px 6px 6px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--mx-ink-muted);
+  font: inherit;
   font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
 }
+.tab:first-child { padding-left: 12px; }
 
-.tab:hover { background: #e9eef5; }
+.tab:hover { color: var(--mx-ink); background: var(--mx-surface); }
 
-.tabActive {
-  background: var(--mx-surface, #fff);
-  color: #1a4a8a;
-  border-color: #1a4a8a;
-  box-shadow: 0 2px 0 0 #fff;
+.tabActive,
+.tabActive:hover {
+  background: var(--mx-surface);
+  color: var(--mx-brand);
+  box-shadow: var(--mx-shadow-xs);
 }
+
+.tabAvatar { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; font-size: 9.5px; font-weight: 800; color: var(--mx-brand); background: var(--mx-brand-subtle); }
 
 .tabCount {
   font-size: 11px;
@@ -310,16 +323,25 @@
 
 .sheet {
   margin-top: 14px;
-  border: 1px solid var(--mx-border, #e2e8f0);
-  border-radius: 8px;
+  border: 1px solid var(--mx-border);
+  border-radius: var(--mx-radius-lg, 14px);
   overflow: hidden;
+  background: var(--mx-surface);
+  box-shadow: var(--mx-shadow-xs);
 }
 
 .sheetBanner {
-  padding: 11px 14px;
-  background: #1e3a5f;
-  color: #fff;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  background: var(--mx-surface);
+  border-bottom: 1px solid var(--mx-border);
+  border-left: 4px solid var(--mx-brand);
+  color: var(--mx-ink);
 }
+.bannerAvatar { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 40px; height: 40px; border-radius: 50%; font-size: 14px; font-weight: 800; color: var(--mx-brand); background: var(--mx-brand-subtle); }
+.bannerText { display: flex; flex-direction: column; min-width: 0; }
 
 .sheetTitle {
   margin: 0;
@@ -331,8 +353,8 @@
 .sheetSub {
   display: block;
   margin-top: 2px;
-  font-size: 12px;
-  color: #c7d6e8;
+  font-size: 12.5px;
+  color: var(--mx-ink-muted);
 }
 
 .sheetStats {
@@ -460,3 +482,11 @@
 .sheetStats { composes: mx-block from global; }
 
 .sheetWrap { composes: mx-block from global; }
+
+/* ---- Controls (redesign) ---- */
+.grow { flex: 1 1 auto; }
+.statRow { composes: mx-block from global; display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; margin-top: 12px; }
+.dateBox { display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px 4px 10px; border-radius: 10px; border: 1px solid var(--mx-border); background: var(--mx-surface); }
+.dateCaption { font-size: 10.5px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--mx-ink-muted); }
+.dateInput { padding: 5px 6px; border: 0; border-radius: 6px; background: var(--mx-surface-sunken); font: inherit; font-size: 13px; color: var(--mx-ink); }
+.dateSep { font-size: 12px; color: var(--mx-ink-faint); }

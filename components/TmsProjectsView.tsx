@@ -2,13 +2,16 @@
 
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import Link from '@/components/ui/AppLink';
-import { ExternalLink, Layers, Plus } from 'lucide-react';
+import { ExternalLink, HelpCircle, Layers, Plus } from 'lucide-react';
 import { DepartmentRecord, TmsPriority, TmsProjectRecord, TmsProjectStatus, TmsProjectType, UserRole } from '@/lib/types';
 import { TMS_DEPARTMENTS } from '@/lib/tmsConstants';
 import { TMS_PRIORITY_LABEL, TMS_PRIORITY_TONE, TMS_PROJECT_CATEGORY_OPTIONS, TMS_PROJECT_STATUS_LABEL, TMS_PROJECT_STATUS_TONE, TMS_ROLE_LABEL, todayIso } from '@/lib/tmsLabels';
 import AppShell from './AppShell';
 import CommonButton from './ui/CommonButton';
-import StatCard, { StatCardGrid } from './ui/StatCard';
+import StatTile from './ui/StatTile';
+import TablePager, { usePagination } from './ui/TablePager';
+import { RefreshButton } from './ui/ListControls';
+import tp from './tmsProjects.module.css';
 import tmsDashboardStyles from './tmsDashboard.module.css';
 import Modal from './ui/Modal';
 import TmsGuideModal, { useTmsGuideAutoShow } from './TmsGuideModal';
@@ -18,7 +21,7 @@ import StatusBadge from './ui/StatusBadge';
 import PriorityBadge from './ui/PriorityBadge';
 import PersonPicker, { PersonPickerOption } from './ui/PersonPicker';
 import { useToast } from './ui/ToastProvider';
-import { Skeleton, SkeletonTable } from './ui/Skeleton';
+import { SkeletonTable } from './ui/Skeleton';
 import EmptyState from './ui/EmptyState';
 import ErrorState from './ui/ErrorState';
 import { Field, FieldRow } from './ui/Field';
@@ -27,7 +30,6 @@ import Select from './ui/Select';
 import Dropdown, { inSelection } from './ui/Dropdown';
 import SearchInput from './ui/SearchInput';
 import Textarea from './ui/Textarea';
-import SubmitButton from './ui/SubmitButton';
 import FilterBar from './ui/FilterBar';
 import ToolbarButton from './ui/ToolbarButton';
 import Table, { TableColumn } from './ui/Table';
@@ -111,7 +113,6 @@ export default function TmsProjectsView({ currentUser }: TmsProjectsViewProps) {
   // Completed projects pile up and crowd out the active ones (same reasoning
   // as Sales Projects' Won/Lost hiding) — hidden by default, but still fully
   // reachable either by this toggle or by filtering Status to Completed.
-  const [showCompleted, setShowCompleted] = useState(false);
 
   const tmsDepartments = useMemo(() => departments.filter((d) => (TMS_DEPARTMENTS as readonly string[]).includes(d.name)), [departments]);
 
@@ -199,12 +200,10 @@ export default function TmsProjectsView({ currentUser }: TmsProjectsViewProps) {
   // Completed is hidden unless explicitly asked for — either by this filter
   // directly, or by the Status dropdown itself being set to Completed, which
   // makes hiding it again (via the other condition) a no-op.
-  const hideCompleted = !showCompleted && !fStatus.includes('completed');
 
   const filtered = useMemo(() => {
     const q = fSearch.trim().toLowerCase();
-    return projects.filter((p) => {
-      if (hideCompleted && p.status === 'completed') return false;
+    const list = projects.filter((p) => {
       if (fDepartment.length && !(p.department_names.length ? p.department_names : [p.department_name]).some((d) => fDepartment.includes(d))) return false;
       if (!inSelection(p.status, fStatus)) return false;
       if (!inSelection(p.priority, fPriority)) return false;
@@ -216,12 +215,11 @@ export default function TmsProjectsView({ currentUser }: TmsProjectsViewProps) {
       if (q && ![p.project_code, p.name, p.client_name].some((v) => (v || '').toLowerCase().includes(q))) return false;
       return true;
     });
-  }, [projects, hideCompleted, fDepartment, fStatus, fPriority, fProjectType, fEmployee, fSearch]);
-
-  const hiddenCompletedCount = useMemo(
-    () => (hideCompleted ? projects.filter((p) => p.status === 'completed').length : 0),
-    [projects, hideCompleted]
-  );
+    // Every project is shown: running work first, finished work after.
+    // (Stable sort, so the API's own order holds within each group.)
+    const finished = (p: TmsProjectRecord) => (p.status === 'completed' || p.status === 'cancelled' ? 1 : 0);
+    return [...list].sort((a, b) => finished(a) - finished(b));
+  }, [projects, fDepartment, fStatus, fPriority, fProjectType, fEmployee, fSearch]);
 
   async function handleCreate(e: FormEvent) {
     e.preventDefault();
@@ -314,7 +312,7 @@ export default function TmsProjectsView({ currentUser }: TmsProjectsViewProps) {
       )
     },
     { key: 'estClose', header: 'Est. Close', render: (p) => formatDate(p.estimated_close_date) },
-    { key: 'actions', header: '', render: (p) => <CommonButton variant="secondary" size="sm" href={`/tms/projects/${p.id}`}>View</CommonButton> }
+    { key: 'actions', header: '', render: (p) => <CommonButton variant="link" size="sm" href={`/tms/projects/${p.id}`}>View</CommonButton> }
   ];
 
   // Moved here from the old TMS Dashboard, now merged into this page (same
@@ -377,14 +375,10 @@ export default function TmsProjectsView({ currentUser }: TmsProjectsViewProps) {
     });
   }
 
+  const pager = usePagination(filtered, 25);
+
   return (
     <AppShell fillPage title="Technical Projects" subtitle="Every technical project — open one for its tasks, BOM requests, procurement and activity.">
-      <div className={tmsDashboardStyles.headerRow}>
-        <span />
-        <CommonButton variant="link" size="sm" onClick={() => setShowGuide(true)}>
-          How TMS Works
-        </CommonButton>
-      </div>
       {(autoShowGuide || showGuide) && (
         <TmsGuideModal
           onClose={() => {
@@ -393,35 +387,41 @@ export default function TmsProjectsView({ currentUser }: TmsProjectsViewProps) {
           }}
         />
       )}
-      <StatCardGrid>
-        <StatCard value={firstLoad ? <Skeleton width={64} height={24} /> : projectStats.total} label="Total Projects" />
-        <StatCard value={firstLoad ? <Skeleton width={64} height={24} /> : projectStats.active} label="Active Projects" onClick={() => showProjects('Active Projects', projectStats.activeItems)} actionLabel="View active projects" />
-        <StatCard value={firstLoad ? <Skeleton width={64} height={24} /> : projectStats.completed} label="Completed Projects" onClick={() => showProjects('Completed Projects', projectStats.completedItems)} actionLabel="View completed projects" />
-        <StatCard value={firstLoad ? <Skeleton width={64} height={24} /> : projectStats.needsSetup} label="Needs Setup" tone="danger" onClick={() => showNeedsSetup(projectStats.needsSetupItems)} actionLabel="View projects that need setup" />
-        <StatCard value={firstLoad ? <Skeleton width={64} height={24} /> : projectStats.nearDeadline} label="Near Deadline" tone="danger" onClick={() => showProjects('Near Deadline', projectStats.nearDeadlineItems)} actionLabel="View projects near deadline" />
-        <StatCard value={firstLoad ? <Skeleton width={64} height={24} /> : projectStats.delayed} label="Delayed Projects" tone="danger" onClick={() => showProjects('Delayed Projects', projectStats.delayedItems)} actionLabel="View delayed projects" />
-      </StatCardGrid>
+      {/* Top row, right side: the guide and the main action. */}
+      <div className={tp.topBar}>
+        <button type="button" className={tp.guideBtn} onClick={() => setShowGuide(true)}>
+          <HelpCircle size={16} aria-hidden="true" />
+          How TMS works
+        </button>
+        <CommonButton variant="primary" leadingIcon={<Plus />} onClick={() => setShowForm(true)}>
+          New Project
+        </CommonButton>
+      </div>
 
-      <div className={historyStyles.actionRow}>
-        {/* Hidden whenever the table is showing its empty state, because that
-            state carries the New button itself — two of the same button on
-            one screen is worse than none. Keyed on the FILTERED rows, not the
-            full list: a bucket or filter that matches nothing still renders
-            the empty state, so the header button has to stand down then too.
-            Still shown once the form is open, because this same button is the
-            form's Cancel and hiding it would leave no way out. */}
-        {(loading || filtered.length > 0 || showForm) && (
-          <CommonButton variant="primary" size="md" leadingIcon={showForm ? undefined : <Plus />} onClick={() => setShowForm((v) => !v)}>
-            {showForm ? 'Cancel' : 'New Project'}
-          </CommonButton>
-        )}
-        <ToolbarButton onClick={load}>
-          Refresh
-        </ToolbarButton>
+      <div className={tp.statRow}>
+        <StatTile value={firstLoad ? '…' : projectStats.total} label="Total Projects" />
+        <StatTile value={firstLoad ? '…' : projectStats.active} label="Active" tone="info" onClick={() => showProjects('Active Projects', projectStats.activeItems)} />
+        <StatTile value={firstLoad ? '…' : projectStats.completed} label="Completed" tone="success" onClick={() => showProjects('Completed Projects', projectStats.completedItems)} />
+        <StatTile value={firstLoad ? '…' : projectStats.needsSetup} label="Needs Setup" tone={projectStats.needsSetup ? 'warning' : 'default'} onClick={() => showNeedsSetup(projectStats.needsSetupItems)} />
+        <StatTile value={firstLoad ? '…' : projectStats.nearDeadline} label="Near Deadline" tone={projectStats.nearDeadline ? 'warning' : 'default'} onClick={() => showProjects('Near Deadline', projectStats.nearDeadlineItems)} />
+        <StatTile value={firstLoad ? '…' : projectStats.delayed} label="Delayed" tone={projectStats.delayed ? 'danger' : 'default'} onClick={() => showProjects('Delayed Projects', projectStats.delayedItems)} />
       </div>
 
       {showForm && (
-        <form className={`${calcStyles.sectionPanel} ${calcStyles.sectionPanelSpaced}`} onSubmit={handleCreate}>
+        <Modal
+          title="New technical project"
+          ariaLabel="Create a technical project"
+          size="wide"
+          onClose={() => setShowForm(false)}
+          dismissible={!creating}
+          footer={
+            <>
+              <CommonButton variant="secondary" onClick={() => setShowForm(false)} disabled={creating}>Cancel</CommonButton>
+              <CommonButton type="submit" form="tms-project-form" variant="primary" loading={creating} loadingLabel="Creating…">Create project</CommonButton>
+            </>
+          }
+        >
+        <form id="tms-project-form" onSubmit={handleCreate}>
           <FieldRow>
             <Field label="Project name">
               <Input value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} required />
@@ -595,8 +595,8 @@ export default function TmsProjectsView({ currentUser }: TmsProjectsViewProps) {
             ))}
           </div>
 
-          <SubmitButton disabled={creating}>{creating ? 'Creating…' : 'Create project'}</SubmitButton>
         </form>
+        </Modal>
       )}
 
       <FilterBar>
@@ -648,32 +648,18 @@ export default function TmsProjectsView({ currentUser }: TmsProjectsViewProps) {
             { value: 'combined', label: 'Combined Project' }
           ]}
         />
+        <RefreshButton onRefresh={load} loading={loading} label="Refresh projects" pushRight />
       </FilterBar>
-      {!firstLoad && !loadFailed && <div className={historyStyles.status}>{status === 'Loading...' ? '' : status}</div>}
-      {!firstLoad && !loadFailed && hiddenCompletedCount > 0 && (
-        <div className={historyStyles.status}>
-          {hiddenCompletedCount} completed project{hiddenCompletedCount === 1 ? '' : 's'} {hiddenCompletedCount === 1 ? 'is' : 'are'} hidden.{' '}
-          <CommonButton variant="link" size="sm" onClick={() => setShowCompleted(true)}>
-            Show {hiddenCompletedCount === 1 ? 'it' : 'them'}
-          </CommonButton>
-          {' '}— or filter Status to Completed.
-        </div>
-      )}
-      {!firstLoad && !loadFailed && showCompleted && (
-        <div className={historyStyles.status}>
-          Completed projects are shown.{' '}
-          <CommonButton variant="link" size="sm" onClick={() => setShowCompleted(false)}>Hide them again</CommonButton>
-        </div>
-      )}
 
       {firstLoad ? (
         <SkeletonTable columns={11} rows={8} />
       ) : loadFailed ? (
         <ErrorState message="Could not load TMS projects — check your connection and try again." onRetry={load} />
       ) : (
+        <>
         <Table
           columns={columns}
-          rows={filtered}
+          rows={pager.rows}
           rowKey={(p) => p.id}
           empty={
             <EmptyState
@@ -684,6 +670,8 @@ export default function TmsProjectsView({ currentUser }: TmsProjectsViewProps) {
             />
           }
         />
+        <TablePager {...pager.props} noun="projects" />
+        </>
       )}
 
       {drilldown && (

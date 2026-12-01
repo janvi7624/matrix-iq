@@ -1,0 +1,36 @@
+/* components/HrEmployeesView.tsx */
+
+.statRow { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+
+.toolbarGrow { flex: 1 1 auto; }
+
+/* Person cell */
+.personCell { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.avatar { width: 34px; height: 34px; flex-shrink: 0; border-radius: var(--mx-radius-full); display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; color: var(--mx-brand); background: var(--mx-brand-subtle); }
+.personText { display: flex; flex-direction: column; min-width: 0; }
+.personName { font-weight: 700; color: var(--mx-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.personSub { font-size: 12px; color: var(--mx-ink-muted); }
+
+.deptCell { display: flex; flex-direction: column; min-width: 0; }
+.deptName { font-weight: 600; color: var(--mx-ink); }
+.designation { font-size: 12px; color: var(--mx-ink-muted); }
+
+.rolePill { display: inline-flex; align-items: center; font-size: 11.5px; font-weight: 700; padding: 2px 9px; border-radius: var(--mx-radius-full); background: var(--mx-surface-sunken); color: var(--mx-ink-muted); white-space: nowrap; text-transform: capitalize; }
+
+.contact { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.contactLine { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--mx-ink); text-decoration: none; min-width: 0; }
+.contactLine svg { width: 13px; height: 13px; flex-shrink: 0; color: var(--mx-ink-faint); }
+.contactLine span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+a.contactLine:hover { color: var(--mx-brand); }
+a.contactLine:hover svg { color: var(--mx-brand); }
+.muted { color: var(--mx-ink-faint); }
+
+.checkLabel { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--mx-ink); cursor: pointer; }
+.checkLabel input { accent-color: var(--mx-brand); width: 16px; height: 16px; }
+.formSection { font-size: 11px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; color: var(--mx-ink-muted); margin: 4px 0 8px; }
+.formSection + * { margin-top: 0; }
+.formGap { height: 10px; }
+
+@media (max-width: 900px) {
+  .statRow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

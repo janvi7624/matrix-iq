@@ -9,7 +9,8 @@ import { bomPendingWithLabel } from '@/lib/tmsBomApprovalChain';
 import TmsBomApprovalTrail from './TmsBomApprovalTrail';
 import AppShell from './AppShell';
 import historyStyles from './quotationHistory.module.css';
-import calcStyles from './calculator.module.css';
+import rd from './tmsRecordDetail.module.css';
+import Link from './ui/AppLink';
 import StatusBadge from './ui/StatusBadge';
 import { useToast } from './ui/ToastProvider';
 import { useConfirm } from './ui/ConfirmDialog';
@@ -17,7 +18,7 @@ import { usePrompt } from './ui/PromptDialog';
 import EmptyState from './ui/EmptyState';
 import { SkeletonDetail } from './ui/Skeleton';
 import styles from './tmsDetail.module.css';
-import { Paperclip } from 'lucide-react';
+import { Check, Clock, CreditCard, ExternalLink, FileText, PackageCheck, Paperclip, Send, ShoppingCart, Upload, X, XCircle } from 'lucide-react';
 import { fetchCached } from '@/lib/fetchCached';
 
 function formatDate(iso: string): string {
@@ -213,22 +214,47 @@ export default function TmsBomRequestDetailView({ requestId, currentUser }: TmsB
   const isRequester = !!currentUser.id && currentUser.id === record.requested_by_id;
   const financeStageEnabled = record.finance_stage_enabled !== false;
   const pendingLabel = bomPendingWithLabel(record, financeStageEnabled);
+  const finished = ['received', 'completed', 'rejected', 'sent_for_procurement'].includes(record.status);
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const late = !finished && !!record.required_date && record.required_date < todayStr;
+  // Payable at finance_approved, and at admin_approved when there is no
+  // Finance Approver configured — matching what the mark-payment route
+  // accepts, so Accounts is never shown a request it cannot pay.
+  const canMarkPayment = (record.status === 'finance_approved' || (record.status === 'admin_approved' && !financeStageEnabled)) && isAccountsManager;
+  const fileName = (url: string) => decodeURIComponent(url.split('/').pop() || url);
+
+  const fileList = (urls: string[]) => (
+    <ul className={rd.files}>
+      {urls.map((url) => (
+        <li key={url}>
+          <a className={rd.file} href={url} target="_blank" rel="noreferrer" title={fileName(url)}>
+            <span className={rd.fileIcon}><FileText size={15} /></span>
+            <span className={rd.fileName}>{fileName(url)}</span>
+            <ExternalLink size={14} className={rd.fileOpen} />
+          </a>
+        </li>
+      ))}
+    </ul>
+  );
 
   return (
     <AppShell title={record.item_name} subtitle={`${record.bom_request_code} · ${record.project_name}`}>
-      <div className={styles.headerRowTight}>
+      {/* ---- Top bar: back, status, who has it, and the actions ---- */}
+      <div className={rd.topBar}>
         <PageBackButton fallbackRoute="/tms/bom-requests" label="Back to BOM Requests" />
         <StatusBadge tone={TMS_BOM_STATUS_TONE[record.status]} label={TMS_BOM_STATUS_LABEL[record.status]} />
+        {pendingLabel && <span className={rd.pendingPill}><Clock size={13} aria-hidden="true" /> {pendingLabel}</span>}
+        <span className={rd.grow} />
         {record.status === 'draft' && (
-          <CommonButton variant="primary" size="md" disabled={busy} onClick={handleSubmit}>Submit for review</CommonButton>
+          <CommonButton variant="primary" leadingIcon={<Send />} disabled={busy} onClick={handleSubmit}>Submit for review</CommonButton>
         )}
         {(record.status === 'submitted' || record.status === 'under_review') && (
           <>
-            {record.viewer_can_approve && (
-              <CommonButton variant="success" size="md" disabled={busy} onClick={handleApprove}>Approve</CommonButton>
-            )}
             {record.viewer_can_reject && (
-              <CommonButton variant="destructive" size="md" disabled={busy} onClick={handleReject}>Reject</CommonButton>
+              <CommonButton variant="destructive" leadingIcon={<X />} disabled={busy} onClick={handleReject}>Reject</CommonButton>
+            )}
+            {record.viewer_can_approve && (
+              <CommonButton variant="success" leadingIcon={<Check />} disabled={busy} onClick={handleApprove}>Approve</CommonButton>
             )}
           </>
         )}
@@ -236,109 +262,120 @@ export default function TmsBomRequestDetailView({ requestId, currentUser }: TmsB
           <>
             {record.viewer_can_admin_approve && (
               <>
-                <CommonButton variant="success" size="md" disabled={busy} onClick={handleAdminApprove}>Approve (Management)</CommonButton>
-                <CommonButton variant="destructive" size="md" disabled={busy} onClick={handleAdminReject}>Reject</CommonButton>
+                <CommonButton variant="destructive" leadingIcon={<X />} disabled={busy} onClick={handleAdminReject}>Reject</CommonButton>
+                <CommonButton variant="success" leadingIcon={<Check />} disabled={busy} onClick={handleAdminApprove}>Approve (Management)</CommonButton>
               </>
             )}
-            <CommonButton variant="primary" size="md" disabled={busy} onClick={handleSendToProcurement}>Send to Procurement</CommonButton>
+            <CommonButton variant="primary" leadingIcon={<ShoppingCart />} disabled={busy} onClick={handleSendToProcurement}>Send to Procurement</CommonButton>
           </>
         )}
         {record.status === 'admin_approved' && record.viewer_can_finance_approve && (
           <>
-            <CommonButton variant="success" size="md" disabled={busy} onClick={handleFinanceApprove}>Approve (Finance)</CommonButton>
-            <CommonButton variant="destructive" size="md" disabled={busy} onClick={handleFinanceReject}>Reject</CommonButton>
+            <CommonButton variant="destructive" leadingIcon={<X />} disabled={busy} onClick={handleFinanceReject}>Reject</CommonButton>
+            <CommonButton variant="success" leadingIcon={<Check />} disabled={busy} onClick={handleFinanceApprove}>Approve (Finance)</CommonButton>
           </>
         )}
         {record.status === 'payment_done' && (isRequester || currentUser.isPrivileged) && (
-          <CommonButton variant="primary" size="md" disabled={busy} onClick={handleMarkReceived}>Mark Material Received</CommonButton>
+          <CommonButton variant="primary" leadingIcon={<PackageCheck />} disabled={busy} onClick={handleMarkReceived}>Mark Material Received</CommonButton>
         )}
       </div>
 
-      {pendingLabel && (
-        <div className={`${historyStyles.status} ${styles.panelSpaced16}`}>
-          {pendingLabel}
+      {record.status === 'rejected' && (
+        <div className={`${rd.banner} ${rd.bannerDanger}`} role="alert">
+          <XCircle size={18} aria-hidden="true" />
+          <div className={rd.bannerText}>
+            <strong>This request was declined</strong>
+            <span>{record.rejection_reason || 'No reason was recorded.'}</span>
+          </div>
         </div>
       )}
 
-      {/* The whole chain, not just the current step — "where is pending and
-          where is approved" in one place, including who cleared each step
-          and when. */}
-      <div className={`${calcStyles.sectionPanel} ${styles.panelSpacedTop18}`}>
-        <div className={calcStyles.h2}>Approval chain</div>
-        <TmsBomApprovalTrail record={record} financeStageEnabled={financeStageEnabled} />
-      </div>
+      {/* ---- Summary ---- */}
+      <section className={rd.summary}>
+        <div className={rd.summaryHead}>
+          <span className={rd.code}>{record.bom_request_code}</span>
+          <h2 className={rd.summaryTitle}>{record.item_name}</h2>
+          <div className={rd.bigNumbers}>
+            <div className={rd.bigNumber}><span>Quantity</span><strong>{record.quantity}</strong></div>
+            <div className={rd.bigNumber}><span>Est. cost</span><strong>{formatCurrency(record.estimated_cost)}</strong></div>
+          </div>
+        </div>
+        <dl className={rd.facts}>
+          <div className={rd.fact}><dt>Project</dt><dd><Link className={rd.link} href={`/tms/projects/${record.project_id}`}>{record.project_name}</Link></dd></div>
+          <div className={rd.fact}><dt>Requested by</dt><dd>{record.requested_by_name || '—'}</dd></div>
+          <div className={rd.fact}><dt>Department</dt><dd>{record.department_name || '—'}</dd></div>
+          <div className={rd.fact}><dt>Request date</dt><dd>{formatDate(record.request_date)}</dd></div>
+          <div className={rd.fact}>
+            <dt>Required by</dt>
+            <dd>{formatDate(record.required_date)}{late && <span className={rd.tagDanger}>Late</span>}</dd>
+          </div>
+          <div className={rd.fact}><dt>Part no. / Model</dt><dd>{record.part_number || '—'}</dd></div>
+          <div className={rd.fact}><dt>Preferred brand</dt><dd>{record.preferred_brand || '—'}</dd></div>
+        </dl>
+      </section>
 
-      <div className={calcStyles.sectionPanel}>
-        <div className={`${calcStyles.row} ${calcStyles.columns}`}>
-          <div><strong>Project:</strong> {record.project_name}</div>
-          <div><strong>Requested by:</strong> {record.requested_by_name || '-'}</div>
-          <div><strong>Department:</strong> {record.department_name || '-'}</div>
-        </div>
-        <div className={`${calcStyles.row} ${calcStyles.columns}`}>
-          <div><strong>Request date:</strong> {formatDate(record.request_date)}</div>
-          <div><strong>Required date:</strong> {formatDate(record.required_date)}</div>
-          <div><strong>Estimated cost:</strong> {formatCurrency(record.estimated_cost)}</div>
-        </div>
-        <div className={`${calcStyles.row} ${calcStyles.columns}`}>
-          <div><strong>Part number / Model:</strong> {record.part_number || '-'}</div>
-          <div><strong>Quantity:</strong> {record.quantity}</div>
-          <div><strong>Preferred brand / OEM:</strong> {record.preferred_brand || '-'}</div>
-        </div>
-        <div className={styles.infoRow}><strong>Specification:</strong> {record.specification || '-'}</div>
-        <div className={styles.infoRow}><strong>Item description:</strong> {record.item_description || '-'}</div>
-        <div className={styles.infoRow}><strong>Remarks:</strong> {record.remarks || '-'}</div>
-        {record.status === 'rejected' && (
-          <div className={styles.infoRowDanger}><strong>Rejection reason:</strong> {record.rejection_reason || '-'}</div>
-        )}
-        {/* Who approved what, and when, now lives in the Approval chain
-            panel above — it carries the same stamps for every step plus the
-            ones still outstanding, so repeating five of them here would only
-            give two places to disagree. 'Reviewed by (Technical Manager)'
-            was also the wrong name for it now that the first approval is
-            the requester's own department manager. */}
-      </div>
+      <div className={rd.layout}>
+        <div className={rd.main}>
+          {canMarkPayment && (
+            <section className={`${rd.panel} ${rd.panelAction}`}>
+              <h3 className={rd.panelTitle}><CreditCard size={16} aria-hidden="true" /> Mark payment done</h3>
+              <p className={rd.hint}>Attach a payment proof (receipt, transfer confirmation, etc.) to mark this request paid.</p>
+              <label className={`${rd.drop} ${uploadingProof ? rd.dropBusy : ''}`}>
+                <Upload size={16} aria-hidden="true" />
+                {uploadingProof ? 'Uploading…' : 'Upload payment proof'}
+                <input type="file" multiple disabled={uploadingProof} onChange={(e) => handleMarkPayment(e.target.files)} />
+              </label>
+            </section>
+          )}
 
-      {/* Payable at finance_approved, and at admin_approved when there is no
-          Finance Approver configured — matching what the mark-payment route
-          now accepts, so Accounts is never shown a request it cannot pay or
-          denied one it can. */}
-      {(record.status === 'finance_approved' || (record.status === 'admin_approved' && !financeStageEnabled)) && isAccountsManager && (
-        <div className={`${calcStyles.sectionPanel} ${styles.panelSpacedTop18}`}>
-          <div className={calcStyles.h2}>Mark Payment Done</div>
-          <div className={`${calcStyles.small} ${calcStyles.smallSpaced}`}>Attach a payment proof (receipt, transfer confirmation, etc.) to mark this request paid.</div>
-          <input type="file" multiple disabled={uploadingProof} onChange={(e) => handleMarkPayment(e.target.files)} />
-          {uploadingProof && <div className={historyStyles.status}>Uploading…</div>}
-        </div>
-      )}
+          <section className={rd.panel}>
+            <h3 className={rd.panelTitle}>Item details</h3>
+            <div className={rd.textBlocks}>
+              <div className={rd.textBlock}>
+                <span className={rd.textLabel}>Specification</span>
+                <p className={record.specification ? rd.text : rd.muted}>{record.specification || 'Not given.'}</p>
+              </div>
+              <div className={rd.textBlock}>
+                <span className={rd.textLabel}>Item description</span>
+                <p className={record.item_description ? rd.text : rd.muted}>{record.item_description || 'Not given.'}</p>
+              </div>
+              <div className={rd.textBlock}>
+                <span className={rd.textLabel}>Remarks</span>
+                <p className={record.remarks ? rd.text : rd.muted}>{record.remarks || 'None.'}</p>
+              </div>
+            </div>
+          </section>
 
-      {record.payment_proof_attachments.length > 0 && (
-        <div className={`${calcStyles.sectionPanel} ${styles.panelSpacedTop18}`}>
-          <div className={calcStyles.h2}>Payment Proof</div>
-          <ul className={styles.attachmentList}>
-            {record.payment_proof_attachments.map((url) => (
-              <li key={url}>
-                <a href={url} target="_blank" rel="noreferrer">{url.split('/').pop()}</a>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+          {record.payment_proof_attachments.length > 0 && (
+            <section className={rd.panel}>
+              <h3 className={rd.panelTitle}>Payment proof <span className={rd.count}>{record.payment_proof_attachments.length}</span></h3>
+              {fileList(record.payment_proof_attachments)}
+            </section>
+          )}
 
-      <div className={`${calcStyles.sectionPanel} ${styles.panelSpacedTop18}`}>
-        <div className={calcStyles.h2}>Attachments</div>
-        <input type="file" multiple disabled={uploading} onChange={(e) => handleUpload(e.target.files)} />
-        {uploading && <div className={historyStyles.status}>Uploading…</div>}
-        {record.attachments.length === 0 ? (
-          <EmptyState icon={Paperclip} title="No attachments yet" message="Upload a quotation, spec sheet, or reference document above." />
-        ) : (
-          <ul className={styles.attachmentList}>
-            {record.attachments.map((url) => (
-              <li key={url}>
-                <a href={url} target="_blank" rel="noreferrer">{url.split('/').pop()}</a>
-              </li>
-            ))}
-          </ul>
-        )}
+          <section className={rd.panel}>
+            <h3 className={rd.panelTitle}>Attachments <span className={rd.count}>{record.attachments.length}</span></h3>
+            <label className={`${rd.drop} ${uploading ? rd.dropBusy : ''}`}>
+              <Upload size={16} aria-hidden="true" />
+              {uploading ? 'Uploading…' : 'Upload a quotation, spec sheet or reference'}
+              <input type="file" multiple disabled={uploading} onChange={(e) => handleUpload(e.target.files)} />
+            </label>
+            {record.attachments.length === 0 ? (
+              <EmptyState icon={Paperclip} title="No attachments yet" message="Upload a quotation, spec sheet, or reference document." />
+            ) : (
+              fileList(record.attachments)
+            )}
+          </section>
+        </div>
+
+        {/* The whole chain, not just the current step — who cleared each
+            step and when, and what is still outstanding. */}
+        <aside className={rd.side}>
+          <section className={rd.panel}>
+            <h3 className={rd.panelTitle}>Approval chain</h3>
+            <TmsBomApprovalTrail record={record} financeStageEnabled={financeStageEnabled} />
+          </section>
+        </aside>
       </div>
     </AppShell>
   );

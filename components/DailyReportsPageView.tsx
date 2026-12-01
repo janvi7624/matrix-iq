@@ -3,7 +3,8 @@
 import { useCallback, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import AppShell from './AppShell';
-import historyStyles from './quotationHistory.module.css';
+import SegmentedToggle from './ui/SegmentedToggle';
+import styles from './dailyReport.module.css';
 import DailyReportView from './DailyReportView';
 import TeamDailyReportsView from './TeamDailyReportsView';
 import DailyReportPdfExport from './DailyReportPdfExport';
@@ -84,24 +85,22 @@ export default function DailyReportsPageView({ canViewTeam, initialDate, initial
     <AppShell title="Daily Report" subtitle={subtitle}>
       {/* A single-tab tab bar is noise, so it only renders for someone who
           actually has a second tab to switch to. */}
-      {canViewTeam && (
-        <div className={historyStyles.tabBar}>
-          <button
-            type="button"
-            className={`${historyStyles.tabBtn} ${tab === 'mine' ? historyStyles.tabBtnActive : ''}`}
-            onClick={() => selectTab('mine')}
-          >
-            My Daily Report
-          </button>
-          <button
-            type="button"
-            className={`${historyStyles.tabBtn} ${tab === 'team' ? historyStyles.tabBtnActive : ''}`}
-            onClick={() => selectTab('team')}
-          >
-            Team Daily Reports
-          </button>
-        </div>
-      )}
+      {/* Tabs on the left (only when there is a second tab), the PDF export
+          for your own reports on the right of the same row. */}
+      <div className={styles.pageTabRow}>
+        {canViewTeam && (
+          <SegmentedToggle<'mine' | 'team'>
+            value={tab}
+            onChange={selectTab}
+            options={[
+              { value: 'mine', label: 'My Daily Report' },
+              { value: 'team', label: 'Team Daily Reports' }
+            ]}
+          />
+        )}
+        <span className={styles.pageTabGrow} />
+        {tab === 'mine' && <DailyReportPdfExport mode="mine" />}
+      </div>
 
       {tab === 'team' ? (
         <TeamDailyReportsView
@@ -111,12 +110,7 @@ export default function DailyReportsPageView({ canViewTeam, initialDate, initial
           onDateChange={handleDateChange}
         />
       ) : (
-        <>
-          <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 8 }}>
-            <DailyReportPdfExport mode="mine" />
-          </div>
-          <DailyReportView embedded initialDate={initialDateOnce} onDateChange={handleDateChange} />
-        </>
+        <DailyReportView embedded initialDate={initialDateOnce} onDateChange={handleDateChange} />
       )}
     </AppShell>
   );

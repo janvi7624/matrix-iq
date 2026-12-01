@@ -1,10 +1,14 @@
 'use client';
 
 import { FormEvent, useEffect, useMemo, useState } from 'react';
-import { Users } from 'lucide-react';
+import { Mail, Pencil, Phone, UserPlus, Users } from 'lucide-react';
 import { DepartmentRecord } from '@/lib/types';
 import AppShell from './AppShell';
-import calcStyles from './calculator.module.css';
+import h from './hrEmployees.module.css';
+import CommonButton from './ui/CommonButton';
+import StatTile from './ui/StatTile';
+import TablePager, { usePagination } from './ui/TablePager';
+import Dropdown, { inSelection } from './ui/Dropdown';
 import { SkeletonPage } from './ui/Skeleton';
 import EmptyState from './ui/EmptyState';
 import ErrorState from './ui/ErrorState';
@@ -42,6 +46,10 @@ const EMPTY_EDIT_FORM = {
   role: ''
 };
 
+function initials(name: string): string {
+  return name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? '').join('') || '?';
+}
+
 interface RoleOption {
   key: string;
   label: string;
@@ -73,6 +81,7 @@ export default function HrEmployeesView({ canCreate }: HrEmployeesViewProps) {
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const [search, setSearch] = useState('');
+  const [deptFilter, setDeptFilter] = useState<string[]>([]);
   const [showForm, setShowForm] = useState(false);
   const [departments, setDepartments] = useState<DepartmentRecord[]>([]);
   const [roles, setRoles] = useState<RoleOption[]>([]);
@@ -184,25 +193,88 @@ export default function HrEmployeesView({ canCreate }: HrEmployeesViewProps) {
     }
   }
 
+  const departmentNames = useMemo(() => [...new Set(employees.map((e) => e.department).filter(Boolean))].sort(), [employees]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return employees;
-    return employees.filter((e) => [e.name, e.department, e.designation, e.role].some((v) => v.toLowerCase().includes(q)));
-  }, [employees, search]);
+    return employees.filter(
+      (e) =>
+        inSelection(e.department, deptFilter) &&
+        (!q || [e.name, e.username, e.department, e.designation, e.role, e.email, e.phone, e.employeeId].some((v) => (v || '').toLowerCase().includes(q)))
+    );
+  }, [employees, search, deptFilter]);
+
+  const pager = usePagination(filtered, 10);
+  const roleCount = useMemo(() => new Set(employees.map((e) => e.role).filter(Boolean)).size, [employees]);
+  const missingContact = useMemo(() => employees.filter((e) => !e.email || !e.phone).length, [employees]);
 
   const columns: TableColumn<Employee>[] = [
-    { key: 'name', header: 'Name', render: (e) => e.name },
-    { key: 'department', header: 'Department', render: (e) => e.department || '-' },
-    { key: 'designation', header: 'Designation', render: (e) => e.designation || '-' },
-    { key: 'role', header: 'Role', render: (e) => e.role || '-' },
-    { key: 'email', header: 'Email', render: (e) => e.email || '-' },
-    { key: 'phone', header: 'Phone', render: (e) => e.phone || '-' },
+    {
+      key: 'name',
+      header: 'Employee',
+      render: (e) => (
+        <div className={h.personCell}>
+          <span className={h.avatar} aria-hidden="true">{initials(e.name || e.username)}</span>
+          <span className={h.personText}>
+            <span className={h.personName}>{e.name}</span>
+            <span className={h.personSub}>
+              @{e.username}
+              {e.employeeId ? ` · ${e.employeeId}` : ''}
+            </span>
+          </span>
+        </div>
+      )
+    },
+    {
+      key: 'department',
+      header: 'Department',
+      render: (e) => (
+        <div className={h.deptCell}>
+          <span className={h.deptName}>{e.department || '—'}</span>
+          {e.designation && <span className={h.designation}>{e.designation}</span>}
+        </div>
+      )
+    },
+    { key: 'role', header: 'Role', render: (e) => (e.role ? <span className={h.rolePill}>{e.role}</span> : <span className={h.muted}>—</span>) },
+    {
+      key: 'contact',
+      header: 'Contact',
+      render: (e) =>
+        !e.email && !e.phone ? (
+          <span className={h.muted}>No contact details</span>
+        ) : (
+          <div className={h.contact}>
+            {e.email && (
+              <a className={h.contactLine} href={`mailto:${e.email}`} onClick={(ev) => ev.stopPropagation()}>
+                <Mail aria-hidden="true" />
+                <span>{e.email}</span>
+              </a>
+            )}
+            {e.phone && (
+              <a className={h.contactLine} href={`tel:${e.phone}`} onClick={(ev) => ev.stopPropagation()}>
+                <Phone aria-hidden="true" />
+                <span>{e.phone}</span>
+              </a>
+            )}
+          </div>
+        )
+    },
     // Fixes a mistake after the fact — name typo, wrong phone/email,
     // designation, or job-function role. Department is deliberately not
     // editable here; reassigning someone already in the system stays
     // admin-only (see the PATCH route's own comment).
     ...(canCreate
-      ? [{ key: 'actions', header: 'Actions', render: (e: Employee) => <ToolbarButton onClick={() => startEdit(e)}>Edit</ToolbarButton> } as TableColumn<Employee>]
+      ? [
+          {
+            key: 'actions',
+            header: '',
+            render: (e: Employee) => (
+              <CommonButton variant="ghost" size="sm" leadingIcon={<Pencil />} onClick={() => startEdit(e)}>
+                Edit
+              </CommonButton>
+            )
+          } as TableColumn<Employee>
+        ]
       : [])
   ];
 
@@ -222,82 +294,126 @@ export default function HrEmployeesView({ canCreate }: HrEmployeesViewProps) {
   }
 
   return (
-    <AppShell fillPage={!showForm} title="Employees" subtitle="Active employee directory.">
-      {canCreate && (
-        <div style={{ marginBottom: 16 }}>
-          <ToolbarButton primary={showForm} onClick={() => setShowForm((v) => !v)}>
-            {showForm ? 'Cancel' : 'New Employee'}
-          </ToolbarButton>
-          {showForm && (
-            <form className={`${calcStyles.sectionPanel} ${calcStyles.sectionPanelSpaced}`} onSubmit={handleCreate} style={{ marginTop: 12 }}>
-              <FieldRow>
-                <Field label="Full Name">
-                  <Input value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} required />
-                </Field>
-                <Field label="Username">
-                  <Input value={form.username} onChange={(e) => setForm((f) => ({ ...f, username: e.target.value }))} required />
-                </Field>
-                <Field label="Temporary Password">
-                  <Input type="password" value={form.password} onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))} required minLength={6} />
-                </Field>
-              </FieldRow>
-              <FieldRow>
-                <Field label="Department">
-                  <Select value={form.departmentId} onChange={(e) => setForm((f) => ({ ...f, departmentId: e.target.value }))} required>
-                    <option value="">Select department</option>
-                    {departments.map((d) => (
-                      <option key={d.id} value={d.id}>{d.name}</option>
-                    ))}
-                  </Select>
-                </Field>
-                <Field label="Role">
-                  <Select value={form.role} onChange={(e) => setForm((f) => ({ ...f, role: e.target.value }))}>
-                    <option value="">Employee (default)</option>
-                    {roles.map((r) => (
-                      <option key={r.key} value={r.key}>{r.label}</option>
-                    ))}
-                  </Select>
-                </Field>
-                <Field label="Designation">
-                  <Input value={form.designation} onChange={(e) => setForm((f) => ({ ...f, designation: e.target.value }))} />
-                </Field>
-              </FieldRow>
-              <FieldRow>
-                <Field label="Phone">
-                  <Input value={form.phone} onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))} />
-                </Field>
-                <Field label="Email">
-                  <Input type="email" value={form.email} onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} />
-                </Field>
-                <Field label="Employee ID">
-                  <Input value={form.employeeId} onChange={(e) => setForm((f) => ({ ...f, employeeId: e.target.value }))} />
-                </Field>
-              </FieldRow>
-              <Field>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 600 }}>
-                  <input
-                    type="checkbox"
-                    checked={form.isDepartmentManager}
-                    onChange={(e) => setForm((f) => ({ ...f, isDepartmentManager: e.target.checked }))}
-                  />
-                  Make this person a manager of the selected department
-                </label>
-              </Field>
-              <SubmitButton disabled={creating}>{creating ? 'Creating…' : 'Create Employee'}</SubmitButton>
-            </form>
-          )}
-        </div>
-      )}
+    <AppShell fillPage title="Employees" subtitle="Active employee directory.">
+      <div className={h.statRow}>
+        <StatTile value={employees.length} label="Active employees" tone="brand" />
+        <StatTile value={departmentNames.length} label="Departments" />
+        <StatTile value={roleCount} label="Roles" tone="info" />
+        <StatTile value={missingContact} label="Missing email or phone" tone={missingContact ? 'warning' : 'default'} />
+      </div>
 
       <FilterBar>
-        <SearchInput placeholder="Search name, department, role…" value={search} onChange={(v) => setSearch(v)} />
+        <SearchInput placeholder="Search name, username, department, role, contact…" value={search} onChange={(v) => setSearch(v)} />
+        {departmentNames.length > 1 && (
+          <Dropdown
+            multiselect
+            value={deptFilter}
+            onChange={setDeptFilter}
+            options={departmentNames.map((d) => ({ value: d, label: d }))}
+            placeholder="All departments"
+            label="Department"
+          />
+        )}
+        {canCreate && (
+          <>
+            <span className={h.toolbarGrow} />
+            <CommonButton variant="primary" leadingIcon={<UserPlus />} onClick={() => setShowForm(true)}>
+              New Employee
+            </CommonButton>
+          </>
+        )}
       </FilterBar>
+
       <Table
         columns={columns}
-        rows={filtered}
+        rows={pager.rows}
         rowKey={(e) => e.id}
-        empty={<EmptyState icon={Users} title="No employees found" message="Active employees will appear here." />}
+        empty={
+          <EmptyState
+            icon={Users}
+            title={employees.length === 0 ? 'No employees yet' : 'No employees match'}
+            message={employees.length === 0 ? 'Active employees will appear here.' : 'Try a different search or department.'}
+          />
+        }
       />
+      <TablePager {...pager.props} noun="employees" />
+
+      {showForm && (
+        <Modal
+          title="New Employee"
+          ariaLabel="Create employee profile"
+          size="wide"
+          onClose={() => setShowForm(false)}
+          dismissible={!creating}
+          footer={
+            <>
+              <ToolbarButton onClick={() => setShowForm(false)} disabled={creating}>Cancel</ToolbarButton>
+              <SubmitButton form="hr-employee-create" disabled={creating}>{creating ? 'Creating…' : 'Create Employee'}</SubmitButton>
+            </>
+          }
+        >
+          <form id="hr-employee-create" onSubmit={handleCreate}>
+            <div className={h.formSection}>Login</div>
+            <FieldRow>
+              <Field label="Full Name">
+                <Input value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} required />
+              </Field>
+              <Field label="Username">
+                <Input value={form.username} onChange={(e) => setForm((f) => ({ ...f, username: e.target.value }))} required />
+              </Field>
+              <Field label="Temporary Password">
+                <Input type="password" value={form.password} onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))} required minLength={6} />
+              </Field>
+            </FieldRow>
+            <div className={h.formGap} />
+            <div className={h.formSection}>Position</div>
+            <FieldRow>
+              <Field label="Department">
+                <Select value={form.departmentId} onChange={(e) => setForm((f) => ({ ...f, departmentId: e.target.value }))} required>
+                  <option value="">Select department</option>
+                  {departments.map((d) => (
+                    <option key={d.id} value={d.id}>{d.name}</option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label="Role">
+                <Select value={form.role} onChange={(e) => setForm((f) => ({ ...f, role: e.target.value }))}>
+                  <option value="">Employee (default)</option>
+                  {roles.map((r) => (
+                    <option key={r.key} value={r.key}>{r.label}</option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label="Designation">
+                <Input value={form.designation} onChange={(e) => setForm((f) => ({ ...f, designation: e.target.value }))} />
+              </Field>
+            </FieldRow>
+            <Field>
+              <label className={h.checkLabel}>
+                <input
+                  type="checkbox"
+                  checked={form.isDepartmentManager}
+                  onChange={(e) => setForm((f) => ({ ...f, isDepartmentManager: e.target.checked }))}
+                />
+                Make this person a manager of the selected department
+              </label>
+            </Field>
+            <div className={h.formGap} />
+            <div className={h.formSection}>Contact</div>
+            <FieldRow>
+              <Field label="Phone">
+                <Input value={form.phone} onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))} />
+              </Field>
+              <Field label="Email">
+                <Input type="email" value={form.email} onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} />
+              </Field>
+              <Field label="Employee ID">
+                <Input value={form.employeeId} onChange={(e) => setForm((f) => ({ ...f, employeeId: e.target.value }))} />
+              </Field>
+            </FieldRow>
+          </form>
+        </Modal>
+      )}
 
       {editingId && (
         <Modal

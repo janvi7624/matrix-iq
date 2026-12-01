@@ -513,8 +513,30 @@ export default function DailyReportView({
         </div>
       </div>
 
-      {/* --------------------------------------------------- day strip */}
+      {/* ------------------------------------- day strip + its legend (one card) */}
       {data.history.length > 0 && (
+        <section className={styles.calendarCard}>
+        <div className={styles.calendarHead}>
+          <span className={styles.calendarTitle}>{formatIstMonth(data.report_date)}</span>
+          {/* Five dot colours are not self-explanatory, and the tooltip only
+              helps someone who already suspects there is something to hover.
+              aria-hidden because each day button already announces its own
+              state in words. */}
+          <div className={styles.dayLegend} aria-hidden="true">
+            {[
+              [styles.dotSubmitted, 'On time'],
+              [styles.dotLate, 'Late'],
+              [styles.dotMissing, 'Missing'],
+              [styles.dotLeave, 'On leave'],
+              [styles.dotWarned, 'Warning']
+            ].map(([dot, label]) => (
+              <span key={label} className={styles.dayLegendItem}>
+                <span className={`${styles.dayCellDot} ${dot}`} />
+                {label}
+              </span>
+            ))}
+          </div>
+        </div>
         <div className={styles.dayStrip} role="group" aria-label={`Reporting days in ${formatIstMonth(data.report_date)}`}>
           {/* Oldest on the left, so it reads like a calendar rather than
               backwards — the response is newest-first. */}
@@ -539,27 +561,7 @@ export default function DailyReportView({
             );
           })}
         </div>
-      )}
-
-      {/* Five dot colours are not self-explanatory, and the tooltip only
-          helps someone who already suspects there is something to hover.
-          aria-hidden because each day button already announces its own state
-          in words — a screen reader gains nothing from the swatches. */}
-      {data.history.length > 0 && (
-        <div className={styles.dayLegend} aria-hidden="true">
-          {[
-            [styles.dotSubmitted, 'On time'],
-            [styles.dotLate, 'Late'],
-            [styles.dotMissing, 'Missing'],
-            [styles.dotLeave, 'On leave'],
-            [styles.dotWarned, 'Warning']
-          ].map(([dot, label]) => (
-            <span key={label} className={styles.dayLegendItem}>
-              <span className={`${styles.dayCellDot} ${dot}`} />
-              {label}
-            </span>
-          ))}
-        </div>
+        </section>
       )}
 
       {/* ---------------------------------------------- primary alert */}

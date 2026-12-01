@@ -1,7 +1,7 @@
 'use client';
 
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { Bot, Building2, Cable, Camera, ChevronLeft, ChevronRight, FileSignature, Layers, Monitor, Package, PanelTop, Presentation, ScanFace, Send, Sparkles, SquarePen, Tv, User } from 'lucide-react';
+import { Bot, Building2, History, Cable, Camera, ChevronLeft, ChevronRight, FileSignature, Layers, Monitor, Package, PanelTop, Presentation, ScanFace, Send, Sparkles, SquarePen, Tv, User } from 'lucide-react';
 import ChoiceCards, { ChoiceOption, StepLabel } from './ui/ChoiceCards';
 import Link from '@/components/ui/AppLink';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -54,8 +54,8 @@ const WIZARD_STEPS = [
   { icon: <Send size={18} />, label: 'Review & Send' }
 ];
 
-const ROLE_LABELS: Record<UserRole, string> = { superadmin: 'Super Admin', admin: 'Admin', manager: 'Manager', engineer: 'Engineer', 'technical-manager': 'Technical Manager', 'team-lead': 'Team Lead', technician: 'Technician', backoffice: 'Back Office', user: 'Sales', marketing: 'Marketing', accounts: 'Accounts', hr: 'HR' };
-const ROLE_PILL_CLASS: Record<UserRole, string> = {
+export const ROLE_LABELS: Record<UserRole, string> = { superadmin: 'Super Admin', admin: 'Admin', manager: 'Manager', engineer: 'Engineer', 'technical-manager': 'Technical Manager', 'team-lead': 'Team Lead', technician: 'Technician', backoffice: 'Back Office', user: 'Sales', marketing: 'Marketing', accounts: 'Accounts', hr: 'HR' };
+export const ROLE_PILL_CLASS: Record<UserRole, string> = {
   superadmin: styles.rolePillSuperadmin,
   admin: styles.rolePillAdmin,
   manager: styles.rolePillManager,
@@ -721,14 +721,18 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
 
   const content = (
     <div className={pro.root}>
-        <div className={styles.topBar}>
-          <span className={`${styles.rolePill} ${ROLE_PILL_CLASS[currentUser.role] || styles.rolePillUser}`}>{ROLE_LABELS[currentUser.role] || currentUser.role}</span>
-          {isPrivileged && (
-            <CommonButton href="/quotation-history" target="_blank" rel="noreferrer">
-              Quotation History
-            </CommonButton>
-          )}
-        </div>
+        {/* Inside the Quotations page the role tag and Quotation History
+            button live on its tab row (components/QuotationsView.tsx). */}
+        {!embedded && (
+          <div className={styles.topBar}>
+            <span className={`${styles.rolePill} ${ROLE_PILL_CLASS[currentUser.role] || styles.rolePillUser}`}>{ROLE_LABELS[currentUser.role] || currentUser.role}</span>
+            {isPrivileged && (
+              <CommonButton href="/quotation-history" leadingIcon={<History />} className={styles.topBarRight}>
+                Quotation History
+              </CommonButton>
+            )}
+          </div>
+        )}
         {revisingFrom && (
           <div className={`${styles.sectionPanel} ${pro.panel} ${styles.revisionBanner}`}>
             <div className={styles.revisionBannerTitle}>

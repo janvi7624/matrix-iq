@@ -12,6 +12,7 @@
 .trigger:hover { opacity: 0.8; }
 
 .panel {
+    composes: mx-menu-scroll from global;
   composes: mx-nice-scroll from global;
   position: fixed;
   z-index: var(--mx-z-dropdown);

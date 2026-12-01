@@ -14,6 +14,7 @@ import CommonChip from '@/components/ui/CommonChip';
 import { SkeletonTable } from '@/components/ui/Skeleton';
 import pageStyles from './rolesPage.module.css';
 import RowActions from '@/components/ui/RowActions';
+import Modal from '@/components/ui/Modal';
 
 const PERMISSION_ACTIONS: { key: ModulePermissionAction; label: string }[] = [
   { key: 'view', label: 'View' },
@@ -98,6 +99,15 @@ export default function RoleManagementPage() {
     return groups;
   }, [modules]);
 
+  const [showAdd, setShowAdd] = useState(false);
+  function closeAdd() {
+    setShowAdd(false);
+    setCreateError('');
+    setLabel('');
+    setDescription('');
+    setIsPrivileged(false);
+  }
+
   async function handleCreate(event: FormEvent) {
     event.preventDefault();
     setCreateError('');
@@ -116,6 +126,7 @@ export default function RoleManagementPage() {
       setLabel('');
       setDescription('');
       setIsPrivileged(false);
+      setShowAdd(false);
       await load();
     } catch {
       setCreateError('Could not reach the server.');
@@ -246,27 +257,42 @@ export default function RoleManagementPage() {
 
   return (
     <AppShell fillPage={!selectedRole} title="Role Management" subtitle="Administration › create roles and configure what each one can see and do — no code required.">
-        <h2 className={`${calcStyles.h2} ${calcStyles.h2Flush}`}>Add role</h2>
-        <form className={calcStyles.sectionPanel} onSubmit={handleCreate}>
-          {createError && <div className={historyStyles.loginError}>{createError}</div>}
-          <div className={`${calcStyles.row} ${calcStyles.columns}`}>
-            <div className={calcStyles.field}>
-              <label className={calcStyles.label} htmlFor="roleLabel">Role name</label>
-              <input id="roleLabel" className={calcStyles.formControl} type="text" value={label} onChange={(e) => setLabel(e.target.value)} required />
-            </div>
-            <div className={calcStyles.field}>
-              <label className={calcStyles.label} htmlFor="roleDesc">Description (optional)</label>
-              <input id="roleDesc" className={calcStyles.formControl} type="text" value={description} onChange={(e) => setDescription(e.target.value)} />
-            </div>
-          </div>
-          <label className={pageStyles.privilegedCheckboxLabel}>
-            <input type="checkbox" checked={isPrivileged} onChange={(e) => setIsPrivileged(e.target.checked)} />
-            Privileged (reaches the Administration area and sees org-wide records, not just their own)
-          </label>
-          <CommonButton type="submit" variant="primary" size="md" leadingIcon={creating ? undefined : <Plus />} disabled={creating}>{creating ? 'Adding...' : 'Add role'}</CommonButton>
-        </form>
+        <div className={pageStyles.topBar}>
+          <h2 className={`${calcStyles.h2} ${calcStyles.h2Flush}`}>Roles</h2>
+          <CommonButton variant="primary" size="md" leadingIcon={<Plus />} onClick={() => setShowAdd(true)}>Add role</CommonButton>
+        </div>
 
-        <h2 className={calcStyles.h2}>Roles</h2>
+        {showAdd && (
+          <Modal
+            title="Add role"
+            ariaLabel="Add a role"
+            onClose={closeAdd}
+            dismissible={!creating}
+            footer={
+              <>
+                <CommonButton variant="secondary" onClick={closeAdd} disabled={creating}>Cancel</CommonButton>
+                <CommonButton type="submit" form="add-role-form" variant="primary" leadingIcon={creating ? undefined : <Plus />} disabled={creating}>{creating ? 'Adding...' : 'Add role'}</CommonButton>
+              </>
+            }
+          >
+            <form id="add-role-form" className={pageStyles.modalForm} onSubmit={handleCreate}>
+              {createError && <div className={historyStyles.loginError}>{createError}</div>}
+              <div className={calcStyles.field}>
+                <label className={calcStyles.label} htmlFor="roleLabel">Role name</label>
+                <input id="roleLabel" className={calcStyles.formControl} type="text" value={label} onChange={(e) => setLabel(e.target.value)} required autoFocus />
+              </div>
+              <div className={calcStyles.field}>
+                <label className={calcStyles.label} htmlFor="roleDesc">Description (optional)</label>
+                <input id="roleDesc" className={calcStyles.formControl} type="text" value={description} onChange={(e) => setDescription(e.target.value)} />
+              </div>
+              <label className={pageStyles.privilegedCheckboxLabel}>
+                <input type="checkbox" checked={isPrivileged} onChange={(e) => setIsPrivileged(e.target.checked)} />
+                Privileged (reaches the Administration area and sees org-wide records, not just their own)
+              </label>
+            </form>
+          </Modal>
+        )}
+
         {roles.length === 0 && status === 'Loading...' ? (
           <SkeletonTable columns={5} rows={6} />
         ) : (

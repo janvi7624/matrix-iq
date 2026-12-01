@@ -94,7 +94,8 @@
   to { opacity: 1; transform: none; }
 }
 .panelSearch { padding: 10px 10px 6px; border-bottom: 1px solid var(--mx-border); }
-.list { flex: 1 1 auto; overflow-y: auto; padding: 6px; overscroll-behavior: contain; }
+.list {
+    composes: mx-menu-scroll from global; flex: 1 1 auto; overflow-y: auto; padding: 6px; overscroll-behavior: contain; }
 .group {
   padding: 8px 10px 4px;
   font-size: 11px;

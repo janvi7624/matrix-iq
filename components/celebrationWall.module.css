@@ -1,0 +1,78 @@
+/* components/CompanyCelebrationsView.tsx — the celebration wall page (not the dashboard widget, which uses celebrations.module.css). */
+
+/* ---------- Top bar: breadcrumb + actions ---------- */
+.topBar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 16px; margin-bottom: 16px; border-radius: var(--mx-radius-md); background: var(--mx-surface); box-shadow: var(--mx-shadow-xs); }
+.crumbs { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; flex: 1 1 auto; font-size: 14px; }
+.crumb { border: none; background: none; padding: 4px 6px; border-radius: var(--mx-radius-sm); font: inherit; font-weight: 600; color: var(--mx-ink-muted); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.crumb:hover { background: var(--mx-surface-sunken); color: var(--mx-ink); }
+.crumbCurrent { font-weight: 800; color: var(--mx-ink); padding: 4px 6px; display: inline-flex; align-items: center; gap: 8px; }
+.crumbSep { color: var(--mx-ink-faint); }
+.topActions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-left: auto; }
+
+.statRow { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+
+.error { color: var(--mx-danger); font-size: 13px; font-weight: 600; margin: 0 0 12px; }
+.uploading { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--mx-info); margin: 0 0 12px; }
+
+/* ---------- Category icon ---------- */
+.catIcon { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; border-radius: 12px; line-height: 1; }
+.catIconEmoji { background: var(--mx-surface-sunken); }
+
+/* ---------- Folder grid ---------- */
+.folderGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; }
+.cardWrap { position: relative; }
+.cardMenu { position: absolute; top: 10px; right: 10px; z-index: 2; }
+.folderCard { width: 100%; height: 100%; display: flex; align-items: center; gap: 14px; padding: 18px 16px; text-align: left; font: inherit; cursor: pointer; border-radius: var(--mx-radius-lg); border: 1px solid var(--mx-border); background: var(--mx-surface); box-shadow: var(--mx-shadow-xs); transition: transform var(--mx-duration-base) var(--mx-ease), box-shadow var(--mx-duration-base) var(--mx-ease), border-color var(--mx-duration-base) var(--mx-ease); }
+.folderCard:hover { transform: translateY(-2px); box-shadow: var(--mx-shadow-md); border-color: var(--mx-border-strong); }
+.folderCard:focus-visible { outline: var(--mx-focus-ring-width) solid var(--mx-focus-ring-color); outline-offset: 2px; }
+.folderCardManaged { padding-right: 52px; }
+.folderText { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.folderName { font-size: 15px; font-weight: 700; color: var(--mx-ink); }
+.folderCount { font-size: 12.5px; color: var(--mx-ink-muted); }
+.folderEmpty { color: var(--mx-ink-faint); }
+
+/* ---------- Album grid ---------- */
+.albumGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; }
+.albumCard { position: relative; width: 100%; aspect-ratio: 4 / 3; padding: 0; border: none; border-radius: var(--mx-radius-lg); overflow: hidden; cursor: pointer; background: var(--mx-surface-sunken); box-shadow: var(--mx-shadow-xs); font: inherit; text-align: left; transition: transform var(--mx-duration-base) var(--mx-ease), box-shadow var(--mx-duration-base) var(--mx-ease); }
+.albumCard:hover { transform: translateY(-2px); box-shadow: var(--mx-shadow-md); }
+.albumCard:focus-visible { outline: var(--mx-focus-ring-width) solid var(--mx-focus-ring-color); outline-offset: 2px; }
+.cover { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.coverPlaceholder { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--mx-ink-faint); }
+.coverPlaceholder svg { width: 36px; height: 36px; }
+.playBadge { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); color: #fff; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.5)); }
+.albumShade { position: absolute; inset: auto 0 0 0; padding: 28px 12px 10px; background: linear-gradient(to top, rgba(15, 23, 42, 0.78), rgba(15, 23, 42, 0)); color: #fff; display: flex; flex-direction: column; gap: 2px; }
+.albumName { font-size: 14px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.albumCount { font-size: 12px; opacity: 0.85; }
+
+/* ---------- Media grid ---------- */
+.mediaGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
+.mediaCard { position: relative; border-radius: var(--mx-radius-lg); overflow: hidden; background: var(--mx-surface); border: 1px solid var(--mx-border); box-shadow: var(--mx-shadow-xs); display: flex; flex-direction: column; }
+.mediaThumb { position: relative; width: 100%; aspect-ratio: 4 / 3; padding: 0; border: none; background: var(--mx-surface-sunken); cursor: zoom-in; display: block; }
+.mediaThumb img, .mediaThumb video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.mediaVideo { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; display: block; background: #000; }
+.mediaFile { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; aspect-ratio: 4 / 3; color: var(--mx-ink-muted); font-weight: 600; text-decoration: none; background: var(--mx-surface-sunken); }
+.mediaFile:hover { color: var(--mx-brand); }
+.mediaMeta { padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.mediaTitle { font-size: 13.5px; font-weight: 700; color: var(--mx-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mediaBy { font-size: 12px; color: var(--mx-ink-muted); }
+
+/* ---------- Lightbox ---------- */
+.lightbox { position: fixed; inset: 0; z-index: var(--mx-z-modal, 1000); background: rgba(15, 23, 42, 0.88); display: flex; align-items: center; justify-content: center; padding: 48px 16px 24px; }
+.lightboxImg { max-width: min(1200px, 100%); max-height: 100%; object-fit: contain; border-radius: var(--mx-radius-md); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5); }
+.lightboxClose { position: absolute; top: 12px; right: 12px; }
+.lightboxCaption { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); color: #fff; font-size: 13.5px; font-weight: 600; text-align: center; max-width: 90%; }
+
+/* ---------- Forms (modals) ---------- */
+.formStack { display: flex; flex-direction: column; gap: 14px; }
+.emojiRow { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.emojiBtn { font-size: 20px; line-height: 1; width: 38px; height: 38px; border-radius: var(--mx-radius-sm); border: 1px solid var(--mx-border); background: var(--mx-surface-sunken); cursor: pointer; transition: border-color var(--mx-duration-fast) var(--mx-ease); }
+.emojiBtn:hover { border-color: var(--mx-border-strong); }
+.emojiBtnOn { border: 2px solid var(--mx-brand); background: var(--mx-brand-subtle); }
+.emojiInput { max-width: 120px; }
+
+@media (max-width: 720px) {
+  .statRow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .folderCard, .albumCard { transition: none; }
+}

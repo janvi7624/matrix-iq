@@ -1,0 +1,39 @@
+/* app/admin/partners/page.tsx — tiles, list table, add-partner modal. */
+
+.statRow { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.grow { flex: 1 1 auto; }
+
+/* Table fits the screen: fixed layout, a width per column. */
+.fitTable.fitTable { table-layout: fixed; width: 100%; }
+.fitTable td, .fitTable th { overflow: hidden; }
+.cCode { width: 110px; }
+.cCompany { width: 26%; }
+.cContact { width: 17%; }
+.cLocation { width: 15%; }
+.cRm { width: 16%; }
+.cStatus { width: 130px; }
+.cOpen { width: 72px; }
+
+.person { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.avatar { width: 32px; height: 32px; flex-shrink: 0; border-radius: var(--mx-radius-full); display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; color: var(--mx-brand); background: var(--mx-brand-subtle); }
+.twoLine { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.lineMain { font-weight: 700; color: var(--mx-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lineMainPlain { color: var(--mx-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lineSub { font-size: 12px; color: var(--mx-ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.muted { color: var(--mx-ink-faint); }
+.clip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Add-partner modal */
+.formStack { display: flex; flex-direction: column; gap: 12px; }
+.note { margin: 0; padding: 10px 12px; border-radius: var(--mx-radius-md); background: var(--mx-info-subtle); color: var(--mx-ink); font-size: 13px; line-height: 1.5; }
+.deptChips { display: flex; flex-wrap: wrap; gap: 6px; }
+.deptChip { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: var(--mx-radius-full); border: 1px solid var(--mx-border); background: var(--mx-surface); font-size: 13px; font-weight: 600; color: var(--mx-ink-muted); cursor: pointer; transition: border-color var(--mx-duration-fast) var(--mx-ease), background var(--mx-duration-fast) var(--mx-ease); }
+.deptChip:hover { border-color: var(--mx-border-strong); }
+.deptChipOn { border-color: var(--mx-brand); background: var(--mx-brand-subtle); color: var(--mx-ink); }
+.deptChip input { width: 15px; height: 15px; }
+
+/* Top row: Partners / Analytics tabs, highlighted guide button on the right. */
+.tabRow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.guideBtn { margin-left: auto; display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 14px; border-radius: var(--mx-radius-full); border: 1px solid var(--mx-info); background: var(--mx-info-subtle); color: var(--mx-info); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; box-shadow: 0 0 0 3px transparent; transition: box-shadow var(--mx-duration-fast) var(--mx-ease), background var(--mx-duration-fast) var(--mx-ease); }
+.guideBtn:hover { box-shadow: 0 0 0 3px var(--mx-info-subtle); background: var(--mx-surface); }
+.guideBtn:focus-visible { outline: var(--mx-focus-ring-width) solid var(--mx-focus-ring-color); outline-offset: 2px; }

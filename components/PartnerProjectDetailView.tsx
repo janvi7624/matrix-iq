@@ -10,11 +10,16 @@ import PartnerReviewThread from './PartnerReviewThread';
 import PartnerShell from './PartnerShell';
 import CommonButton from './ui/CommonButton';
 import PageBackButton from './ui/PageBackButton';
-import StatCard, { StatCardGrid } from './ui/StatCard';
 import { Skeleton, SkeletonDetail, SkeletonTable } from './ui/Skeleton';
 import historyStyles from './quotationHistory.module.css';
 import calcStyles from './calculator.module.css';
-import styles from './partnerPortal.module.css';
+import sp from './salesProjectDetail.module.css';
+import rd from './tmsRecordDetail.module.css';
+import sd from './supportTicketDetail.module.css';
+import pp from './partnerProjectDetail.module.css';
+import Table, { TableColumn } from './ui/Table';
+import EmptyState from './ui/EmptyState';
+import { AlertTriangle, CalendarDays, Check, Clock, MessageSquare, Pencil, Receipt, Send, User, Wallet, XCircle } from 'lucide-react';
 
 interface TimelineEntry {
   at: string;
@@ -93,9 +98,9 @@ function date(value: string): string {
 /** Read-only field, styled to match the internal Overview form's inputs. */
 function Field({ label, value }: { label: string; value: string }) {
   return (
-    <div className={styles.readonlyField}>
-      <span className={styles.readonlyLabel}>{label}</span>
-      <div className={styles.readonlyValue}>{value || '—'}</div>
+    <div className={rd.fact}>
+      <dt>{label}</dt>
+      <dd title={value || undefined}>{value || '—'}</dd>
     </div>
   );
 }
@@ -257,7 +262,7 @@ export default function PartnerProjectDetailView({ projectId, partner }: { proje
   if (!project) {
     return (
       <PartnerShell title="Project" subtitle="" partnerName={partner.company_name} partnerCode={partner.partner_code}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}>
+        <div className={rd.topBar}>
           <PageBackButton fallbackRoute="/partner/projects" rootRoute="/partner" />
         </div>
         {status === 'Loading...' ? (
@@ -275,6 +280,23 @@ export default function PartnerProjectDetailView({ projectId, partner }: { proje
   // so neither side can describe the exchange differently from the other.
   const reviewThread = buildPartnerReviewThread({ timeline: project.timeline, notes: project.notes });
   const sharedTotal = quotations.reduce((sum, q) => sum + (Number(q.total) || 0), 0);
+  const progress = Math.max(0, Math.min(100, Number(project.progress_percent) || 0));
+  const statusLabel = STATUS_LABEL[project.status] ?? project.status ?? '—';
+  const statusTone = project.status === 'won' ? sp.pillSuccess : project.status === 'lost' ? sp.pillDanger : project.status === 'on_hold' ? sp.pillNeutral : sp.pillInfo;
+
+  const quotationColumns: TableColumn<SharedQuotation>[] = [
+    { key: 'no', header: 'Quotation', render: (q) => <span className={rd.code}>{q.quotation_number}</span> },
+    { key: 'status', header: 'Status', render: (q) => <span className={`${sp.pillNeutral} ${pp.cap}`}>{q.status}</span> },
+    { key: 'total', header: 'Total', render: (q) => <strong className={pp.num}>{money(q.total)}</strong> },
+    { key: 'shared', header: 'Shared', render: (q) => date(q.shared_at) },
+    { key: 'open', header: '', render: () => <CommonButton href="/partner/quotations" variant="link" size="sm">Open</CommonButton> }
+  ];
+  const demoColumns: TableColumn<PartnerDemo>[] = [
+    { key: 'company', header: 'Customer', render: (d) => <strong>{d.company}</strong> },
+    { key: 'status', header: 'Status', render: (d) => <span className={sp.pillInfo}>{d.status_label}</span> },
+    { key: 'req', header: 'Requested for', render: (d) => date(d.requested_date) },
+    { key: 'conf', header: 'Confirmed', render: (d) => (d.scheduled_at ? new Date(d.scheduled_at).toLocaleString('en-IN') : <span className={rd.muted}>Not yet confirmed</span>) }
+  ];
 
   return (
     <PartnerShell
@@ -283,55 +305,66 @@ export default function PartnerProjectDetailView({ projectId, partner }: { proje
       partnerName={partner.company_name}
       partnerCode={partner.partner_code}
     >
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}>
+      <div className={rd.topBar}>
         <PageBackButton fallbackRoute="/partner/projects" rootRoute="/partner" />
+        {project.action_required && <span className={rd.pendingPill}><AlertTriangle size={13} aria-hidden="true" /> Waiting on you</span>}
       </div>
 
-      {error && <div className={historyStyles.loginError}>{error}</div>}
-
-      {/* Header — mirrors the internal detail header: title, the few facts
-          that identify the deal, and the progress figure on the right. */}
-      <div className={styles.detailHeader}>
-        <div>
-          <h2 className={styles.detailHeaderTitle}>{project.project_name || project.company}</h2>
-          <div className={styles.detailHeaderMeta}>
-            Customer: <b>{project.company || project.client_name || '—'}</b>
-            {'   ·   '}Your contact: <b>{project.salesperson_name || 'Not yet assigned'}</b>
-            {'   ·   '}Stage: <b>{project.stage_label}</b>
-            {'   ·   '}Status: <b>{STATUS_LABEL[project.status] ?? project.status ?? '—'}</b>
-          </div>
+      {error && !project.action_required && (
+        <div className={`${rd.banner} ${rd.bannerDanger}`} role="alert">
+          <XCircle size={18} aria-hidden="true" />
+          <div className={rd.bannerText}><strong>{error}</strong></div>
         </div>
-        <div className={styles.progressRing}>
-          <span className={styles.progressRingValue}>{project.progress_percent}%</span>
-          <span className={styles.progressRingLabel}>Progress</span>
-        </div>
-      </div>
-
-      <div className={styles.sectionBar}>Project Progress</div>
-      <div className={styles.progressBarOuter}>
-        <div className={styles.progressBarInner} style={{ width: `${project.progress_percent}%` }} />
-      </div>
-
-      {currentStep >= 0 ? (
-        <div className={styles.stageTrack}>
-          {PARTNER_STAGE_STEPS.map((step, i) => (
-            <div
-              key={step}
-              className={`${styles.stageRow} ${i < currentStep ? styles.stageRowDone : ''} ${i === currentStep ? styles.stageRowCurrent : ''}`}
-            >
-              {PARTNER_STAGE_LABEL[step]}
-            </div>
-          ))}
-        </div>
-      ) : (
-        /* Terminal and exception states are not steps — the stepper would
-           imply a position on a path this project has left. */
-        <div className={`${styles.stageRow} ${styles.stageRowCurrent}`}>{project.stage_label}</div>
       )}
 
-      {/* The whole exchange, not just the latest remark. review_remarks is
-          overwritten on every round, so on its own it loses the first
-          question the moment a second one is asked. */}
+      {/* ---- Hero: what it is, who is on it, how far ---- */}
+      <section className={sp.hero}>
+        <div className={sp.heroMain}>
+          <div className={sp.heroTitleRow}>
+            <h2 className={sp.heroTitle}>{project.project_name || project.company}</h2>
+            <span className={`${sp.stagePill} ${statusTone}`}>{statusLabel}</span>
+            <span className={sp.pillNeutral}>{project.reference}</span>
+          </div>
+          <dl className={sp.heroFacts}>
+            <div><dt>Customer</dt><dd>{project.company || project.client_name || '—'}</dd></div>
+            <div><dt>Your contact</dt><dd>{project.salesperson_name || 'Not yet assigned'}</dd></div>
+            <div><dt>Stage</dt><dd>{project.stage_label}</dd></div>
+            <div><dt>Submitted</dt><dd>{date(project.submitted_at)}</dd></div>
+          </dl>
+        </div>
+        <div
+          className={`${sp.ring} ${project.status === 'lost' ? sp.ringLost : project.status === 'won' ? sp.ringWon : ''}`}
+          style={{ ['--pct' as string]: `${progress}` }}
+          role="img"
+          aria-label={`${progress}% progress`}
+        >
+          <span className={sp.ringValue}>{progress}%</span>
+          <span className={sp.ringLabel}>Progress</span>
+        </div>
+      </section>
+
+      {/* ---- Stage path ---- */}
+      <section className={sp.pipeline}>
+        {currentStep >= 0 ? (
+          <ol className={sp.steps}>
+            {PARTNER_STAGE_STEPS.map((step, i) => {
+              const state = i < currentStep ? 'done' : i === currentStep ? 'current' : 'todo';
+              return (
+                <li key={step} className={`${sp.step} ${sp[`step_${state}`]}`}>
+                  <span className={sp.stepDot}>{state === 'done' ? <Check size={12} /> : i + 1}</span>
+                  <span className={sp.stepLabel}>{PARTNER_STAGE_LABEL[step]}</span>
+                </li>
+              );
+            })}
+          </ol>
+        ) : (
+          /* Terminal and exception states are not steps — the stepper would
+             imply a position on a path this project has left. */
+          <span className={sp.lostLine}>{project.stage_label}</span>
+        )}
+      </section>
+
+      {/* The whole exchange, not just the latest remark. */}
       <PartnerReviewThread
         entries={reviewThread}
         partnerLabel={partner.company_name}
@@ -339,31 +372,49 @@ export default function PartnerProjectDetailView({ projectId, partner }: { proje
         viewerSide="partner"
       />
 
-      {/* Stat cards — the partner-facing counterpart of CLIENT DETAILS /
-          SALES TEAM / QUOTATION AMOUNT / EXPECTED CLOSURE. ASSIGNED
-          TECHNICAL TEAM is deliberately absent: who internally works the
-          deal is staffing information. */}
-      <StatCardGrid>
-        <StatCard label="Customer details" value={project.client_name || project.company || '—'} sub={<>{[project.phone, project.email].filter(Boolean).join(' · ') || '—'}</>} />
-        <StatCard label="Your contact" value={project.salesperson_name || 'Not yet assigned'} sub={<>Our sales team</>} />
-        <StatCard label="Quotations shared" value={!quotationsLoaded ? <Skeleton width={64} height={24} /> : quotations.length ? money(sharedTotal) : '—'} sub={<>{quotations.length} shared with you</>} />
-        <StatCard label="Expected closure" value={date(project.expected_closing_date)} sub={<>{project.expected_timeline || 'No timeline given'}</>} />
-        <StatCard label="Your estimate" value={money(project.submitted_value)} sub={<>As submitted by you</>} />
-        <StatCard label="Last activity" value={date(project.last_activity_at)} sub={<>Submitted {date(project.submitted_at)}</>} />
-      </StatCardGrid>
+      {/* ---- Key facts (no internal staffing info) ---- */}
+      <div className={sp.factGrid}>
+        <div className={sp.factCard}>
+          <span className={sp.factLabel}><User size={14} aria-hidden="true" /> Customer details</span>
+          <strong className={sp.factValueSm}>{project.client_name || project.company || '—'}</strong>
+          <span className={sp.factSub}>{[project.phone, project.email].filter(Boolean).join(' · ') || '—'}</span>
+        </div>
+        <div className={sp.factCard}>
+          <span className={sp.factLabel}><Receipt size={14} aria-hidden="true" /> Quotations shared</span>
+          <strong className={sp.factValue}>{!quotationsLoaded ? <Skeleton width={64} height={20} /> : quotations.length ? money(sharedTotal) : '—'}</strong>
+          <span className={sp.factSub}>{quotations.length} shared with you</span>
+        </div>
+        <div className={sp.factCard}>
+          <span className={sp.factLabel}><Wallet size={14} aria-hidden="true" /> Your estimate</span>
+          <strong className={sp.factValue}>{money(project.submitted_value)}</strong>
+          <span className={sp.factSub}>As submitted by you</span>
+        </div>
+        <div className={sp.factCard}>
+          <span className={sp.factLabel}><CalendarDays size={14} aria-hidden="true" /> Expected closure</span>
+          <strong className={sp.factValue}>{date(project.expected_closing_date)}</strong>
+          <span className={sp.factSub}>{project.expected_timeline || 'No timeline given'}</span>
+        </div>
+        <div className={sp.factCard}>
+          <span className={sp.factLabel}><Clock size={14} aria-hidden="true" /> Last activity</span>
+          <strong className={sp.factValue}>{date(project.last_activity_at)}</strong>
+          <span className={sp.factSub}>Submitted {date(project.submitted_at)}</span>
+        </div>
+      </div>
 
       {project.action_required && (
-        <form className={calcStyles.sectionPanel} onSubmit={edits ? sendRevision : sendReply}>
-          <h2 className={`${calcStyles.h2} ${calcStyles.h2Flush}`}>We need a little more information</h2>
-          {error && <div className={historyStyles.loginError}>{error}</div>}
+        <form className={`${rd.panel} ${rd.panelAction} ${pp.actionForm}`} onSubmit={edits ? sendRevision : sendReply}>
+          <h3 className={rd.panelTitle}><MessageSquare size={16} aria-hidden="true" /> We need a little more information</h3>
+          {error && (
+            <div className={`${rd.banner} ${rd.bannerDanger}`} role="alert">
+              <XCircle size={18} aria-hidden="true" />
+              <div className={rd.bannerText}><strong>{error}</strong></div>
+            </div>
+          )}
 
           {edits ? (
             <>
-              <p className={calcStyles.small}>
-                Correct whatever needs correcting. We record exactly which fields changed, so our team can see what you
-                updated.
-              </p>
-              <div className={`${calcStyles.row} ${calcStyles.columns}`}>
+              <p className={rd.hint}>Correct whatever needs correcting. We record exactly which fields changed, so our team can see what you updated.</p>
+              <div className={pp.editGrid}>
                 <EditField label="Project Name" value={edits.project_name} onChange={(v) => setEdits({ ...edits, project_name: v })} />
                 <EditField label="Client Representative Name" value={edits.client_name} onChange={(v) => setEdits({ ...edits, client_name: v })} />
                 <EditField label="Company" value={edits.company} onChange={(v) => setEdits({ ...edits, company: v })} />
@@ -381,67 +432,48 @@ export default function PartnerProjectDetailView({ projectId, partner }: { proje
                   onChange={(v) => setEdits({ ...edits, expected_closing_date: v })}
                 />
                 <EditField label="Expected Timeline" value={edits.partner_expected_timeline} onChange={(v) => setEdits({ ...edits, partner_expected_timeline: v })} />
-                <EditField
-                  label="Approx. Project Price (₹)"
-                  type="number"
-                  value={edits.partner_submitted_value}
-                  onChange={(v) => setEdits({ ...edits, partner_submitted_value: v })}
-                />
+                <EditField label="Approx. Project Price (₹)" type="number" value={edits.partner_submitted_value} onChange={(v) => setEdits({ ...edits, partner_submitted_value: v })} />
               </div>
               <div className={calcStyles.field}>
                 <label className={calcStyles.label}>Message to our sales team (optional)</label>
                 <textarea className={calcStyles.formControl} rows={3} value={reply} onChange={(e) => setReply(e.target.value)} />
               </div>
-              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                <CommonButton type="submit" variant="primary" size="md" loading={sending} loadingLabel="Sending...">
-                  Save changes &amp; send back
-                </CommonButton>
-                <CommonButton variant="secondary" size="md" disabled={sending} onClick={() => { setEdits(null); setError(''); }}>
-                  Cancel
-                </CommonButton>
+              <div className={pp.formButtons}>
+                <CommonButton variant="secondary" disabled={sending} onClick={() => { setEdits(null); setError(''); }}>Cancel</CommonButton>
+                <CommonButton type="submit" variant="primary" leadingIcon={<Send />} loading={sending} loadingLabel="Sending…">Save changes &amp; send back</CommonButton>
               </div>
             </>
           ) : (
             <>
-              <p className={calcStyles.small}>
-                Reply below, or update the project details if something needs correcting. Either way it goes straight
-                back into our review queue.
-              </p>
-              <textarea className={calcStyles.formControl} rows={4} value={reply} onChange={(e) => setReply(e.target.value)} required />
-              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 10 }}>
-                <CommonButton type="submit" variant="primary" size="md" loading={sending} loadingLabel="Sending...">Send reply</CommonButton>
-                <CommonButton variant="secondary" size="md" onClick={openEditor}>Edit project details</CommonButton>
+              <p className={rd.hint}>Reply below, or update the project details if something needs correcting. Either way it goes straight back into our review queue.</p>
+              <textarea className={calcStyles.formControl} rows={4} value={reply} onChange={(e) => setReply(e.target.value)} placeholder="Write your reply…" required />
+              <div className={pp.formButtons}>
+                <CommonButton variant="secondary" leadingIcon={<Pencil />} onClick={openEditor}>Edit project details</CommonButton>
+                <CommonButton type="submit" variant="primary" leadingIcon={<Send />} loading={sending} loadingLabel="Sending…">Send reply</CommonButton>
               </div>
             </>
           )}
         </form>
       )}
 
-      {/* Tabs mirror the internal detail view, trimmed to what a partner has
-          any stake in. Site Visits, Customer Responses, Negotiations,
-          Delivery Challans, Marketing Requests and Purchase Orders are all
-          internal execution records and have no partner tab. */}
-      <div className={styles.tabStrip}>
+      {/* Tabs — trimmed to what a partner has any stake in. */}
+      <div className={sp.tabBar} role="tablist" aria-label="Project sections">
         {([
-          ['overview', 'Overview'],
-          ['timeline', 'Timeline'],
-          ['quotations', `Quotations${quotations.length ? ` (${quotations.length})` : ''}`],
-          ['demos', `Demo${demos.length ? ` (${demos.length})` : ''}`]
-        ] as [Tab, string][]).map(([key, label]) => (
-          <button
-            key={key}
-            type="button"
-            className={`${styles.tab} ${tab === key ? styles.tabActive : ''}`}
-            onClick={() => setTab(key)}
-          >
+          ['overview', 'Overview', 0],
+          ['timeline', 'Timeline', activity.length],
+          ['quotations', 'Quotations', quotations.length],
+          ['demos', 'Demo', demos.length]
+        ] as [Tab, string, number][]).map(([key, label, n]) => (
+          <button key={key} type="button" role="tab" aria-selected={tab === key} className={`${sp.tab} ${tab === key ? sp.tabActive : ''}`} onClick={() => setTab(key)}>
             {label}
+            {n ? <span className={sp.tabCount}>{n}</span> : null}
           </button>
         ))}
       </div>
 
       {tab === 'overview' && (
-        <div className={calcStyles.sectionPanel}>
-          <div className={styles.readonlyGrid}>
+        <section className={rd.panel}>
+          <dl className={pp.overviewGrid}>
             <Field label="Project Name" value={project.project_name} />
             <Field label="Client Representative Name" value={project.client_name} />
             <Field label="Company" value={project.company} />
@@ -452,107 +484,62 @@ export default function PartnerProjectDetailView({ projectId, partner }: { proje
             <Field label="City" value={project.city} />
             <Field label="Alternate Contact Name" value={project.contact_person} />
             <Field label="Alternate Contact Phone" value={project.alt_contact_phone} />
-            <Field
-              label="Opportunity Type"
-              value={OPPORTUNITY_TYPE_LABEL[project.opportunity_type as OpportunityType] ?? project.opportunity_type}
-            />
-            <Field
-              label="Department"
-              value={project.departments
-                .map((d) => PROJECT_DEPARTMENT_LABEL[d as keyof typeof PROJECT_DEPARTMENT_LABEL] ?? d)
-                .join(', ')}
-            />
+            <Field label="Opportunity Type" value={OPPORTUNITY_TYPE_LABEL[project.opportunity_type as OpportunityType] ?? project.opportunity_type} />
+            <Field label="Department" value={project.departments.map((d) => PROJECT_DEPARTMENT_LABEL[d as keyof typeof PROJECT_DEPARTMENT_LABEL] ?? d).join(', ')} />
             <Field label="Priority" value={project.priority ? project.priority[0].toUpperCase() + project.priority.slice(1) : ''} />
-            <Field label="Status" value={STATUS_LABEL[project.status] ?? project.status} />
+            <Field label="Status" value={statusLabel} />
             <Field label="Current stage" value={project.stage_label} />
             <Field label="Expected closing date" value={date(project.expected_closing_date)} />
             <Field label="Expected timeline" value={project.expected_timeline} />
             <Field label="Approx. Project Price (₹)" value={money(project.submitted_value)} />
-          </div>
-          <p className={calcStyles.small}>
+          </dl>
+          <p className={rd.hint}>
             {project.action_required
               ? 'These are the details you submitted. Our sales team has asked for changes, so you can edit them above.'
               : 'These are the details you submitted. To change anything, speak to your contact — our team keeps the project record from here.'}
           </p>
-        </div>
+        </section>
       )}
 
       {tab === 'timeline' && (
-        <div className={historyStyles.tableWrap}>
+        <section className={rd.panel}>
           {activity.length === 0 ? (
-            <p className={styles.pending}>No updates to show yet. Progress on this project will appear here.</p>
+            <p className={rd.muted}>No updates to show yet. Progress on this project will appear here.</p>
           ) : (
-            <table className={historyStyles.table}>
-              <thead>
-                <tr><th>Date</th><th>Update</th><th>Details</th></tr>
-              </thead>
-              <tbody>
-                {activity.map((entry, i) => (
-                  <tr key={`${entry.at}-${i}`}>
-                    <td>{date(entry.at)}</td>
-                    <td>{entry.label}</td>
-                    <td>{entry.remarks || '—'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <ol className={sd.timeline}>
+              {activity.map((entry, i) => (
+                <li key={`${entry.at}-${i}`} className={sd.tlItem}>
+                  <span className={sd.tlDot} aria-hidden="true" />
+                  <div className={sd.tlBody}>
+                    <span className={sd.tlChange}><strong>{entry.label}</strong></span>
+                    {entry.remarks && <p className={rd.text}>{entry.remarks}</p>}
+                    <span className={sd.tlTime}>{date(entry.at)}</span>
+                  </div>
+                </li>
+              ))}
+            </ol>
           )}
-        </div>
+        </section>
       )}
 
       {tab === 'quotations' && !quotationsLoaded && <SkeletonTable columns={5} rows={4} />}
       {tab === 'quotations' && quotationsLoaded && (
-        <div className={historyStyles.tableWrap}>
-          {quotations.length === 0 ? (
-            <p className={styles.pending}>
-              No quotations have been shared with you for this project yet. Your contact shares them when they are ready.
-            </p>
-          ) : (
-            <table className={historyStyles.table}>
-              <thead>
-                <tr><th>Quotation</th><th>Status</th><th>Total</th><th>Shared</th><th></th></tr>
-              </thead>
-              <tbody>
-                {quotations.map((q) => (
-                  <tr key={q.id}>
-                    <td>{q.quotation_number}</td>
-                    <td><span className={historyStyles.statusPill}>{q.status}</span></td>
-                    <td>{money(q.total)}</td>
-                    <td>{date(q.shared_at)}</td>
-                    <td><CommonButton href="/partner/quotations" variant="secondary" size="sm">Open</CommonButton></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </div>
+        <Table
+          columns={quotationColumns}
+          rows={quotations}
+          rowKey={(q) => q.id}
+          empty={<EmptyState icon={Receipt} title="No quotations shared yet" message="Your contact shares them here when they are ready." />}
+        />
       )}
 
       {tab === 'demos' && !demosLoaded && <SkeletonTable columns={4} rows={4} />}
       {tab === 'demos' && demosLoaded && (
-        <div className={historyStyles.tableWrap}>
-          {demos.length === 0 ? (
-            <p className={styles.pending}>
-              No demo requested for this project. You can request one from the Demo Requests page.
-            </p>
-          ) : (
-            <table className={historyStyles.table}>
-              <thead>
-                <tr><th>Customer</th><th>Status</th><th>Requested for</th><th>Confirmed</th></tr>
-              </thead>
-              <tbody>
-                {demos.map((d) => (
-                  <tr key={d.id}>
-                    <td>{d.company}</td>
-                    <td><span className={historyStyles.statusPill}>{d.status_label}</span></td>
-                    <td>{date(d.requested_date)}</td>
-                    <td>{d.scheduled_at ? new Date(d.scheduled_at).toLocaleString('en-IN') : 'Not yet confirmed'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </div>
+        <Table
+          columns={demoColumns}
+          rows={demos}
+          rowKey={(d) => d.id}
+          empty={<EmptyState icon={CalendarDays} title="No demo requested" message="You can request one from the Demo Requests page." />}
+        />
       )}
     </PartnerShell>
   );

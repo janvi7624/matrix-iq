@@ -11,27 +11,58 @@
 .tone_red { --tone: #dc2626; --tone-bg: #fef2f2; }
 .tone_green { --tone: #16a34a; --tone-bg: #f0fdf4; }
 
-.toolRow { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
-.toolLeft { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.viewTabs { display: flex; gap: 6px; }
-.completedToggle { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--mx-ink-muted); cursor: pointer; }
+.tabRow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.grow { flex: 1 1 auto; }
+.tabCount { margin-left: 6px; font-size: 11px; font-weight: 700; opacity: 0.65; font-variant-numeric: tabular-nums; }
+.iconLabel { display: inline-flex; align-items: center; gap: 6px; }
+.statRow { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 12px; }
+
+/* "Show completed" as a small switch rather than a bare checkbox. */
+.completedToggle { position: relative; display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--mx-ink-muted); cursor: pointer; user-select: none; white-space: nowrap; }
+.completedToggle input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+.switchTrack { position: relative; width: 34px; height: 20px; border-radius: 999px; background: var(--mx-border-strong, #cbd5e1); transition: background 0.15s ease; flex-shrink: 0; }
+.switchThumb { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.25); transition: transform 0.15s ease; }
+.completedToggle input:checked + .switchTrack { background: var(--mx-brand); }
+.completedToggle input:checked + .switchTrack .switchThumb { transform: translateX(14px); }
+.completedToggle input:focus-visible + .switchTrack { outline: 2px solid var(--mx-brand); outline-offset: 2px; }
+.completedToggle:has(input:checked) { color: var(--mx-ink); }
 
 .chipRow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
 
-.groupHeader { font-size: 13px; font-weight: 700; color: var(--mx-ink); text-transform: uppercase; letter-spacing: 0.02em; margin: 18px 0 8px; }
-.groupHeader:first-child { margin-top: 4px; }
+.groups { display: flex; flex-direction: column; gap: 18px; overflow-y: auto; min-height: 0; flex: 1 1 auto; }
+.group { display: flex; flex-direction: column; gap: 8px; }
+.groupHeader { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; color: var(--mx-ink); text-transform: uppercase; letter-spacing: 0.02em; }
 
-.board { display: flex; gap: 14px; overflow-x: auto; padding-bottom: 10px; align-items: flex-start; }
+/* ---- List table ---- */
+.fitTable.fitTable { table-layout: fixed; width: 100%; }
+.fitTable td, .fitTable th { overflow: hidden; vertical-align: middle; }
+.fitTable tbody tr { cursor: pointer; }
+.cTask { width: auto; }
+.cAssignee { width: 18%; }
+.cPriority { width: 100px; }
+.cStatus { width: 190px; }
+.cDate { width: 130px; }
+.cAction { width: 70px; }
+.twoLine { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.rowTitle { font-weight: 600; color: var(--mx-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rowSub { font-size: 12px; color: var(--mx-ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rowOverdue td:first-child { box-shadow: inset 3px 0 0 var(--mx-danger); }
+.rowToday td:first-child { box-shadow: inset 3px 0 0 var(--mx-warning); }
+
+/* Board fills the rest of the page; each column scrolls on its own. */
+.board { composes: mx-menu-scroll from global; flex: 1 1 auto; min-height: 320px; display: flex; gap: 14px; overflow-x: auto; overflow-y: hidden; padding-bottom: 8px; align-items: stretch; }
 .boardColumn {
-  flex: 0 0 280px; background: var(--mx-surface-sunken); border: 1px solid var(--mx-border);
-  border-radius: 14px; padding: 12px; display: flex; flex-direction: column; min-height: 140px;
+  flex: 0 0 290px; min-height: 0; background: var(--mx-surface-sunken); border: 1px solid var(--mx-border);
+  border-top: 3px solid var(--tone); border-radius: 14px; padding: 12px 10px 10px; display: flex; flex-direction: column;
 }
 .boardColumnDragOver { outline: 2px dashed var(--mx-brand); outline-offset: -2px; }
 .boardColumnHeader { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; padding: 0 2px; }
 .boardColumnTitle { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; color: var(--mx-ink); }
 .columnDot { width: 8px; height: 8px; border-radius: 50%; background: var(--tone); }
 .boardColumnCount { font-size: 11.5px; font-weight: 700; color: var(--mx-ink-muted); background: var(--mx-surface); border: 1px solid var(--mx-border); border-radius: 999px; padding: 1px 9px; }
-.boardCards { display: flex; flex-direction: column; gap: 10px; }
+.boardCards { composes: mx-menu-scroll from global; flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 2px; }
+.addCardBtn { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 8px; padding: 8px; border: 1px dashed var(--mx-border-strong, var(--mx-border)); border-radius: 10px; background: transparent; font: inherit; font-size: 12.5px; font-weight: 600; color: var(--mx-ink-muted); cursor: pointer; }
+.addCardBtn:hover { color: var(--tone); border-color: var(--tone); background: var(--mx-surface); }
 
 .card {
   background: var(--mx-surface); border: 1px solid var(--mx-border); border-left: 3px solid var(--prio, var(--mx-border));
@@ -54,8 +85,9 @@
 .avatar {
   width: 22px; height: 22px; border-radius: 50%; flex-shrink: 0;
   display: flex; align-items: center; justify-content: center;
-  background: #0f172a; color: #fff; font-size: 9.5px; font-weight: 700;
+  background: var(--mx-brand-subtle); color: var(--mx-brand); font-size: 9.5px; font-weight: 800;
 }
+.avatarEmpty { background: var(--mx-surface-sunken); color: var(--mx-ink-faint); }
 .assigneeName { font-size: 12px; color: var(--mx-ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 130px; }
 .cardDue { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; color: var(--mx-ink-muted); white-space: nowrap; }
 .cardMetaRow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 11.5px; color: var(--mx-ink-muted); }

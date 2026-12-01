@@ -1,7 +1,7 @@
 'use client';
 
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Users, ChevronDown, ChevronUp, Plus, Download, ArrowDown, ArrowUp } from 'lucide-react';
+import { Users, Plus, Download, ArrowDown, ArrowUp, Columns3 } from 'lucide-react';
 import { ClientProject, LeadCallOutcome, ProjectPriority, ProjectStatus, UserRole } from '@/lib/types';
 // Type-only import — erased at compile time, so the store's server-side
 // Sequelize imports never reach this client bundle.
@@ -32,6 +32,7 @@ import PriorityBadge, { PriorityTone } from './ui/PriorityBadge';
 import Popover from './ui/Popover';
 import Drawer from './ui/Drawer';
 import TablePager from './ui/TablePager';
+import SegmentedToggle from './ui/SegmentedToggle';
 
 interface ClientMasterViewProps {
   currentUser: { username: string; role: UserRole };
@@ -158,7 +159,8 @@ export default function ClientMasterView({ currentUser }: ClientMasterViewProps)
   // A ref, not state: it must not be a dependency of load() or asking for
   // the options would invalidate the very callback that fetched them.
   const haveOptions = useRef(false);
-  const [showOwnership, setShowOwnership] = useState(false);
+  // Overview (counts + ownership) / List (filters + table).
+  const [view, setView] = useState<'overview' | 'list'>('overview');
   const [drawerKey, setDrawerKey] = useState<string | null>(null);
   const [showColumnMenu, setShowColumnMenu] = useState(false);
   const [visibleColumns, setVisibleColumns] = useState<Set<ColumnKey>>(new Set(COLUMN_KEYS));
@@ -180,6 +182,16 @@ export default function ClientMasterView({ currentUser }: ClientMasterViewProps)
       // ignore — falls back to the all-visible default
     }
   }, []);
+
+  const columnsRef = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!showColumnMenu) return;
+    function onDown(e: MouseEvent) {
+      if (columnsRef.current && !columnsRef.current.contains(e.target as Node)) setShowColumnMenu(false);
+    }
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [showColumnMenu]);
 
   function toggleColumn(key: ColumnKey) {
     setVisibleColumns((prev) => {
@@ -367,10 +379,11 @@ export default function ClientMasterView({ currentUser }: ClientMasterViewProps)
   }
 
   const allColumns: TableColumn<ClientMasterRow>[] = [
-    { key: 'srNo', header: 'Sr. No.', render: (c) => (page - 1) * pageSize + pageRows.indexOf(c) + 1 },
+    { key: 'srNo', header: '#', headerClassName: styles.cSr, cellClassName: styles.cellMuted, render: (c) => (page - 1) * pageSize + pageRows.indexOf(c) + 1 },
     {
       key: 'type',
       header: 'Type',
+      headerClassName: styles.cType,
       render: (c) => (
         <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
           <StatusBadge tone={isProspect(c) ? 'pending' : 'confirmed'} label={typeLabel(c)} />
@@ -381,6 +394,7 @@ export default function ClientMasterView({ currentUser }: ClientMasterViewProps)
     {
       key: 'name',
       header: 'Name',
+      headerClassName: styles.cName,
       render: (c) => {
         const primary = c.contacts[0];
         return (
@@ -404,10 +418,12 @@ export default function ClientMasterView({ currentUser }: ClientMasterViewProps)
         );
       }
     },
-    { key: 'company', header: 'Company Name', cellClassName: historyStyles.clientName, render: (c) => c.displayName },
+    { key: 'company', header: 'Company', headerClassName: styles.cCompany, cellClassName: `${historyStyles.clientName} ${styles.cellClip}`, render: (c) => c.displayName },
     {
       key: 'mobile',
-      header: 'Mobile Number',
+      header: 'Mobile',
+      headerClassName: styles.cMobile,
+      cellClassName: styles.cellNowrap,
       render: (c) => {
         const phone = c.contacts[0]?.phone || '';
         if (!phone) return '-';
@@ -416,7 +432,9 @@ export default function ClientMasterView({ currentUser }: ClientMasterViewProps)
     },
     {
       key: 'email',
-      header: 'E-mail ID',
+      header: 'E-mail',
+      headerClassName: styles.cEmail,
+      cellClassName: styles.cellClip,
       render: (c) => {
         const email = c.contacts[0]?.email || '';
         if (!email) return '-';
@@ -426,6 +444,8 @@ export default function ClientMasterView({ currentUser }: ClientMasterViewProps)
     {
       key: 'newProject',
       header: 'New Project',
+      headerClassName: styles.cNew,
+      cellClassName: styles.cellCenter,
       // Replaced the Product Handlers column. A directory of clients is the
       // natural place to start their next job, and the handler list was
       // read-only trivia in a column people were scanning for an action.
@@ -449,21 +469,27 @@ export default function ClientMasterView({ currentUser }: ClientMasterViewProps)
         if (primary?.altContactPhone) params.set('ncAltPhone', primary.altContactPhone);
         if (primary?.email) params.set('ncEmail', primary.email);
         return (
-          <CommonButton
-            variant="secondary"
-            size="sm"
-            leadingIcon={<Plus />}
-            href={`/projects?${params.toString()}`}
-            onClick={(e) => e.stopPropagation()}
-          >
-            New Project
-          </CommonButton>
+          // Designed hover pop-up (CSS, data-tip) rather than the browser's title tooltip.
+          <span className={styles.tipWrap} data-tip="New Project">
+            <CommonButton
+              variant="secondary"
+              size="sm"
+              leadingIcon={<Plus />}
+              className={styles.newProjectBtn}
+              href={`/projects?${params.toString()}`}
+              onClick={(e) => e.stopPropagation()}
+              aria-label={`New project for ${c.displayName}`}
+            >
+              New
+            </CommonButton>
+          </span>
         );
       }
     },
     {
       key: 'projects',
       header: 'Projects',
+      headerClassName: styles.cProjects,
       // A prospect has nothing to open — "0 Projects" as a clickable popover
       // that reveals an empty panel is worse than saying so in plain text.
       render: (c) => (c.projectCount === 0 ? (
@@ -483,10 +509,12 @@ export default function ClientMasterView({ currentUser }: ClientMasterViewProps)
         </Popover>
       ))
     },
-    { key: 'owner', header: 'Whose Client', render: (c) => ownerCell(c) },
+    { key: 'owner', header: 'Owner', headerClassName: styles.cOwner, cellClassName: styles.cellClip, render: (c) => ownerCell(c) },
     {
       key: 'remarks',
       header: 'Remarks',
+      headerClassName: styles.cRemarks,
+      cellClassName: styles.cellClip,
       render: (c) =>
         c.remarks.length === 0 ? (
           <span className={calcStyles.small}>-</span>
@@ -499,96 +527,140 @@ export default function ClientMasterView({ currentUser }: ClientMasterViewProps)
           </Popover>
         )
     },
-    { key: 'defaultUser', header: 'By Default User ID', render: (c) => defaultUserCell(c) }
+    { key: 'defaultUser', header: 'Default user', headerClassName: styles.cDefault, cellClassName: styles.cellClip, render: (c) => defaultUserCell(c) }
   ];
   const columns = allColumns.filter((c) => visibleColumns.has(c.key as ColumnKey));
 
   return (
-    <AppShell fillPage title="Client Master" subtitle="Every client and prospect — contact details, ownership, and who's handling which product.">
-      <div className={styles.statRow}>
-        <StatTile value={kpiPending ? kpiSkeleton : kpis.total} label="Total Clients" onClick={() => clearAllFilters()} tone="brand" />
-        <StatTile
-          value={kpiPending ? kpiSkeleton : kpis.withActive}
-          label="Clients With Active Projects"
-          tone="success"
-          active={activeFilter === 'has'}
-          onClick={() => {
-            setTypeFilter([]);
-            setActiveFilter((v) => (v === 'has' ? '' : 'has'));
-          }}
+    <AppShell fillPage={view === 'list'} title="Client Master" subtitle="Every client and prospect — contact details, ownership, and who's handling which product.">
+      {/* Tabs on the left; on the List, its actions on the right. */}
+      <div className={styles.topBar}>
+        <SegmentedToggle<'overview' | 'list'>
+          value={view}
+          onChange={setView}
+          options={[
+            { value: 'overview', label: 'Overview' },
+            { value: 'list', label: `List (${kpiPending ? '…' : kpis.total})` }
+          ]}
         />
-        <StatTile
-          value={kpiPending ? kpiSkeleton : kpis.withoutActive}
-          label="No Active Projects"
-          tone="warning"
-          active={activeFilter === 'none'}
-          onClick={() => {
-            setTypeFilter([]);
-            setActiveFilter((v) => (v === 'none' ? '' : 'none'));
-          }}
-        />
-        <StatTile
-          value={kpiPending ? kpiSkeleton : kpis.prospects}
-          label="Prospects (No Project Yet)"
-          tone="accent"
-          active={typeFilter.length === 1 && typeFilter[0] === 'prospect'}
-          onClick={() => {
-            setActiveFilter('');
-            setTypeFilter((v) => (v.length === 1 && v[0] === 'prospect' ? [] : ['prospect']));
-          }}
-        />
-        <StatTile value={kpiPending ? kpiSkeleton : kpis.addedThisMonth} label="Added This Month" tone="info" />
-      </div>
-
-      <div className={styles.ownershipToggleRow}>
-        <CommonButton variant="primary" leadingIcon={<Plus />} onClick={() => setShowAddForm(true)}>Add Client</CommonButton>
-        <CommonButton
-          variant="secondary"
-          trailingIcon={showOwnership ? <ChevronUp /> : <ChevronDown />}
-          aria-expanded={showOwnership}
-          onClick={() => setShowOwnership((v) => !v)}
-        >
-          {showOwnership ? 'Hide' : 'Show'} Client Ownership
-        </CommonButton>
-        <CommonButton variant="secondary" leadingIcon={<Download />} href="/api/clients/export.csv" native download>Export CSV</CommonButton>
-        <CommonButton variant="secondary" aria-expanded={showColumnMenu} onClick={() => setShowColumnMenu((v) => !v)}>Columns</CommonButton>
-        {showColumnMenu && (
-          <div className={styles.columnMenu}>
-            {COLUMN_KEYS.map((key) => (
-              <label key={key} className={styles.columnMenuItem}>
-                <input type="checkbox" checked={visibleColumns.has(key)} onChange={() => toggleColumn(key)} />
-                {COLUMN_LABEL[key]}
-              </label>
-            ))}
+        {view === 'list' && (
+          <div className={styles.topActions}>
+            <CommonButton variant="primary" leadingIcon={<Plus />} onClick={() => setShowAddForm(true)}>Add Client</CommonButton>
+            <CommonButton variant="secondary" leadingIcon={<Download />} href="/api/clients/export.csv" native download>Export CSV</CommonButton>
+            <span className={styles.columnsWrap} ref={columnsRef}>
+              <CommonButton variant="secondary" leadingIcon={<Columns3 />} aria-expanded={showColumnMenu} onClick={() => setShowColumnMenu((v) => !v)}>Columns</CommonButton>
+              {showColumnMenu && (
+                <div className={styles.columnMenu} role="dialog" aria-label="Choose visible columns">
+                  <div className={styles.columnMenuHead}>
+                    <span className={styles.columnMenuTitle}>Columns</span>
+                    <span className={styles.columnMenuCount}>{visibleColumns.size}/{COLUMN_KEYS.length} shown</span>
+                  </div>
+                  <div className={styles.columnMenuList}>
+                    {COLUMN_KEYS.map((key) => (
+                      <label key={key} className={`${styles.columnMenuItem} ${visibleColumns.has(key) ? styles.columnMenuItemOn : ''}`}>
+                        <input type="checkbox" checked={visibleColumns.has(key)} onChange={() => toggleColumn(key)} />
+                        <span>{COLUMN_LABEL[key]}</span>
+                      </label>
+                    ))}
+                  </div>
+                  <div className={styles.columnMenuFoot}>
+                    <CommonButton
+                      variant="link"
+                      size="sm"
+                      disabled={visibleColumns.size === COLUMN_KEYS.length}
+                      onClick={() => COLUMN_KEYS.forEach((k) => { if (!visibleColumns.has(k)) toggleColumn(k); })}
+                    >
+                      Show all
+                    </CommonButton>
+                    <CommonButton variant="secondary" size="sm" onClick={() => setShowColumnMenu(false)}>Done</CommonButton>
+                  </div>
+                </div>
+              )}
+            </span>
           </div>
         )}
       </div>
 
-      {showOwnership && (
-        <div className={styles.ownershipPanel}>
-          {ownerCounts.length === 0 && !options && loading ? (
-            <SkeletonText lines={1} />
-          ) : ownerCounts.length === 0 ? (
-            <span className={calcStyles.small}>No client owners found.</span>
-          ) : (
-            ownerCounts.map((o) => (
-              <button
-                key={o.username}
-                type="button"
-                className={styles.ownershipRow}
-                onClick={() => {
-                  setOwnerFilter((v) => (v.length === 1 && v[0] === o.username ? [] : [o.username]));
-                  setShowOwnership(false);
-                }}
-              >
-                <span>{o.name}</span>
-                <span className={styles.ownershipCount}>{o.count}</span>
-              </button>
-            ))
-          )}
+      {view === 'overview' && (
+        <div className={styles.overview}>
+          <div className={styles.statRow}>
+            <StatTile value={kpiPending ? kpiSkeleton : kpis.total} label="Total Clients" onClick={() => { clearAllFilters(); setView('list'); }} tone="brand" />
+            <StatTile
+              value={kpiPending ? kpiSkeleton : kpis.withActive}
+              label="Clients With Active Projects"
+              tone="success"
+              active={activeFilter === 'has'}
+              onClick={() => {
+                setTypeFilter([]);
+                setActiveFilter('has');
+                setView('list');
+              }}
+            />
+            <StatTile
+              value={kpiPending ? kpiSkeleton : kpis.withoutActive}
+              label="No Active Projects"
+              tone="warning"
+              active={activeFilter === 'none'}
+              onClick={() => {
+                setTypeFilter([]);
+                setActiveFilter('none');
+                setView('list');
+              }}
+            />
+            <StatTile
+              value={kpiPending ? kpiSkeleton : kpis.prospects}
+              label="Prospects (No Project Yet)"
+              tone="accent"
+              active={typeFilter.length === 1 && typeFilter[0] === 'prospect'}
+              onClick={() => {
+                setActiveFilter('');
+                setTypeFilter(['prospect']);
+                setView('list');
+              }}
+            />
+            <StatTile value={kpiPending ? kpiSkeleton : kpis.addedThisMonth} label="Added This Month" tone="info" />
+          </div>
+
+
+          {/* Client ownership — always open here (it was a Show/Hide panel).
+              Each owner opens the List filtered to their clients. */}
+          <section className={styles.ovPanel}>
+            <div className={styles.ovHead}>
+              <h3 className={styles.ovTitle}>Client ownership</h3>
+              <CommonButton variant="link" size="sm" onClick={() => { clearAllFilters(); setView('list'); }}>Open all clients</CommonButton>
+            </div>
+            {ownerCounts.length === 0 && !options && loading ? (
+              <SkeletonText lines={3} />
+            ) : ownerCounts.length === 0 ? (
+              <span className={calcStyles.small}>No client owners found.</span>
+            ) : (
+              <div className={styles.ovBars}>
+                {ownerCounts.map((o) => (
+                  <button
+                    key={o.username}
+                    type="button"
+                    className={styles.ovBarRow}
+                    onClick={() => {
+                      setOwnerFilter([o.username]);
+                      setView('list');
+                    }}
+                    title={`Show ${o.name}'s clients`}
+                  >
+                    <span className={styles.ovBarLabel}>{o.name}</span>
+                    <span className={styles.ovBarTrack} aria-hidden="true">
+                      <span className={styles.ovBarFill} style={{ width: `${(o.count / Math.max(1, ownerCounts[0].count)) * 100}%` }} />
+                    </span>
+                    <span className={styles.ovBarCount}>{o.count}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </section>
         </div>
       )}
 
+      {view === 'list' && (
+        <>
       <FilterBar>
         <SearchInput value={searchInput} onChange={(v) => setSearchInput(v)} placeholder="Search clients…" />
         <Dropdown
@@ -654,8 +726,20 @@ export default function ClientMasterView({ currentUser }: ClientMasterViewProps)
             { value: 'callback', label: 'Call back' },
           ]}
         />
-        <Input auto type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} title="Created from" />
-        <Input auto type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} title="Created to" />
+        {/* Both dates in one captioned box, so it's clear which date the range filters on. */}
+        <div className={styles.dateGroup} role="group" aria-labelledby="cm-created-date">
+          <span id="cm-created-date" className={styles.dateGroupTitle}>Created date</span>
+          <div className={styles.dateRange}>
+            <Input auto type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} aria-label="Created from" title="Created from" />
+            <span className={styles.dateSep}>to</span>
+            <Input auto type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} aria-label="Created to" title="Created to" />
+            {(dateFrom || dateTo) && (
+              <button type="button" className={styles.dateClear} onClick={() => { setDateFrom(''); setDateTo(''); }} aria-label="Clear created date">
+                ×
+              </button>
+            )}
+          </div>
+        </div>
         <Dropdown
           value={sortKey}
           onChange={(v) => setSortKey(v as SortKey)}
@@ -687,6 +771,9 @@ export default function ClientMasterView({ currentUser }: ClientMasterViewProps)
               rows={pageRows}
               rowKey={(c) => c.key}
               onRowClick={(c) => setDrawerKey(c.key)}
+              // Fixed layout: every column has a width, so the whole table
+              // fits the screen instead of scrolling sideways.
+              tableClassName={`${historyStyles.tableFixed} ${styles.fitTable}`}
               empty={
                 <EmptyState
                   icon={Users}
@@ -746,6 +833,9 @@ export default function ClientMasterView({ currentUser }: ClientMasterViewProps)
               setPage(1);
             }}
           />
+        </>
+      )}
+
         </>
       )}
 

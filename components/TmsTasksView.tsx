@@ -1,17 +1,15 @@
 'use client';
 
-import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { FormEvent, ReactNode, useEffect, useMemo, useState } from 'react';
 import Link from '@/components/ui/AppLink';
-import { AlertTriangle, CheckCircle2, ClipboardList, Clock, ListChecks, Plus, Users } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ClipboardList, ListChecks, Plus, Users } from 'lucide-react';
 import { DepartmentRecord, TmsPriority, TmsProjectRecord, TmsTaskRecord, TmsTaskStatus, UserRole } from '@/lib/types';
 import { TMS_DEPARTMENTS, TMS_MANAGER_TIER_ROLES } from '@/lib/tmsConstants';
 import { TMS_PRIORITY_LABEL, TMS_PRIORITY_TONE, TMS_ROLE_LABEL, TMS_TASK_STATUS_LABEL, TMS_TASK_STATUS_TONE, todayIso } from '@/lib/tmsLabels';
 import { ENGINEER_ACTIONS_BY_STATUS } from '@/lib/aiTmsStatusMapping';
 import AppShell from './AppShell';
-import dashboardStyles from './dashboard.module.css';
 import tmsDashboardStyles from './tmsDashboard.module.css';
 import tmsTaskStyles from './tmsTasks.module.css';
-import historyStyles from './quotationHistory.module.css';
 import calcStyles from './calculator.module.css';
 import PriorityBadge from './ui/PriorityBadge';
 import StatusBadge from './ui/StatusBadge';
@@ -27,13 +25,16 @@ import Select from './ui/Select';
 import Textarea from './ui/Textarea';
 import SubmitButton from './ui/SubmitButton';
 import CommonButton from './ui/CommonButton';
-import StatCard, { StatCardGrid } from './ui/StatCard';
+import StatTile from './ui/StatTile';
+import SegmentedToggle from './ui/SegmentedToggle';
+import SearchInput from './ui/SearchInput';
+import TablePager, { usePagination } from './ui/TablePager';
 import FilterBar from './ui/FilterBar';
 import Dropdown, { inSelection } from './ui/Dropdown';
-import Table, { TableColumn, TableWrap } from './ui/Table';
+import Table, { TableColumn } from './ui/Table';
 import TmsPersonDashboard from './TmsPersonDashboard';
 import { useAutoRefresh } from '@/lib/useAutoRefresh';
-import { ClearFiltersButton, DateRange, DateRangeFilter, inDateRange, ListToolbar, QuickFilters, RefreshButton } from './ui/ListControls';
+import { ClearFiltersButton, DateRange, DateRangeFilter, inDateRange, RefreshButton } from './ui/ListControls';
 import { fetchCached } from '@/lib/fetchCached';
 
 const EMPTY_FORM = {
@@ -70,46 +71,10 @@ function formatDate(iso: string): string {
   }
 }
 
-function formatShortDate(iso: string): string {
-  if (!iso) return '-';
-  try {
-    return new Date(iso + 'T00:00:00').toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
-  } catch {
-    return iso;
-  }
-}
-
 function addDays(iso: string, days: number): string {
   const d = new Date(iso);
   d.setDate(d.getDate() + days);
   return d.toISOString().slice(0, 10);
-}
-
-const TASK_ROW_CLASS: Record<'overdue' | 'due_today' | 'upcoming', { row: string; badge: string }> = {
-  overdue: { row: tmsDashboardStyles.taskRowOverdue, badge: tmsDashboardStyles.taskRowBadgeOverdue },
-  due_today: { row: tmsDashboardStyles.taskRowDueToday, badge: tmsDashboardStyles.taskRowBadgeDueToday },
-  upcoming: { row: tmsDashboardStyles.taskRowUpcoming, badge: tmsDashboardStyles.taskRowBadgeUpcoming }
-};
-
-// Moved here from the old TMS Dashboard (now merged into /tms/projects) along
-// with every "My Work"/"Team Overview" section below — see
-// ABSORBED_INTO_MERGED_PAGE in lib/moduleConfigStore.ts.
-function TaskRow({ task, tone, label }: { task: TmsTaskRecord; tone: 'overdue' | 'due_today' | 'upcoming'; label: string }) {
-  const t = TASK_ROW_CLASS[tone];
-  return (
-    <Link href={`/tms/tasks/${task.id}`} className={`${tmsDashboardStyles.taskRow} ${t.row}`}>
-      <div className={tmsDashboardStyles.taskRowMain}>
-        <div className={tmsDashboardStyles.taskRowTitleLine}>
-          <span className={`${tmsDashboardStyles.taskRowBadge} ${t.badge}`}>{label}</span>
-          <span className={tmsDashboardStyles.taskRowName}>{task.name}</span>
-        </div>
-        <div className={tmsDashboardStyles.taskRowProject}>Project: {task.project_name}</div>
-      </div>
-      <div className={tmsDashboardStyles.taskRowDue}>
-        <Clock size={12} /> {tone === 'due_today' ? 'Today' : formatShortDate(task.due_date)}
-      </div>
-    </Link>
-  );
 }
 
 interface TmsTasksViewProps {
@@ -151,7 +116,7 @@ export default function TmsTasksView({ currentUser }: TmsTasksViewProps) {
   });
   const [creating, setCreating] = useState(false);
 
-  const [tab, setTab] = useState<TaskTab>('mine');
+  const [tab, setTab] = useState<TaskTab>('all');
   // "All Tasks" opens on everything: no quick filter, no date filter. The
   // quick filters (Active today / Due today / Overdue / …) are one click away.
   const [quick, setQuick] = useState<QuickKey>('all');
@@ -414,26 +379,82 @@ export default function TmsTasksView({ currentUser }: TmsTasksViewProps) {
     pending: 'Pending'
   };
 
+  const rowTone = (t: TmsTaskRecord) => {
+    if (t.status === 'completed' || t.status === 'cancelled' || !t.due_date) return undefined;
+    const date = todayIso();
+    return t.due_date < date ? tmsTaskStyles.rowOverdue : t.due_date === date ? tmsTaskStyles.rowToday : undefined;
+  };
+
+  // ---- My Work list: overdue → due today → upcoming → no date → done ----
+  const [myQuick, setMyQuick] = useState<'all' | 'due_today' | 'overdue' | 'done_week'>('all');
+  const myRows = useMemo(() => {
+    const date = todayIso();
+    const weekAgo = addDays(date, -7);
+    const active = (t: TmsTaskRecord) => t.status !== 'completed' && t.status !== 'cancelled';
+    const rank = (t: TmsTaskRecord) =>
+      !active(t) ? 4 : !t.due_date ? 3 : t.due_date < date ? 0 : t.due_date === date ? 1 : 2;
+    return myTasks
+      .filter((t) =>
+        myQuick === 'due_today'
+          ? active(t) && t.due_date === date
+          : myQuick === 'overdue'
+            ? active(t) && !!t.due_date && t.due_date < date
+            : myQuick === 'done_week'
+              ? !!t.completion_date && t.completion_date >= weekAgo && t.completion_date <= date
+              : true
+      )
+      .sort((a, b) => rank(a) - rank(b) || (a.due_date || '9999').localeCompare(b.due_date || '9999'));
+  }, [myTasks, myQuick]);
+
+  const [search, setSearch] = useState('');
+  const searchedRows = useMemo(() => {
+    const needle = search.trim().toLowerCase();
+    if (!needle) return sortedRows;
+    return sortedRows.filter((t) =>
+      [t.name, t.project_name, t.department_name, t.assignee_name].some((v) => (v || '').toLowerCase().includes(needle))
+    );
+  }, [sortedRows, search]);
+
+  const allPager = usePagination(searchedRows, 25);
+  const myPager = usePagination(myRows, 25);
+
+  const dueCell = (t: TmsTaskRecord) => {
+    if (!t.due_date) return <span className={tmsTaskStyles.muted}>—</span>;
+    const date = todayIso();
+    const active = t.status !== 'completed' && t.status !== 'cancelled';
+    const tag = active && t.due_date < date ? 'Overdue' : active && t.due_date === date ? 'Today' : '';
+    return (
+      <div className={tmsTaskStyles.twoLine}>
+        <span>{formatDate(t.due_date)}</span>
+        {tag && <span className={tag === 'Overdue' ? tmsTaskStyles.tagDanger : tmsTaskStyles.tagWarn}>{tag}</span>}
+      </div>
+    );
+  };
+
   const columns: TableColumn<TmsTaskRecord>[] = [
-    { key: 'name', header: 'Task', render: (t) => t.name },
-    { key: 'project', header: 'Project', render: (t) => t.project_name },
-    { key: 'department', header: 'Department', render: (t) => t.department_name || '-' },
-    { key: 'assignee', header: 'Assignee', render: (t) => t.assignee_name || 'Unassigned' },
-    { key: 'dueDate', header: 'Due Date', render: (t) => formatDate(t.due_date) },
-    { key: 'priority', header: 'Priority', render: (t) => <PriorityBadge tone={TMS_PRIORITY_TONE[t.priority]} label={TMS_PRIORITY_LABEL[t.priority]} /> },
+    {
+      key: 'name',
+      header: 'Task',
+      headerClassName: tmsTaskStyles.cTask,
+      render: (t) => (
+        <div className={tmsTaskStyles.twoLine}>
+          <Link href={`/tms/tasks/${t.id}`} className={tmsTaskStyles.taskName} title={t.name}>{t.name}</Link>
+          <span className={tmsTaskStyles.sub} title={t.project_name}>{t.project_name}</span>
+        </div>
+      )
+    },
+    { key: 'department', header: 'Department', headerClassName: tmsTaskStyles.cDept, cellClassName: tmsTaskStyles.clip, render: (t) => t.department_name || <span className={tmsTaskStyles.muted}>—</span> },
+    { key: 'assignee', header: 'Assignee', headerClassName: tmsTaskStyles.cAssignee, cellClassName: tmsTaskStyles.clip, render: (t) => t.assignee_name || <span className={tmsTaskStyles.unassigned}>Unassigned</span> },
+    { key: 'dueDate', header: 'Due', headerClassName: tmsTaskStyles.cDue, render: dueCell },
+    { key: 'priority', header: 'Priority', headerClassName: tmsTaskStyles.cPriority, render: (t) => <PriorityBadge tone={TMS_PRIORITY_TONE[t.priority]} label={TMS_PRIORITY_LABEL[t.priority]} /> },
     {
       key: 'status',
       header: 'Status',
+      headerClassName: tmsTaskStyles.cStatus,
       render: (t) =>
-        // A free-choice dropdown here only works for a manager tier — the
-        // server accepts any direct transition from them
-        // (canManageAllTmsTasks) but holds everyone else to the same narrow
-        // action vocabulary as the task detail page's "Update Task" panel,
-        // and most of the 7 options would 400 for an engineer with no
-        // explanation of why. A read-only badge plus the "Update" link
-        // below (which routes to the panel that actually works, including
-        // the required-remark/progress-% fields some actions need) replaces
-        // what looked like a working control but silently wasn't.
+        // A free-choice dropdown only works for a manager tier — the server
+        // holds everyone else to the task page's "Update Task" actions, so
+        // they get a badge plus the Update link instead.
         isManagerTier ? (
           <Select auto value={t.status} onChange={(e) => handleStatusChange(t, e.target.value as TmsTaskStatus)}>
             {(Object.keys(TMS_TASK_STATUS_LABEL) as TmsTaskStatus[]).map((s) => (
@@ -447,260 +468,241 @@ export default function TmsTasksView({ currentUser }: TmsTasksViewProps) {
     {
       key: 'actions',
       header: '',
+      headerClassName: tmsTaskStyles.cAction,
       render: (t) => (
-        <CommonButton size="sm" href={`/tms/tasks/${t.id}`}>
+        <CommonButton variant="link" size="sm" href={`/tms/tasks/${t.id}`}>
           {!isManagerTier && (ENGINEER_ACTIONS_BY_STATUS[t.status] || []).length > 0 ? 'Update' : 'View'}
         </CommonButton>
       )
     }
   ];
+  const myColumns = columns.filter((c) => c.key !== 'assignee' && c.key !== 'department');
+
+  const workloadColumns: TableColumn<(typeof teamWorkload)[number]>[] = [
+    { key: 'name', header: 'Engineer', cellClassName: tmsTaskStyles.clip, render: (w) => <span className={tmsTaskStyles.taskName}>{w.name}</span> },
+    { key: 'projects', header: 'Projects', headerClassName: tmsTaskStyles.cNum, render: (w) => w.projectCount },
+    { key: 'tasks', header: 'Tasks', headerClassName: tmsTaskStyles.cNum, render: (w) => w.tasks },
+    { key: 'overdue', header: 'Overdue', headerClassName: tmsTaskStyles.cNum, render: (w) => (w.overdue ? <span className={tmsTaskStyles.tagDanger}>{w.overdue}</span> : <span className={tmsTaskStyles.muted}>0</span>) },
+    {
+      key: 'actions',
+      header: '',
+      headerClassName: tmsTaskStyles.cTeamAction,
+      render: (w) => (
+        <span className={tmsTaskStyles.rowBtns}>
+          <CommonButton variant="link" size="sm" onClick={() => { clearFilters(); setFAssignee([w.id]); setTab('all'); }}>Tasks</CommonButton>
+          <CommonButton variant="link" size="sm" onClick={() => setOpenPersonId(w.id)}>Profile</CommonButton>
+        </span>
+      )
+    }
+  ];
+
+  const tabOptions: { value: TaskTab; label: ReactNode }[] = [
+    { value: 'all', label: <>All Tasks <span className={tmsTaskStyles.tabCount}>{tasks.length}</span></> },
+    {
+      value: 'mine',
+      label: (
+        <>
+          My Work <span className={tmsTaskStyles.tabCount}>{myTasks.length}</span>
+          {myWorkStats.overdue > 0 && <span className={tmsTaskStyles.tabAlert} title={`${myWorkStats.overdue} overdue`}>{myWorkStats.overdue}</span>}
+        </>
+      )
+    },
+    ...(isManagerTier ? [{ value: 'team' as TaskTab, label: <>Team <span className={tmsTaskStyles.tabCount}>{teamWorkload.length}</span></> }] : [])
+  ];
+
+  const firstLoad = loading && tasks.length === 0;
+  const v = (n: number | string) => (firstLoad ? '…' : n);
+  const pickQuick = (key: QuickKey) => setQuick((cur) => (cur === key && key !== 'all' ? 'all' : key));
+  const pickMyQuick = (key: typeof myQuick) => setMyQuick((cur) => (cur === key && key !== 'all' ? 'all' : key));
 
   return (
-    <AppShell fillPage={tab === 'all'} title="TMS Tasks" subtitle="Day-by-day task planning and completion — no time tracking.">
-      <div className={tmsTaskStyles.tabRow} role="tablist" aria-label="Task views">
-        <button type="button" role="tab" aria-selected={tab === 'mine'} className={tab === 'mine' ? tmsTaskStyles.tabActive : tmsTaskStyles.tab} onClick={() => setTab('mine')}>
-          <ListChecks size={14} /> My Work
-          {myWorkStats.overdue > 0 && <span className={tmsTaskStyles.tabAlert}>{myWorkStats.overdue}</span>}
-        </button>
-        {isManagerTier && (
-          <button type="button" role="tab" aria-selected={tab === 'team'} className={tab === 'team' ? tmsTaskStyles.tabActive : tmsTaskStyles.tab} onClick={() => setTab('team')}>
-            <Users size={14} /> Team
-          </button>
-        )}
-        <button type="button" role="tab" aria-selected={tab === 'all'} className={tab === 'all' ? tmsTaskStyles.tabActive : tmsTaskStyles.tab} onClick={() => setTab('all')}>
-          <ClipboardList size={14} /> All Tasks
-          <span className={tmsTaskStyles.tabCount}>{tasks.length}</span>
-        </button>
-        <CommonButton variant="primary" leadingIcon={<Plus />} className={tmsTaskStyles.newBtn} onClick={() => setShowForm(true)}>New Task</CommonButton>
+    <AppShell fillPage={tab !== 'team' && !loadFailed} title="TMS Tasks" subtitle="Day-by-day task planning and completion — no time tracking.">
+      <div className={tmsTaskStyles.tabRow}>
+        <SegmentedToggle<TaskTab> value={tab} onChange={setTab} options={tabOptions} />
+        <span className={tmsTaskStyles.grow} />
+        <RefreshButton onRefresh={load} loading={loading} label="Refresh tasks" />
+        <CommonButton variant="primary" leadingIcon={<Plus />} onClick={() => setShowForm(true)}>New Task</CommonButton>
       </div>
 
-      {tab === 'mine' && (
-      <>
-      <StatCardGrid>
-        <StatCard value={myWorkStats.myTasks} label="My Tasks" />
-        <StatCard value={myWorkStats.dueToday} label="Due Today" tone={myWorkStats.dueToday ? 'warning' : 'default'} />
-        <StatCard value={myWorkStats.overdue} label="Overdue" tone={myWorkStats.overdue ? 'danger' : 'default'} />
-        <StatCard value={myWorkStats.completedThisWeek} label="Completed This Week" />
-        {myWorkStats.myProgress !== null && (
-          <StatCard value={`${myWorkStats.myProgress}%`} label="My Progress" />
-        )}
-      </StatCardGrid>
-
-      <div className={`${calcStyles.sectionPanel} ${tmsDashboardStyles.nextActionPanel} ${nextAction ? tmsDashboardStyles.nextActionPanelAlert : tmsDashboardStyles.nextActionPanelOk}`}>
-        <div className={tmsDashboardStyles.nextActionLabel}>Next Action</div>
-        {nextAction ? (
-          <div className={tmsDashboardStyles.nextActionRow}>
-            <div>
-              <div className={tmsDashboardStyles.nextActionTitleRow}>
-                <AlertTriangle size={15} color={myTaskBuckets.overdue[0] === nextAction ? 'var(--mx-danger)' : 'var(--mx-warning)'} />
-                <span className={tmsDashboardStyles.nextActionTitle}>{nextAction.name}</span>
-              </div>
-              <div className={tmsDashboardStyles.nextActionMeta}>
-                {nextAction.project_name} · {myTaskBuckets.overdue[0] === nextAction ? `Overdue — was due ${nextAction.due_date}` : 'Due today'}
-              </div>
-            </div>
-            <CommonButton variant="primary" href={`/tms/tasks/${nextAction.id}`}>Open Task</CommonButton>
-          </div>
-        ) : (
-          <div className={tmsDashboardStyles.nextActionAllClear}>
-            <CheckCircle2 size={18} /> You&apos;re all caught up. No overdue or due-today tasks.
-          </div>
-        )}
-      </div>
-
-      <div className={dashboardStyles.sectionHeading}>My Tasks</div>
-      {myTasks.length === 0 ? (
-        <EmptyState icon={ListChecks} title="No Tasks Assigned" message="You're currently all caught up." />
+      {loadFailed && tasks.length === 0 ? (
+        <ErrorState message="Could not load TMS tasks — check your connection and try again." onRetry={load} />
       ) : (
-        <div className={tmsDashboardStyles.taskList}>
-          {myTaskBuckets.overdue.map((t) => (
-            <TaskRow key={t.id} task={t} tone="overdue" label="OVERDUE" />
-          ))}
-          {myTaskBuckets.dueToday.map((t) => (
-            <TaskRow key={t.id} task={t} tone="due_today" label="DUE TODAY" />
-          ))}
-          {myTaskBuckets.upcoming.slice(0, 5).map((t) => (
-            <TaskRow key={t.id} task={t} tone="upcoming" label="UPCOMING" />
-          ))}
-        </div>
-      )}
-
-      </>
-      )}
-
-      {tab === 'team' && isManagerTier && teamOverviewStats && (
         <>
-          <div className={dashboardStyles.sectionHeading}>Team Overview</div>
-          <StatCardGrid>
-            <StatCard value={teamOverviewStats.engineers} label="Engineers" />
-            <StatCard
-              value={teamOverviewStats.pendingTasks}
-              label="Pending Tasks"
-              onClick={() => showTasks('Pending Tasks', teamOverviewStats.pendingTasksItems)}
-              actionLabel="View pending tasks"
-            />
-            <StatCard
-              value={teamOverviewStats.overdueTasks}
-              label="Overdue Tasks"
-              tone="danger"
-              onClick={() => showTasks('Overdue Tasks', teamOverviewStats.overdueTasksItems)}
-              actionLabel="View overdue tasks"
-            />
-          </StatCardGrid>
+          {/* ---------------- All Tasks ---------------- */}
+          {tab === 'all' && (
+            <>
+              <div className={tmsTaskStyles.statRow}>
+                <StatTile label="All tasks" value={v(filtered.length)} onClick={() => setQuick('all')} active={quick === 'all'} />
+                <StatTile label={bucketLabel.today} value={v(dailyBuckets.today.length)} tone="info" onClick={() => pickQuick('today')} active={quick === 'today'} />
+                <StatTile label={bucketLabel.due_today} value={v(dailyBuckets.due_today.length)} tone={dailyBuckets.due_today.length ? 'warning' : 'default'} onClick={() => pickQuick('due_today')} active={quick === 'due_today'} />
+                <StatTile label={bucketLabel.overdue} value={v(dailyBuckets.overdue.length)} tone={dailyBuckets.overdue.length ? 'danger' : 'default'} onClick={() => pickQuick('overdue')} active={quick === 'overdue'} />
+                <StatTile label={bucketLabel.pending} value={v(dailyBuckets.pending.length)} tone="brand" onClick={() => pickQuick('pending')} active={quick === 'pending'} />
+                <StatTile label={bucketLabel.completed_today} value={v(dailyBuckets.completed_today.length)} tone="success" onClick={() => pickQuick('completed_today')} active={quick === 'completed_today'} />
+              </div>
 
-          {taskDistribution.length > 0 && (
-            <div className={`${calcStyles.sectionPanel} ${tmsDashboardStyles.panelSpaced}`}>
-              <div className={`${calcStyles.h2} ${calcStyles.h2Flush}`}>Status Distribution</div>
-              {/* A labelled bar list rather than a column chart: five status
-                  names collide as rotated axis labels, and every value here
-                  needed a tooltip to read. Direct labels remove both
-                  problems and the chart library with them. */}
-              <ul className={tmsTaskStyles.statusBars}>
-                {taskDistribution.map((row) => (
-                  <li key={row.key} className={tmsTaskStyles.statusBarRow}>
-                    <span className={tmsTaskStyles.statusBarLabel}>{row.name}</span>
-                    <span className={tmsTaskStyles.statusBarTrack}>
-                      <span className={tmsTaskStyles.statusBarFill} style={{ width: `${row.pct}%` }} />
-                    </span>
-                    <span className={tmsTaskStyles.statusBarValue}>{row.count}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
+              <FilterBar>
+                <SearchInput placeholder="Search task, project, department or assignee…" value={search} onChange={(val) => setSearch(val)} />
+                <DateRangeFilter label="Due" value={dueRange} onChange={setDueRange} />
+                <Dropdown multiple value={fProject} onChange={setFProject} placeholder="All projects" label="Project" options={projects.map((p) => ({ value: p.id, label: p.name }))} />
+                <Dropdown multiple value={fDepartment} onChange={setFDepartment} placeholder="All departments" label="Department" options={TMS_DEPARTMENTS.map((d) => ({ value: d, label: d }))} />
+                <Dropdown multiple value={fAssignee} onChange={setFAssignee} placeholder="All assignees" label="Assignee" options={users.map((u) => ({ value: u.id, label: u.name || u.username }))} />
+                <Dropdown<TmsTaskStatus>
+                  multiple
+                  value={fStatus}
+                  onChange={setFStatus}
+                  placeholder="All statuses"
+                  label="Status"
+                  options={(Object.keys(TMS_TASK_STATUS_LABEL) as TmsTaskStatus[]).map((st) => ({ value: st, label: TMS_TASK_STATUS_LABEL[st] }))}
+                />
+                <Dropdown<TmsPriority>
+                  multiple
+                  value={fPriority}
+                  onChange={setFPriority}
+                  placeholder="All priorities"
+                  label="Priority"
+                  options={(Object.keys(TMS_PRIORITY_LABEL) as TmsPriority[]).map((p) => ({ value: p, label: TMS_PRIORITY_LABEL[p] }))}
+                />
+                <Dropdown
+                  value={sortKey}
+                  onChange={(val) => setSortKey(val || 'due_date')}
+                  clearable={false}
+                  ariaLabel="Sort"
+                  options={[
+                    { value: 'due_date' as SortKey, label: 'Sort: Due Date' },
+                    { value: 'priority' as SortKey, label: 'Sort: Priority' },
+                    { value: 'created' as SortKey, label: 'Sort: Created' }
+                  ]}
+                />
+                <ClearFiltersButton visible={filtersActive || quick !== 'all' || !!search} onClear={() => { clearFilters(); setSearch(''); }} />
+              </FilterBar>
+
+              {firstLoad ? (
+                <SkeletonTable columns={8} rows={8} />
+              ) : (
+                <>
+                  <Table
+                    columns={columns}
+                    rows={allPager.rows}
+                    rowKey={(t) => t.id}
+                    tableClassName={tmsTaskStyles.fitTable}
+                    rowClassName={(t) => rowTone(t)}
+                    empty={
+                      <EmptyState
+                        icon={ClipboardList}
+                        title={tasks.length === 0 ? 'No tasks yet' : 'No tasks here'}
+                        message={tasks.length === 0 ? 'Create the first task for a project.' : 'Nothing matches — try another tile or clear the filters.'}
+                      />
+                    }
+                  />
+                  <TablePager {...allPager.props} noun="tasks" />
+                </>
+              )}
+            </>
           )}
 
-          {teamWorkload.length > 0 && (
-            <div className={`${calcStyles.sectionPanel} ${tmsDashboardStyles.panelSpaced}`}>
-              <div className={`${calcStyles.h2} ${calcStyles.h2Flush}`}>Team Workload</div>
-              <TableWrap>
-                <table className={historyStyles.table}>
-                  <thead><tr><th>Engineer</th><th>Projects</th><th>Tasks</th><th>Overdue</th><th></th></tr></thead>
-                  <tbody>
-                    {teamWorkload.map((w) => (
-                      <tr key={w.id} className={tmsDashboardStyles.clickableRow} onClick={() => setFAssignee((v) => (v.length === 1 && v[0] === w.id ? [] : [w.id]))}>
-                        <td className={fAssignee.includes(w.id) ? tmsDashboardStyles.rowHighlight : undefined}>{w.name}</td>
-                        <td>{w.projectCount}</td>
-                        <td>{w.tasks}</td>
-                        <td className={w.overdue ? tmsDashboardStyles.overdueCount : undefined}>{w.overdue}</td>
-                        <td>
-                          <CommonButton
-                            size="sm"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setOpenPersonId(w.id);
-                            }}
-                          >
-                            Profile
-                          </CommonButton>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </TableWrap>
+          {/* ---------------- My Work ---------------- */}
+          {tab === 'mine' && (
+            <>
+              <div className={tmsTaskStyles.statRow}>
+                <StatTile label="My tasks" value={v(myWorkStats.myTasks)} onClick={() => setMyQuick('all')} active={myQuick === 'all'} />
+                <StatTile label="Due today" value={v(myWorkStats.dueToday)} tone={myWorkStats.dueToday ? 'warning' : 'default'} onClick={() => pickMyQuick('due_today')} active={myQuick === 'due_today'} />
+                <StatTile label="Overdue" value={v(myWorkStats.overdue)} tone={myWorkStats.overdue ? 'danger' : 'default'} onClick={() => pickMyQuick('overdue')} active={myQuick === 'overdue'} />
+                <StatTile label="Done this week" value={v(myWorkStats.completedThisWeek)} tone="success" onClick={() => pickMyQuick('done_week')} active={myQuick === 'done_week'} />
+                <StatTile label="My progress" value={v(myWorkStats.myProgress === null ? '—' : `${myWorkStats.myProgress}%`)} tone="brand" />
+              </div>
+
+              <div className={`${tmsTaskStyles.nextAction} ${nextAction ? (myTaskBuckets.overdue[0] === nextAction ? tmsTaskStyles.nextDanger : tmsTaskStyles.nextWarn) : tmsTaskStyles.nextOk}`}>
+                {nextAction ? (
+                  <>
+                    <AlertTriangle size={18} aria-hidden="true" className={tmsTaskStyles.nextIcon} />
+                    <div className={tmsTaskStyles.nextText}>
+                      <span className={tmsTaskStyles.nextLabel}>Next action</span>
+                      <span className={tmsTaskStyles.nextTitle}>{nextAction.name}</span>
+                      <span className={tmsTaskStyles.sub}>
+                        {nextAction.project_name} · {myTaskBuckets.overdue[0] === nextAction ? `Overdue — was due ${formatDate(nextAction.due_date)}` : 'Due today'}
+                      </span>
+                    </div>
+                    <CommonButton variant="primary" size="sm" href={`/tms/tasks/${nextAction.id}`}>Open task</CommonButton>
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle2 size={18} aria-hidden="true" className={tmsTaskStyles.nextIcon} />
+                    <div className={tmsTaskStyles.nextText}>
+                      <span className={tmsTaskStyles.nextTitle}>You&apos;re all caught up.</span>
+                      <span className={tmsTaskStyles.sub}>No overdue or due-today tasks.</span>
+                    </div>
+                  </>
+                )}
+              </div>
+
+              {firstLoad ? (
+                <SkeletonTable columns={6} rows={6} />
+              ) : (
+                <>
+                  <Table
+                    columns={myColumns}
+                    rows={myPager.rows}
+                    rowKey={(t) => t.id}
+                    tableClassName={tmsTaskStyles.fitTable}
+                    rowClassName={(t) => rowTone(t)}
+                    empty={
+                      <EmptyState
+                        icon={ListChecks}
+                        title={myTasks.length === 0 ? 'No tasks assigned to you' : 'Nothing here'}
+                        message={myTasks.length === 0 ? "You're currently all caught up." : 'Pick another tile above.'}
+                      />
+                    }
+                  />
+                  <TablePager {...myPager.props} noun="tasks" />
+                </>
+              )}
+            </>
+          )}
+
+          {/* ---------------- Team ---------------- */}
+          {tab === 'team' && isManagerTier && teamOverviewStats && (
+            <div className={tmsTaskStyles.teamStack}>
+              <div className={tmsTaskStyles.statRow}>
+                <StatTile label="Engineers" value={v(teamOverviewStats.engineers)} tone="info" />
+                <StatTile label="Total tasks" value={v(tasks.length)} onClick={() => { clearFilters(); setTab('all'); }} />
+                <StatTile label="Pending" value={v(teamOverviewStats.pendingTasks)} tone="brand" onClick={() => showTasks('Pending Tasks', teamOverviewStats.pendingTasksItems)} />
+                <StatTile label="Overdue" value={v(teamOverviewStats.overdueTasks)} tone={teamOverviewStats.overdueTasks ? 'danger' : 'default'} onClick={() => showTasks('Overdue Tasks', teamOverviewStats.overdueTasksItems)} />
+              </div>
+
+              <div className={tmsTaskStyles.teamGrid}>
+                <section className={tmsTaskStyles.panel}>
+                  <h3 className={tmsTaskStyles.panelTitle}>Team workload <span className={tmsTaskStyles.panelHint}>most overdue first</span></h3>
+                  <Table
+                    columns={workloadColumns}
+                    rows={teamWorkload}
+                    rowKey={(w) => w.id}
+                    tableClassName={tmsTaskStyles.fitTable}
+                    empty={<EmptyState icon={Users} title="No assigned tasks yet" message="Workload shows once tasks have assignees." />}
+                  />
+                </section>
+
+                <section className={tmsTaskStyles.panel}>
+                  <h3 className={tmsTaskStyles.panelTitle}>Status distribution</h3>
+                  {taskDistribution.length === 0 ? (
+                    <p className={tmsTaskStyles.empty}>No tasks yet.</p>
+                  ) : (
+                    <ul className={tmsTaskStyles.statusBars}>
+                      {taskDistribution.map((row) => (
+                        <li key={row.key} className={tmsTaskStyles.statusBarRow}>
+                          <span className={tmsTaskStyles.statusBarLabel}>{row.name}</span>
+                          <span className={tmsTaskStyles.statusBarTrack}>
+                            <span className={tmsTaskStyles.statusBarFill} style={{ width: `${row.pct}%` }} />
+                          </span>
+                          <span className={tmsTaskStyles.statusBarValue}>{row.count}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+              </div>
             </div>
           )}
         </>
-      )}
-
-      {tab === 'all' && (
-      <>
-      {/* Quick filters on the left (All is the default — the whole list),
-          refresh as an icon on the right. "+ New Task" lives in the tab bar. */}
-      <ListToolbar
-        left={
-          <QuickFilters<QuickKey>
-            ariaLabel="Task quick filters"
-            value={quick}
-            onChange={setQuick}
-            options={[
-              { value: 'all', label: 'All', count: filtered.length },
-              ...(Object.keys(bucketLabel) as DailyBucket[]).map((key) => ({ value: key, label: bucketLabel[key], count: dailyBuckets[key].length }))
-            ]}
-          />
-        }
-        right={<RefreshButton onRefresh={load} loading={loading} label="Refresh tasks" />}
-      />
-
-      <FilterBar>
-        <DateRangeFilter label="Due" value={dueRange} onChange={setDueRange} />
-        <Dropdown
-          multiple
-          value={fProject}
-          onChange={setFProject}
-          placeholder="All projects"
-          label="Project"
-          options={projects.map((p) => ({ value: p.id, label: p.name }))}
-        />
-        <Dropdown
-          multiple
-          value={fDepartment}
-          onChange={setFDepartment}
-          placeholder="All departments"
-          label="Department"
-          options={TMS_DEPARTMENTS.map((d) => ({ value: d, label: d }))}
-        />
-        <Dropdown
-          multiple
-          value={fAssignee}
-          onChange={setFAssignee}
-          placeholder="All assignees"
-          label="Assignee"
-          options={users.map((u) => ({ value: u.id, label: u.name || u.username }))}
-        />
-        <Dropdown<TmsTaskStatus>
-          multiple
-          value={fStatus}
-          onChange={setFStatus}
-          placeholder="All statuses"
-          label="Status"
-          options={(Object.keys(TMS_TASK_STATUS_LABEL) as TmsTaskStatus[]).map((st) => ({ value: st, label: TMS_TASK_STATUS_LABEL[st] }))}
-        />
-        <Dropdown<TmsPriority>
-          multiple
-          value={fPriority}
-          onChange={setFPriority}
-          placeholder="All priorities"
-          label="Priority"
-          options={(Object.keys(TMS_PRIORITY_LABEL) as TmsPriority[]).map((p) => ({ value: p, label: TMS_PRIORITY_LABEL[p] }))}
-        />
-        <Dropdown
-          value={sortKey}
-          onChange={(v) => setSortKey(v || 'due_date')}
-          clearable={false}
-          ariaLabel="Sort"
-          options={[
-            { value: 'due_date' as SortKey, label: 'Sort: Due Date' },
-            { value: 'priority' as SortKey, label: 'Sort: Priority' },
-            { value: 'created' as SortKey, label: 'Sort: Created' }
-          ]}
-        />
-        <ClearFiltersButton visible={filtersActive || quick !== 'all'} onClear={clearFilters} />
-      </FilterBar>
-      {!loading && !loadFailed && <div className={historyStyles.status}>{status}</div>}
-
-      {/* Skeleton on first load only — a background refresh keeps the table on screen. */}
-      {loading && tasks.length === 0 ? (
-        <SkeletonTable columns={8} rows={8} />
-      ) : loadFailed ? (
-        <ErrorState message="Could not load TMS tasks — check your connection and try again." onRetry={load} />
-      ) : (
-        <Table
-          columns={columns}
-          rows={sortedRows}
-          rowKey={(t) => t.id}
-          empty={
-            <EmptyState
-              icon={ClipboardList}
-              title={tasks.length === 0 ? 'No Tasks Assigned' : 'No tasks here'}
-              message={tasks.length === 0 ? "You're currently all caught up." : 'Nothing matches these filters — try another quick filter or clear the filters.'}
-              action={<CommonButton variant="primary" leadingIcon={<Plus />} onClick={() => setShowForm(true)}>New Task</CommonButton>}
-            />
-          }
-        />
-      )}
-
-      </>
       )}
 
       {showForm && (

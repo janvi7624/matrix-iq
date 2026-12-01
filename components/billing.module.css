@@ -1,0 +1,78 @@
+/* components/BillingView.tsx — Overview (tiles, basis split, by sales
+   person) and Won deals (filters + table). */
+
+.topBar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.scope { font-size: 12.5px; color: var(--mx-ink-muted); margin-left: auto; }
+
+/* ---------- Overview ---------- */
+.overview { display: flex; flex-direction: column; gap: 14px; margin-top: 14px; }
+.statRow { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+.panel { display: flex; flex-direction: column; gap: 12px; padding: 16px 18px; border-radius: var(--mx-radius-lg); background: var(--mx-surface); border: 1px solid var(--mx-border); box-shadow: var(--mx-shadow-xs); }
+.panelHead { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.panelTitle { margin: 0; font-size: 14px; font-weight: 700; color: var(--mx-ink); }
+.panelMeta { font-size: 12.5px; font-weight: 600; color: var(--mx-ink-muted); }
+
+.splitBar { display: flex; gap: 2px; height: 12px; border-radius: var(--mx-radius-full); overflow: hidden; background: var(--mx-surface-sunken); }
+.splitBar > span { flex-basis: 0; height: 100%; }
+.segGood { background: var(--mx-success); }
+.segInfo { background: var(--mx-info); }
+.segWarn { background: var(--mx-warning); }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 12.5px; color: var(--mx-ink-muted); }
+.legend > span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.dotGood { background: var(--mx-success); }
+.dotInfo { background: var(--mx-info); }
+.dotWarn { background: var(--mx-warning); }
+.dotBad { background: var(--mx-danger); }
+
+.ownerList { display: flex; flex-direction: column; gap: 2px; }
+.ownerRow { display: grid; grid-template-columns: minmax(110px, 200px) minmax(0, 1fr) 72px minmax(140px, auto); align-items: center; gap: 12px; padding: 7px 8px; border: none; border-radius: var(--mx-radius-sm); background: none; font: inherit; text-align: left; cursor: pointer; }
+.ownerRow:hover:not(:disabled) { background: var(--mx-surface-sunken); }
+.ownerRow:disabled { cursor: default; }
+.ownerName { font-size: 13px; font-weight: 600; color: var(--mx-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ownerTrack { height: 8px; border-radius: var(--mx-radius-full); background: var(--mx-surface-sunken); overflow: hidden; }
+.ownerFill { display: block; height: 100%; border-radius: inherit; background: var(--mx-brand); }
+.ownerValue { font-size: 13px; font-weight: 800; color: var(--mx-ink); text-align: right; font-variant-numeric: tabular-nums; }
+.ownerMeta { font-size: 12px; color: var(--mx-ink-muted); white-space: nowrap; }
+
+/* ---------- Won deals list ---------- */
+.grow { flex: 1 1 auto; }
+.twoLine { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.alignEnd { align-items: flex-end; }
+.lineMain { font-weight: 700; color: var(--mx-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lineSub { font-size: 12px; color: var(--mx-ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.muted { color: var(--mx-ink-faint); }
+.nowrap { white-space: nowrap; }
+.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.billValue { color: var(--mx-ink); }
+
+.pill { display: inline-flex; align-items: center; width: fit-content; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: var(--mx-radius-full); white-space: nowrap; }
+.pillGood { color: var(--mx-success); background: var(--mx-success-subtle); }
+.pillInfo { color: var(--mx-info); background: var(--mx-info-subtle); }
+.pillWarn { color: var(--mx-warning); background: var(--mx-warning-subtle); }
+.pillBad { color: var(--mx-danger); background: var(--mx-danger-subtle); }
+
+/* Closed-date box. */
+.dateGroup { position: relative; display: inline-flex; align-items: center; padding: 6px 10px; border: 1px solid var(--mx-border); border-radius: var(--mx-radius-md); background: var(--mx-surface); }
+.dateGroupTitle { position: absolute; top: -8px; left: 10px; padding: 0 5px; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: var(--mx-tracking-caps, 0.04em); color: var(--mx-ink-muted); background: var(--mx-surface); border-radius: 4px; line-height: 1.4; }
+.dateRange { display: inline-flex; align-items: center; gap: 6px; }
+.dateSep { font-size: 12.5px; color: var(--mx-ink-muted); }
+.dateClear { width: 22px; height: 22px; border: none; border-radius: 50%; background: var(--mx-surface-sunken); color: var(--mx-ink-muted); font-size: 14px; line-height: 1; cursor: pointer; }
+.dateClear:hover { background: var(--mx-danger-subtle); color: var(--mx-danger); }
+
+@media (max-width: 760px) {
+  .ownerRow { grid-template-columns: minmax(0, 1fr) 72px; }
+  .ownerTrack, .ownerMeta { display: none; }
+  .scope { margin-left: 0; }
+}
+
+/* Won deals table fits the screen: fixed layout, a width per column. */
+.fitTable.fitTable { table-layout: fixed; width: 100%; min-width: 0; }
+.fitTable td, .fitTable th { overflow: hidden; }
+.cDeal { width: 30%; }
+.cOwner { width: 14%; }
+.cClosed { width: 11%; }
+.cQuoted { width: 13%; }
+.cPo { width: 14%; }
+.cBill { width: 18%; }
+.clip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

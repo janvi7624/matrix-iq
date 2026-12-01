@@ -14,6 +14,7 @@ import { SkeletonTable } from '@/components/ui/Skeleton';
 import { fetchCached, invalidatePeopleCaches } from '@/lib/fetchCached';
 import RowActions from '@/components/ui/RowActions';
 import SearchInput from '@/components/ui/SearchInput';
+import Modal from '@/components/ui/Modal';
 
 export default function DepartmentMasterPage() {
   const [departments, setDepartments] = useState<DepartmentRecord[]>([]);
@@ -63,6 +64,14 @@ export default function DepartmentMasterPage() {
     return departments.filter((d) => d.name.toLowerCase().includes(needle) || d.description.toLowerCase().includes(needle));
   }, [departments, q]);
 
+  const [showAdd, setShowAdd] = useState(false);
+  function closeAdd() {
+    setShowAdd(false);
+    setCreateError('');
+    setName('');
+    setDescription('');
+  }
+
   async function handleCreate(event: FormEvent) {
     event.preventDefault();
     setCreateError('');
@@ -80,6 +89,7 @@ export default function DepartmentMasterPage() {
       }
       setName('');
       setDescription('');
+      setShowAdd(false);
       await load();
     } catch {
       setCreateError('Could not reach the server.');
@@ -162,23 +172,38 @@ export default function DepartmentMasterPage() {
 
   return (
     <AppShell fillPage title="Department Master" subtitle="Administration › departments used across user profiles — no code change required.">
-        <h2 className={`${calcStyles.h2} ${calcStyles.h2Flush}`}>Add department</h2>
-        <form className={calcStyles.sectionPanel} onSubmit={handleCreate}>
-          {createError && <div className={historyStyles.loginError}>{createError}</div>}
-          <div className={`${calcStyles.row} ${calcStyles.columns}`}>
-            <div className={calcStyles.field}>
-              <label className={calcStyles.label} htmlFor="deptName">Department name</label>
-              <input id="deptName" className={calcStyles.formControl} type="text" value={name} onChange={(e) => setName(e.target.value)} required />
-            </div>
-            <div className={calcStyles.field}>
-              <label className={calcStyles.label} htmlFor="deptDesc">Description (optional)</label>
-              <input id="deptDesc" className={calcStyles.formControl} type="text" value={description} onChange={(e) => setDescription(e.target.value)} />
-            </div>
-          </div>
-          <CommonButton type="submit" variant="primary" size="md" leadingIcon={<Plus />} loading={creating} loadingLabel="Adding...">Add department</CommonButton>
-        </form>
+        <div className={pageStyles.topBar}>
+          <h2 className={`${calcStyles.h2} ${calcStyles.h2Flush}`}>Departments</h2>
+          <CommonButton variant="primary" size="md" leadingIcon={<Plus />} onClick={() => setShowAdd(true)}>Add department</CommonButton>
+        </div>
 
-        <h2 className={calcStyles.h2}>Departments</h2>
+        {showAdd && (
+          <Modal
+            title="Add department"
+            ariaLabel="Add a department"
+            onClose={closeAdd}
+            dismissible={!creating}
+            footer={
+              <>
+                <CommonButton variant="secondary" onClick={closeAdd} disabled={creating}>Cancel</CommonButton>
+                <CommonButton type="submit" form="add-dept-form" variant="primary" leadingIcon={<Plus />} loading={creating} loadingLabel="Adding...">Add department</CommonButton>
+              </>
+            }
+          >
+            <form id="add-dept-form" className={pageStyles.modalForm} onSubmit={handleCreate}>
+              {createError && <div className={historyStyles.loginError}>{createError}</div>}
+              <div className={calcStyles.field}>
+                <label className={calcStyles.label} htmlFor="deptName">Department name</label>
+                <input id="deptName" className={calcStyles.formControl} type="text" value={name} onChange={(e) => setName(e.target.value)} required autoFocus />
+              </div>
+              <div className={calcStyles.field}>
+                <label className={calcStyles.label} htmlFor="deptDesc">Description (optional)</label>
+                <input id="deptDesc" className={calcStyles.formControl} type="text" value={description} onChange={(e) => setDescription(e.target.value)} />
+              </div>
+            </form>
+          </Modal>
+        )}
+
         <div className={historyStyles.toolbar}>
           <SearchInput placeholder="Search departments..." value={q} onChange={(v) => setQ(v)} />
         </div>

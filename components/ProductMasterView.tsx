@@ -1,6 +1,6 @@
 'use client';
 
-import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { FormEvent, ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { ProductRecord, ProductStatus } from '@/lib/types';
 import { selectAllOnFocusIfZero } from '@/lib/numberInputHelpers';
 import { Download, Plus, Pencil, Copy, Power, Trash2, Upload, UserRoundPen, X } from 'lucide-react';
@@ -50,6 +50,8 @@ interface ProductMasterViewProps {
   /** Renders without its own AppShell/Sidebar — for hosting inside a tabbed
       parent page (see components/ProductsAdminView.tsx) instead of as its own route. */
   embedded?: boolean;
+  /** Tab switcher from the parent page; rendered on the left of the action row. */
+  tabs?: ReactNode;
 }
 
 /** "Manali Akabari" → "MA". */
@@ -58,7 +60,7 @@ function initialsOf(name: string): string {
   return ((parts[0]?.[0] ?? '') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase() || '?';
 }
 
-export default function ProductMasterView({ embedded }: ProductMasterViewProps = {}) {
+export default function ProductMasterView({ embedded, tabs }: ProductMasterViewProps = {}) {
   const toast = useToast();
   const confirm = useConfirm();
   const [products, setProducts] = useState<ProductRecord[]>([]);
@@ -273,11 +275,13 @@ export default function ProductMasterView({ embedded }: ProductMasterViewProps =
         {/* Add / Import open on demand (like "Add employee"), so the product table
             gets the screen with its pager right under it. */}
         <div className={pageStyles.panelActions}>
-          <CommonButton variant="primary" size="md" leadingIcon={<Plus />} expanded={panel === 'add'} onClick={() => setPanel((p) => (p === 'add' ? '' : 'add'))}>
-            Add product
-          </CommonButton>
+          {tabs}
+          <span className={pageStyles.grow} />
           <CommonButton variant="secondary" size="md" leadingIcon={<Upload />} expanded={panel === 'import'} onClick={() => setPanel((p) => (p === 'import' ? '' : 'import'))}>
             Import / Export
+          </CommonButton>
+          <CommonButton variant="primary" size="md" leadingIcon={<Plus />} expanded={panel === 'add'} onClick={() => setPanel((p) => (p === 'add' ? '' : 'add'))}>
+            Add product
           </CommonButton>
         </div>
         {panel === 'add' && (

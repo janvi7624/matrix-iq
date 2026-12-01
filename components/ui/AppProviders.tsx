@@ -11,6 +11,7 @@ import { ProjectQuickCreateProvider } from './ProjectQuickCreateDialog';
 import ResponsiveTables from './ResponsiveTables';
 import TableScrollHints from './TableScrollHints';
 import AutoGrowTextareas from './AutoGrowTextareas';
+import CalendarPicker from './CalendarPicker';
 
 export default function AppProviders({ children }: { children: React.ReactNode }) {
   return (
@@ -25,6 +26,8 @@ export default function AppProviders({ children }: { children: React.ReactNode }
             <TableScrollHints />
             {/* Text boxes grow with what you type, up to 6 lines, then scroll inside. */}
             <AutoGrowTextareas />
+            {/* One styled calendar for every date field (desktop; phones keep the native one). */}
+            <CalendarPicker />
           </ProjectQuickCreateProvider>
         </PromptProvider>
       </ConfirmProvider>

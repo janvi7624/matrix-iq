@@ -188,13 +188,20 @@
     flex: 1;
     min-width: 0;
 }
+.phoneDialWrap {
+    flex: 0 0 150px;
+    min-width: 0;
+}
+.phoneDialWrap > * { width: 100%; max-width: 100%; }
 .phoneDialSelect {
     flex-shrink: 0;
-    width: auto;
-    min-width: 130px;
-    max-width: 170px;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
     padding-right: 8px;
 }
+.phoneDialSelect,
+.phoneDialWrap :global(button) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .phoneError {
     display: block;
     margin-top: 4px;
@@ -898,3 +905,6 @@ select.formControl:focus {
 }
 select.formControl:disabled { opacity: var(--mx-disabled-opacity); cursor: not-allowed; }
 select.formControl[multiple] { background-image: none; padding-right: 14px; }
+
+/* Quotation History button sits at the right end of the top bar. */
+.topBarRight { margin-left: auto; }

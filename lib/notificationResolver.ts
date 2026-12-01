@@ -91,7 +91,7 @@ const RESOLVERS: Record<string, EntityResolver> = {
   // The sales-side queue. Highlighted by id so the row opens directly rather
   // than leaving someone to find it in a list.
   partner_quotation_request: {
-    href: (id) => `/quotation?tab=partner-requests&highlight=${id}`,
+    href: (id) => `/quotation-requests?highlight=${id}`,
     exists: (id) => existsIn('PartnerQuotationRequest', id)
   },
   partner_support_ticket: { href: (id) => `/support/${id}`, exists: (id) => existsIn('SupportTicket', id) },

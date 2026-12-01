@@ -5,10 +5,13 @@ import {
   Award,
   Cake,
   CalendarHeart,
+  ChevronRight,
   CirclePlay,
   FileText,
   FolderPlus,
+  Images,
   Megaphone,
+  PartyPopper,
   Pencil,
   Plus,
   Presentation,
@@ -21,10 +24,14 @@ import {
 } from 'lucide-react';
 import AppShell from './AppShell';
 import CommonButton from './ui/CommonButton';
-import CommonHeader from './ui/CommonHeader';
+import PageBackButton from './ui/PageBackButton';
+import StatTile from './ui/StatTile';
+import Modal from './ui/Modal';
+import EmptyState from './ui/EmptyState';
+import ErrorState from './ui/ErrorState';
+import c from './celebrationWall.module.css';
 import { useConfirm } from './ui/ConfirmDialog';
 import { usePrompt } from './ui/PromptDialog';
-import historyStyles from './quotationHistory.module.css';
 import { SkeletonCards } from './ui/Skeleton';
 import calcStyles from './calculator.module.css';
 import RowActions from './ui/RowActions';
@@ -81,44 +88,18 @@ function categoryLabelFor(category: string, categories: CategoryInfo[]): string 
 }
 
 function CategoryIcon({ category, categories, size = 20 }: { category: CelebrationCategory; categories: CategoryInfo[]; size?: number }) {
-  const emoji = categories.find((c) => c.key === category)?.icon;
+  const emoji = categories.find((cat) => cat.key === category)?.icon;
+  const box = { width: size + 18, height: size + 18 };
   if (emoji) {
     return (
-      <span
-        aria-hidden="true"
-        style={{
-          display: 'inline-flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          width: size + 16,
-          height: size + 16,
-          borderRadius: 10,
-          background: 'var(--mx-surface-2, #f3f3f3)',
-          fontSize: size,
-          lineHeight: 1,
-          flexShrink: 0
-        }}
-      >
+      <span aria-hidden="true" className={`${c.catIcon} ${c.catIconEmoji}`} style={{ ...box, fontSize: size }}>
         {emoji}
       </span>
     );
   }
   const { Icon, color, bg } = categoryIconFor(category);
   return (
-    <span
-      aria-hidden="true"
-      style={{
-        display: 'inline-flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        width: size + 16,
-        height: size + 16,
-        borderRadius: 10,
-        background: bg,
-        color,
-        flexShrink: 0
-      }}
-    >
+    <span aria-hidden="true" className={c.catIcon} style={{ ...box, background: bg, color }}>
       <Icon size={size} strokeWidth={2} />
     </span>
   );
@@ -176,6 +157,7 @@ export default function CompanyCelebrationsView({ canManage, canContribute }: { 
   const [savingFolder, setSavingFolder] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState('');
+  const [lightbox, setLightbox] = useState<CelebrationItem | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const pendingAlbumName = useRef('');
   const confirmDialog = useConfirm();
@@ -413,10 +395,9 @@ export default function CompanyCelebrationsView({ canManage, canContribute }: { 
     if (await send(`/api/hr/celebrations/categories/${encodeURIComponent(cat.key)}`, 'DELETE')) await loadTop();
   }
 
-  // The tile's Edit / Delete live in one ⋮ menu, pinned top-right so it never
-  // sits on top of the tile's title.
-  const tileActions = (onEdit: () => void, onDelete: () => void, what: string) => (
-    <div style={{ position: 'absolute', top: 10, right: 10, zIndex: 1 }}>
+  // Edit / Delete for a card live in one ⋮ menu, pinned top-right.
+  const cardMenu = (onEdit: () => void, onDelete: () => void, what: string) => (
+    <div className={c.cardMenu}>
       <RowActions
         label={`Actions for ${what}`}
         actions={[
@@ -427,269 +408,295 @@ export default function CompanyCelebrationsView({ canManage, canContribute }: { 
     </div>
   );
 
+  const totalItems = Object.values(countByCategory).reduce((sum, n) => sum + n, 0);
+  const albumLabelIsPerson = category === 'birthday' || category === 'anniversary' || category === 'employee_appreciation';
+
   return (
     <AppShell title="Company Celebration" subtitle="HR › Birthdays, anniversaries, events, festivals and company moments">
       <input ref={fileInputRef} type="file" accept="image/*,video/*" hidden onChange={handleFileChosen} />
 
-      {(category || subfolder) && (
-        <CommonHeader
-          tone="light"
-          onBack={goBack}
-          backLabel="Back"
-          title={
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-              {category && <CategoryIcon category={category} categories={categories} size={14} />}
-              {category ? categoryLabelFor(category, categories) : ''}
-              {subfolder ? ` / ${subfolder}` : ''}
-            </span>
-          }
-        />
-      )}
+      {/* Where you are, and what you can do here. */}
+      <div className={c.topBar}>
+        <nav className={c.crumbs} aria-label="Celebration wall location">
+          {category && <PageBackButton onBack={goBack} label="Back" />}
+          {category ? (
+            <button type="button" className={c.crumb} onClick={() => { setCategory(null); setSubfolder(null); setError(''); }}>
+              <PartyPopper size={15} aria-hidden="true" /> Celebrations
+            </button>
+          ) : (
+            <span className={c.crumbCurrent}><PartyPopper size={16} aria-hidden="true" /> Celebration wall</span>
+          )}
+          {category && (
+            <>
+              <ChevronRight size={14} className={c.crumbSep} aria-hidden="true" />
+              {subfolder ? (
+                <button type="button" className={c.crumb} onClick={() => { setSubfolder(null); setError(''); }}>
+                  <CategoryIcon category={category} categories={categories} size={12} />
+                  {categoryLabelFor(category, categories)}
+                </button>
+              ) : (
+                <span className={c.crumbCurrent}>
+                  <CategoryIcon category={category} categories={categories} size={13} />
+                  {categoryLabelFor(category, categories)}
+                </span>
+              )}
+            </>
+          )}
+          {subfolder && (
+            <>
+              <ChevronRight size={14} className={c.crumbSep} aria-hidden="true" />
+              <span className={c.crumbCurrent}>{subfolder}</span>
+            </>
+          )}
+        </nav>
 
-      {error && <p style={{ color: 'var(--mx-danger)', marginTop: 8 }}>{error}</p>}
-      {uploading && <p className={calcStyles.small}>Uploading…</p>}
+        <div className={c.topActions}>
+          {!category && canManage && (
+            <CommonButton variant="primary" leadingIcon={<FolderPlus size={16} />} onClick={startNewFolder}>
+              Add Folder
+            </CommonButton>
+          )}
+          {category && !subfolder && canContribute && (
+            <CommonButton variant="primary" leadingIcon={<Plus size={16} />} onClick={startNewAlbum}>
+              New Album
+            </CommonButton>
+          )}
+          {category && subfolder && canContribute && (
+            <CommonButton variant="primary" leadingIcon={<Upload size={16} />} onClick={triggerUploadIntoCurrentAlbum} loading={uploading} loadingLabel="Uploading…">
+              Add Photo/Video
+            </CommonButton>
+          )}
+          {category && subfolder && canManage && (
+            <RowActions
+              size="md"
+              label="Album actions"
+              actions={[
+                { key: 'rename', label: 'Rename Album', icon: <Pencil size={14} />, onClick: () => handleRenameAlbum(subfolder) },
+                { key: 'delete', label: 'Delete Album', icon: <Trash2 size={14} />, destructive: true, onClick: () => handleDeleteAlbum(subfolder, items.length) }
+              ]}
+            />
+          )}
+        </div>
+      </div>
 
+      {error && <p className={c.error}>{error}</p>}
+      {uploading && <p className={c.uploading}><Upload size={14} aria-hidden="true" /> Uploading…</p>}
+
+      {/* ---------------- Level 1: folders ---------------- */}
       {!category && (
         <>
-          {canManage && !showNewFolder && (
-            <div className={historyStyles.toolbar}>
-              <CommonButton variant="secondary" size="md" leadingIcon={<FolderPlus size={16} />} onClick={startNewFolder}>
-                Add Folder
-              </CommonButton>
-            </div>
-          )}
-
-          {showNewFolder && (
-            <div className={calcStyles.sectionPanel} style={{ marginTop: 12, marginBottom: 4 }}>
-              <div className={calcStyles.field}>
-                <label className={calcStyles.label} htmlFor="celebration-folder-name">
-                  Folder name *
-                </label>
-                <input
-                  id="celebration-folder-name"
-                  type="text"
-                  className={calcStyles.formControl}
-                  value={newFolderName}
-                  onChange={(e) => setNewFolderName(e.target.value)}
-                  placeholder="e.g. Sports Day"
-                  autoFocus
-                />
-              </div>
-              <div className={calcStyles.field} style={{ marginTop: 8 }}>
-                <label className={calcStyles.label} htmlFor="celebration-folder-icon">
-                  Icon (optional — pick one, or type/paste any emoji)
-                </label>
-                <div className={calcStyles.inlineFlexGap8} style={{ flexWrap: 'wrap', marginBottom: 8 }}>
-                  {FOLDER_EMOJI_CHOICES.map((emoji) => (
-                    <button
-                      key={emoji}
-                      type="button"
-                      onClick={() => setNewFolderIcon(emoji)}
-                      aria-label={`Use ${emoji}`}
-                      aria-pressed={newFolderIcon === emoji}
-                      style={{
-                        fontSize: 20,
-                        lineHeight: 1,
-                        width: 36,
-                        height: 36,
-                        borderRadius: 8,
-                        border: newFolderIcon === emoji ? '2px solid var(--mx-primary, #2563eb)' : '1px solid var(--mx-border, #e2e8f0)',
-                        background: 'var(--mx-surface-2, #f8fafc)',
-                        cursor: 'pointer'
-                      }}
-                    >
-                      {emoji}
-                    </button>
-                  ))}
-                </div>
-                <input
-                  id="celebration-folder-icon"
-                  type="text"
-                  className={calcStyles.formControl}
-                  style={{ maxWidth: 120 }}
-                  value={newFolderIcon}
-                  onChange={(e) => setNewFolderIcon(e.target.value)}
-                  placeholder="🎉"
-                  maxLength={8}
-                />
-              </div>
-              <div className={`${calcStyles.inlineFlexGap8} ${calcStyles.mt8}`}>
-                <CommonButton variant="primary" size="md" onClick={confirmNewFolder} loading={savingFolder} loadingLabel="Adding…">
-                  Add Folder
-                </CommonButton>
-                <CommonButton variant="secondary" size="md" leadingIcon={<X size={14} />} onClick={() => setShowNewFolder(false)}>
-                  Cancel
-                </CommonButton>
-              </div>
-            </div>
-          )}
-
-          {status === 'Loading…' && categories.length === 0 && (
-            <div style={{ marginTop: 12 }}><SkeletonCards count={6} minWidth={220} /></div>
-          )}
-          {status && status !== 'Loading…' && categories.length === 0 && <p className={calcStyles.small}>{status}</p>}
-
-          <div className={calcStyles.row} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 16, marginTop: 12 }}>
-            {categories.map((cat) => (
-              <div key={cat.key} style={{ position: 'relative' }}>
-                <button
-                  type="button"
-                  className={calcStyles.sectionPanel}
-                  style={{ width: '100%', height: '100%', textAlign: 'left', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 12, paddingRight: canManage ? 84 : undefined }}
-                  onClick={() => openCategory(cat.key)}
-                >
-                  <CategoryIcon category={cat.key} categories={categories} />
-                  <div>
-                    <div style={{ fontWeight: 700, fontSize: 16 }}>{cat.label}</div>
-                    <div className={calcStyles.small}>{countByCategory[cat.key] ?? 0} item{(countByCategory[cat.key] ?? 0) === 1 ? '' : 's'}</div>
-                  </div>
-                </button>
-                {canManage && tileActions(() => handleEditFolder(cat), () => handleDeleteFolder(cat), 'folder')}
-              </div>
-            ))}
+          <div className={c.statRow}>
+            <StatTile value={categories.length} label="Folders" tone="brand" />
+            <StatTile value={totalItems} label="Photos & videos" tone="info" />
+            <StatTile value={categories.filter((cat) => (countByCategory[cat.key] ?? 0) > 0).length} label="Folders with memories" />
           </div>
+
+          {status === 'Loading…' && categories.length === 0 ? (
+            <SkeletonCards count={6} minWidth={240} />
+          ) : status && categories.length === 0 ? (
+            <ErrorState message={status} onRetry={loadTop} />
+          ) : (
+            <div className={c.folderGrid}>
+              {categories.map((cat) => {
+                const count = countByCategory[cat.key] ?? 0;
+                return (
+                  <div key={cat.key} className={c.cardWrap}>
+                    <button
+                      type="button"
+                      className={`${c.folderCard} ${canManage ? c.folderCardManaged : ''}`}
+                      onClick={() => openCategory(cat.key)}
+                    >
+                      <CategoryIcon category={cat.key} categories={categories} size={22} />
+                      <span className={c.folderText}>
+                        <span className={c.folderName}>{cat.label}</span>
+                        <span className={`${c.folderCount} ${count === 0 ? c.folderEmpty : ''}`}>
+                          {count === 0 ? 'Empty' : `${count} item${count === 1 ? '' : 's'}`}
+                        </span>
+                      </span>
+                    </button>
+                    {canManage && cardMenu(() => handleEditFolder(cat), () => handleDeleteFolder(cat), cat.label)}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </>
       )}
 
+      {/* ---------------- Level 2: albums ---------------- */}
       {category && !subfolder && (
-        <>
-          {canContribute && (
-            <div className={historyStyles.toolbar} style={{ marginTop: 8 }}>
-              <CommonButton variant="primary" size="md" leadingIcon={<Plus size={16} />} onClick={startNewAlbum}>
-                New Album
-              </CommonButton>
-            </div>
-          )}
-
-          {showNewAlbum && (
-            <div className={calcStyles.sectionPanel} style={{ marginTop: 12, marginBottom: 16 }}>
-              <div className={calcStyles.field}>
-                <label className={calcStyles.label} htmlFor="celebration-album-name">
-                  {category === 'birthday' || category === 'anniversary' || category === 'employee_appreciation'
-                    ? 'Employee name *'
-                    : 'Event / title *'}
-                </label>
-                <input
-                  id="celebration-album-name"
-                  type="text"
-                  className={calcStyles.formControl}
-                  value={newAlbumName}
-                  onChange={(e) => setNewAlbumName(e.target.value)}
-                  placeholder={
-                    category === 'birthday' || category === 'anniversary' || category === 'employee_appreciation'
-                      ? 'e.g. Employee Name'
-                      : 'e.g. Title'
-                  }
-                />
-              </div>
-              <div className={`${calcStyles.inlineFlexGap8} ${calcStyles.mt8}`}>
-                <CommonButton variant="primary" size="md" leadingIcon={<Upload size={14} />} onClick={confirmNewAlbum}>
-                  Choose Photo/Video
-                </CommonButton>
-                <CommonButton variant="secondary" size="md" leadingIcon={<X size={14} />} onClick={() => setShowNewAlbum(false)}>
-                  Cancel
-                </CommonButton>
-              </div>
-            </div>
-          )}
-
-          {status === 'Loading…' && subfolders.length === 0 ? (
-            <div style={{ marginTop: 12 }}><SkeletonCards count={6} minWidth={180} /></div>
-          ) : (
-            status && <p className={calcStyles.small}>{status}</p>
-          )}
-
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 16, marginTop: 12 }}>
+        status === 'Loading…' && subfolders.length === 0 ? (
+          <SkeletonCards count={6} minWidth={200} />
+        ) : subfolders.length === 0 ? (
+          <EmptyState
+            icon={Images}
+            title="No albums here yet"
+            message={canContribute ? `Create an album ${albumLabelIsPerson ? 'for an employee' : 'for an event'} and add the first photo.` : 'Albums appear here once HR or a manager adds them.'}
+            action={canContribute ? <CommonButton variant="primary" leadingIcon={<Plus size={16} />} onClick={startNewAlbum}>New Album</CommonButton> : undefined}
+          />
+        ) : (
+          <div className={c.albumGrid}>
             {subfolders.map((sf) => (
-              <div key={sf.name} style={{ position: 'relative' }}>
-              {canManage && tileActions(() => handleRenameAlbum(sf.name), () => handleDeleteAlbum(sf.name, sf.itemCount), 'album')}
-              <button
-                type="button"
-                className={calcStyles.sectionPanel}
-                style={{ width: '100%', textAlign: 'left', cursor: 'pointer', padding: 0, overflow: 'hidden' }}
-                onClick={() => openSubfolder(sf.name)}
-              >
-                <div style={{ height: 120, background: 'var(--mx-surface-2, #f3f3f3)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <div key={sf.name} className={c.cardWrap}>
+                <button type="button" className={c.albumCard} onClick={() => openSubfolder(sf.name)} aria-label={`Open album ${sf.name}`}>
                   {sf.coverKind === 'image' ? (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={sf.coverUrl} alt={sf.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                    <img src={sf.coverUrl} alt="" className={c.cover} />
                   ) : sf.coverKind === 'video' ? (
-                    <div style={{ position: 'relative', width: '100%', height: '100%' }}>
-                      <video src={sf.coverUrl} style={{ width: '100%', height: '100%', objectFit: 'cover' }} muted />
-                      <CirclePlay
-                        size={32}
-                        aria-hidden="true"
-                        style={{ position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', color: '#fff', filter: 'drop-shadow(0 1px 3px rgba(0,0,0,0.5))' }}
-                      />
-                    </div>
+                    <>
+                      <video src={sf.coverUrl} className={c.cover} muted />
+                      <CirclePlay size={36} aria-hidden="true" className={c.playBadge} />
+                    </>
                   ) : (
-                    <FileText size={32} aria-label="File" style={{ color: 'var(--mx-ink-faint, #94a3b8)' }} />
+                    <span className={c.coverPlaceholder}><FileText aria-hidden="true" /></span>
                   )}
-                </div>
-                <div style={{ padding: 10 }}>
-                  <div style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}>
-                    {category && <CategoryIcon category={category} categories={categories} size={14} />}
-                    {sf.name}
-                  </div>
-                  <div className={calcStyles.small}>{sf.itemCount} item{sf.itemCount === 1 ? '' : 's'}</div>
-                </div>
-              </button>
+                  <span className={c.albumShade}>
+                    <span className={c.albumName}>{sf.name}</span>
+                    <span className={c.albumCount}>{sf.itemCount} item{sf.itemCount === 1 ? '' : 's'}</span>
+                  </span>
+                </button>
+                {canManage && cardMenu(() => handleRenameAlbum(sf.name), () => handleDeleteAlbum(sf.name, sf.itemCount), `album ${sf.name}`)}
               </div>
             ))}
           </div>
-        </>
+        )
       )}
 
+      {/* ---------------- Level 3: photos & videos ---------------- */}
       {category && subfolder && (
-        <>
-          {(canContribute || canManage) && (
-            <div className={historyStyles.toolbar} style={{ marginTop: 8 }}>
-              {canContribute && (
-                <CommonButton variant="primary" size="md" leadingIcon={<Upload size={16} />} onClick={triggerUploadIntoCurrentAlbum}>
-                  Add Photo/Video
-                </CommonButton>
-              )}
-              {canManage && (
-                <RowActions
-                  size="md"
-                  label="Album actions"
-                  actions={[
-                    { key: 'rename', label: 'Rename Album', icon: <Pencil size={14} />, onClick: () => handleRenameAlbum(subfolder) },
-                    { key: 'delete', label: 'Delete Album', icon: <Trash2 size={14} />, destructive: true, onClick: () => handleDeleteAlbum(subfolder, items.length) }
-                  ]}
-                />
-              )}
-            </div>
-          )}
-
-          {status === 'Loading…' && items.length === 0 ? (
-            <div style={{ marginTop: 12 }}><SkeletonCards count={6} minWidth={200} /></div>
-          ) : (
-            status && <p className={calcStyles.small}>{status}</p>
-          )}
-
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: 16, marginTop: 12 }}>
+        status === 'Loading…' && items.length === 0 ? (
+          <SkeletonCards count={6} minWidth={220} />
+        ) : items.length === 0 ? (
+          <EmptyState
+            icon={Images}
+            title="No photos or videos yet"
+            message={canContribute ? 'Add the first photo or video to this album.' : 'Photos appear here once they are added.'}
+            action={canContribute ? <CommonButton variant="primary" leadingIcon={<Upload size={16} />} onClick={triggerUploadIntoCurrentAlbum}>Add Photo/Video</CommonButton> : undefined}
+          />
+        ) : (
+          <div className={c.mediaGrid}>
             {items.map((item) => (
-              <div key={item.id} className={calcStyles.sectionPanel} style={{ padding: 0, overflow: 'hidden', position: 'relative' }}>
-                {item.canEdit && tileActions(() => handleEditItem(item), () => handleDeleteItem(item.id), 'photo/video')}
+              <div key={item.id} className={c.mediaCard}>
+                {item.canEdit && cardMenu(() => handleEditItem(item), () => handleDeleteItem(item.id), 'photo/video')}
                 {item.kind === 'image' ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={item.fileUrl} alt={item.title || subfolder} style={{ width: '100%', height: 200, objectFit: 'cover' }} />
+                  <button type="button" className={c.mediaThumb} onClick={() => setLightbox(item)} aria-label={`View ${item.title || 'photo'} full size`}>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={item.fileUrl} alt={item.title || subfolder} />
+                  </button>
                 ) : item.kind === 'video' ? (
-                  <video src={item.fileUrl} controls style={{ width: '100%', height: 200, objectFit: 'cover' }} />
+                  <video src={item.fileUrl} controls className={c.mediaVideo} />
                 ) : (
-                  <a href={item.fileUrl} target="_blank" rel="noreferrer" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: 16 }}>
+                  <a href={item.fileUrl} target="_blank" rel="noreferrer" className={c.mediaFile}>
                     <FileText size={18} aria-hidden="true" /> Open file
                   </a>
                 )}
-                {item.title && <div style={{ padding: '8px 8px 0', fontWeight: 600, fontSize: 14 }}>{item.title}</div>}
-                <div style={{ padding: 8 }} className={calcStyles.small}>
-                  {item.addedBy && <>Added by {item.addedBy}</>}
-                </div>
+                {(item.title || item.addedBy) && (
+                  <div className={c.mediaMeta}>
+                    {item.title && <span className={c.mediaTitle} title={item.title}>{item.title}</span>}
+                    {item.addedBy && <span className={c.mediaBy}>Added by {item.addedBy}</span>}
+                  </div>
+                )}
               </div>
             ))}
           </div>
-        </>
+        )
+      )}
+
+      {lightbox && (
+        <div className={c.lightbox} role="dialog" aria-modal="true" aria-label={lightbox.title || 'Photo'} onClick={() => setLightbox(null)}>
+          <CommonButton variant="secondary" iconOnly leadingIcon={<X />} className={c.lightboxClose} aria-label="Close" onClick={() => setLightbox(null)} />
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={lightbox.fileUrl} alt={lightbox.title || ''} className={c.lightboxImg} onClick={(e) => e.stopPropagation()} />
+          {lightbox.title && <div className={c.lightboxCaption}>{lightbox.title}</div>}
+        </div>
+      )}
+
+      {showNewFolder && (
+        <Modal
+          title="Add folder"
+          ariaLabel="Add a celebration folder"
+          onClose={() => setShowNewFolder(false)}
+          dismissible={!savingFolder}
+          footer={
+            <>
+              <CommonButton variant="secondary" onClick={() => setShowNewFolder(false)} disabled={savingFolder}>Cancel</CommonButton>
+              <CommonButton variant="primary" onClick={confirmNewFolder} loading={savingFolder} loadingLabel="Adding…">Add Folder</CommonButton>
+            </>
+          }
+        >
+          <div className={c.formStack}>
+            <div className={calcStyles.field}>
+              <label className={calcStyles.label} htmlFor="celebration-folder-name">Folder name *</label>
+              <input
+                id="celebration-folder-name"
+                type="text"
+                className={calcStyles.formControl}
+                value={newFolderName}
+                onChange={(e) => setNewFolderName(e.target.value)}
+                placeholder="e.g. Sports Day"
+                autoFocus
+              />
+            </div>
+            <div className={calcStyles.field}>
+              <label className={calcStyles.label} htmlFor="celebration-folder-icon">Icon (optional — pick one, or type/paste any emoji)</label>
+              <div className={c.emojiRow}>
+                {FOLDER_EMOJI_CHOICES.map((emoji) => (
+                  <button
+                    key={emoji}
+                    type="button"
+                    className={`${c.emojiBtn} ${newFolderIcon === emoji ? c.emojiBtnOn : ''}`}
+                    onClick={() => setNewFolderIcon(emoji)}
+                    aria-label={`Use ${emoji}`}
+                    aria-pressed={newFolderIcon === emoji}
+                  >
+                    {emoji}
+                  </button>
+                ))}
+              </div>
+              <input
+                id="celebration-folder-icon"
+                type="text"
+                className={`${calcStyles.formControl} ${c.emojiInput}`}
+                value={newFolderIcon}
+                onChange={(e) => setNewFolderIcon(e.target.value)}
+                placeholder="🎉"
+                maxLength={8}
+              />
+            </div>
+            {error && <p className={c.error}>{error}</p>}
+          </div>
+        </Modal>
+      )}
+
+      {showNewAlbum && (
+        <Modal
+          title="New album"
+          ariaLabel="Create a new album"
+          onClose={() => setShowNewAlbum(false)}
+          footer={
+            <>
+              <CommonButton variant="secondary" onClick={() => setShowNewAlbum(false)}>Cancel</CommonButton>
+              <CommonButton variant="primary" leadingIcon={<Upload size={14} />} onClick={confirmNewAlbum}>Choose Photo/Video</CommonButton>
+            </>
+          }
+        >
+          <div className={c.formStack}>
+            <div className={calcStyles.field}>
+              <label className={calcStyles.label} htmlFor="celebration-album-name">{albumLabelIsPerson ? 'Employee name *' : 'Event / title *'}</label>
+              <input
+                id="celebration-album-name"
+                type="text"
+                className={calcStyles.formControl}
+                value={newAlbumName}
+                onChange={(e) => setNewAlbumName(e.target.value)}
+                placeholder={albumLabelIsPerson ? 'e.g. Employee Name' : 'e.g. Title'}
+                autoFocus
+              />
+            </div>
+            <p className={c.folderCount}>The album is created with the first photo or video you choose next.</p>
+            {error && <p className={c.error}>{error}</p>}
+          </div>
+        </Modal>
       )}
     </AppShell>
   );

@@ -14,6 +14,17 @@ import {
 } from '@/lib/tmsLabels';
 import historyStyles from './quotationHistory.module.css';
 import styles from './mySoldProjects.module.css';
+import rd from './tmsRecordDetail.module.css';
+import StatTile from './ui/StatTile';
+import Table, { TableColumn } from './ui/Table';
+import EmptyState from './ui/EmptyState';
+import { ListChecks, Lock } from 'lucide-react';
+
+function initialsOf(name: string): string {
+  const parts = (name || '').trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return '?';
+  return ((parts[0][0] || '') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase();
+}
 
 function formatDate(value: string): string {
   if (!value) return '—';
@@ -48,8 +59,8 @@ export default function MySoldProjectDetailView({ id }: { id: string }) {
   if (error) {
     return (
       <AppShell title="My Sold Projects" subtitle="TMS status — read-only">
-        <div className={styles.pageWrap}>
-          <div className={styles.backLink}>
+        <div>
+          <div className={rd.topBar}>
             <PageBackButton fallbackRoute="/tms/my-sold-projects" />
           </div>
           <div className={historyStyles.loginError}>{error}</div>
@@ -61,8 +72,8 @@ export default function MySoldProjectDetailView({ id }: { id: string }) {
   if (!data) {
     return (
       <AppShell title="My Sold Projects" subtitle="TMS status — read-only">
-        <div className={styles.pageWrap}>
-          <div className={styles.backLink}>
+        <div>
+          <div className={rd.topBar}>
             <PageBackButton fallbackRoute="/tms/my-sold-projects" />
           </div>
           <SkeletonDetail panels={2} pairs={6} withTopRow={false} />
@@ -72,111 +83,140 @@ export default function MySoldProjectDetailView({ id }: { id: string }) {
   }
 
   const { project, tasks } = data;
+  const today = new Date().toISOString().slice(0, 10);
+  const progress = Math.max(0, Math.min(100, Number(project.progress_percent) || 0));
+  const open = (t: TmsTaskRecord) => t.status !== 'completed' && t.status !== 'cancelled';
+  const done = tasks.filter((t) => t.status === 'completed').length;
+  const overdue = tasks.filter((t) => open(t) && !!t.due_date && t.due_date < today).length;
+  const active = tasks.filter((t) => open(t)).length;
+  const projectLate = !!project.deadline && project.deadline < today && project.status !== 'completed' && project.status !== 'cancelled';
+  const departments = project.department_names.length ? project.department_names.join(', ') : project.department_name || '—';
+
+  const columns: TableColumn<TmsTaskRecord>[] = [
+    { key: 'task', header: 'Task', render: (t) => <span className={styles.title} title={t.name}>{t.name}</span> },
+    { key: 'assignee', header: 'Assignee', headerClassName: styles.cSales, cellClassName: styles.clip, render: (t) => t.assignee_name || <span className={styles.muted}>—</span> },
+    { key: 'status', header: 'Status', headerClassName: styles.cStatus, render: (t) => <StatusBadge tone={TMS_TASK_STATUS_TONE[t.status]} label={TMS_TASK_STATUS_LABEL[t.status]} /> },
+    { key: 'priority', header: 'Priority', headerClassName: styles.cPriority, render: (t) => <PriorityBadge tone={TMS_PRIORITY_TONE[t.priority]} label={TMS_PRIORITY_LABEL[t.priority]} /> },
+    {
+      key: 'progress',
+      header: 'Progress',
+      headerClassName: styles.cProgress,
+      render: (t) => {
+        const pct = Math.max(0, Math.min(100, Number(t.progress_percent) || 0));
+        return (
+          <div className={styles.progress}>
+            <span className={styles.progressTrack}><span className={`${styles.progressFill} ${pct >= 100 ? styles.progressDone : ''}`} style={{ width: `${pct}%` }} /></span>
+            <span className={styles.progressValue}>{pct}%</span>
+          </div>
+        );
+      }
+    },
+    {
+      key: 'due',
+      header: 'Due',
+      headerClassName: styles.cDate,
+      render: (t) => {
+        const late = open(t) && !!t.due_date && t.due_date < today;
+        return (
+          <div className={styles.twoLine}>
+            <span className={late ? styles.danger : undefined}>{formatDate(t.due_date)}</span>
+            {late && <span className={styles.tagDanger}>Overdue</span>}
+          </div>
+        );
+      }
+    }
+  ];
 
   return (
-    <AppShell title={project.name} subtitle={`TMS status for a deal you sold — read-only`}>
-      <div className={styles.pageWrap}>
-        <div className={styles.backLink}>
-          <PageBackButton fallbackRoute="/tms/my-sold-projects" />
-        </div>
+    <AppShell title={project.name} subtitle="TMS status for a deal you sold — read-only">
+      <div className={rd.topBar}>
+        <PageBackButton fallbackRoute="/tms/my-sold-projects" />
+        <StatusBadge tone={TMS_PROJECT_STATUS_TONE[project.status]} label={TMS_PROJECT_STATUS_LABEL[project.status]} />
+        <PriorityBadge tone={TMS_PRIORITY_TONE[project.priority]} label={TMS_PRIORITY_LABEL[project.priority]} />
+        {projectLate && <span className={rd.tagDanger}>Past deadline</span>}
+        <span className={rd.grow} />
+        {/* Read-only: the Technical Team's own view into their work on your
+            deal. Nothing on this page writes. */}
+        <span className={styles.readOnlyPill} title="To change anything here, contact the project's team.">
+          <Lock size={13} aria-hidden="true" /> Read-only
+        </span>
+      </div>
 
-        <div className={styles.readOnlyNote}>
-          Read-only — this is the Technical Team's own view into their work on your deal. To change anything here, contact the project's team.
-        </div>
-
-        <div className={styles.headRow}>
-          <div>
-            <div className={styles.headTitle}>{project.name}</div>
-            <div className={styles.headCode}>{project.project_code} {project.client_name ? `· ${project.client_name}` : ''}</div>
-          </div>
-          <div className={styles.headBadges}>
-            <StatusBadge tone={TMS_PROJECT_STATUS_TONE[project.status]} label={TMS_PROJECT_STATUS_LABEL[project.status]} />
-            <PriorityBadge tone={TMS_PRIORITY_TONE[project.priority]} label={TMS_PRIORITY_LABEL[project.priority]} />
-          </div>
-        </div>
-
-        <div className={styles.detailGrid}>
-          <div className={styles.detailItem}>
-            <span className={styles.detailLabel}>Department</span>
-            <span className={styles.detailValue}>{project.department_names.length ? project.department_names.join(', ') : project.department_name || '—'}</span>
-          </div>
-          <div className={styles.detailItem}>
-            <span className={styles.detailLabel}>Progress</span>
-            <span className={styles.detailValue}>{project.progress_percent}%</span>
-          </div>
-          <div className={styles.detailItem}>
-            <span className={styles.detailLabel}>Project Manager</span>
-            <span className={styles.detailValue}>{project.project_manager_name || '—'}</span>
-          </div>
-          <div className={styles.detailItem}>
-            <span className={styles.detailLabel}>Team</span>
-            <span className={styles.detailValue}>{project.team_member_names.length ? project.team_member_names.join(', ') : '—'}</span>
-          </div>
-          <div className={styles.detailItem}>
-            <span className={styles.detailLabel}>Start Date</span>
-            <span className={styles.detailValue}>{formatDate(project.start_date)}</span>
-          </div>
-          <div className={styles.detailItem}>
-            <span className={styles.detailLabel}>Deadline</span>
-            <span className={styles.detailValue}>{formatDate(project.deadline)}</span>
-          </div>
-          <div className={styles.detailItem}>
-            <span className={styles.detailLabel}>Estimated Close</span>
-            <span className={styles.detailValue}>{formatDate(project.estimated_close_date)}</span>
-          </div>
-          <div className={styles.detailItem}>
-            <span className={styles.detailLabel}>Actual Close</span>
-            <span className={styles.detailValue}>{formatDate(project.actual_close_date)}</span>
-          </div>
-          <div className={styles.detailItem}>
-            <span className={styles.detailLabel}>Sold By</span>
-            <span className={styles.detailValue}>{project.sales_person_name || project.sales_person_username || '—'}</span>
+      {/* ---- Summary ---- */}
+      <section className={rd.summary}>
+        <div className={rd.summaryHead}>
+          <span className={rd.code}>{project.project_code}</span>
+          <h2 className={rd.summaryTitle}>{project.name}</h2>
+          <div className={styles.heroProgress}>
+            <div className={styles.heroProgressHead}>
+              <span>Progress</span>
+              <strong>{progress}%</strong>
+            </div>
+            <span className={styles.progressTrack}><span className={`${styles.progressFill} ${progress >= 100 ? styles.progressDone : ''}`} style={{ width: `${progress}%` }} /></span>
           </div>
         </div>
+        <dl className={rd.facts}>
+          <div className={rd.fact}><dt>Client</dt><dd>{project.client_name || '—'}</dd></div>
+          <div className={rd.fact}><dt>Department</dt><dd title={departments}>{departments}</dd></div>
+          <div className={rd.fact}><dt>Sold by</dt><dd>{project.sales_person_name || project.sales_person_username || '—'}</dd></div>
+          <div className={rd.fact}><dt>Start date</dt><dd>{formatDate(project.start_date)}</dd></div>
+          <div className={rd.fact}><dt>Deadline</dt><dd>{formatDate(project.deadline)}{projectLate && <span className={rd.tagDanger}>Late</span>}</dd></div>
+          <div className={rd.fact}><dt>Estimated close</dt><dd>{formatDate(project.estimated_close_date)}</dd></div>
+          <div className={rd.fact}><dt>Actual close</dt><dd>{project.actual_close_date ? <>{formatDate(project.actual_close_date)}<span className={rd.tagOk}>Closed</span></> : '—'}</dd></div>
+        </dl>
+      </section>
 
-        {project.description && (
-          <div className={styles.detailItem} style={{ marginBottom: 20 }}>
-            <span className={styles.detailLabel}>Description</span>
-            <span className={styles.detailValue}>{project.description}</span>
-          </div>
-        )}
+      <div className={styles.taskStats}>
+        <StatTile value={tasks.length} label="Tasks" tone="brand" />
+        <StatTile value={active} label="Open" tone="info" />
+        <StatTile value={done} label="Completed" tone="success" />
+        <StatTile value={overdue} label="Overdue" tone={overdue ? 'danger' : 'default'} />
+      </div>
 
-        <div className={styles.sectionTitle}>Tasks ({tasks.length})</div>
-        {tasks.length === 0 ? (
-          <div className={historyStyles.empty}>No tasks logged on this project yet.</div>
-        ) : (
-          <div className={historyStyles.tableWrap}>
-            <table className={`${historyStyles.table} ${historyStyles.tableFixed}`}>
-              <thead>
-                <tr>
-                  <th>Task</th>
-                  <th className={styles.colDept}>Assignee</th>
-                  <th className={styles.colStatus}>Status</th>
-                  <th className={styles.colPriority}>Priority</th>
-                  <th className={styles.colProgress}>Progress</th>
-                  <th className={styles.colDate}>Due</th>
-                </tr>
-              </thead>
-              <tbody>
-                {tasks.map((t) => (
-                  <tr key={t.id}>
-                    <td>{t.name}</td>
-                    <td>{t.assignee_name || '—'}</td>
-                    <td><StatusBadge tone={TMS_TASK_STATUS_TONE[t.status]} label={TMS_TASK_STATUS_LABEL[t.status]} /></td>
-                    <td><PriorityBadge tone={TMS_PRIORITY_TONE[t.priority]} label={TMS_PRIORITY_LABEL[t.priority]} /></td>
-                    <td>
-                      <span className={styles.taskProgressBar}>
-                        <span className={styles.taskProgressFill} style={{ width: `${t.progress_percent}%` }} />
-                      </span>
-                      {t.progress_percent}%
-                    </td>
-                    <td className={styles.nowrap}>{formatDate(t.due_date)}</td>
-                  </tr>
+      <div className={rd.layout}>
+        <div className={rd.main}>
+          <section className={rd.panel}>
+            <h3 className={rd.panelTitle}>Tasks <span className={rd.count}>{tasks.length}</span></h3>
+            <Table
+              columns={columns}
+              rows={tasks}
+              rowKey={(t) => t.id}
+              tableClassName={styles.fitTable}
+              rowClassName={(t) => (open(t) && t.due_date && t.due_date < today ? styles.rowLate : undefined)}
+              empty={<EmptyState icon={ListChecks} title="No tasks yet" message="No tasks logged on this project yet." />}
+            />
+          </section>
+        </div>
+
+        <aside className={rd.side}>
+          <section className={rd.panel}>
+            <h3 className={rd.panelTitle}>Team</h3>
+            <div className={styles.person}>
+              <span className={styles.avatar} aria-hidden="true">{initialsOf(project.project_manager_name)}</span>
+              <span className={styles.twoLine}>
+                <span className={styles.personName}>{project.project_manager_name || 'No manager yet'}</span>
+                <span className={styles.sub}>Project manager</span>
+              </span>
+            </div>
+            {project.team_member_names.length > 0 ? (
+              <ul className={styles.peopleList}>
+                {project.team_member_names.map((name) => (
+                  <li key={name} className={styles.person}>
+                    <span className={styles.avatarSoft} aria-hidden="true">{initialsOf(name)}</span>
+                    <span className={styles.personName}>{name}</span>
+                  </li>
                 ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+              </ul>
+            ) : (
+              <p className={rd.muted}>No engineers assigned yet.</p>
+            )}
+          </section>
+
+          <section className={rd.panel}>
+            <h3 className={rd.panelTitle}>Description</h3>
+            <p className={project.description ? rd.text : rd.muted}>{project.description || 'No description provided.'}</p>
+          </section>
+        </aside>
       </div>
     </AppShell>
   );

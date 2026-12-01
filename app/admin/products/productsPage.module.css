@@ -11,8 +11,10 @@
     composes: mx-block from global;
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
     gap: 10px;
 }
+.grow { flex: 1 1 auto; }
 
 /* Manager column: avatar + name on one line, a quiet "change" button that
    shows on row hover (always shown on touch screens and keyboard focus). */

@@ -1,0 +1,97 @@
+/* components/ProjectsView.tsx — the Project Dashboard's summary strip,
+   filter-row actions and compact table rows. Kept slim so the table gets
+   the screen. */
+
+/* ---------- Summary strip ---------- */
+.strip { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+.chip { display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 14px; border-radius: var(--mx-radius-full); border: 1px solid var(--mx-border); background: var(--mx-surface); font: inherit; cursor: pointer; transition: border-color var(--mx-duration-fast) var(--mx-ease), background var(--mx-duration-fast) var(--mx-ease); }
+.chip::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--mx-ink-faint); flex-shrink: 0; }
+.chip:hover { border-color: var(--mx-border-strong); }
+.chip:focus-visible { outline: var(--mx-focus-ring-width) solid var(--mx-focus-ring-color); outline-offset: 2px; }
+.chipValue { font-size: 15px; font-weight: 800; color: var(--mx-ink); font-variant-numeric: tabular-nums; }
+.chipLabel { font-size: 12.5px; font-weight: 600; color: var(--mx-ink-muted); }
+
+.toneInfo::before { background: var(--mx-info); }
+.toneWarn::before { background: var(--mx-warning); }
+.toneGood::before { background: var(--mx-success); }
+.toneBad::before { background: var(--mx-danger); }
+
+/* Selected = the active Status filter: a tinted fill and ring, no heavy colour block. */
+.chipOn { background: var(--mx-brand-subtle); border-color: var(--mx-brand); }
+.chipOn .chipValue { color: var(--mx-brand); }
+.chipOn .chipLabel { color: var(--mx-brand-text, var(--mx-brand)); }
+
+.valueFigure { display: inline-flex; align-items: center; gap: 8px; height: 38px; margin-left: auto; padding: 0 16px; border-radius: var(--mx-radius-full); background: var(--mx-surface); border: 1px solid var(--mx-border); }
+.valueAmount { font-size: 15px; font-weight: 800; color: var(--mx-success); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.actionsPush { flex: 1 1 auto; }
+
+/* ---------- Compact table rows ---------- */
+.compact td { padding-top: 8px !important; padding-bottom: 8px !important; vertical-align: middle; }
+.twoLine { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.lineMain { font-weight: 600; color: var(--mx-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lineSub { font-size: 12px; color: var(--mx-ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.remarkCell { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.remarkCell > :first-child { flex: 1 1 auto; min-width: 0; }
+/* One line until clicked open (the expanded class keeps its own unclamped look). */
+.remarkCell > button:first-child:not([class*="remarkClampExpanded"]) { -webkit-line-clamp: 1; line-clamp: 1; }
+.remarkCell > button:last-child { flex-shrink: 0; }
+
+@media (max-width: 760px) {
+  .valueFigure { margin-left: 0; }
+}
+
+/* ---------- Tabs + Overview ---------- */
+.tabRow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.overview { display: flex; flex-direction: column; gap: 14px; margin-top: 14px; }
+.ovGrid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
+.ovPanel { display: flex; flex-direction: column; gap: 12px; padding: 16px 18px; border-radius: var(--mx-radius-lg); background: var(--mx-surface); border: 1px solid var(--mx-border); box-shadow: var(--mx-shadow-xs); min-width: 0; }
+.ovHead { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.ovTitle { margin: 0; font-size: 14px; font-weight: 700; color: var(--mx-ink); }
+.ovMeta { font-size: 12.5px; color: var(--mx-ink-muted); }
+.ovBig { font-size: 22px; font-weight: 800; color: var(--mx-success); font-variant-numeric: tabular-nums; }
+.ovBig small { font-size: 12px; font-weight: 600; color: var(--mx-ink-muted); }
+.ovValue { font-size: 26px; font-weight: 800; color: var(--mx-ink); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+
+.statusBar { display: flex; height: 12px; border-radius: var(--mx-radius-full); overflow: hidden; background: var(--mx-surface-sunken); gap: 2px; }
+.statusBar > span { flex-basis: 0; height: 100%; }
+.segInfo { background: var(--mx-info); }
+.segWarn { background: var(--mx-warning); }
+.segGood { background: var(--mx-success); }
+.segBad { background: var(--mx-danger); }
+
+.ovCards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.ovCard { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border-radius: var(--mx-radius-md); border: 1px solid var(--mx-border); background: var(--mx-surface); text-align: left; font: inherit; cursor: pointer; transition: border-color var(--mx-duration-fast) var(--mx-ease), transform var(--mx-duration-fast) var(--mx-ease); }
+.ovCard:hover { border-color: var(--mx-border-strong); transform: translateY(-1px); }
+.ovCard::before { display: none; }
+.ovCardLabel { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: var(--mx-ink-muted); }
+.ovCardLabel::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--mx-ink-faint); }
+.toneInfo .ovCardLabel::before { background: var(--mx-info); }
+.toneWarn .ovCardLabel::before { background: var(--mx-warning); }
+.toneGood .ovCardLabel::before { background: var(--mx-success); }
+.toneBad .ovCardLabel::before { background: var(--mx-danger); }
+.ovCardValue { font-size: 24px; font-weight: 800; color: var(--mx-ink); font-variant-numeric: tabular-nums; }
+.ovCardHint { font-size: 11.5px; color: var(--mx-ink-faint); }
+
+.legend { display: flex; gap: 14px; font-size: 12.5px; color: var(--mx-ink-muted); }
+.legend > span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.dotGood { background: var(--mx-success); }
+.dotBad { background: var(--mx-danger); }
+
+.activityGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); gap: 10px; }
+.activityItem { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--mx-radius-md); background: var(--mx-surface-sunken); }
+.activityIcon { width: 30px; height: 30px; flex-shrink: 0; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; color: var(--mx-brand); background: var(--mx-brand-subtle); }
+.activityText { display: flex; flex-direction: column; min-width: 0; }
+.activityValue { font-size: 18px; font-weight: 800; color: var(--mx-ink); font-variant-numeric: tabular-nums; }
+.activityLabel { font-size: 12px; color: var(--mx-ink-muted); }
+
+@media (max-width: 900px) {
+  .ovGrid { grid-template-columns: minmax(0, 1fr); }
+  .ovCards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* Standard count tiles (StatTile), same as the other list pages. */
+.statRow { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }

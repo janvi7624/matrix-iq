@@ -10,9 +10,12 @@ import { useToast } from './ui/ToastProvider';
 import { SkeletonForm } from './ui/Skeleton';
 import { OfficeOperationExpenseRecord } from '@/lib/types';
 import { OFFICE_LOCATIONS, PAID_BY_OPTIONS } from '@/lib/officeOperationExpenseOptions';
-import historyStyles from './quotationHistory.module.css';
 import calcStyles from './calculator.module.css';
 import styles from './officeOperationExpenses.module.css';
+import rd from './tmsRecordDetail.module.css';
+import ae from './adminExpenseForm.module.css';
+import oe from './officeExpenseForm.module.css';
+import { CalendarDays, Check, Hash, Tag, Wallet } from 'lucide-react';
 import Select from '@/components/ui/Select';
 
 interface OptionsPayload {
@@ -227,139 +230,136 @@ export default function OfficeOperationExpenseForm({ editId }: OfficeOperationEx
     }
   }
 
+  const fieldCls = `${calcStyles.formControl} ${styles.fullWidth}`;
+  const amountNum = Number(form.amount) || 0;
+  const headText = form.itemName
+    ? itemIsFreeTextSelected
+      ? `${form.itemName}${form.itemFreeTextDetail ? ` · ${form.itemFreeTextDetail}` : ''}`
+      : form.itemSubNames.length
+        ? `${form.itemName} · ${form.itemSubNames.map((n) => (n === 'Other' ? form.itemSubOther || 'Other' : n)).join(', ')}`
+        : form.itemName
+    : '—';
+  const paidByText = form.remarks === 'Other' ? form.remarksOther || 'Other' : form.remarks || '—';
+
   return (
     <AppShell title={editId ? 'Edit Expense' : 'Add Expense'} subtitle="HR/Admin office operating expense register">
-      <div className={styles.pageWrap}>
-        <div className={styles.headerRow}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <PageBackButton fallbackRoute="/office-operation-expenses" label="Back to register" />
-            <h2 className={styles.pageTitle}>{editId ? 'Edit Expense' : 'Add Expense'}</h2>
-          </div>
-        </div>
+      <div className={rd.topBar}>
+        <PageBackButton fallbackRoute="/office-operation-expenses" label="Back to register" />
+        <span className={rd.pendingPill}>
+          <Hash size={13} aria-hidden="true" />
+          {editId
+            ? <>Editing{record?.sr_no ? ` Sr No. ${record.sr_no}` : ''} — the serial never changes once assigned</>
+            : <>Sr No. is assigned automatically when you save</>}
+        </span>
+      </div>
 
-        {loadingRecord ? (
-          <SkeletonForm fields={8} />
-        ) : (
-          <form onSubmit={handleSubmit}>
-            <div className={styles.editingNote}>
-              {editId
-                ? <>Editing Sr No. is fixed — the serial never changes once assigned.</>
-                : <>Sr No. is assigned automatically when you save.</>}
-            </div>
-
-            <div className={styles.formGrid}>
-              <div>
-                <label className={styles.fieldLabel}>Date *</label>
-                <input type="date" className={`${calcStyles.formControl} ${styles.fullWidth}`} value={form.date} onChange={(e) => setField('date', e.target.value)} />
-              </div>
-
-              <div>
-                <label className={styles.fieldLabel}>Office Location *</label>
-                <div className={historyStyles.modeToggle} role="radiogroup" aria-label="Office Location">
-                  {OFFICE_LOCATIONS.map((loc) => (
-                    <button
-                      key={loc}
-                      type="button"
-                      role="radio"
-                      aria-checked={form.officeLocation === loc}
-                      className={`${historyStyles.modeToggleBtn} ${form.officeLocation === loc ? historyStyles.modeToggleBtnActive : ''}`}
-                      onClick={() => setField('officeLocation', loc)}
-                    >
-                      {loc}
-                    </button>
-                  ))}
+      {loadingRecord ? (
+        <SkeletonForm fields={8} />
+      ) : (
+        <form onSubmit={handleSubmit} className={ae.layout}>
+          <div className={ae.main}>
+            {/* ---- When & where ---- */}
+            <section className={rd.panel}>
+              <h3 className={rd.panelTitle}><CalendarDays size={16} aria-hidden="true" /> When &amp; where</h3>
+              <div className={ae.fields}>
+                <div>
+                  <label className={styles.fieldLabel}>Date *</label>
+                  <input type="date" className={fieldCls} value={form.date} onChange={(e) => setField('date', e.target.value)} />
+                </div>
+                <div>
+                  <label className={styles.fieldLabel}>Office location *</label>
+                  <div className={ae.seg} role="radiogroup" aria-label="Office location">
+                    {OFFICE_LOCATIONS.map((loc) => (
+                      <button
+                        key={loc}
+                        type="button"
+                        role="radio"
+                        aria-checked={form.officeLocation === loc}
+                        className={`${ae.segBtn} ${form.officeLocation === loc ? ae.segBtnOn : ''}`}
+                        onClick={() => setField('officeLocation', loc)}
+                      >
+                        {loc}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
+            </section>
 
-              <div>
-                <label className={styles.fieldLabel}>Category *</label>
-                <Select
-                  className={styles.fullWidth}
-                  value={form.usecase}
-                  onChange={(e) => { setField('usecase', e.target.value); setField('usecaseDetail', ''); }}
-                  disabled={!options}
-                >
-                  <option value="">Select category…</option>
-                  {options?.usecases.map((u) => <option key={u} value={u}>{u}</option>)}
-                </Select>
-              </div>
-
-              {usecaseSubs && (
+            {/* ---- What it was ---- */}
+            <section className={rd.panel}>
+              <h3 className={rd.panelTitle}><Tag size={16} aria-hidden="true" /> What it was for</h3>
+              <div className={ae.fields}>
                 <div>
-                  <label className={styles.fieldLabel}>{form.usecase} — which one? *</label>
-                  <Select className={styles.fullWidth} value={form.usecaseDetail} onChange={(e) => setField('usecaseDetail', e.target.value)}>
-                    <option value="">Select…</option>
-                    {usecaseSubs.map((s) => <option key={s} value={s}>{s}</option>)}
+                  <label className={styles.fieldLabel}>Category *</label>
+                  <Select
+                    className={styles.fullWidth}
+                    value={form.usecase}
+                    onChange={(e) => { setField('usecase', e.target.value); setField('usecaseDetail', ''); }}
+                    disabled={!options}
+                  >
+                    <option value="">Select category…</option>
+                    {options?.usecases.map((u) => <option key={u} value={u}>{u}</option>)}
                   </Select>
                 </div>
-              )}
 
-              {usecaseIsFreeText && (
+                {usecaseSubs && (
+                  <div>
+                    <label className={styles.fieldLabel}>{form.usecase} — which one? *</label>
+                    <Select className={styles.fullWidth} value={form.usecaseDetail} onChange={(e) => setField('usecaseDetail', e.target.value)}>
+                      <option value="">Select…</option>
+                      {usecaseSubs.map((s) => <option key={s} value={s}>{s}</option>)}
+                    </Select>
+                  </div>
+                )}
+
+                {usecaseIsFreeText && (
+                  <div>
+                    <label className={styles.fieldLabel}>Specify category *</label>
+                    <input type="text" className={fieldCls} placeholder="e.g. Annual audit" value={form.usecaseDetail} onChange={(e) => setField('usecaseDetail', e.target.value)} />
+                  </div>
+                )}
+
                 <div>
-                  <label className={styles.fieldLabel}>Specify category *</label>
-                  <input type="text" className={calcStyles.formControl} placeholder="e.g. Annual audit" value={form.usecaseDetail} onChange={(e) => setField('usecaseDetail', e.target.value)} style={{ width: '100%' }} />
+                  <label className={styles.fieldLabel}>Expense head *</label>
+                  <Select
+                    className={styles.fullWidth}
+                    value={form.itemName}
+                    onChange={(e) => { setField('itemName', e.target.value); setForm((prev) => ({ ...prev, itemSubNames: [], itemSubOther: '', itemFreeTextDetail: '' })); }}
+                    disabled={!options}
+                  >
+                    <option value="">Select expense head…</option>
+                    {options?.items.map((i) => <option key={i} value={i}>{i}</option>)}
+                  </Select>
                 </div>
-              )}
-
-              <div>
-                <label className={styles.fieldLabel}>Expense Head *</label>
-                <Select
-                  className={styles.fullWidth}
-                  value={form.itemName}
-                  onChange={(e) => { setField('itemName', e.target.value); setForm((prev) => ({ ...prev, itemSubNames: [], itemSubOther: '', itemFreeTextDetail: '' })); }}
-                  disabled={!options}
-                >
-                  <option value="">Select expense head…</option>
-                  {options?.items.map((i) => <option key={i} value={i}>{i}</option>)}
-                </Select>
               </div>
 
               {!!itemSubs?.length && (
-                <div style={{ gridColumn: '1 / -1' }}>
+                <div className={oe.subBlock}>
                   <label className={styles.fieldLabel}>
-                    {form.itemName === 'Department' ? 'Departments' : `${form.itemName} — Item Names`} *
-                    {form.itemSubNames.length > 0 && ` · ${form.itemSubNames.length} selected`}
+                    {form.itemName === 'Department' ? 'Departments' : `${form.itemName} — item names`} *
+                    {form.itemSubNames.length > 0 && <span className={oe.subCount}>{form.itemSubNames.length} selected</span>}
                   </label>
-                  <div style={{
-                    display: 'flex', flexWrap: 'wrap', gap: 6, padding: 10,
-                    border: '1px solid var(--mx-border, #e5e7eb)', borderRadius: 'var(--mx-radius-xs, 6px)',
-                    background: 'var(--mx-surface, #fff)', maxHeight: 190, overflowY: 'auto'
-                  }}>
-                    {itemSubs.map((sub) => {
-                      const on = form.itemSubNames.includes(sub);
-                      return (
-                        <CommonChip key={sub} size="sm" selected={on} onClick={() => toggleSubItem(sub)}>
-                          {sub}
-                        </CommonChip>
-                      );
-                    })}
+                  <div className={oe.subChips}>
+                    {itemSubs.map((sub) => (
+                      <CommonChip key={sub} size="sm" selected={form.itemSubNames.includes(sub)} onClick={() => toggleSubItem(sub)}>
+                        {sub}
+                      </CommonChip>
+                    ))}
                   </div>
                   {form.itemSubNames.includes('Other') && (
-                    <input
-                      type="text"
-                      className={`${calcStyles.formControl} ${styles.fullWidth}`}
-                      placeholder="What is it?"
-                      value={form.itemSubOther}
-                      onChange={(e) => setField('itemSubOther', e.target.value)}
-                      style={{ marginTop: 8 }}
-                    />
+                    <input type="text" className={fieldCls} placeholder="What is it?" value={form.itemSubOther} onChange={(e) => setField('itemSubOther', e.target.value)} />
                   )}
                 </div>
               )}
 
               {itemIsFreeTextSelected && (
-                <div style={{ gridColumn: '1 / -1' }}>
+                <div className={oe.subBlock}>
                   <label className={styles.fieldLabel}>{form.itemName} — what is it? *</label>
                   <input
                     type="text"
-                    className={`${calcStyles.formControl} ${styles.fullWidth}`}
-                    placeholder={
-                      form.itemName === 'Rent'
-                        ? 'e.g. October office rent'
-                        : form.itemName === 'Maintenance'
-                          ? 'e.g. AC servicing, plumbing repair'
-                          : 'Describe what this was for'
-                    }
+                    className={fieldCls}
+                    placeholder={form.itemName === 'Rent' ? 'e.g. October office rent' : form.itemName === 'Maintenance' ? 'e.g. AC servicing, plumbing repair' : 'Describe what this was for'}
                     value={form.itemFreeTextDetail}
                     onChange={(e) => setField('itemFreeTextDetail', e.target.value)}
                   />
@@ -367,54 +367,74 @@ export default function OfficeOperationExpenseForm({ editId }: OfficeOperationEx
               )}
 
               <div>
-                <label className={styles.fieldLabel}>Item Qty</label>
-                <input type="number" className={`${calcStyles.formControl} ${styles.fullWidth}`} placeholder="Optional" value={form.itemQty} onChange={(e) => setField('itemQty', e.target.value)} min="0" step="0.01" />
-              </div>
-
-              <div>
-                <label className={styles.fieldLabel}>Amount (₹) *</label>
-                <input type="number" className={`${calcStyles.formControl} ${styles.fullWidth}`} placeholder="e.g. 4800" value={form.amount} onChange={(e) => setField('amount', e.target.value)} min="0" step="0.01" />
-              </div>
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 16, marginBottom: 16 }}>
-              <div>
                 <label className={styles.fieldLabel}>Description</label>
-                <textarea className={calcStyles.formControl} rows={2} placeholder="What was purchased or paid for" value={form.description} onChange={(e) => setField('description', e.target.value)} style={{ width: '100%', resize: 'vertical' }} />
+                <textarea className={fieldCls} rows={2} placeholder="What was purchased or paid for" value={form.description} onChange={(e) => setField('description', e.target.value)} />
               </div>
-              <div>
-                <label className={styles.fieldLabel}>Paid By *</label>
-                <Select
-                  className={styles.fullWidth}
-                  value={form.remarks}
-                  onChange={(e) => { setField('remarks', e.target.value); if (e.target.value !== 'Other') setField('remarksOther', ''); }}
-                >
-                  <option value="">Select who paid…</option>
-                  {PAID_BY_OPTIONS.map((p) => <option key={p} value={p}>{p}</option>)}
-                </Select>
+            </section>
+
+            {/* ---- Amount & payment ---- */}
+            <section className={rd.panel}>
+              <h3 className={rd.panelTitle}><Wallet size={16} aria-hidden="true" /> Amount &amp; payment</h3>
+              <div className={ae.fields}>
+                <div>
+                  <label className={styles.fieldLabel}>Amount (₹) *</label>
+                  <input type="number" className={`${fieldCls} ${ae.amount}`} placeholder="e.g. 4800" value={form.amount} onChange={(e) => setField('amount', e.target.value)} min="0" step="0.01" />
+                </div>
+                <div>
+                  <label className={styles.fieldLabel}>Item qty</label>
+                  <input type="number" className={fieldCls} placeholder="Optional" value={form.itemQty} onChange={(e) => setField('itemQty', e.target.value)} min="0" step="0.01" />
+                </div>
+              </div>
+              <div className={oe.subBlock}>
+                <label className={styles.fieldLabel}>Paid by *</label>
+                <div className={oe.paidBy} role="radiogroup" aria-label="Paid by">
+                  {PAID_BY_OPTIONS.map((p) => (
+                    <button
+                      key={p}
+                      type="button"
+                      role="radio"
+                      aria-checked={form.remarks === p}
+                      className={`${oe.payer} ${form.remarks === p ? oe.payerOn : ''}`}
+                      onClick={() => { setField('remarks', p); if (p !== 'Other') setField('remarksOther', ''); }}
+                    >
+                      <span className={oe.payerDot} aria-hidden="true">{form.remarks === p ? <Check size={11} /> : p.slice(0, 1)}</span>
+                      {p}
+                    </button>
+                  ))}
+                </div>
                 {form.remarks === 'Other' && (
-                  <input
-                    className={`${calcStyles.formControl} ${styles.fullWidth}`}
-                    placeholder="Enter name *"
-                    value={form.remarksOther}
-                    onChange={(e) => setField('remarksOther', e.target.value)}
-                    style={{ marginTop: 8 }}
-                  />
+                  <input className={fieldCls} placeholder="Enter name *" value={form.remarksOther} onChange={(e) => setField('remarksOther', e.target.value)} />
                 )}
               </div>
-            </div>
+            </section>
+          </div>
 
-            <div className={styles.formActions}>
-              <CommonButton type="submit" variant="primary" loading={saving} loadingLabel={editId ? 'Updating…' : 'Saving…'}>
-                {editId ? 'Update Expense' : 'Save Expense'}
-              </CommonButton>
-              <CommonButton onClick={goBack} disabled={saving}>
-                Cancel
-              </CommonButton>
-            </div>
-          </form>
-        )}
-      </div>
+          {/* ---- Summary (sticky) ---- */}
+          <aside className={ae.side}>
+            <section className={`${rd.panel} ${ae.summary}`}>
+              <h3 className={rd.panelTitle}>Summary</h3>
+              <dl className={ae.sumList}>
+                <div><dt>Date</dt><dd>{form.date || '—'}</dd></div>
+                <div><dt>Office</dt><dd>{form.officeLocation || '—'}</dd></div>
+                <div><dt>Category</dt><dd title={form.usecaseDetail ? `${form.usecase} · ${form.usecaseDetail}` : form.usecase}>{form.usecase ? `${form.usecase}${form.usecaseDetail ? ` · ${form.usecaseDetail}` : ''}` : '—'}</dd></div>
+                <div><dt>Head</dt><dd title={headText}>{headText}</dd></div>
+                {form.itemQty && <div><dt>Qty</dt><dd>{form.itemQty}</dd></div>}
+                <div><dt>Paid by</dt><dd>{paidByText}</dd></div>
+              </dl>
+              <div className={ae.total}>
+                <span>Amount</span>
+                <strong>₹{amountNum.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</strong>
+              </div>
+              <div className={ae.sumButtons}>
+                <CommonButton type="submit" variant="primary" leadingIcon={<Check />} loading={saving} loadingLabel={editId ? 'Updating…' : 'Saving…'}>
+                  {editId ? 'Update Expense' : 'Save Expense'}
+                </CommonButton>
+                <CommonButton variant="secondary" onClick={goBack} disabled={saving}>Cancel</CommonButton>
+              </div>
+            </section>
+          </aside>
+        </form>
+      )}
     </AppShell>
   );
 }

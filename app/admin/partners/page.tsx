@@ -1,7 +1,8 @@
 'use client';
 
 import { FormEvent, useEffect, useMemo, useState } from 'react';
-import { Plus } from 'lucide-react';
+import { Handshake, HelpCircle, Plus } from 'lucide-react';
+import { useRouter } from 'next/navigation';
 import { PartnerRecord, PartnerStatus } from '@/lib/types';
 import { PROJECT_DEPARTMENTS, PROJECT_DEPARTMENT_LABEL } from '@/lib/projectDepartmentOptions';
 import AppShell from '@/components/AppShell';
@@ -10,13 +11,22 @@ import StateCitySelect from '@/components/ui/StateCitySelect';
 import SearchInput from '@/components/ui/SearchInput';
 import Dropdown, { inSelection } from '@/components/ui/Dropdown';
 import PartnerGuideModal, { usePartnerGuideAutoShow } from '@/components/PartnerGuideModal';
-import guideStyles from '@/components/partnerGuideModal.module.css';
 import historyStyles from '@/components/quotationHistory.module.css';
 import calcStyles from '@/components/calculator.module.css';
 import pageStyles from './partnersPage.module.css';
 import { fetchCached } from '@/lib/fetchCached';
 import { SkeletonTable } from '@/components/ui/Skeleton';
 import Select from '@/components/ui/Select';
+import Table, { TableColumn } from '@/components/ui/Table';
+import TablePager, { usePagination } from '@/components/ui/TablePager';
+import StatTile from '@/components/ui/StatTile';
+import FilterBar from '@/components/ui/FilterBar';
+import Modal from '@/components/ui/Modal';
+import EmptyState from '@/components/ui/EmptyState';
+import ErrorState from '@/components/ui/ErrorState';
+import pm from './partnerManagement.module.css';
+import SegmentedToggle from '@/components/ui/SegmentedToggle';
+import PartnerAnalyticsView from '@/components/PartnerAnalyticsView';
 
 const STATUS_LABEL: Record<PartnerStatus, string> = {
   pending: 'Pending setup',
@@ -24,6 +34,10 @@ const STATUS_LABEL: Record<PartnerStatus, string> = {
   suspended: 'Suspended',
   inactive: 'Inactive'
 };
+
+function initials(name: string): string {
+  return (name || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? '').join('') || '?';
+}
 
 function statusClass(status: PartnerStatus): string {
   if (status === 'active') return historyStyles.statusPillActive;
@@ -33,6 +47,8 @@ function statusClass(status: PartnerStatus): string {
 }
 
 export default function PartnerManagementPage() {
+  const router = useRouter();
+  const [tab, setTab] = useState<'partners' | 'analytics'>('partners');
   const [partners, setPartners] = useState<PartnerRecord[]>([]);
   const [status, setStatus] = useState('Loading...');
   const [q, setQ] = useState('');
@@ -127,13 +143,67 @@ export default function PartnerManagementPage() {
     }
   }
 
-  return (
-    <AppShell fillPage={!showForm} title="Partner Management" subtitle="Sales › channel partners, distributors and dealers who collaborate with us through MatrixIQ.">
-      <div className={guideStyles.guideLinkRow}>
-        <CommonButton variant="link" size="sm" onClick={() => setShowGuide(true)}>
-          How Partner Management Works
+  const counts = useMemo(() => {
+    const by = { pending: 0, active: 0, suspended: 0, inactive: 0 } as Record<PartnerStatus, number>;
+    for (const p of partners) by[p.status] = (by[p.status] ?? 0) + 1;
+    return by;
+  }, [partners]);
+  const pager = usePagination(visible, 25);
+  const loading = status === 'Loading...';
+  const failed = status.startsWith('Could not');
+  const pickStatus = (s: PartnerStatus) =>
+    setStatusFilter((cur) => (cur.length === 1 && cur[0] === s ? [] : [s]));
+  const closeForm = () => { setShowForm(false); setCreateError(''); };
+
+  const columns: TableColumn<PartnerRecord>[] = [
+    { key: 'code', header: 'Code', headerClassName: pm.cCode, cellClassName: pageStyles.codeCell, render: (p) => p.partner_code },
+    {
+      key: 'company',
+      header: 'Company',
+      headerClassName: pm.cCompany,
+      render: (p) => (
+        <div className={pm.person}>
+          <span className={pm.avatar} aria-hidden="true">{initials(p.company_name)}</span>
+          <span className={pm.twoLine}>
+            <span className={pm.lineMain}>{p.company_name}</span>
+            {p.email && <span className={pm.lineSub}>{p.email}</span>}
+          </span>
+        </div>
+      )
+    },
+    {
+      key: 'contact',
+      header: 'Contact',
+      headerClassName: pm.cContact,
+      render: (p) => (
+        <div className={pm.twoLine}>
+          <span className={pm.lineMainPlain}>{p.contact_person || <span className={pm.muted}>—</span>}</span>
+          {p.phone && <span className={pm.lineSub}>{p.phone}</span>}
+        </div>
+      )
+    },
+    { key: 'location', header: 'Location', headerClassName: pm.cLocation, cellClassName: pm.clip, render: (p) => [p.city, p.state].filter(Boolean).join(', ') || <span className={pm.muted}>—</span> },
+    { key: 'rm', header: 'Relationship manager', headerClassName: pm.cRm, cellClassName: pm.clip, render: (p) => p.relationship_manager_name || <span className={pm.muted}>Not assigned</span> },
+    {
+      key: 'status',
+      header: 'Status',
+      headerClassName: pm.cStatus,
+      render: (p) => <span className={`${historyStyles.statusPill} ${statusClass(p.status)}`}>{STATUS_LABEL[p.status]}</span>
+    },
+    {
+      key: 'open',
+      header: '',
+      headerClassName: pm.cOpen,
+      render: (p) => (
+        <CommonButton variant="link" size="sm" href={`/admin/partners/${p.id}`} onClick={(e) => e.stopPropagation()}>
+          Open
         </CommonButton>
-      </div>
+      )
+    }
+  ];
+
+  return (
+    <AppShell fillPage title="Partner Management" subtitle="Sales › channel partners, distributors and dealers who collaborate with us through MatrixIQ.">
       {(autoShowGuide || showGuide) && (
         <PartnerGuideModal
           audience="internal"
@@ -143,80 +213,36 @@ export default function PartnerManagementPage() {
           }}
         />
       )}
-      <h2 className={`${calcStyles.h2} ${calcStyles.h2Flush}`}>Add partner</h2>
-      {!showForm ? (
-        <div className={calcStyles.sectionPanel}>
-          <p className={calcStyles.small}>
-            Creating a partner records the company only. Issue their login from the partner&apos;s own page — the account stays
-            in <strong>Pending setup</strong> until you do, and partners can never register themselves.
-          </p>
-          <CommonButton variant="primary" size="md" leadingIcon={<Plus />} onClick={() => setShowForm(true)}>New partner</CommonButton>
-        </div>
-      ) : (
-        <form className={calcStyles.sectionPanel} onSubmit={handleCreate}>
-          {createError && <div className={historyStyles.loginError}>{createError}</div>}
-          <div className={`${calcStyles.row} ${calcStyles.columns}`}>
-            <div className={calcStyles.field}>
-              <label className={calcStyles.label} htmlFor="companyName">Company name *</label>
-              <input id="companyName" className={calcStyles.formControl} value={form.company_name} onChange={(e) => setForm({ ...form, company_name: e.target.value })} required />
-            </div>
-            <div className={calcStyles.field}>
-              <label className={calcStyles.label} htmlFor="contactPerson">Contact person</label>
-              <input id="contactPerson" className={calcStyles.formControl} value={form.contact_person} onChange={(e) => setForm({ ...form, contact_person: e.target.value })} />
-            </div>
-          </div>
-          <div className={`${calcStyles.row} ${calcStyles.columns}`}>
-            <div className={calcStyles.field}>
-              <label className={calcStyles.label} htmlFor="partnerEmail">Email</label>
-              <input id="partnerEmail" type="email" className={calcStyles.formControl} value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
-            </div>
-            <div className={calcStyles.field}>
-              <label className={calcStyles.label} htmlFor="partnerPhone">Phone</label>
-              <input id="partnerPhone" className={calcStyles.formControl} value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
-            </div>
-          </div>
-          <div className={`${calcStyles.row} ${calcStyles.columns}`}>
-            <StateCitySelect
-              state={form.state}
-              city={form.city}
-              onChange={(patch) => setForm((prev) => ({ ...prev, ...patch }))}
-              idPrefix="partner"
-            />
-            <div className={calcStyles.field}>
-              <label className={calcStyles.label} htmlFor="partnerGst">GST number</label>
-              <input id="partnerGst" className={calcStyles.formControl} value={form.gst_number} onChange={(e) => setForm({ ...form, gst_number: e.target.value })} />
-            </div>
-          </div>
-          <div className={`${calcStyles.row} ${calcStyles.columns}`}>
-            <div className={calcStyles.field}>
-              <label className={calcStyles.label} htmlFor="partnerRm">Relationship manager</label>
-              <Select id="partnerRm" value={form.relationship_manager_id} onChange={(e) => setForm({ ...form, relationship_manager_id: e.target.value })}>
-                <option value="">Not assigned</option>
-                {users.map((u) => (
-                  <option key={u.id} value={u.id}>{u.name || u.username}</option>
-                ))}
-              </Select>
-            </div>
-            <div className={calcStyles.field}>
-              <span className={calcStyles.label}>Departments</span>
-              <div className={pageStyles.actionsRow}>
-                {PROJECT_DEPARTMENTS.map((d) => (
-                  <label key={d} className={calcStyles.small}>
-                    <input type="checkbox" checked={form.departments.includes(d)} onChange={() => toggleDepartment(d)} /> {PROJECT_DEPARTMENT_LABEL[d]}
-                  </label>
-                ))}
-              </div>
-            </div>
-          </div>
-          <div className={pageStyles.actionsRow}>
-            <CommonButton type="submit" variant="primary" size="md" disabled={creating}>{creating ? 'Adding...' : 'Add partner'}</CommonButton>
-            <CommonButton variant="secondary" size="md" onClick={() => { setShowForm(false); setCreateError(''); }}>Cancel</CommonButton>
-          </div>
-        </form>
-      )}
 
-      <h2 className={calcStyles.h2}>Partners</h2>
-      <div className={historyStyles.toolbar}>
+      {/* Tabs first; the guide sits on the right, highlighted. */}
+      <div className={pm.tabRow}>
+        <SegmentedToggle<'partners' | 'analytics'>
+          value={tab}
+          onChange={setTab}
+          options={[
+            { value: 'partners', label: `Partners (${loading ? '…' : partners.length})` },
+            { value: 'analytics', label: 'Analytics' }
+          ]}
+        />
+        <button type="button" className={pm.guideBtn} onClick={() => setShowGuide(true)}>
+          <HelpCircle size={16} aria-hidden="true" />
+          How it works
+        </button>
+      </div>
+
+      {tab === 'analytics' ? (
+        <PartnerAnalyticsView embedded />
+      ) : (
+      <>
+      <div className={pm.statRow}>
+        <StatTile label="Total partners" value={loading ? '…' : partners.length} onClick={() => setStatusFilter([])} active={!statusFilter.length} />
+        <StatTile label="Active" value={loading ? '…' : counts.active} tone="success" onClick={() => pickStatus('active')} active={statusFilter.length === 1 && statusFilter[0] === 'active'} />
+        <StatTile label="Pending setup" value={loading ? '…' : counts.pending} tone={counts.pending ? 'warning' : 'default'} onClick={() => pickStatus('pending')} active={statusFilter.length === 1 && statusFilter[0] === 'pending'} />
+        <StatTile label="Suspended" value={loading ? '…' : counts.suspended} tone={counts.suspended ? 'danger' : 'default'} onClick={() => pickStatus('suspended')} active={statusFilter.length === 1 && statusFilter[0] === 'suspended'} />
+        <StatTile label="Inactive" value={loading ? '…' : counts.inactive} onClick={() => pickStatus('inactive')} active={statusFilter.length === 1 && statusFilter[0] === 'inactive'} />
+      </div>
+
+      <FilterBar>
         <SearchInput placeholder="Search by company, code, contact or city..." value={q} onChange={(v) => setQ(v)} />
         <Dropdown<PartnerStatus>
           multiple
@@ -226,52 +252,117 @@ export default function PartnerManagementPage() {
           label="Status"
           options={(Object.keys(STATUS_LABEL) as PartnerStatus[]).map((s) => ({ value: s, label: STATUS_LABEL[s] }))}
         />
-      </div>
-      {status === 'Loading...' ? (
+        <span className={pm.grow} />
+        <CommonButton variant="primary" leadingIcon={<Plus />} onClick={() => setShowForm(true)}>
+          New partner
+        </CommonButton>
+      </FilterBar>
+
+      {loading ? (
         <SkeletonTable rows={6} columns={7} />
+      ) : failed ? (
+        <ErrorState message={status} onRetry={load} />
       ) : (
-      <>
-      <div className={historyStyles.status}>{status}</div>
-      <div className={historyStyles.tableWrap}>
-        <table className={historyStyles.table}>
-          <thead>
-            <tr>
-              <th>Code</th>
-              <th>Company</th>
-              <th>Contact</th>
-              <th>Location</th>
-              <th>Relationship manager</th>
-              <th>Status</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            {visible.map((p) => (
-              <tr key={p.id}>
-                <td className={pageStyles.codeCell}>{p.partner_code}</td>
-                <td>{p.company_name}</td>
-                <td>{p.contact_person || <span className={pageStyles.muted}>-</span>}</td>
-                <td>{[p.city, p.state].filter(Boolean).join(', ') || <span className={pageStyles.muted}>-</span>}</td>
-                <td>{p.relationship_manager_name || <span className={pageStyles.muted}>Not assigned</span>}</td>
-                <td>
-                  <span className={`${historyStyles.statusPill} ${statusClass(p.status)}`}>{STATUS_LABEL[p.status]}</span>
-                </td>
-                <td>
-                  <CommonButton variant="secondary" size="sm" href={`/admin/partners/${p.id}`}>Open</CommonButton>
-                </td>
-              </tr>
-            ))}
-            {visible.length === 0 && (
-              <tr>
-                <td colSpan={7} className={pageStyles.muted}>
-                  {partners.length ? 'No partners match this filter.' : 'No partners yet.'}
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
+        <>
+          <Table
+            columns={columns}
+            rows={pager.rows}
+            rowKey={(p) => p.id}
+            onRowClick={(p) => router.push(`/admin/partners/${p.id}`)}
+            tableClassName={pm.fitTable}
+            empty={
+              <EmptyState
+                icon={Handshake}
+                title={partners.length ? 'No partners match this filter' : 'No partners yet'}
+                message={partners.length ? 'Try a different search or status.' : 'Add your first channel partner to get started.'}
+                action={!partners.length ? <CommonButton variant="primary" leadingIcon={<Plus />} onClick={() => setShowForm(true)}>New partner</CommonButton> : undefined}
+              />
+            }
+          />
+          <TablePager {...pager.props} noun="partners" />
+        </>
+      )}
       </>
+      )}
+
+      {showForm && (
+        <Modal
+          title="New partner"
+          ariaLabel="Add a partner"
+          size="wide"
+          onClose={closeForm}
+          dismissible={!creating}
+          footer={
+            <>
+              <CommonButton variant="secondary" onClick={closeForm} disabled={creating}>Cancel</CommonButton>
+              <CommonButton type="submit" form="partner-create-form" variant="primary" loading={creating} loadingLabel="Adding…">
+                Add partner
+              </CommonButton>
+            </>
+          }
+        >
+          <form id="partner-create-form" onSubmit={handleCreate} className={pm.formStack}>
+            <p className={pm.note}>
+              Creating a partner records the company only. Issue their login from the partner&apos;s own page — the account stays
+              in <strong>Pending setup</strong> until you do, and partners can never register themselves.
+            </p>
+            {createError && <div className={historyStyles.loginError}>{createError}</div>}
+            <div className={`${calcStyles.row} ${calcStyles.columns}`}>
+              <div className={calcStyles.field}>
+                <label className={calcStyles.label} htmlFor="companyName">Company name *</label>
+                <input id="companyName" className={calcStyles.formControl} value={form.company_name} onChange={(e) => setForm({ ...form, company_name: e.target.value })} required autoFocus />
+              </div>
+              <div className={calcStyles.field}>
+                <label className={calcStyles.label} htmlFor="contactPerson">Contact person</label>
+                <input id="contactPerson" className={calcStyles.formControl} value={form.contact_person} onChange={(e) => setForm({ ...form, contact_person: e.target.value })} />
+              </div>
+            </div>
+            <div className={`${calcStyles.row} ${calcStyles.columns}`}>
+              <div className={calcStyles.field}>
+                <label className={calcStyles.label} htmlFor="partnerEmail">Email</label>
+                <input id="partnerEmail" type="email" className={calcStyles.formControl} value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+              </div>
+              <div className={calcStyles.field}>
+                <label className={calcStyles.label} htmlFor="partnerPhone">Phone</label>
+                <input id="partnerPhone" className={calcStyles.formControl} value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+              </div>
+            </div>
+            <div className={`${calcStyles.row} ${calcStyles.columns}`}>
+              <StateCitySelect
+                state={form.state}
+                city={form.city}
+                onChange={(patch) => setForm((prev) => ({ ...prev, ...patch }))}
+                idPrefix="partner"
+              />
+              <div className={calcStyles.field}>
+                <label className={calcStyles.label} htmlFor="partnerGst">GST number</label>
+                <input id="partnerGst" className={calcStyles.formControl} value={form.gst_number} onChange={(e) => setForm({ ...form, gst_number: e.target.value })} />
+              </div>
+            </div>
+            <div className={`${calcStyles.row} ${calcStyles.columns}`}>
+              <div className={calcStyles.field}>
+                <label className={calcStyles.label} htmlFor="partnerRm">Relationship manager</label>
+                <Select id="partnerRm" value={form.relationship_manager_id} onChange={(e) => setForm({ ...form, relationship_manager_id: e.target.value })}>
+                  <option value="">Not assigned</option>
+                  {users.map((u) => (
+                    <option key={u.id} value={u.id}>{u.name || u.username}</option>
+                  ))}
+                </Select>
+              </div>
+              <div className={calcStyles.field}>
+                <span className={calcStyles.label}>Departments</span>
+                <div className={pm.deptChips}>
+                  {PROJECT_DEPARTMENTS.map((d) => (
+                    <label key={d} className={`${pm.deptChip} ${form.departments.includes(d) ? pm.deptChipOn : ''}`}>
+                      <input type="checkbox" checked={form.departments.includes(d)} onChange={() => toggleDepartment(d)} />
+                      {PROJECT_DEPARTMENT_LABEL[d]}
+                    </label>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </form>
+        </Modal>
       )}
     </AppShell>
   );

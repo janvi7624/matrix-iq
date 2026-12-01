@@ -707,3 +707,25 @@
     flex-wrap: wrap;
     row-gap: 8px;
 }
+
+/* ---------- Redesign: tiles, toolbar, list view ---------- */
+.statRow { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+.toolbar { flex-wrap: wrap; }
+.searchWrap.searchWrap { flex: 1 1 280px; max-width: 520px; }
+.toolbarGrow { flex: 1 1 auto; }
+.viewOpt { display: inline-flex; align-items: center; gap: 6px; }
+
+.listProduct { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.listProduct .kindTile { width: 32px; height: 32px; flex-shrink: 0; }
+.listText { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.listName { font-weight: 700; color: var(--mx-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.listDesc { font-size: 12px; color: var(--mx-ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 380px; }
+.listCategory { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--mx-ink); white-space: nowrap; }
+.listCategory svg { color: var(--mx-ink-muted); }
+.listMuted { font-size: 12.5px; color: var(--mx-ink-muted); white-space: nowrap; }
+.listActions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
+
+@media (max-width: 900px) {
+  .statRow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .searchWrap.searchWrap { max-width: none; flex-basis: 100%; }
+}

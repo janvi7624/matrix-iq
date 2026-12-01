@@ -1,12 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CalendarOff, CheckCircle2, Paperclip, ShieldAlert, XCircle } from 'lucide-react';
 import { DailyReportLeaveClaimRecord, DailyReportWarningGroup } from '@/lib/dailyReportTypes';
 import { earlierActiveWarnings, finalActiveWarning, finalWarningHeadline } from '@/lib/dailyReportWarningView';
 import AppShell from './AppShell';
 import calcStyles from './calculator.module.css';
-import historyStyles from './quotationHistory.module.css';
+import r from './hrDailyReportReview.module.css';
 import styles from './dailyReport.module.css';
 import CommonButton from './ui/CommonButton';
 import Input from './ui/Input';
@@ -20,7 +20,10 @@ import StatTile from './ui/StatTile';
 import Modal, { ModalCancelButton, ModalOkButton } from './ui/Modal';
 import EmptyState from './ui/EmptyState';
 import ErrorState from './ui/ErrorState';
-import { SkeletonCards, SkeletonTable } from './ui/Skeleton';
+import { SkeletonTable } from './ui/Skeleton';
+import Table, { TableColumn } from './ui/Table';
+import TablePager, { usePagination } from './ui/TablePager';
+import Drawer from './ui/Drawer';
 import { SegmentedButton } from './ui/SegmentedToggle';
 import { useToast } from './ui/ToastProvider';
 import { useAutoRefresh } from '@/lib/useAutoRefresh';
@@ -50,6 +53,12 @@ function formatDateTime(iso: string): string {
 
 function istMonth(): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit' }).format(new Date()).slice(0, 7);
+}
+
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+function initials(name: string): string {
+  return (name || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? '').join('') || '?';
 }
 
 const PATTERN_LABEL: Record<string, string> = {
@@ -98,6 +107,34 @@ export default function HrDailyReportReviewView({ initialTab }: { initialTab?: s
   const [waiveDialog, setWaiveDialog] = useState<WaiveDialog | null>(null);
   const [reason, setReason] = useState('');
   const [saving, setSaving] = useState(false);
+  const [claimMonth, setClaimMonth] = useState<string[]>([]);
+  const [openGroupKey, setOpenGroupKey] = useState<string | null>(null);
+
+  // Leave claims: month filter (by reporting date) and newest date first.
+  const claimMonthOptions = useMemo(() => {
+    const keys = [...new Set(claims.map((c) => (c.report_date || '').slice(0, 7)).filter(Boolean))].sort().reverse();
+    return keys.map((k) => ({ value: k, label: `${MONTH_NAMES[Number(k.slice(5, 7)) - 1]} ${k.slice(0, 4)}` }));
+  }, [claims]);
+  const shownClaims = useMemo(
+    () =>
+      [...claims]
+        .filter((c) => !claimMonth.length || claimMonth.includes((c.report_date || '').slice(0, 7)))
+        .sort((a, b) => (b.report_date || '').localeCompare(a.report_date || '')),
+    [claims, claimMonth]
+  );
+  const claimPager = usePagination(shownClaims, 25);
+
+  // Warnings: unactioned escalations first, then most active warnings.
+  const shownGroups = useMemo(
+    () =>
+      [...groups].sort(
+        (a, b) =>
+          Number(b.hr_escalated && !b.hr_action_taken_at) - Number(a.hr_escalated && !a.hr_action_taken_at) ||
+          b.active_warnings - a.active_warnings
+      ),
+    [groups]
+  );
+  const warningPager = usePagination(shownGroups, 25);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -132,7 +169,7 @@ export default function HrDailyReportReviewView({ initialTab }: { initialTab?: s
     load();
   }, [load]);
 
-  useAutoRefresh(load, { enabled: !claimDialog && !waiveDialog && !loading });
+  useAutoRefresh(load, { enabled: !claimDialog && !waiveDialog && !actionDialog && !openGroupKey && !loading });
 
   async function decideClaim() {
     if (!claimDialog) return;
@@ -218,11 +255,187 @@ export default function HrDailyReportReviewView({ initialTab }: { initialTab?: s
   const subtitle = 'HR › leave claims and missed-report warnings.';
 
   const pendingCount = claims.filter((claim) => claim.status === 'PENDING').length;
+  const approvedCount = claims.filter((claim) => claim.status === 'APPROVED').length;
+  const rejectedCount = claims.filter((claim) => claim.status === 'REJECTED').length;
   const escalatedGroups = groups.filter((group) => group.hr_escalated).length;
   const totalActive = groups.reduce((sum, group) => sum + group.active_warnings, 0);
 
+  const openGroup = openGroupKey ? groups.find((g) => `${g.employee_id}-${g.month_key}` === openGroupKey) ?? null : null;
+
+  const claimColumns: TableColumn<DailyReportLeaveClaimRecord>[] = [
+    {
+      key: 'employee',
+      header: 'Employee',
+      render: (claim) => (
+        <div className={r.person}>
+          <span className={r.avatar} aria-hidden="true">{initials(claim.employee_name)}</span>
+          <span className={r.personText}>
+            <span className={r.name}>{claim.employee_name}</span>
+            <span className={r.sub}>{claim.department_name || '—'}</span>
+          </span>
+        </div>
+      )
+    },
+    {
+      key: 'date',
+      header: 'Reporting date',
+      render: (claim) => (
+        <div className={r.personText}>
+          <span className={r.name}>{formatDate(claim.report_date)}</span>
+          <span className={r.sub}>Claimed {formatDateTime(claim.created_at)}</span>
+        </div>
+      )
+    },
+    {
+      key: 'reason',
+      header: 'Reason',
+      render: (claim) => (
+        <div className={r.reasonCell}>
+          <span className={r.reasonText} title={claim.reason}>{claim.reason}</span>
+          {claim.attachments.length > 0 && (
+            <span className={r.attachRow}>
+              {claim.attachments.map((attachment) => (
+                <a
+                  key={attachment.path}
+                  href={`/api/uploads/file/${attachment.path}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={r.attach}
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <Paperclip aria-hidden="true" /> {attachment.name}
+                </a>
+              ))}
+            </span>
+          )}
+        </div>
+      )
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      render: (claim) => (
+        <span className={`${r.pill} ${claim.status === 'APPROVED' ? r.pillOk : claim.status === 'REJECTED' ? r.pillBad : r.pillWarn}`}>
+          {claim.status === 'PENDING' ? 'Pending' : claim.status === 'APPROVED' ? 'Approved' : 'Rejected'}
+        </span>
+      )
+    },
+    {
+      key: 'decision',
+      header: 'Decision',
+      render: (claim) =>
+        claim.status === 'PENDING' ? (
+          <span className={r.muted}>Awaiting HR</span>
+        ) : (
+          <div className={r.personText}>
+            <span className={r.name}>{claim.reviewed_by_name || '—'}</span>
+            <span className={r.sub} title={claim.decision_reason || ''}>
+              {formatDateTime(claim.reviewed_at)}
+              {claim.decision_reason ? ` · ${claim.decision_reason}` : ''}
+            </span>
+          </div>
+        )
+    },
+    {
+      key: 'actions',
+      header: '',
+      render: (claim) =>
+        claim.status === 'PENDING' ? (
+          <RowActions
+            label="Claim actions"
+            actions={[
+              {
+                key: 'approve', pinned: true,
+                label: 'Approve',
+                icon: <CheckCircle2 />,
+                onClick: () => {
+                  setReason('');
+                  setClaimDialog({ claim, decision: 'APPROVED' });
+                }
+              },
+              {
+                key: 'reject', pinned: true,
+                label: 'Reject',
+                icon: <XCircle />,
+                destructive: true,
+                onClick: () => {
+                  setReason('');
+                  setClaimDialog({ claim, decision: 'REJECTED' });
+                }
+              }
+            ]}
+          />
+        ) : null
+    }
+  ];
+
+  const warningColumns: TableColumn<DailyReportWarningGroup>[] = [
+    {
+      key: 'employee',
+      header: 'Employee',
+      render: (g) => (
+        <div className={r.person}>
+          <span className={r.avatar} aria-hidden="true">{initials(g.employee_name)}</span>
+          <span className={r.personText}>
+            <span className={r.name}>{g.employee_name}</span>
+            <span className={r.sub}>{g.department_name || '—'}</span>
+          </span>
+        </div>
+      )
+    },
+    {
+      key: 'active',
+      header: 'Active warnings',
+      render: (g) => {
+        const pct = Math.min(100, Math.round((g.active_warnings / Math.max(1, threshold)) * 100));
+        return (
+          <div className={r.meter} title={`${g.active_warnings} of ${threshold} before escalation`}>
+            <div className={r.meterTrack}>
+              <div className={`${r.meterFill} ${g.active_warnings >= threshold ? r.meterFull : ''}`} style={{ width: `${pct}%` }} />
+            </div>
+            <span className={r.meterText}>{g.active_warnings} / {threshold}</span>
+          </div>
+        );
+      }
+    },
+    { key: 'pattern', header: 'Pattern', render: (g) => <span className={r.sub}>{PATTERN_LABEL[g.pattern] ?? g.pattern}</span> },
+    {
+      key: 'latest',
+      header: 'Latest warning',
+      render: (g) => {
+        const final = finalActiveWarning(g.warnings);
+        return final ? <span className={r.name}>{formatDate(final.report_date)}</span> : <span className={r.muted}>All waived</span>;
+      }
+    },
+    {
+      key: 'escalation',
+      header: 'Escalation',
+      render: (g) =>
+        !g.hr_escalated ? (
+          <span className={r.muted}>Not escalated</span>
+        ) : g.hr_action_taken_at ? (
+          <span className={`${r.pill} ${r.pillOk}`}>Actioned</span>
+        ) : (
+          <div className={r.personText}>
+            <span className={`${r.pill} ${r.pillBad}`}>Action pending</span>
+            {g.hr_reminders_sent > 0 && <span className={r.sub}>Manager reminded {g.hr_reminders_sent}×</span>}
+          </div>
+        )
+    },
+    { key: 'waived', header: 'Waived', headerClassName: r.num, cellClassName: r.num, render: (g) => g.waived_warnings || <span className={r.muted}>0</span> },
+    {
+      key: 'open',
+      header: '',
+      render: (g) => (
+        <CommonButton variant="link" size="sm" onClick={(e) => { e.stopPropagation(); setOpenGroupKey(`${g.employee_id}-${g.month_key}`); }}>
+          Review
+        </CommonButton>
+      )
+    }
+  ];
+
   return (
-    <AppShell title={title} subtitle={subtitle} fillPage={tab === 'leave' && !loadFailed}>
+    <AppShell title={title} subtitle={subtitle} fillPage={!loadFailed}>
       <div className={styles.tabRow} role="tablist" aria-label="Daily report review sections">
         <SegmentedButton active={tab === 'leave'} onClick={() => setTab('leave')} role="tab" aria-selected={tab === 'leave'}>
           Leave Claims
@@ -230,10 +443,9 @@ export default function HrDailyReportReviewView({ initialTab }: { initialTab?: s
         <SegmentedButton active={tab === 'warnings'} onClick={() => setTab('warnings')} role="tab" aria-selected={tab === 'warnings'}>
           Warnings
         </SegmentedButton>
-        <span style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+        <span className={r.tabActions}>
           {/* Server decides scope: HR manager / admin get every employee. */}
           <DailyReportPdfExport mode="team" label="All Employees Reports PDF" />
-          <RefreshButton onRefresh={load} loading={loading} label="Refresh claims and warnings" />
         </span>
       </div>
 
@@ -241,12 +453,20 @@ export default function HrDailyReportReviewView({ initialTab }: { initialTab?: s
         <ErrorState message={loadFailed} onRetry={load} />
       ) : tab === 'leave' ? (
         <>
+          <div className={r.statRow}>
+            <StatTile value={claimTotal} label="Claims in this view" tone="brand" />
+            <StatTile value={pendingCount} label="Awaiting your decision" tone={pendingCount ? 'warning' : 'default'} />
+            <StatTile value={approvedCount} label="Approved" tone="success" />
+            <StatTile value={rejectedCount} label="Rejected" tone={rejectedCount ? 'danger' : 'default'} />
+          </div>
+
           <FilterBar>
+            <SearchInput value={claimSearch} placeholder="Search employee…" onChange={(v) => setClaimSearch(v)} aria-label="Search employee" />
             <Dropdown
               multiselect
               value={claimStatus}
               onChange={setClaimStatus}
-              placeholder="All"
+              placeholder="All statuses"
               label="Status"
               ariaLabel="Claim status"
               options={[
@@ -255,114 +475,45 @@ export default function HrDailyReportReviewView({ initialTab }: { initialTab?: s
                 { value: 'REJECTED', label: 'Rejected' }
               ]}
             />
-            <SearchInput value={claimSearch} placeholder="Search employee…" onChange={(v) => setClaimSearch(v)} aria-label="Search employee" />
+            <Dropdown multiselect value={claimMonth} onChange={setClaimMonth} options={claimMonthOptions} placeholder="All months" label="Month" />
+            <RefreshButton onRefresh={load} loading={loading} label="Refresh leave claims" pushRight />
           </FilterBar>
 
-          <div className={styles.kpiRow}>
-            <StatTile value={claimTotal} label="Claims in this view" />
-            <StatTile value={pendingCount} label="Awaiting your decision" tone={pendingCount ? 'warning' : 'default'} />
-          </div>
-
           {loading && !claims.length ? (
-            <SkeletonTable columns={9} rows={5} />
-          ) : claims.length === 0 ? (
-            <EmptyState
-              icon={CalendarOff}
-              title={claimStatus.length === 1 && claimStatus[0] === 'PENDING' ? 'No leave claims awaiting a decision' : 'No leave claims match this filter'}
-              message="When an employee marks a reporting date as leave, the claim appears here for approval."
-            />
+            <SkeletonTable columns={6} rows={6} />
           ) : (
-            <div className={historyStyles.tableWrap}>
-              <table className={historyStyles.table}>
-                <thead>
-                  <tr>
-                    <th>Employee</th>
-                    <th>Department</th>
-                    <th>Reporting date</th>
-                    <th>Reason</th>
-                    <th>Submitted at</th>
-                    <th>Status</th>
-                    <th>Reviewed by</th>
-                    <th>Decision reason</th>
-                    <th>Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {claims.map((claim) => (
-                    <tr key={claim.id}>
-                      <td>{claim.employee_name}</td>
-                      <td>{claim.department_name || '—'}</td>
-                      <td>{formatDate(claim.report_date)}</td>
-                      <td>
-                        {claim.reason}
-                        {claim.attachments.length > 0 && (
-                          <div className={calcStyles.small}>
-                            {claim.attachments.map((attachment) => (
-                              <a
-                                key={attachment.path}
-                                href={`/api/uploads/file/${attachment.path}`}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className={historyStyles.linkButtonSmall}
-                              >
-                                <Paperclip size={12} /> {attachment.name}
-                              </a>
-                            ))}
-                          </div>
-                        )}
-                      </td>
-                      <td>{formatDateTime(claim.created_at)}</td>
-                      <td>
-                        <span
-                          className={`${styles.badge} ${
-                            claim.status === 'APPROVED' ? styles.badgeSubmitted : claim.status === 'REJECTED' ? styles.badgeMissing : styles.badgeLeave
-                          }`}
-                        >
-                          {claim.status.toLowerCase()}
-                        </span>
-                      </td>
-                      <td>{claim.reviewed_by_name || '—'}</td>
-                      <td>{claim.decision_reason || '—'}</td>
-                      <td>
-                        {claim.status === 'PENDING' ? (
-                          <RowActions
-                            label="Claim actions"
-                            actions={[
-                              {
-                                key: 'approve', pinned: true,
-                                label: 'Approve',
-                                icon: <CheckCircle2 />,
-                                onClick: () => {
-                                  setReason('');
-                                  setClaimDialog({ claim, decision: 'APPROVED' });
-                                }
-                              },
-                              {
-                                key: 'reject', pinned: true,
-                                label: 'Reject',
-                                icon: <XCircle />,
-                                destructive: true,
-                                onClick: () => {
-                                  setReason('');
-                                  setClaimDialog({ claim, decision: 'REJECTED' });
-                                }
-                              }
-                            ]}
-                          />
-                        ) : (
-                          <span className={calcStyles.small}>Decided {formatDateTime(claim.reviewed_at)}</span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <>
+              <Table
+                columns={claimColumns}
+                rows={claimPager.rows}
+                rowKey={(claim) => claim.id}
+                empty={
+                  <EmptyState
+                    icon={CalendarOff}
+                    title={claimStatus.length === 1 && claimStatus[0] === 'PENDING' ? 'No leave claims awaiting a decision' : 'No leave claims match this filter'}
+                    message="When an employee marks a reporting date as leave, the claim appears here for approval."
+                  />
+                }
+              />
+              <TablePager {...claimPager.props} noun="claims" />
+            </>
           )}
         </>
       ) : (
         <>
+          <div className={r.statRow}>
+            <StatTile
+              value={groups.length}
+              label={warningView === 'escalated' ? 'Needing your action' : 'Employees in this view'}
+              tone={warningView === 'escalated' && groups.length ? 'danger' : 'brand'}
+            />
+            <StatTile value={totalActive} label="Active warnings" tone={totalActive ? 'danger' : 'default'} />
+            <StatTile value={escalatedGroups} label="Escalated to HR" tone={escalatedGroups ? 'warning' : 'default'} />
+            <StatTile value={threshold} label="Escalation threshold" />
+          </div>
+
           <FilterBar>
+            <SearchInput value={warningSearch} placeholder="Search employee…" onChange={(v) => setWarningSearch(v)} aria-label="Search employee" />
             <Input type="month" auto value={month} onChange={(e) => setMonth(e.target.value)} aria-label="Reporting month" />
             <Dropdown
               value={warningView}
@@ -375,75 +526,66 @@ export default function HrDailyReportReviewView({ initialTab }: { initialTab?: s
                 { value: 'all', label: 'All, including fully waived' }
               ]}
             />
-            <SearchInput value={warningSearch} placeholder="Search employee…" onChange={(v) => setWarningSearch(v)} aria-label="Search employee" />
+            <RefreshButton onRefresh={load} loading={loading} label="Refresh warnings" pushRight />
           </FilterBar>
 
-          <div className={styles.kpiRow}>
-            <StatTile
-              value={groups.length}
-              label={warningView === 'escalated' ? 'Needing your action' : 'Employees in this view'}
-              tone={warningView === 'escalated' && groups.length ? 'danger' : 'default'}
-            />
-            <StatTile value={totalActive} label="Active warnings" tone={totalActive ? 'danger' : 'default'} />
-            <StatTile value={escalatedGroups} label="Escalated to HR" tone={escalatedGroups ? 'warning' : 'default'} />
-            <StatTile value={threshold} label="Escalation threshold" />
-          </div>
-
           {loading && !groups.length ? (
-            <SkeletonCards count={3} minWidth={640} />
-          ) : groups.length === 0 ? (
-            <EmptyState
-              icon={ShieldAlert}
-              title={warningView === 'escalated' ? 'Nobody has reached the warning limit this month' : 'No missed-report warnings for this month'}
-              message={
-                warningView === 'escalated'
-                  ? `Nothing needs your decision. Employees below ${threshold} warnings are not shown here — switch the filter above to see them.`
-                  : 'Warnings are recorded when a reporting deadline passes with no report and no leave claim.'
-              }
-            />
+            <SkeletonTable columns={7} rows={5} />
           ) : (
-            groups.map((group) => (
-              <div className={styles.groupCard} key={`${group.employee_id}-${group.month_key}`}>
-                <div className={styles.groupHead}>
-                  <div>
-                    <div className={styles.groupTitle}>
-                      {group.employee_name}
-                      {group.hr_escalated && (
-                        <>
-                          {' '}
-                          <span className={`${styles.badge} ${styles.badgeMissing}`}>
-                            {group.hr_action_taken_at ? 'Actioned' : 'Action pending'}
-                          </span>
-                        </>
-                      )}
-                    </div>
-                    {/* The counts moved to the final-warning headline and the
-                        collapsed waived summary — stating "4 of 4" three
-                        times on one card is the noise this tab had. */}
-                    <div className={styles.groupMeta}>
-                      {group.department_name || '—'} · {group.month_key} · {PATTERN_LABEL[group.pattern] ?? group.pattern}
+            <>
+              <Table
+                columns={warningColumns}
+                rows={warningPager.rows}
+                rowKey={(g) => `${g.employee_id}-${g.month_key}`}
+                onRowClick={(g) => setOpenGroupKey(`${g.employee_id}-${g.month_key}`)}
+                rowClassName={(g) => (g.hr_escalated && !g.hr_action_taken_at ? r.rowAlert : undefined)}
+                empty={
+                  <EmptyState
+                    icon={ShieldAlert}
+                    title={warningView === 'escalated' ? 'Nobody has reached the warning limit this month' : 'No missed-report warnings for this month'}
+                    message={
+                      warningView === 'escalated'
+                        ? `Nothing needs your decision. Employees below ${threshold} warnings are not shown here — switch the filter above to see them.`
+                        : 'Warnings are recorded when a reporting deadline passes with no report and no leave claim.'
+                    }
+                  />
+                }
+              />
+              <TablePager {...warningPager.props} noun="employees" />
+            </>
+          )}
+        </>
+      )}
+
+      {openGroup && (
+        <Drawer
+          title={`${openGroup.employee_name} — ${openGroup.month_key}`}
+          ariaLabel={`Warnings for ${openGroup.employee_name}`}
+          onClose={() => setOpenGroupKey(null)}
+        >
+          {(() => {
+            const group = openGroup;
+            const final = finalActiveWarning(group.warnings);
+            const earlier = earlierActiveWarnings(group.warnings);
+            return (
+              <div className={r.drawerBody}>
+                <div className={r.drawerHead}>
+                  <span className={`${r.avatar} ${r.avatarLg}`} aria-hidden="true">{initials(group.employee_name)}</span>
+                  <div className={r.personText}>
+                    <span className={r.name}>{group.employee_name}</span>
+                    <span className={r.sub}>
+                      {group.department_name || '—'} · {PATTERN_LABEL[group.pattern] ?? group.pattern}
                       {group.hr_escalated_at && ` · escalated ${formatDateTime(group.hr_escalated_at)}`}
-                    </div>
+                    </span>
                   </div>
                 </div>
-                {/* The one warning HR is being asked about, on its own. The
-                    run-up to it is still reachable below, because waiving an
-                    EARLIER date is how an employee is brought back under the
-                    threshold — but it is context, not the headline. */}
-                {(() => {
-                  const final = finalActiveWarning(group.warnings);
-                  const earlier = earlierActiveWarnings(group.warnings);
-                  if (!final) {
-                    return (
-                      <div className={styles.groupMeta}>
-                        Every warning this month has been waived — nothing to action.
-                      </div>
-                    );
-                  }
-                  return (
+
+                <div className={r.block}>
+                  <div className={r.blockLabel}>Latest warning</div>
+                  {final ? (
                     <>
-                      <div className={styles.dateChips}>
-                        <span className={styles.groupMeta}>{finalWarningHeadline(group, threshold)}</span>
+                      <div className={r.blockText}>{finalWarningHeadline(group, threshold)}</div>
+                      <div className={r.chipRow}>
                         <CommonButton
                           variant="outlined"
                           size="sm"
@@ -455,86 +597,90 @@ export default function HrDailyReportReviewView({ initialTab }: { initialTab?: s
                           {formatDate(final.report_date)} · waive
                         </CommonButton>
                       </div>
-                      {earlier.length > 0 && (
-                        <details className={styles.detailsBlock}>
-                          <summary className={styles.detailsSummary}>
-                            {earlier.length} earlier {earlier.length === 1 ? 'warning' : 'warnings'} this month
-                          </summary>
-                          <div className={styles.dateChips}>
-                            {earlier.map((warning) => (
-                              <CommonButton
-                                key={warning.id}
-                                variant="outlined"
-                                size="sm"
-                                onClick={() => {
-                                  setReason('');
-                                  setWaiveDialog({ warningId: warning.id, employeeName: group.employee_name, reportDate: warning.report_date });
-                                }}
-                              >
-                                {formatDate(warning.report_date)} · waive
-                              </CommonButton>
-                            ))}
-                          </div>
-                        </details>
-                      )}
                     </>
-                  );
-                })()}
-                {/* The escalation's own state, which is separate from the
-                    warnings: HR can decide the warnings STAND and still have
-                    acted. Recording that is what stops the manager chases. */}
-                {group.hr_escalated && group.escalation_id && (
-                  group.hr_action_taken_at ? (
-                    <div className={styles.groupMeta}>
-                      Actioned{group.hr_action_by_name ? ` by ${group.hr_action_by_name}` : ''} on {formatDateTime(group.hr_action_taken_at)}
-                      {group.hr_action_note ? ` — ${group.hr_action_note}` : ''}
-                    </div>
                   ) : (
-                    <div className={styles.dateChips}>
-                      <span className={styles.groupMeta}>
-                        HR action pending{group.hr_escalated_at ? ` since ${formatDateTime(group.hr_escalated_at)}` : ''}
-                        {group.hr_reminders_sent > 0 &&
-                          ` · manager reminded ${group.hr_reminders_sent}×`}
-                      </span>
-                      <CommonButton
-                        variant="outlined"
-                        size="sm"
-                        onClick={() => {
-                          setActionNote('');
-                          setActionDialog({ escalationId: group.escalation_id, employeeName: group.employee_name, monthKey: group.month_key });
-                        }}
-                      >
-                        Record action
-                      </CommonButton>
+                    <div className={r.blockText}>Every warning this month has been waived — nothing to action.</div>
+                  )}
+                </div>
+
+                {/* Waiving an EARLIER date is how an employee is brought back
+                    under the threshold, so the run-up stays reachable. */}
+                {earlier.length > 0 && (
+                  <div className={r.block}>
+                    <div className={r.blockLabel}>{earlier.length} earlier {earlier.length === 1 ? 'warning' : 'warnings'} this month</div>
+                    <div className={r.chipRow}>
+                      {earlier.map((warning) => (
+                        <CommonButton
+                          key={warning.id}
+                          variant="outlined"
+                          size="sm"
+                          onClick={() => {
+                            setReason('');
+                            setWaiveDialog({ warningId: warning.id, employeeName: group.employee_name, reportDate: warning.report_date });
+                          }}
+                        >
+                          {formatDate(warning.report_date)} · waive
+                        </CommonButton>
+                      ))}
                     </div>
-                  )
+                  </div>
                 )}
 
-                {/* Already dealt with, so also collapsed — kept because
-                    "who waived this and why" is the first question asked
-                    when a waiver is queried later. */}
+                {/* The escalation's own state is separate from the warnings:
+                    HR can decide the warnings STAND and still have acted. */}
+                {group.hr_escalated && group.escalation_id && (
+                  <div className={r.block}>
+                    <div className={r.blockLabel}>HR escalation</div>
+                    {group.hr_action_taken_at ? (
+                      <div className={r.blockText}>
+                        Actioned{group.hr_action_by_name ? ` by ${group.hr_action_by_name}` : ''} on {formatDateTime(group.hr_action_taken_at)}
+                        {group.hr_action_note ? ` — ${group.hr_action_note}` : ''}
+                      </div>
+                    ) : (
+                      <>
+                        <div className={r.blockText}>
+                          Action pending{group.hr_escalated_at ? ` since ${formatDateTime(group.hr_escalated_at)}` : ''}
+                          {group.hr_reminders_sent > 0 && ` · manager reminded ${group.hr_reminders_sent}×`}
+                        </div>
+                        <div className={r.chipRow}>
+                          <CommonButton
+                            variant="primary"
+                            size="sm"
+                            onClick={() => {
+                              setActionNote('');
+                              setActionDialog({ escalationId: group.escalation_id, employeeName: group.employee_name, monthKey: group.month_key });
+                            }}
+                          >
+                            Record action
+                          </CommonButton>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                )}
+
+                {/* "Who waived this and why" is the first question asked when
+                    a waiver is queried later. */}
                 {group.waived_warnings > 0 && (
-                  <details className={styles.detailsBlock}>
-                    <summary className={styles.detailsSummary}>
-                      {group.waived_warnings} waived this month
-                    </summary>
-                    <ul className={styles.inlineList}>
+                  <div className={r.block}>
+                    <div className={r.blockLabel}>{group.waived_warnings} waived this month</div>
+                    <ul className={r.waivedList}>
                       {group.warnings
                         .filter((warning) => warning.status === 'WAIVED')
                         .map((warning) => (
                           <li key={warning.id}>
-                            {formatDate(warning.report_date)} waived{warning.waived_by_name ? ` by ${warning.waived_by_name}` : ''}
+                            <strong>{formatDate(warning.report_date)}</strong> waived{warning.waived_by_name ? ` by ${warning.waived_by_name}` : ''}
                             {warning.waived_at ? ` on ${formatDateTime(warning.waived_at)}` : ''}
                             {warning.waiver_reason ? ` — ${warning.waiver_reason}` : ''}
                           </li>
                         ))}
                     </ul>
-                  </details>
+                  </div>
                 )}
               </div>
-            ))
-          )}
-        </>
+            );
+          })()}
+        </Drawer>
       )}
 
       {claimDialog && (

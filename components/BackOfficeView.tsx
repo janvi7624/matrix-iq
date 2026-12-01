@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useEffect, useMemo, useState } from 'react';
+import { ReactNode, Suspense, useEffect, useMemo, useState } from 'react';
 import Link from '@/components/ui/AppLink';
 import { useSearchParams } from 'next/navigation';
 import { AuditLogEntry, BackOfficeRemarkTag, DcLineItem, DcStatus, DeliveryChallanRecord, DemoScheduleRecord, ProjectRecord, PublicAppConfig } from '@/lib/types';
@@ -28,8 +28,14 @@ import Table, { TableColumn } from './ui/Table';
 import { SkeletonList, SkeletonStatCards, SkeletonTable } from './ui/Skeleton';
 import { fetchCached, OPTIONS_TTL_MS } from '@/lib/fetchCached';
 import { RefreshButton } from './ui/ListControls';
+import TablePager, { usePagination } from './ui/TablePager';
+import SearchInput from './ui/SearchInput';
+import Dropdown from './ui/Dropdown';
+import EmptyState from './ui/EmptyState';
+import ErrorState from './ui/ErrorState';
 import Select from '@/components/ui/Select';
 
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const DC_STATUS_LABEL: Record<DcStatus, string> = { prepared: 'Prepared', dispatched: 'Dispatched', returned: 'Returned', closed: 'Closed' };
 const DC_STATUS_TONE: Record<DcStatus, StatusTone> = {
   prepared: 'pending',
@@ -1118,7 +1124,7 @@ function BackOfficeContent({ canManage }: { canManage: boolean }) {
   }
 
   const dcColumns: TableColumn<DeliveryChallanRecord>[] = [
-    { key: 'dcNumber', header: 'DC Number', cellClassName: historyStyles.num, render: (dc) => dc.dc_number },
+    { key: 'dcNumber', header: 'DC Number', cellClassName: `${historyStyles.num} ${styles.dcNumberCell}`, render: (dc) => dc.dc_number },
     {
       key: 'project',
       header: 'Project',
@@ -1137,7 +1143,7 @@ function BackOfficeContent({ canManage }: { canManage: boolean }) {
             type="button"
             className={`${styles.dcProjectCell} ${expanded ? styles.dcProjectCellExpanded : ''}`}
             title={label}
-            onClick={() => toggleProjectExpanded(dc.id)}
+            onClick={(e) => { e.stopPropagation(); toggleProjectExpanded(dc.id); }}
             aria-expanded={expanded}
           >
             {label}
@@ -1163,78 +1169,152 @@ function BackOfficeContent({ canManage }: { canManage: boolean }) {
       key: 'actions',
       header: '',
       render: (dc) => (
-        <CommonButton variant="secondary" size="sm" onClick={() => setOpenId(dc.id)}>
+        <CommonButton variant="link" size="sm" onClick={(e) => { e.stopPropagation(); setOpenId(dc.id); }}>
           View
         </CommonButton>
       )
     }
   ];
 
+  // ---- List: search, status and month filters, newest first, paged ----
+  const [dcSearch, setDcSearch] = useState('');
+  const [dcStatusFilter, setDcStatusFilter] = useState<string[]>([]);
+  const [dcMonthFilter, setDcMonthFilter] = useState<string[]>([]);
+
+  const dcMonthOptions = useMemo(() => {
+    const keys = [...new Set(dcs.map((d) => (d.issued_date || '').slice(0, 7)).filter(Boolean))].sort().reverse();
+    return keys.map((k) => ({ value: k, label: `${MONTH_NAMES[Number(k.slice(5, 7)) - 1]} ${k.slice(0, 4)}` }));
+  }, [dcs]);
+
+  const filteredDcs = useMemo(() => {
+    const q = dcSearch.trim().toLowerCase();
+    return dcs
+      .filter((d) => !dcStatusFilter.length || dcStatusFilter.includes(d.status))
+      .filter((d) => !dcMonthFilter.length || dcMonthFilter.includes((d.issued_date || '').slice(0, 7)))
+      .filter(
+        (d) =>
+          !q ||
+          [d.dc_number, d.project_name, d.custom_project_name, d.client_name, d.assigned_engineer].some((v) => (v || '').toLowerCase().includes(q))
+      )
+      .sort((a, b) => (b.issued_date || '').localeCompare(a.issued_date || ''));
+  }, [dcs, dcSearch, dcStatusFilter, dcMonthFilter]);
+
+  const dcPager = usePagination(filteredDcs, 25);
+
+  const dcCounts = useMemo(
+    () => ({
+      prepared: dcs.filter((d) => d.status === 'prepared').length,
+      dispatched: dcs.filter((d) => d.status === 'dispatched').length,
+      returned: dcs.filter((d) => d.status === 'returned').length,
+      closed: dcs.filter((d) => d.status === 'closed').length
+    }),
+    [dcs]
+  );
+
+  const showingForm = Boolean(demoForGenerate) || showManualDc;
+
   return (
     <AppShell
-      fillPage={view === 'challans' && !demoForGenerate && !showManualDc}
+      fillPage={view === 'challans' && !showingForm}
       title="Back Office Operations"
       subtitle="Delivery Challans — materials out, dispatched, returned, and closed."
     >
+      <div className={styles.boTabRow}>
         <SegmentedToggle
           options={[
-            { value: 'challans', label: 'Delivery Challans' },
+            { value: 'challans', label: `Delivery Challans (${dcs.length})` },
             { value: 'summary', label: 'Demo & Expense Summary' }
           ]}
           value={view}
           onChange={setView}
         />
+      </div>
 
-        {view === 'summary' ? (
-          <div className={styles.sectionSpacingTop16}>
-            <DemoExpenseSummaryPanel />
-          </div>
-        ) : (
-        <div className={styles.sectionSpacingTop16}>
-        {!demoForGenerate && !linkedDc && demosAwaitingDc.length > 0 && (
-          <div className={`${calcStyles.sectionPanel} ${calcStyles.sectionPanelSpacedLg}`}>
-            <div className={calcStyles.h2}>Demo{demosAwaitingDc.length === 1 ? '' : 's'} awaiting a Delivery Challan</div>
-            <ul className={styles.awaitingList}>
-              {demosAwaitingDc.map((demo) => (
-                <li key={demo.id} className={styles.awaitingListItem}>
-                  <span>{demo.client_name}</span>
-                  <CommonButton variant="primary" size="sm" trailingIcon={<ArrowRight />} href={`/backoffice?demoId=${demo.id}`}>Generate DC</CommonButton>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-        {demoForGenerate && <GenerateDcPanel demo={demoForGenerate} onGenerated={(dc) => { setDcs((prev) => [dc, ...prev]); }} />}
-
-        {canManage && showManualDc && (
-          <ManualDcPanel
-            projects={projects}
-            employees={employees}
-            onCancel={() => setShowManualDc(false)}
-            onGenerated={(dc) => { setDcs((prev) => [dc, ...prev]); setShowManualDc(false); toast.success(`${dc.dc_number} created.`); }}
-          />
-        )}
-
-        <h2 className={`${calcStyles.h2} ${demoForGenerate || showManualDc ? styles.allDcHeadingSpaced : calcStyles.h2Flush}`}>All Delivery Challans</h2>
-        <FilterBar>
-          {canManage && !showManualDc && <Button variant="primary" icon={<Plus size={16} />} compact onClick={() => setShowManualDc(true)}>Create Manual DC</Button>}
-          <RefreshButton onRefresh={load} loading={!loaded} pushRight />
-        </FilterBar>
-        {!loaded && status === 'Loading...' ? (
-          <SkeletonTable columns={8} rows={6} />
-        ) : (
-          <div className={historyStyles.status}>{status === 'Loading...' ? '' : status}</div>
-        )}
-        {loaded && (
-          <Table
-            columns={dcColumns}
-            rows={dcs}
-            rowKey={(dc) => dc.id}
-            empty={<div className={historyStyles.empty}>No Delivery Challans yet — generate one from an approved demo request.</div>}
-          />
-        )}
+      {view === 'summary' ? (
+        <div>
+          <DemoExpenseSummaryPanel />
         </div>
-        )}
+      ) : (
+        <ChallansWrap stacked={showingForm}>
+          {/* Demos still waiting for a DC — a compact strip, so the table
+              keeps the screen. Each one links straight to Generate DC. */}
+          {!demoForGenerate && !linkedDc && demosAwaitingDc.length > 0 && (
+            <div className={styles.awaitingStrip}>
+              <span className={styles.awaitingLabel}>
+                <Truck size={15} aria-hidden="true" />
+                {demosAwaitingDc.length} demo{demosAwaitingDc.length === 1 ? '' : 's'} awaiting a Delivery Challan
+              </span>
+              <div className={styles.awaitingChips}>
+                {demosAwaitingDc.map((demo) => (
+                  <CommonButton key={demo.id} variant="secondary" size="sm" trailingIcon={<ArrowRight />} href={`/backoffice?demoId=${demo.id}`}>
+                    {demo.client_name}
+                  </CommonButton>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {demoForGenerate && <GenerateDcPanel demo={demoForGenerate} onGenerated={(dc) => { setDcs((prev) => [dc, ...prev]); }} />}
+
+          {canManage && showManualDc && (
+            <ManualDcPanel
+              projects={projects}
+              employees={employees}
+              onCancel={() => setShowManualDc(false)}
+              onGenerated={(dc) => { setDcs((prev) => [dc, ...prev]); setShowManualDc(false); toast.success(`${dc.dc_number} created.`); }}
+            />
+          )}
+
+          <div className={styles.boStatRow}>
+            <StatTile value={dcCounts.prepared} label="Prepared" tone={dcCounts.prepared ? 'warning' : 'default'} onClick={() => setDcStatusFilter(['prepared'])} active={dcStatusFilter.length === 1 && dcStatusFilter[0] === 'prepared'} />
+            <StatTile value={dcCounts.dispatched} label="Dispatched (out)" tone={dcCounts.dispatched ? 'info' : 'default'} onClick={() => setDcStatusFilter(['dispatched'])} active={dcStatusFilter.length === 1 && dcStatusFilter[0] === 'dispatched'} />
+            <StatTile value={dcCounts.returned} label="Returned" tone="success" onClick={() => setDcStatusFilter(['returned'])} active={dcStatusFilter.length === 1 && dcStatusFilter[0] === 'returned'} />
+            <StatTile value={dcCounts.closed} label="Closed" onClick={() => setDcStatusFilter(['closed'])} active={dcStatusFilter.length === 1 && dcStatusFilter[0] === 'closed'} />
+          </div>
+
+          <FilterBar>
+            <SearchInput value={dcSearch} onChange={(v) => setDcSearch(v)} placeholder="Search DC number, project, client, requester…" />
+            <Dropdown
+              multiselect
+              value={dcStatusFilter}
+              onChange={setDcStatusFilter}
+              options={(Object.keys(DC_STATUS_LABEL) as DcStatus[]).map((s) => ({ value: s, label: DC_STATUS_LABEL[s] }))}
+              placeholder="All statuses"
+              label="Status"
+            />
+            <Dropdown multiselect value={dcMonthFilter} onChange={setDcMonthFilter} options={dcMonthOptions} placeholder="All months" label="Month" />
+            <RefreshButton onRefresh={load} loading={!loaded} pushRight />
+            {canManage && !showManualDc && (
+              <CommonButton variant="primary" leadingIcon={<Plus />} onClick={() => setShowManualDc(true)}>
+                Create Manual DC
+              </CommonButton>
+            )}
+          </FilterBar>
+
+          {!loaded && status === 'Loading...' ? (
+            <SkeletonTable columns={8} rows={6} />
+          ) : !loaded ? (
+            <ErrorState message={status} onRetry={load} />
+          ) : (
+            <>
+              <Table
+                columns={dcColumns}
+                rows={dcPager.rows}
+                rowKey={(dc) => dc.id}
+                onRowClick={(dc) => setOpenId(dc.id)}
+                empty={
+                  <EmptyState
+                    icon={Package}
+                    title={dcs.length === 0 ? 'No Delivery Challans yet' : 'No challans match'}
+                    message={dcs.length === 0 ? 'Generate one from an approved demo request, or create a manual DC.' : 'Try a different search, status or month.'}
+                  />
+                }
+              />
+              <TablePager {...dcPager.props} noun="challans" />
+            </>
+          )}
+        </ChallansWrap>
+      )}
         {/* One dialog for both entry paths — the View button and a ?demoId=
             deep link. Previously the deep link rendered its own inline panel
             AND suppressed this one via `!linkedDc`, so arriving with
@@ -1287,6 +1367,13 @@ function BackOfficeContent({ canManage }: { canManage: boolean }) {
 // app/backoffice/page.tsx, lib/backOfficeAccess.ts) since this client
 // component only ever gets {username, role} for currentUser, with no
 // Department Master lookup available in the browser.
+/** While a Generate / Manual DC form is open the page scrolls normally and
+    this spaces its blocks; otherwise it adds no element at all, so the
+    full-screen layout (.mx-fill-page) still sees the table as a direct child. */
+function ChallansWrap({ stacked, children }: { stacked: boolean; children: ReactNode }) {
+  return stacked ? <div className={styles.boStack}>{children}</div> : <>{children}</>;
+}
+
 export default function BackOfficeView({ canManage }: { canManage: boolean }) {
   return (
     <Suspense fallback={<AppShell title="Back Office Operations" subtitle="Delivery Challans — prepare, dispatch, verify returns, close.">{null}</AppShell>}>

@@ -38,7 +38,12 @@ import calcStyles from './calculator.module.css';
 import styles from './marketingRequests.module.css';
 import Button from './ui/Button';
 import CommonButton from './ui/CommonButton';
-import StatCard, { StatCardGrid } from './ui/StatCard';
+import StatTile from './ui/StatTile';
+import CommonChip from './ui/CommonChip';
+import FilterBar from './ui/FilterBar';
+import SegmentedToggle from './ui/SegmentedToggle';
+import PageBackButton from './ui/PageBackButton';
+import TablePager, { usePagination } from './ui/TablePager';
 import Modal from './ui/Modal';
 import SharedStatusBadge, { StatusTone } from './ui/StatusBadge';
 import SharedPriorityBadge, { PriorityTone } from './ui/PriorityBadge';
@@ -535,22 +540,29 @@ function MarketingRequestRow({
           </div>
         </td>
         <td>
-          <span className={styles.creatorName}>{r.creator_name || r.created_by}</span>
-          <PartnerOriginBadge request={r} />
-        </td>
-        <td>
-          {r.assigned_to ? (
-            <span className={styles.assignedToText}>{r.assigned_to_name || r.assigned_to}</span>
-          ) : (
-            <span className={styles.unassignedLabel}>Unassigned</span>
-          )}
-        </td>
-        <td>
-          {r.technical_member_name || r.technical_member_username ? (
-            <span className={styles.technicalMemberText}>{r.technical_member_name || r.technical_member_username}</span>
-          ) : (
-            <span className={styles.noTechAssigned}>—</span>
-          )}
+          <div className={styles.teamCell}>
+            <span className={styles.teamLine}>
+              <span className={styles.teamRole}>By</span>
+              <span className={styles.creatorName}>{r.creator_name || r.created_by}</span>
+              <PartnerOriginBadge request={r} />
+            </span>
+            <span className={styles.teamLine}>
+              <span className={styles.teamRole}>Mkt</span>
+              {r.assigned_to ? (
+                <span className={styles.assignedToText}>{r.assigned_to_name || r.assigned_to}</span>
+              ) : (
+                <span className={styles.unassignedLabel}>Unassigned</span>
+              )}
+            </span>
+            <span className={styles.teamLine}>
+              <span className={styles.teamRole}>Tech</span>
+              {r.technical_member_name || r.technical_member_username ? (
+                <span className={styles.technicalMemberText}>{r.technical_member_name || r.technical_member_username}</span>
+              ) : (
+                <span className={styles.noTechAssigned}>—</span>
+              )}
+            </span>
+          </div>
         </td>
         <td className={styles.deadlineCell}>
           {formatDate(r.needed_by_date || r.created_at)}
@@ -1328,6 +1340,21 @@ function MarketingRequestsViewContent({ currentUser, isReviewer, isMarketingTeam
     return [...rows].sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
   }, [requests, tab, categoryFilter, priorityFilter, dueOnly, partnerOnly, q, currentUser.username]);
 
+  const pager = usePagination(visible, 25);
+
+  // Attention tiles — counted across every request, not just the open tab.
+  const attention = useMemo(
+    () => ({
+      due: requests.filter((r) => {
+        const band = marketingReminderBand(r);
+        return band === 'due_today' || band === 'overdue';
+      }).length,
+      urgent: requests.filter((r) => r.status !== 'completed' && (r.priority === 'urgent' || r.priority === 'high')).length,
+      partner: requests.filter((r) => Boolean(r.partner_id)).length
+    }),
+    [requests]
+  );
+
   function replaceRecord(updated: MarketingRequestRecord) {
     setRequests((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
   }
@@ -1436,112 +1463,76 @@ function MarketingRequestsViewContent({ currentUser, isReviewer, isMarketingTeam
       title="Marketing Request Workflow"
       subtitle="Collaborative marketing collateral pipeline: Requester ➔ Marketing ➔ Technical Review ➔ Final Delivery."
     >
-      {/* Top Header Mode Toggle */}
-      <div className={historyStyles.modeToggle}>
-        <CommonButton
-          variant="secondary"
-          size="md"
-          leadingIcon={<Plus />}
-          selected={mode === 'new'}
-          onClick={() => setMode('new')}
-        >
-          New Marketing Request
-        </CommonButton>
-        <CommonButton
-          variant="secondary"
-          size="md"
-          selected={mode === 'list'}
-          onClick={() => { setMode('list'); loadRequests(); }}
-        >
-          Workflow Board ({requests.length})
-        </CommonButton>
-      </div>
-
       {mode === 'new' && (
-        <MarketingRequestWizard
-          creating={creating}
-          onSubmit={handleSubmitRequest}
-          onViewAllRequests={() => setMode('list')}
-        />
+        <>
+          <div className={styles.newTopBar}>
+            <PageBackButton onBack={() => { setMode('list'); loadRequests(); }} label="Back to workflow board" />
+          </div>
+          <MarketingRequestWizard
+            creating={creating}
+            onSubmit={handleSubmitRequest}
+            onViewAllRequests={() => setMode('list')}
+          />
+        </>
       )}
 
       {mode === 'list' && (
         <>
-          {/* Triage & Stage Quick Metric Cards — shared quickActionGrid
-              container for the same reason as the summary bar above: gets
-              the existing <=640px 2-column override for free. */}
-          <StatCardGrid className={styles.metricGrid}>
-            <StatCard
-              value={statsLoading ? <Skeleton width={64} height={24} /> : counts.all}
-              label="All Requests"
-              selected={tab === 'all'}
-              onClick={() => setTab('all')}
-              actionLabel="Show all requests"
+          {/* Workflow stage tabs — each with its live count. */}
+          <div className={styles.tabRow}>
+            <SegmentedToggle<FilterTab>
+              value={tab}
+              onChange={setTab}
+              options={[
+                { value: 'all', label: `All (${counts.all})` },
+                { value: 'marketing_queue', label: `Awaiting Marketing (${counts.marketingQueue})` },
+                { value: 'technical_review', label: `Pending Technical (${counts.technicalReview})` },
+                { value: 'ready_delivery', label: `Ready for Delivery (${counts.readyDelivery})` },
+                { value: 'completed', label: `Completed (${counts.completed})` },
+                { value: 'my_requests', label: `My Requests (${counts.myRequests})` }
+              ]}
             />
-            <StatCard
-              value={statsLoading ? <Skeleton width={64} height={24} /> : counts.marketingQueue}
-              label="Awaiting Marketing"
-              tone="info"
-              selected={tab === 'marketing_queue'}
-              onClick={() => setTab('marketing_queue')}
-              actionLabel="Show requests awaiting marketing"
-            />
-            <StatCard
-              value={statsLoading ? <Skeleton width={64} height={24} /> : counts.technicalReview}
-              label="Pending Technical"
-              tone="accent"
-              selected={tab === 'technical_review'}
-              onClick={() => setTab('technical_review')}
-              actionLabel="Show requests pending technical review"
-            />
-            <StatCard
-              value={statsLoading ? <Skeleton width={64} height={24} /> : counts.readyDelivery}
-              label="Ready for Delivery"
-              tone="brand"
-              selected={tab === 'ready_delivery'}
-              onClick={() => setTab('ready_delivery')}
-              actionLabel="Show requests ready for delivery"
-            />
-            <StatCard
-              value={statsLoading ? <Skeleton width={64} height={24} /> : counts.completed}
-              label="Completed"
-              tone="success"
-              selected={tab === 'completed'}
-              onClick={() => setTab('completed')}
-              actionLabel="Show completed requests"
-            />
-            <StatCard
-              value={statsLoading ? <Skeleton width={64} height={24} /> : counts.myRequests}
-              label="My Requests"
-              tone="warning"
-              selected={tab === 'my_requests'}
-              onClick={() => setTab('my_requests')}
-              actionLabel="Show my requests"
-            />
-          </StatCardGrid>
+          </div>
 
-          {/* Search & Filter Toolbar */}
-          <div className={historyStyles.toolbar}>
+          {/* What needs attention right now, across every stage. */}
+          <div className={styles.statRow}>
+            <StatTile value={statsLoading ? <Skeleton width={48} height={22} /> : counts.all - counts.completed} label="Open requests" tone="brand" />
+            <StatTile
+              value={statsLoading ? <Skeleton width={48} height={22} /> : attention.due}
+              label="Due today or overdue"
+              tone={attention.due ? 'danger' : 'default'}
+              onClick={() => setDueOnly((v) => !v)}
+              active={dueOnly}
+            />
+            <StatTile value={statsLoading ? <Skeleton width={48} height={22} /> : attention.urgent} label="Urgent / high priority" tone={attention.urgent ? 'warning' : 'default'} />
+            <StatTile
+              value={statsLoading ? <Skeleton width={48} height={22} /> : attention.partner}
+              label="Raised by partners"
+              tone="info"
+              onClick={() => setPartnerOnly((v) => !v)}
+              active={partnerOnly}
+            />
+          </div>
+
+          <FilterBar>
             <SearchInput
               placeholder="Search title, category, requester, partner, marketing, technical..."
               value={q}
               onChange={(v) => setQ(v)}
             />
-
             <Dropdown
               multiple
               value={categoryFilter}
               onChange={setCategoryFilter}
-              placeholder="All Product Categories"
+              placeholder="All categories"
               label="Category"
               options={MARKETING_PRODUCT_CATEGORIES.map((cat) => ({ value: cat, label: cat }))}
             />
-
             <Dropdown
               multiple
               value={priorityFilter}
               onChange={setPriorityFilter}
-              placeholder="All Priorities"
+              placeholder="All priorities"
               label="Priority"
               options={[
                 { value: 'urgent', label: 'Urgent' },
@@ -1550,17 +1541,12 @@ function MarketingRequestsViewContent({ currentUser, isReviewer, isMarketingTeam
                 { value: 'low', label: 'Low' }
               ]}
             />
-
-            <label className={styles.dueOnlyLabel}>
-              <input type="checkbox" checked={dueOnly} onChange={(e) => setDueOnly(e.target.checked)} />
-              Due today or overdue
-            </label>
-
-            <label className={styles.dueOnlyLabel}>
-              <input type="checkbox" checked={partnerOnly} onChange={(e) => setPartnerOnly(e.target.checked)} />
-              From partners only
-            </label>
-
+            <CommonChip selected={dueOnly} onClick={() => setDueOnly((v) => !v)} leadingIcon={<AlertTriangle size={13} />}>
+              Due / overdue
+            </CommonChip>
+            <CommonChip selected={partnerOnly} onClick={() => setPartnerOnly((v) => !v)} leadingIcon={<Handshake size={13} />}>
+              Partners
+            </CommonChip>
             {(categoryFilter.length > 0 || priorityFilter.length > 0 || dueOnly || partnerOnly || q) && (
               <CommonButton
                 variant="ghost"
@@ -1573,96 +1559,96 @@ function MarketingRequestsViewContent({ currentUser, isReviewer, isMarketingTeam
                   setQ('');
                 }}
               >
-                Clear Filters
+                Clear
               </CommonButton>
             )}
-
             <RefreshButton onRefresh={loadRequests} loading={loading} label="Refresh requests" pushRight />
-          </div>
+            <CommonButton variant="primary" size="md" leadingIcon={<Plus />} onClick={() => setMode('new')}>
+              New Marketing Request
+            </CommonButton>
+          </FilterBar>
 
-          {/* Table Wrap */}
-          {loading ? (
-            <SkeletonTable columns={9} rows={8} />
+          {loading && requests.length === 0 ? (
+            <SkeletonTable columns={7} rows={8} />
           ) : loadFailed ? (
             <ErrorState
               message="Could not load marketing requests. Please check your connection."
               onRetry={loadRequests}
             />
           ) : (
-            <div className={historyStyles.tableWrap}>
-              <table className={`${historyStyles.table} ${styles.board}`}>
-                <colgroup>
-                  <col className={styles.colTitle} />
-                  <col className={styles.colCategory} />
-                  <col className={styles.colPriority} />
-                  <col className={styles.colStatus} />
-                  <col className={styles.colPerson} />
-                  <col className={styles.colPerson} />
-                  <col className={styles.colPerson} />
-                  <col className={styles.colDeadline} />
-                  <col className={styles.colChevron} />
-                </colgroup>
-                <thead>
-                  <tr>
-                    <th>Request Title &amp; Details</th>
-                    <th>Product Category</th>
-                    <th>Priority</th>
-                    <th>Workflow Status</th>
-                    <th>Requester</th>
-                    <th>Marketing Member</th>
-                    <th>Technical Reviewer</th>
-                    <th>Deadline</th>
-                    <th></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {visible.map((r) => (
-                    <MarketingRequestRow
-                      key={r.id}
-                      record={r}
-                      currentUser={currentUser}
-                      isReviewer={isReviewer}
-                      isMarketingTeamMember={isMarketingTeamMember}
-                      technicalRoster={technicalRoster}
-                      marketingRoster={marketingRoster}
-                      users={users}
-                      onSendToTechnical={handleSendToTechnical}
-                      onTechnicalReview={handleTechnicalReview}
-                      onFinalSubmission={handleFinalSubmission}
-                      onStatusAction={handleStatusAction}
-                      onAssign={handleAssign}
-                      onExchange={handleExchange}
-                      onAcceptAssignment={handleAcceptAssignment}
-                      onDeclineAssignment={handleDeclineAssignment}
-                      onComment={handleComment}
-                      onDelete={handleDelete}
-                    />
-                  ))}
-                  {visible.length === 0 && (
+            <>
+              <div className={historyStyles.tableWrap}>
+                <table className={`${historyStyles.table} ${styles.board}`}>
+                  <colgroup>
+                    <col className={styles.colTitle} />
+                    <col className={styles.colCategory} />
+                    <col className={styles.colPriority} />
+                    <col className={styles.colStatus} />
+                    <col className={styles.colTeam} />
+                    <col className={styles.colDeadline} />
+                    <col className={styles.colChevron} />
+                  </colgroup>
+                  <thead>
                     <tr>
-                      <td colSpan={9}>
-                        <EmptyState
-                          icon={Megaphone}
-                          title={requests.length === 0 ? 'No marketing requests yet' : 'No requests match your current filter'}
-                          message={
-                            requests.length === 0
-                              ? 'Submit a marketing collateral request to get started.'
-                              : 'Try changing your search term or tab filter.'
-                          }
-                          action={
-                            requests.length === 0 ? (
-                              <CommonButton variant="primary" size="md" leadingIcon={<Plus />} onClick={() => setMode('new')}>
-                                New Marketing Request
-                              </CommonButton>
-                            ) : undefined
-                          }
-                        />
-                      </td>
+                      <th>Request</th>
+                      <th>Category</th>
+                      <th>Priority</th>
+                      <th>Workflow status</th>
+                      <th>Team</th>
+                      <th>Deadline</th>
+                      <th></th>
                     </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody>
+                    {pager.rows.map((r) => (
+                      <MarketingRequestRow
+                        key={r.id}
+                        record={r}
+                        currentUser={currentUser}
+                        isReviewer={isReviewer}
+                        isMarketingTeamMember={isMarketingTeamMember}
+                        technicalRoster={technicalRoster}
+                        marketingRoster={marketingRoster}
+                        users={users}
+                        onSendToTechnical={handleSendToTechnical}
+                        onTechnicalReview={handleTechnicalReview}
+                        onFinalSubmission={handleFinalSubmission}
+                        onStatusAction={handleStatusAction}
+                        onAssign={handleAssign}
+                        onExchange={handleExchange}
+                        onAcceptAssignment={handleAcceptAssignment}
+                        onDeclineAssignment={handleDeclineAssignment}
+                        onComment={handleComment}
+                        onDelete={handleDelete}
+                      />
+                    ))}
+                    {visible.length === 0 && (
+                      <tr>
+                        <td colSpan={7}>
+                          <EmptyState
+                            icon={Megaphone}
+                            title={requests.length === 0 ? 'No marketing requests yet' : 'No requests match your current filter'}
+                            message={
+                              requests.length === 0
+                                ? 'Submit a marketing collateral request to get started.'
+                                : 'Try changing your search term, filters or tab.'
+                            }
+                            action={
+                              requests.length === 0 ? (
+                                <CommonButton variant="primary" size="md" leadingIcon={<Plus />} onClick={() => setMode('new')}>
+                                  New Marketing Request
+                                </CommonButton>
+                              ) : undefined
+                            }
+                          />
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+              <TablePager {...pager.props} noun="requests" />
+            </>
           )}
         </>
       )}

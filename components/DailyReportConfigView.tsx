@@ -1,33 +1,51 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Play, Settings2, ShieldAlert, UserMinus } from 'lucide-react';
+import { ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  BellRing,
+  CalendarDays,
+  CheckCircle2,
+  Clock,
+  FileSpreadsheet,
+  History,
+  LayoutDashboard,
+  LucideIcon,
+  Play,
+  RotateCcw,
+  Save,
+  Settings2,
+  ShieldAlert,
+  TriangleAlert,
+  UserMinus,
+  XCircle
+} from 'lucide-react';
 import { DailyReportConfigRecord, DailyReportConfigResponse, DailyReportTemplateAssignment } from '@/lib/dailyReportTypes';
 import { DailyReportTemplateKey } from '@/lib/dailyReportTemplates';
 import AppShell from './AppShell';
 import calcStyles from './calculator.module.css';
 import historyStyles from './quotationHistory.module.css';
 import styles from './dailyReport.module.css';
-import Button from './ui/Button';
+import s from '@/app/admin/settings/settingsPage.module.css';
+import d from './dailyReportConfig.module.css';
+import CommonButton from './ui/CommonButton';
 import CommonChip from './ui/CommonChip';
-import Input from './ui/Input';
+import SearchInput from './ui/SearchInput';
 import Select from './ui/Select';
-import Textarea from './ui/Textarea';
 import StatTile from './ui/StatTile';
 import EmptyState from './ui/EmptyState';
 import ErrorState from './ui/ErrorState';
-import { Skeleton, SkeletonStatCards, SkeletonTable } from './ui/Skeleton';
+import { Skeleton, SkeletonForm } from './ui/Skeleton';
 import { useToast } from './ui/ToastProvider';
 import { useConfirm } from './ui/ConfirmDialog';
 import { formatIstDateTime } from '@/lib/dailyReportTime';
 
-// Daily Report Configuration.
+// Daily Report Configuration — laid out like Application Settings: the areas
+// on the left, the chosen area on the right, one save bar for every policy
+// field.
 //
-// Four things an administrator controls here, in the order they matter:
-//   1. Which format each department files (and which have none yet).
-//   2. The working-day and deadline policy.
-//   3. The warning threshold and the leave-rejection policy.
-//   4. The scheduler: whether it is armed, and whether it is a rehearsal.
+// Department report formats save immediately per row (each change is its own
+// PATCH, as before); everything else is policy, saved together via the bar.
 //
 // The scheduler's two switches are deliberately separate and both start in
 // the safe position. Arming the scheduler with dry-run ON gives a full
@@ -36,6 +54,22 @@ import { formatIstDateTime } from '@/lib/dailyReportTime';
 // single, explicit act that starts mailing real staff.
 
 const DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const SATURDAY = 6;
+const ORDINALS = ['1st', '2nd', '3rd', '4th', '5th'];
+
+type SectionKey = 'overview' | 'formats' | 'calendar' | 'deadlines' | 'warnings' | 'excused' | 'scheduler' | 'runs' | 'delivery';
+
+const SECTIONS: { key: SectionKey; title: string; description: string; icon: LucideIcon }[] = [
+  { key: 'overview', title: 'Overview', description: 'Is the module live, and is it ready', icon: LayoutDashboard },
+  { key: 'formats', title: 'Report formats', description: 'Which format each department files', icon: FileSpreadsheet },
+  { key: 'calendar', title: 'Working days', description: 'Weekdays, Saturdays off, holidays', icon: CalendarDays },
+  { key: 'deadlines', title: 'Deadlines & reminders', description: 'Due time, reminders, auto-submit', icon: Clock },
+  { key: 'warnings', title: 'Warnings & leave', description: 'HR threshold and leave rejections', icon: TriangleAlert },
+  { key: 'excused', title: 'Excused people', description: 'Accounts that never file', icon: UserMinus },
+  { key: 'scheduler', title: 'Scheduler', description: 'Master switch, dry run, manual runs', icon: Settings2 },
+  { key: 'runs', title: 'Scheduler runs', description: 'Recent sweep history', icon: History },
+  { key: 'delivery', title: 'Delivery log', description: 'Every notification processed', icon: BellRing }
+];
 
 function formatDateTime(iso: string): string {
   if (!iso) return '—';
@@ -48,6 +82,31 @@ interface SweepPreview {
   eligibleEmployees: number;
   byKind: Record<string, number>;
   dueNowTotal: number;
+}
+
+/** One setting: what it is (and why) on the left, the control on the right. */
+function SettingRow({ label, help, htmlFor, stack, children }: { label: string; help?: ReactNode; htmlFor?: string; stack?: boolean; children: ReactNode }) {
+  return (
+    <div className={`${s.row} ${stack ? s.rowStack : ''}`}>
+      <div className={s.rowText}>
+        <label className={s.rowLabel} htmlFor={htmlFor}>
+          {label}
+        </label>
+        {help && <p className={s.rowHelp}>{help}</p>}
+      </div>
+      <div className={s.rowControl}>{children}</div>
+    </div>
+  );
+}
+
+function Switch({ id, checked, onChange, onLabel = 'On', offLabel = 'Off' }: { id: string; checked: boolean; onChange: (v: boolean) => void; onLabel?: string; offLabel?: string }) {
+  return (
+    <label className={`${d.switch} ${checked ? d.switchOn : ''}`} htmlFor={id}>
+      <input id={id} type="checkbox" role="switch" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <span className={d.switchTrack} aria-hidden="true" />
+      {checked ? onLabel : offLabel}
+    </label>
+  );
 }
 
 export default function DailyReportConfigView() {
@@ -65,6 +124,7 @@ export default function DailyReportConfigView() {
   const [savingPolicy, setSavingPolicy] = useState(false);
   const [savingTemplate, setSavingTemplate] = useState('');
   const [running, setRunning] = useState(false);
+  const [section, setSection] = useState<SectionKey>('overview');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -97,9 +157,6 @@ export default function DailyReportConfigView() {
     setConfig((previous) => (previous ? { ...previous, [key]: value } : previous));
   }
 
-  const SATURDAY = 6;
-  const ORDINALS = ['1st', '2nd', '3rd', '4th', '5th'];
-
   /** Which Saturdays of the month are currently marked off. */
   function saturdaysOff(): number[] {
     return (config?.off_nth_weekdays ?? []).filter((r) => r.weekday === SATURDAY).map((r) => r.nth);
@@ -123,10 +180,28 @@ export default function DailyReportConfigView() {
     setConfig((previous) => {
       if (!previous) return previous;
       const days = previous.working_days.includes(day)
-        ? previous.working_days.filter((d) => d !== day)
+        ? previous.working_days.filter((x) => x !== day)
         : [...previous.working_days, day].sort();
       return { ...previous, working_days: days };
     });
+  }
+
+  // Policy fields only — report formats save per row and never make the bar dirty.
+  const dirty = useMemo(() => {
+    if (!data || !config) return false;
+    const savedExempt = [...data.config.exempt_employee_ids].sort().join(',');
+    return (
+      JSON.stringify({ ...config, holidays: [], exempt_employee_ids: [] }) !== JSON.stringify({ ...data.config, holidays: [], exempt_employee_ids: [] }) ||
+      holidaysText !== data.config.holidays.join('\n') ||
+      [...exemptIds].sort().join(',') !== savedExempt
+    );
+  }, [data, config, holidaysText, exemptIds]);
+
+  function discard() {
+    if (!data) return;
+    setConfig(data.config);
+    setHolidaysText(data.config.holidays.join('\n'));
+    setExemptIds(data.config.exempt_employee_ids);
   }
 
   async function savePolicy() {
@@ -242,18 +317,7 @@ export default function DailyReportConfigView() {
   const title = 'Daily Report Configuration';
   const subtitle = 'Administration › report formats, working days, deadlines, warnings, and the reminder scheduler.';
 
-  if (loading && !data) {
-    return (
-      <AppShell title={title} subtitle={subtitle}>
-        <div style={{ display: 'grid', gap: 16 }}>
-          <Skeleton height={64} radius={12} />
-          <SkeletonStatCards count={4} withIcon={false} />
-          <SkeletonTable columns={7} rows={6} />
-        </div>
-      </AppShell>
-    );
-  }
-  if (loadFailed || !data || !config) {
+  if (loadFailed && !data) {
     return (
       <AppShell title={title} subtitle={subtitle}>
         <ErrorState message={loadFailed || 'Could not load the daily report configuration.'} onRetry={load} />
@@ -261,526 +325,589 @@ export default function DailyReportConfigView() {
     );
   }
 
-  const configuredCount = data.templates.filter((template) => template.status === 'active').length;
-  const affectedEmployees = data.templates.filter((t) => t.status === 'active').reduce((sum, t) => sum + t.employee_count, 0);
+  const ready = !!data && !!config;
+  const active = SECTIONS.find((x) => x.key === section)!;
 
-  // Super Admin is excluded from `data.employees` entirely server-side (see
-  // the API route) — the one person with access to grant their own
-  // exemption shouldn't be an account this screen puts in front of them to
-  // toggle. An already-excused super admin stays exempt in the database
-  // regardless; it just isn't shown or manageable from this page.
-  const pickerCandidates = data.employees;
-  // Badges/count below only resolve names for ids present in `employees`,
-  // so a hidden (super admin) id in exempt_employee_ids silently doesn't
-  // count here — intentional, so the number always matches what's shown.
-  const resolvedExemptEmployees = data.employees.filter((e) => exemptIds.includes(e.id));
-  const filteredPickerCandidates = pickerCandidates.filter((e) => {
-    const q = peopleSearch.trim().toLowerCase();
-    if (!q) return true;
-    return `${e.name} ${e.username} ${e.department_name} ${e.role}`.toLowerCase().includes(q);
-  });
+  // Live state of the scheduler, shown as a badge on its nav item.
+  const schedulerBadge = !config
+    ? null
+    : !config.scheduler_enabled
+      ? { label: 'Off', cls: d.navBadgeOff }
+      : config.dry_run
+        ? { label: 'Dry run', cls: d.navBadgeWarn }
+        : { label: 'Live', cls: d.navBadgeLive };
 
-  return (
-    <AppShell title={title} subtitle={subtitle}>
-      {/* Status first. An administrator opening this page needs to know
-          whether the thing is live before they know anything else. */}
-      <div
-        className={`${styles.banner} ${
-          !config.scheduler_enabled ? styles.bannerNotice : config.dry_run ? styles.bannerWarning : styles.bannerClear
-        }`}
-      >
-        <span className={styles.bannerIcon}>
-          {!config.scheduler_enabled ? <Settings2 size={17} /> : config.dry_run ? <AlertTriangle size={17} /> : <CheckCircle2 size={17} />}
-        </span>
-        <div className={styles.bannerBody}>
-          <div className={styles.bannerHeadline}>
-            {!config.scheduler_enabled
-              ? 'Scheduler disabled — no reminders, warnings or escalations are being issued'
-              : config.dry_run
-                ? 'Scheduler armed, dry-run ON — everything is computed and logged, nothing is sent'
-                : 'Scheduler live — reminders, warnings and escalations are being sent'}
-          </div>
-          <div className={styles.bannerDetail}>
-            {data.cron_hint.configured
-              ? 'The scheduler endpoint is configured. '
-              : `DAILY_REPORT_CRON_SECRET is not set on this deployment, so the scheduler endpoint refuses every request and nothing will run on a schedule. `}
-            {data.hr_recipients.length
-              ? `HR escalations go to ${data.hr_recipients.join(', ')}.`
-              : 'No HR manager is mapped in Department Master, so HR escalations have nowhere to go — set one before going live.'}
-          </div>
-        </div>
-      </div>
+  function renderSection(data: DailyReportConfigResponse, config: DailyReportConfigRecord) {
+    const configuredCount = data.templates.filter((template) => template.status === 'active').length;
+    const affectedEmployees = data.templates.filter((t) => t.status === 'active').reduce((sum, t) => sum + t.employee_count, 0);
 
-      <div className={styles.kpiRow}>
-        <StatTile value={configuredCount} label="Departments configured" />
-        <StatTile value={data.templates.length - configuredCount} label="Not configured" tone={data.templates.length - configuredCount ? 'warning' : 'default'} />
-        <StatTile value={affectedEmployees} label="Employees filing" />
-        <StatTile value={preview?.dueNowTotal ?? 0} label="Events due now" tone={preview?.dueNowTotal ? 'info' : 'default'} />
-      </div>
+    switch (section) {
+      case 'overview':
+        return (
+          <>
+            {/* Status first. An administrator opening this page needs to know
+                whether the thing is live before they know anything else. */}
+            <div
+              className={`${styles.banner} ${
+                !config.scheduler_enabled ? styles.bannerNotice : config.dry_run ? styles.bannerWarning : styles.bannerClear
+              }`}
+            >
+              <span className={styles.bannerIcon}>
+                {!config.scheduler_enabled ? <Settings2 size={17} /> : config.dry_run ? <AlertTriangle size={17} /> : <CheckCircle2 size={17} />}
+              </span>
+              <div className={styles.bannerBody}>
+                <div className={styles.bannerHeadline}>
+                  {!config.scheduler_enabled
+                    ? 'Scheduler disabled — no reminders, warnings or escalations are being issued'
+                    : config.dry_run
+                      ? 'Scheduler armed, dry-run ON — everything is computed and logged, nothing is sent'
+                      : 'Scheduler live — reminders, warnings and escalations are being sent'}
+                </div>
+              </div>
+            </div>
 
-      {/* ----------------------------------------------------- templates */}
-      <div className={`${styles.sectionHead} ${styles.sectionHeadFlush}`}>
-        <h2 className={styles.sectionTitle}>Department report formats</h2>
-      </div>
-      <p className={styles.sectionHint}>
-        A department set to <strong>Not configured</strong> expects no report: its employees receive no reminders and no missed-report warnings are
-        recorded for them. That is the correct state for a department whose format has not been approved yet — Accounts ships this way.
-      </p>
-      <div className={historyStyles.tableWrap}>
-        <table className={historyStyles.table}>
-          <thead>
-            <tr>
-              <th>Department</th>
-              <th>Report format</th>
-              <th>Status</th>
-              <th>Employees</th>
-              <th>Managers notified</th>
-              <th>Notes</th>
-              <th>Last changed</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.templates.map((assignment) => (
-              <tr key={assignment.id}>
-                <td>{assignment.department_name}</td>
-                <td>
-                  <Select
-                    auto
-                    value={assignment.template_key}
-                    disabled={savingTemplate === assignment.department_id}
-                    aria-label={`Report format for ${assignment.department_name}`}
-                    onChange={(e) => saveTemplate(assignment, { template_key: e.target.value as DailyReportTemplateKey })}
-                  >
-                    {data.available_templates.map((template) => (
-                      <option key={template.key} value={template.key}>{template.label}</option>
-                    ))}
-                  </Select>
-                </td>
-                <td>
-                  {assignment.template_key === 'not_configured' ? (
-                    <span className={`${styles.badge} ${styles.badgeNotConfigured}`}>Not configured</span>
-                  ) : (
-                    <Select
-                      auto
-                      value={assignment.status}
-                      disabled={savingTemplate === assignment.department_id}
-                      aria-label={`Status for ${assignment.department_name}`}
-                      onChange={(e) => saveTemplate(assignment, { status: e.target.value as 'active' | 'not_configured' })}
-                    >
-                      <option value="active">Active</option>
-                      <option value="not_configured">Not configured</option>
-                    </Select>
-                  )}
-                </td>
-                <td>{assignment.employee_count}</td>
-                <td>{assignment.manager_names.length ? assignment.manager_names.join(', ') : <span className={calcStyles.small}>None mapped</span>}</td>
-                <td>{assignment.notes || '—'}</td>
-                <td>
-                  {assignment.updated_at ? formatDateTime(assignment.updated_at) : '—'}
-                  {assignment.updated_by_name && <div className={calcStyles.small}>{assignment.updated_by_name}</div>}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+            <div className={d.kpiGrid}>
+              <StatTile value={configuredCount} label="Departments configured" />
+              <StatTile value={data.templates.length - configuredCount} label="Not configured" tone={data.templates.length - configuredCount ? 'warning' : 'default'} />
+              <StatTile value={affectedEmployees} label="Employees filing" />
+              <StatTile value={preview?.dueNowTotal ?? 0} label="Events due now" tone={preview?.dueNowTotal ? 'info' : 'default'} />
+            </div>
 
-      {/* -------------------------------------------------------- policy */}
-      <div className={styles.sectionHead}>
-        <h2 className={styles.sectionTitle}>Working days &amp; deadlines</h2>
-      </div>
-      <div className={`${calcStyles.sectionPanel} ${calcStyles.sectionPanelSpaced}`}>
-        <div className={calcStyles.field}>
-          <label className={calcStyles.label}>Working days</label>
-          <div className={styles.dayToggleRow}>
-            {DAY_LABELS.map((label, day) => (
-              <CommonChip
-                key={label}
-                selected={config.working_days.includes(day)}
-                onClick={() => toggleDay(day)}
+            <div className={s.group}>
+              <h3 className={s.groupTitle}>Readiness</h3>
+              <div className={d.checkList}>
+                <div className={`${d.checkItem} ${data.cron_hint.configured ? d.checkOk : d.checkBad}`}>
+                  {data.cron_hint.configured ? <CheckCircle2 aria-hidden="true" /> : <XCircle aria-hidden="true" />}
+                  <span className={d.checkText}>
+                    <span className={d.checkTitle}>Scheduler endpoint</span>
+                    <span className={d.checkDetail}>
+                      {data.cron_hint.configured
+                        ? 'Configured — the external scheduler can call the sweep.'
+                        : `${data.cron_hint.secret_env} is not set on this deployment, so the scheduler endpoint refuses every request and nothing will run on a schedule.`}
+                    </span>
+                  </span>
+                </div>
+                <div className={`${d.checkItem} ${data.hr_recipients.length ? d.checkOk : d.checkBad}`}>
+                  {data.hr_recipients.length ? <CheckCircle2 aria-hidden="true" /> : <XCircle aria-hidden="true" />}
+                  <span className={d.checkText}>
+                    <span className={d.checkTitle}>HR escalation recipients</span>
+                    <span className={d.checkDetail}>
+                      {data.hr_recipients.length
+                        ? `Escalations go to ${data.hr_recipients.join(', ')}.`
+                        : 'No HR manager is mapped in Department Master, so HR escalations have nowhere to go — set one before going live.'}
+                    </span>
+                  </span>
+                </div>
+                <div className={`${d.checkItem} ${data.templates.length - configuredCount === 0 ? d.checkOk : d.checkBad}`}>
+                  {data.templates.length - configuredCount === 0 ? <CheckCircle2 aria-hidden="true" /> : <XCircle aria-hidden="true" />}
+                  <span className={d.checkText}>
+                    <span className={d.checkTitle}>Department formats</span>
+                    <span className={d.checkDetail}>
+                      {data.templates.length - configuredCount === 0
+                        ? 'Every department has an active report format.'
+                        : `${data.templates.length - configuredCount} department(s) expect no report yet — see Report formats.`}
+                    </span>
+                  </span>
+                </div>
+              </div>
+            </div>
+          </>
+        );
+
+      case 'formats':
+        return (
+          <>
+            <div className={s.note}>
+              A department set to <strong>Not configured</strong> expects no report: its employees receive no reminders and no missed-report warnings are
+              recorded for them. That is the correct state for a department whose format has not been approved yet. Changes here save immediately.
+            </div>
+            <div className={historyStyles.tableWrap}>
+              <table className={historyStyles.table}>
+                <thead>
+                  <tr>
+                    <th>Department</th>
+                    <th>Report format</th>
+                    <th>Status</th>
+                    <th>Employees</th>
+                    <th>Managers notified</th>
+                    <th>Notes</th>
+                    <th>Last changed</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.templates.map((assignment) => (
+                    <tr key={assignment.id}>
+                      <td><strong>{assignment.department_name}</strong></td>
+                      <td>
+                        <Select
+                          auto
+                          value={assignment.template_key}
+                          disabled={savingTemplate === assignment.department_id}
+                          aria-label={`Report format for ${assignment.department_name}`}
+                          onChange={(e) => saveTemplate(assignment, { template_key: e.target.value as DailyReportTemplateKey })}
+                        >
+                          {data.available_templates.map((template) => (
+                            <option key={template.key} value={template.key}>{template.label}</option>
+                          ))}
+                        </Select>
+                      </td>
+                      <td>
+                        {assignment.template_key === 'not_configured' ? (
+                          <span className={`${styles.badge} ${styles.badgeNotConfigured}`}>Not configured</span>
+                        ) : (
+                          <Select
+                            auto
+                            value={assignment.status}
+                            disabled={savingTemplate === assignment.department_id}
+                            aria-label={`Status for ${assignment.department_name}`}
+                            onChange={(e) => saveTemplate(assignment, { status: e.target.value as 'active' | 'not_configured' })}
+                          >
+                            <option value="active">Active</option>
+                            <option value="not_configured">Not configured</option>
+                          </Select>
+                        )}
+                      </td>
+                      <td>{assignment.employee_count}</td>
+                      <td>{assignment.manager_names.length ? assignment.manager_names.join(', ') : <span className={calcStyles.small}>None mapped</span>}</td>
+                      <td>{assignment.notes || '—'}</td>
+                      <td>
+                        {assignment.updated_at ? formatDateTime(assignment.updated_at) : '—'}
+                        {assignment.updated_by_name && <div className={calcStyles.small}>{assignment.updated_by_name}</div>}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        );
+
+      case 'calendar':
+        return (
+          <>
+            <div className={s.group}>
+              <SettingRow
+                label="Working days"
+                help="A report is due at the deadline time on the next working day after its reporting date — so a Saturday report is due on Monday with Sunday switched off."
               >
-                {label}
-              </CommonChip>
-            ))}
-          </div>
-          <div className={calcStyles.small}>
-            A report is due at the deadline time on the next WORKING day after its reporting date — which is why a Saturday report is due on Monday
-            with Sunday switched off, without needing a special rule.
-          </div>
-        </div>
+                <div className={d.chipRow}>
+                  {DAY_LABELS.map((label, day) => (
+                    <CommonChip key={label} selected={config.working_days.includes(day)} onClick={() => toggleDay(day)}>
+                      {label}
+                    </CommonChip>
+                  ))}
+                </div>
+              </SettingRow>
+              <SettingRow
+                label="Saturdays off each month"
+                help={
+                  config.working_days.includes(SATURDAY)
+                    ? 'A Saturday marked here is treated exactly like a Sunday — no report, no reminder, and the Friday before it becomes due the following Monday. Months without a 5th Saturday simply skip that rule.'
+                    : 'Saturday is not a working day at all, so there is nothing to switch off here.'
+                }
+              >
+                <div className={d.chipRow}>
+                  {ORDINALS.map((label, i) => {
+                    const nth = i + 1;
+                    return (
+                      <CommonChip
+                        key={label}
+                        selected={saturdaysOff().includes(nth)}
+                        disabled={!config.working_days.includes(SATURDAY)}
+                        onClick={() => toggleSaturdayOff(nth)}
+                      >
+                        {label}
+                      </CommonChip>
+                    );
+                  })}
+                </div>
+                {/* A rule for some other weekday can be set through the API; show
+                    it rather than let it sit invisible behind a Saturday-only UI. */}
+                {(config.off_nth_weekdays ?? []).some((r) => r.weekday !== SATURDAY) && (
+                  <span className={s.muted}>
+                    Also off:{' '}
+                    {(config.off_nth_weekdays ?? [])
+                      .filter((r) => r.weekday !== SATURDAY)
+                      .map((r) => `${ORDINALS[r.nth - 1]} ${DAY_LABELS[r.weekday]}`)
+                      .join(', ')}
+                  </span>
+                )}
+              </SettingRow>
+            </div>
 
-        <div className={calcStyles.field}>
-          <label className={calcStyles.label}>Saturdays off each month</label>
-          <div className={styles.dayToggleRow}>
-            {ORDINALS.map((label, i) => {
-              const nth = i + 1;
-              const on = saturdaysOff().includes(nth);
-              return (
-                <CommonChip
-                  key={label}
-                  selected={on}
-                  disabled={!config.working_days.includes(SATURDAY)}
-                  onClick={() => toggleSaturdayOff(nth)}
-                >
-                  {label}
-                </CommonChip>
-              );
-            })}
+            <div className={s.group}>
+              <h3 className={s.groupTitle}>Public holidays</h3>
+              <SettingRow
+                label="Apply holiday list"
+                htmlFor="observe-holidays"
+                help="Off by default: public holidays count as working days until a holiday calendar has actually been curated. The list stays editable while this is off — it is simply not applied."
+              >
+                <Switch id="observe-holidays" checked={config.observe_holidays} onChange={(v) => set('observe_holidays', v)} onLabel="Holidays are non-working" offLabel="Not applied" />
+              </SettingRow>
+              <SettingRow stack label="Holiday dates" htmlFor="holidays" help="One YYYY-MM-DD per line.">
+                <textarea id="holidays" className={calcStyles.formControl} rows={6} value={holidaysText} onChange={(e) => setHolidaysText(e.target.value)} placeholder={'2026-01-26\n2026-08-15'} />
+                <div className={s.counter}>{holidaysText.split('\n').filter((t) => t.trim()).length} dates</div>
+              </SettingRow>
+            </div>
+          </>
+        );
+
+      case 'deadlines':
+        return (
+          <>
+            <div className={s.group}>
+              <h3 className={s.groupTitle}>Deadline & reminders (IST)</h3>
+              <SettingRow label="Deadline" htmlFor="deadline-time" help="Reports are due at this time on the next working day.">
+                <input id="deadline-time" type="time" className={`${calcStyles.formControl} ${d.timeInput}`} value={config.deadline_time} onChange={(e) => set('deadline_time', e.target.value)} />
+              </SettingRow>
+              <SettingRow label="First reminder" htmlFor="evening-reminder" help="Sent on the reporting date itself.">
+                <input id="evening-reminder" type="time" className={`${calcStyles.formControl} ${d.timeInput}`} value={config.evening_reminder_time} onChange={(e) => set('evening_reminder_time', e.target.value)} />
+              </SettingRow>
+              <SettingRow label="Final reminder" htmlFor="final-reminder" help="Sent on the deadline day, before the deadline.">
+                <input id="final-reminder" type="time" className={`${calcStyles.formControl} ${d.timeInput}`} value={config.final_reminder_time} onChange={(e) => set('final_reminder_time', e.target.value)} />
+              </SettingRow>
+            </div>
+
+            <div className={s.group}>
+              <h3 className={s.groupTitle}>Auto-submit (next working day, IST)</h3>
+              <SettingRow
+                label="Sales / GEM-Sales auto-submit"
+                htmlFor="sales-auto-submit"
+                help={
+                  <>
+                    <strong>Blank (the default) means Sales submit their own reports.</strong> Their leads, quotations and POs are still filled in automatically.
+                    {config.sales_auto_submit_time ? ' Set to a time, so a rep who has not submitted by then has it filed on their behalf.' : ''}
+                  </>
+                }
+              >
+                <input id="sales-auto-submit" type="time" className={`${calcStyles.formControl} ${d.timeInput}`} value={config.sales_auto_submit_time} onChange={(e) => set('sales_auto_submit_time', e.target.value)} />
+              </SettingRow>
+              <SettingRow
+                label="Submit saved drafts"
+                htmlFor="draft-auto-submit"
+                help={
+                  <>
+                    <strong>Blank (the default) means nobody is auto-submitted.</strong> Set a time before the deadline and anyone with a saved draft has it
+                    filed then — so they aren&apos;t warned for a report they filled in. Applies to every department; never fires without a draft and never
+                    force-submits an incomplete one.
+                  </>
+                }
+              >
+                <input id="draft-auto-submit" type="time" className={`${calcStyles.formControl} ${d.timeInput}`} value={config.draft_auto_submit_time} onChange={(e) => set('draft_auto_submit_time', e.target.value)} />
+              </SettingRow>
+            </div>
+          </>
+        );
+
+      case 'warnings':
+        return (
+          <div className={s.group}>
+            <SettingRow
+              label="Warnings that inform HR"
+              htmlFor="threshold"
+              help="Active warnings in a calendar month before HR is told. Warnings keep being recorded past this number; only one escalation is sent per employee per month."
+            >
+              <div className={s.suffixInput}>
+                <input id="threshold" type="number" min={1} max={31} className={calcStyles.formControl} value={config.warning_threshold} onChange={(e) => set('warning_threshold', Number(e.target.value))} />
+                <span className={s.suffix}>warnings / month</span>
+              </div>
+            </SettingRow>
+            <SettingRow
+              label="When HR rejects a leave claim"
+              htmlFor="rejection-policy"
+              help="Reinstating puts the date back in scope, so the sweep records a warning only if it is still unfiled and inside the reconcile window — no backdated warning for older dates."
+            >
+              <Select id="rejection-policy" value={config.leave_rejection_policy} onChange={(e) => set('leave_rejection_policy', e.target.value as 'reinstate' | 'waive')}>
+                <option value="reinstate">Reinstate the reporting obligation</option>
+                <option value="waive">Waive the obligation for that date</option>
+              </Select>
+            </SettingRow>
+            <SettingRow
+              label="Reconcile window"
+              htmlFor="reconcile-window"
+              help="How far back a sweep catches up after downtime. Bounded on purpose: a large value turns “the scheduler was off for a while” into a retroactive warning spree."
+            >
+              <div className={s.suffixInput}>
+                <input id="reconcile-window" type="number" min={0} max={60} className={calcStyles.formControl} value={config.reconcile_window_days} onChange={(e) => set('reconcile_window_days', Number(e.target.value))} />
+                <span className={s.suffix}>days</span>
+              </div>
+            </SettingRow>
           </div>
-          <div className={calcStyles.small}>
-            {config.working_days.includes(SATURDAY) ? (
-              <>
-                A Saturday marked here is treated exactly like a Sunday — no report is expected, no reminder is sent, and the Friday before it
-                becomes due on the following Monday. Recurring rules, so they never need topping up each year. Not all months have a 5th Saturday;
-                that rule simply does not apply in those.
-              </>
+        );
+
+      case 'excused': {
+        // Super Admin is excluded from `data.employees` server-side, so a
+        // hidden id in exempt_employee_ids silently isn't counted here —
+        // intentional, so the number always matches what's shown.
+        const resolvedExempt = data.employees.filter((e) => exemptIds.includes(e.id));
+        const q = peopleSearch.trim().toLowerCase();
+        const matching = data.employees.filter((e) => !q || `${e.name} ${e.username} ${e.department_name} ${e.role}`.toLowerCase().includes(q));
+        return (
+          <div className={s.group}>
+            <SettingRow
+              stack
+              label="Excused from daily reports"
+              help="These people get no form, no reminders and no missed-report warnings, and are left out of compliance figures. Use it for admin accounts, test logins, and roles that don't involve daily reporting. Super Admin accounts don't appear here."
+            >
+              <div className={s.chosen}>
+                {resolvedExempt.length === 0 && <span className={s.muted}>Nobody is excused — everyone in a configured department files.</span>}
+                {resolvedExempt.map((e) => (
+                  <CommonChip
+                    key={e.id}
+                    size="sm"
+                    tone="brand"
+                    label={e.name}
+                    removeLabel={`Remove ${e.name}`}
+                    onRemove={() => setExemptIds((prev) => prev.filter((id) => id !== e.id))}
+                  />
+                ))}
+              </div>
+              <SearchInput value={peopleSearch} placeholder={`Search ${data.employees.length} accounts by name, username, department or role…`} aria-label="Search people" onChange={(v) => setPeopleSearch(v)} />
+              <div className={s.people}>
+                {matching.map((employee) => {
+                  const on = exemptIds.includes(employee.id);
+                  return (
+                    <label key={employee.id} className={`${s.person} ${on ? s.personOn : ''}`}>
+                      <input
+                        type="checkbox"
+                        checked={on}
+                        onChange={(e) => setExemptIds((prev) => (e.target.checked ? [...prev, employee.id] : prev.filter((id) => id !== employee.id)))}
+                      />
+                      <span className={s.personName}>{employee.name}</span>
+                      {/* Department AND role, because names collide. */}
+                      <span className={d.personMeta}>
+                        @{employee.username} · {employee.department_name || 'no department'} · {employee.role || '—'}
+                      </span>
+                    </label>
+                  );
+                })}
+                {matching.length === 0 && <p className={s.muted} style={{ padding: '10px 12px' }}>Nobody matches that.</p>}
+              </div>
+              <div className={s.counter}>{resolvedExempt.length} excused</div>
+            </SettingRow>
+          </div>
+        );
+      }
+
+      case 'scheduler':
+        return (
+          <>
+            <div className={s.group}>
+              <SettingRow
+                label="Scheduler enabled"
+                htmlFor="scheduler-enabled"
+                help="The master switch. With this off nothing is issued by any path — including a manual run from this page."
+              >
+                <Switch id="scheduler-enabled" checked={config.scheduler_enabled} onChange={(v) => set('scheduler_enabled', v)} onLabel="Enabled" offLabel="Disabled" />
+              </SettingRow>
+              <SettingRow
+                label="Dry run"
+                htmlFor="dry-run"
+                help="A faithful rehearsal: everything is worked out and logged, but nothing is sent and no warning is recorded. A rehearsed event is marked processed, so it won't be re-sent for real — switch this off on the day live sends should begin."
+              >
+                <Switch id="dry-run" checked={config.dry_run} onChange={(v) => set('dry_run', v)} onLabel="Compute & log only" offLabel="Live — sends for real" />
+              </SettingRow>
+            </div>
+
+            <div className={s.group}>
+              <h3 className={s.groupTitle}>Run now</h3>
+              <SettingRow
+                label="Manual sweep"
+                help={dirty ? 'Save your changes first — a run uses the saved policy.' : 'Safe to run repeatedly: anything already sent is skipped.'}
+              >
+                <div className={d.runBar}>
+                  <CommonButton variant="secondary" leadingIcon={<Play />} onClick={() => runSweep(true)} disabled={running || dirty}>
+                    Run Dry Sweep
+                  </CommonButton>
+                  <CommonButton
+                    variant="destructive"
+                    leadingIcon={<ShieldAlert />}
+                    onClick={() => runSweep(false)}
+                    disabled={running || dirty || config.dry_run || !config.scheduler_enabled}
+                  >
+                    Run Live Sweep
+                  </CommonButton>
+                </div>
+                {preview && (
+                  <span className={d.previewLine}>
+                    {preview.eligibleEmployees} employees · window {preview.reportDates[0] ?? '—'} to {preview.reportDates[preview.reportDates.length - 1] ?? '—'} ·{' '}
+                    {Object.entries(preview.byKind).map(([kind, count]) => `${kind.replace('REMINDER_', '').toLowerCase()} ${count}`).join(', ') || 'nothing due'}
+                  </span>
+                )}
+              </SettingRow>
+            </div>
+
+            <div className={s.group}>
+              <h3 className={s.groupTitle}>External scheduler</h3>
+              <SettingRow
+                stack
+                label="Scheduling this job"
+                help="The sweep is an idempotent endpoint called by an external scheduler, so it does not need to fire at an exact minute. Hourly is recommended; a missed hour is reconciled by the next call."
+              >
+                <code className={d.codeLine}>
+                  {`0 * * * * curl -fsS -X POST -H "Authorization: Bearer $DAILY_REPORT_CRON_SECRET" \\\n  https://your-host${data.cron_hint.path}`}
+                </code>
+                {!data.cron_hint.configured && (
+                  <span className={d.errorText}>
+                    {data.cron_hint.secret_env} is not set in this deployment&apos;s environment, so that endpoint currently refuses every request.
+                  </span>
+                )}
+              </SettingRow>
+            </div>
+          </>
+        );
+
+      case 'runs':
+        return data.runs.length === 0 ? (
+          <EmptyState icon={Settings2} title="The sweep has not run yet" message="Run a dry sweep from Scheduler, or wait for the scheduled call." />
+        ) : (
+          <div className={historyStyles.tableWrap}>
+            <table className={historyStyles.table}>
+              <thead>
+                <tr><th>Started</th><th>Trigger</th><th>Mode</th><th>Status</th><th>Result</th><th>Error</th></tr>
+              </thead>
+              <tbody>
+                {data.runs.map((run) => (
+                  <tr key={run.id}>
+                    <td>{formatDateTime(run.started_at)}</td>
+                    <td>{run.trigger}</td>
+                    <td>{run.dry_run ? <span className={`${styles.badge} ${styles.badgeDraft}`}>dry run</span> : <span className={`${styles.badge} ${styles.badgeSubmitted}`}>live</span>}</td>
+                    <td>
+                      <span className={`${styles.badge} ${run.status === 'ok' ? styles.badgeSubmitted : run.status === 'failed' ? styles.badgeMissing : styles.badgeLate}`}>
+                        {run.status}
+                      </span>
+                    </td>
+                    <td className={calcStyles.small}>
+                      {(() => {
+                        const stats = run.stats as { subjects?: number; sent?: Record<string, number>; warningsRecorded?: number; escalationsSent?: number; catchUp?: number };
+                        if (!stats || typeof stats !== 'object') return '—';
+                        const parts = [
+                          typeof stats.subjects === 'number' ? `${stats.subjects} subjects` : '',
+                          stats.sent && Object.keys(stats.sent).length ? Object.entries(stats.sent).map(([k, v]) => `${k.toLowerCase()} ${v}`).join(', ') : 'nothing sent',
+                          stats.warningsRecorded ? `${stats.warningsRecorded} warnings` : '',
+                          stats.escalationsSent ? `${stats.escalationsSent} escalations` : '',
+                          stats.catchUp ? `${stats.catchUp} caught up late` : ''
+                        ].filter(Boolean);
+                        return parts.join(' · ') || '—';
+                      })()}
+                    </td>
+                    <td className={calcStyles.small}>{run.error || '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        );
+
+      case 'delivery':
+        return (
+          <>
+            <div className={s.note}>
+              Every reminder, warning and submission notice the module has processed, newest first. A row exists because the event was claimed — which is
+              also what stops it being sent twice.
+            </div>
+            {data.recent_events.length === 0 ? (
+              <EmptyState icon={Settings2} title="No notifications processed yet" message="Reminders and warnings appear here once the sweep has run." />
             ) : (
-              <>Saturday is not a working day at all, so there is nothing to switch off here.</>
+              <div className={historyStyles.tableWrap}>
+                <table className={historyStyles.table}>
+                  <thead>
+                    <tr><th>Processed</th><th>Employee</th><th>Reporting date</th><th>Event</th><th>Status</th><th>Due at</th><th>Error</th></tr>
+                  </thead>
+                  <tbody>
+                    {data.recent_events.map((event) => (
+                      <tr key={event.id}>
+                        <td>{formatDateTime(event.processed_at)}</td>
+                        <td>{event.employee_name || '—'}</td>
+                        <td>{event.report_date}</td>
+                        <td>{event.event_key.replace(/_/g, ' ').toLowerCase()}</td>
+                        <td>
+                          <span className={`${styles.badge} ${event.status === 'sent' ? styles.badgeSubmitted : event.status === 'failed' ? styles.badgeMissing : styles.badgeDraft}`}>
+                            {event.status}
+                          </span>
+                        </td>
+                        <td>{formatDateTime(event.due_at)}</td>
+                        <td className={calcStyles.small}>{event.error || '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </>
+        );
+    }
+  }
+
+  // Sections that only show data (no policy fields) don't need the save bar.
+  const showSaveBar = section !== 'formats' && section !== 'runs' && section !== 'delivery' && section !== 'overview';
+
+  // fillPage: the screen itself doesn't scroll — the section scrolls inside its panel.
+  return (
+    <AppShell fillPage title={title} subtitle={subtitle}>
+      <div className={s.layout}>
+        <nav className={s.nav} aria-label="Daily report configuration sections">
+          {SECTIONS.map(({ key, title: navTitle, description, icon: Icon }) => (
+            <button
+              key={key}
+              type="button"
+              className={`${s.navItem} ${section === key ? s.navItemActive : ''}`}
+              aria-current={section === key ? 'page' : undefined}
+              onClick={() => setSection(key)}
+            >
+              <span className={s.navIcon} aria-hidden="true">
+                <Icon />
+              </span>
+              <span className={s.navText}>
+                <span className={s.navTitle}>{navTitle}</span>
+                <span className={s.navDesc}>{description}</span>
+              </span>
+              {key === 'scheduler' && schedulerBadge && <span className={`${d.navBadge} ${schedulerBadge.cls}`}>{schedulerBadge.label}</span>}
+            </button>
+          ))}
+        </nav>
+
+        <section className={s.panel} aria-labelledby="drc-panel-title">
+          <header className={s.panelHead}>
+            <span className={s.panelIcon} aria-hidden="true">
+              <active.icon />
+            </span>
+            <div>
+              <h2 id="drc-panel-title" className={s.panelTitle}>{active.title}</h2>
+              <p className={s.panelDesc}>{active.description}</p>
+            </div>
+          </header>
+
+          <div className={s.panelBody}>
+            {ready ? (
+              renderSection(data!, config!)
+            ) : (
+              <div className={s.group}>
+                <Skeleton width="30%" height={14} />
+                <SkeletonForm fields={5} />
+              </div>
             )}
           </div>
-          {/* A rule for some other weekday can be set through the API; show
-              it rather than let it sit invisible behind a Saturday-only UI. */}
-          {(config.off_nth_weekdays ?? []).some((r) => r.weekday !== SATURDAY) && (
-            <div className={calcStyles.small}>
-              Also off:{' '}
-              {(config.off_nth_weekdays ?? [])
-                .filter((r) => r.weekday !== SATURDAY)
-                .map((r) => `${ORDINALS[r.nth - 1]} ${DAY_LABELS[r.weekday]}`)
-                .join(', ')}
-            </div>
-          )}
-        </div>
 
-        <div className={`${calcStyles.row} ${calcStyles.columns}`}>
-          <div className={calcStyles.field}>
-            <label className={calcStyles.label} htmlFor="deadline-time">Deadline (IST)</label>
-            <Input id="deadline-time" type="time" value={config.deadline_time} onChange={(e) => set('deadline_time', e.target.value)} />
-          </div>
-          <div className={calcStyles.field}>
-            <label className={calcStyles.label} htmlFor="evening-reminder">First reminder, on the reporting date (IST)</label>
-            <Input id="evening-reminder" type="time" value={config.evening_reminder_time} onChange={(e) => set('evening_reminder_time', e.target.value)} />
-          </div>
-          <div className={calcStyles.field}>
-            <label className={calcStyles.label} htmlFor="final-reminder">Final reminder, on the deadline day (IST)</label>
-            <Input id="final-reminder" type="time" value={config.final_reminder_time} onChange={(e) => set('final_reminder_time', e.target.value)} />
-          </div>
-          <div className={calcStyles.field}>
-            <label className={calcStyles.label} htmlFor="sales-auto-submit">Sales/GEM-Sales auto-submit, next working day (IST) — leave blank for manual</label>
-            <Input
-              id="sales-auto-submit"
-              type="time"
-              value={config.sales_auto_submit_time}
-              onChange={(e) => set('sales_auto_submit_time', e.target.value)}
-            />
-            <div className={calcStyles.small}>
-              <strong>Blank (the default) means Sales submit their own reports</strong>, like every other department. Their tracked leads,
-              quotations and purchase orders are still filled in for them automatically — they just press submit themselves.
-              {config.sales_auto_submit_time
-                ? ' Set to a time, so if a rep has not submitted by then the system files the report on their behalf.'
-                : ''}
-            </div>
-          </div>
-          <div className={calcStyles.field}>
-            <label className={calcStyles.label} htmlFor="draft-auto-submit">Submit saved drafts automatically, next working day (IST) — leave blank to never do this</label>
-            <Input
-              id="draft-auto-submit"
-              type="time"
-              value={config.draft_auto_submit_time}
-              onChange={(e) => set('draft_auto_submit_time', e.target.value)}
-            />
-            <div className={calcStyles.small}>
-              <strong>Blank (the default) means nobody is auto-submitted.</strong> Set to a time before the deadline, and anyone who saved a
-              report as a draft but forgot to press submit has it filed on their behalf at that time — so they are not warned for a report they
-              actually filled in. Applies to every department, not just Sales. Never fires for someone with no draft at all, and never force-
-              submits an incomplete one.
-            </div>
-          </div>
-        </div>
-
-        <div className={styles.switchRow}>
-          <input
-            type="checkbox"
-            id="observe-holidays"
-            checked={config.observe_holidays}
-            onChange={(e) => set('observe_holidays', e.target.checked)}
-          />
-          <div className={styles.switchBody}>
-            <label className={styles.switchLabel} htmlFor="observe-holidays">Treat the holiday list below as non-working days</label>
-            <div className={styles.switchHint}>
-              Off by default: the agreed interim policy is that public holidays count as working days until a holiday calendar has actually been
-              curated. The list stays editable while this is off, it is simply not applied — so a half-filled list cannot silently excuse the wrong
-              days.
-            </div>
-          </div>
-        </div>
-
-        <div className={calcStyles.field}>
-          <label className={calcStyles.label} htmlFor="holidays">Public holidays — one YYYY-MM-DD per line</label>
-          <Textarea id="holidays" rows={4} value={holidaysText} onChange={(e) => setHolidaysText(e.target.value)} placeholder="2026-01-26&#10;2026-08-15" />
-        </div>
-      </div>
-
-      <div className={styles.sectionHead}>
-        <h2 className={styles.sectionTitle}>Warnings &amp; leave policy</h2>
-      </div>
-      <div className={`${calcStyles.sectionPanel} ${calcStyles.sectionPanelSpaced}`}>
-        <div className={`${calcStyles.row} ${calcStyles.columns}`}>
-          <div className={calcStyles.field}>
-            <label className={calcStyles.label} htmlFor="threshold">Active warnings in a month that inform HR</label>
-            <Input
-              id="threshold"
-              type="number"
-              min={1}
-              max={31}
-              value={config.warning_threshold}
-              onChange={(e) => set('warning_threshold', Number(e.target.value))}
-            />
-            <div className={calcStyles.small}>
-              Warnings keep being recorded past this number; only ONE escalation is ever sent per employee per calendar month.
-            </div>
-          </div>
-          <div className={calcStyles.field}>
-            <label className={calcStyles.label} htmlFor="rejection-policy">When HR rejects a leave claim</label>
-            <Select id="rejection-policy" value={config.leave_rejection_policy} onChange={(e) => set('leave_rejection_policy', e.target.value as 'reinstate' | 'waive')}>
-              <option value="reinstate">Reinstate the reporting obligation</option>
-              <option value="waive">Waive the obligation for that date</option>
-            </Select>
-            <div className={calcStyles.small}>
-              Reinstating puts the date back in scope, so the normal sweep records a warning only if it is still unfiled and still inside the
-              reconcile window — no backdated warning is created for an older date.
-            </div>
-          </div>
-          <div className={calcStyles.field}>
-            <label className={calcStyles.label} htmlFor="reconcile-window">Reconcile window (days)</label>
-            <Input
-              id="reconcile-window"
-              type="number"
-              min={0}
-              max={60}
-              value={config.reconcile_window_days}
-              onChange={(e) => set('reconcile_window_days', Number(e.target.value))}
-            />
-            <div className={calcStyles.small}>
-              How far back a sweep catches up after downtime. Bounded on purpose: a large value turns &ldquo;the scheduler was off for a while&rdquo;
-              into a retroactive warning spree.
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* ----------------------------------------------- excused people */}
-      <div className={styles.sectionHead}>
-        <h2 className={styles.sectionTitle}>Excused from daily reports</h2>
-      </div>
-      <p className={styles.sectionHint}>
-        These people are not expected to file. They get no form, no reminders and no missed-report warnings, and they are left out of compliance
-        figures entirely rather than counted as missing. Use it for admin accounts, test logins, and anyone whose role genuinely does not involve
-        daily activity reporting. (Super Admin accounts don&apos;t appear in this list at all — manage those directly if one is ever assigned to a
-        reporting department.) Everyone else in a department with an approved format still files as normal.
-      </p>
-      <div className={`${calcStyles.sectionPanel} ${calcStyles.sectionPanelSpaced}`}>
-        {resolvedExemptEmployees.length > 0 && (
-          <div className={styles.pickerSummary}>
-            {resolvedExemptEmployees.map((e) => (
-              <span key={e.id} className={`${styles.badge} ${styles.badgeNotConfigured}`}>
-                <UserMinus size={12} /> {e.name}
+          {/* One save for every policy section. Shown on read-only sections too
+              when something is unsaved, so a change is never silently left behind. */}
+          {(showSaveBar || dirty) && (
+            <footer className={`${s.saveBar} ${dirty ? s.saveBarDirty : ''}`}>
+              <span className={s.saveState} aria-live="polite">
+                {dirty ? 'You have unsaved changes' : 'All changes saved'}
               </span>
-            ))}
-          </div>
-        )}
-        <div className={calcStyles.field}>
-          <label className={calcStyles.label} htmlFor="people-search">
-            Search {pickerCandidates.length} active accounts
-          </label>
-          <Input
-            id="people-search"
-            type="text"
-            value={peopleSearch}
-            placeholder="Name, username, department or role…"
-            onChange={(e) => setPeopleSearch(e.target.value)}
-          />
-        </div>
-        <div className={styles.pickerBox}>
-          {filteredPickerCandidates.map((employee) => {
-            const on = exemptIds.includes(employee.id);
-            return (
-              <label key={employee.id} className={`${styles.pickerRow} ${on ? styles.pickerRowOn : ''}`}>
-                <input
-                  type="checkbox"
-                  className={styles.pickerCheckbox}
-                  checked={on}
-                  onChange={(e) =>
-                    setExemptIds((prev) => (e.target.checked ? [...prev, employee.id] : prev.filter((id) => id !== employee.id)))
-                  }
-                />
-                <span className={styles.pickerName}>{employee.name}</span>
-                {/* Department AND role, because names collide — this org
-                    has two Mansis in different departments. */}
-                <span className={styles.pickerMeta}>
-                  {employee.username} · {employee.department_name || 'no department'} · {employee.role || '—'}
-                </span>
-              </label>
-            );
-          })}
-        </div>
-        <div className={calcStyles.small}>
-          {resolvedExemptEmployees.length} excused. Changes take effect when you press Save Policy below.
-        </div>
-      </div>
-
-      {/* ----------------------------------------------------- scheduler */}
-      <div className={styles.sectionHead}>
-        <h2 className={styles.sectionTitle}>Reminder scheduler</h2>
-      </div>
-      <div className={`${calcStyles.sectionPanel} ${calcStyles.sectionPanelSpaced}`}>
-        <div className={styles.switchRow}>
-          <input
-            type="checkbox"
-            id="scheduler-enabled"
-            checked={config.scheduler_enabled}
-            onChange={(e) => set('scheduler_enabled', e.target.checked)}
-          />
-          <div className={styles.switchBody}>
-            <label className={styles.switchLabel} htmlFor="scheduler-enabled">Scheduler enabled</label>
-            <div className={styles.switchHint}>
-              The master switch. With this off nothing is issued by any path — including a manual run from this page.
-            </div>
-          </div>
-        </div>
-        <div className={styles.switchRow}>
-          <input type="checkbox" id="dry-run" checked={config.dry_run} onChange={(e) => set('dry_run', e.target.checked)} />
-          <div className={styles.switchBody}>
-            <label className={styles.switchLabel} htmlFor="dry-run">Dry run — compute and log, send nothing</label>
-            <div className={styles.switchHint}>
-              A faithful rehearsal: every reminder, warning and escalation is worked out and recorded in the log below, but no email or in-app
-              notification is sent and no warning is recorded. Note that a rehearsed event is marked as processed, so it will not be re-sent for real
-              afterwards — switch dry-run off on the day you want live sends to begin.
-            </div>
-          </div>
-        </div>
-
-        <div className={calcStyles.field}>
-          <label className={calcStyles.label}>Scheduling this job</label>
-          <div className={calcStyles.small}>
-            The sweep is an idempotent endpoint called by an external scheduler, so it does not need to fire at an exact minute — only sometime after
-            an event is due. Hourly is recommended; a missed hour is reconciled by the next call.
-          </div>
-          <code className={styles.codeLine}>
-            {`0 * * * * curl -fsS -X POST -H "Authorization: Bearer $DAILY_REPORT_CRON_SECRET" \\\n  https://your-host${data.cron_hint.path}`}
-          </code>
-          {!data.cron_hint.configured && (
-            <div className={styles.errorText}>
-              {data.cron_hint.secret_env} is not set in this deployment&apos;s environment, so that endpoint currently refuses every request.
-            </div>
+              <div className={s.saveActions}>
+                <CommonButton variant="ghost" size="md" leadingIcon={<RotateCcw />} disabled={!dirty || savingPolicy} onClick={discard}>
+                  Discard
+                </CommonButton>
+                <CommonButton variant="primary" size="md" leadingIcon={<Save />} disabled={!dirty || !ready} loading={savingPolicy} loadingLabel="Saving…" onClick={savePolicy}>
+                  Save policy
+                </CommonButton>
+              </div>
+            </footer>
           )}
-        </div>
-
-        <div className={styles.footerActions}>
-          <Button variant="primary" onClick={savePolicy} loading={savingPolicy} loadingLabel="Saving…">Save Policy</Button>
-          <Button variant="secondary" icon={<Play size={15} />} onClick={() => runSweep(true)} disabled={running}>
-            Run Dry Sweep
-          </Button>
-          <Button variant="danger" icon={<ShieldAlert size={15} />} onClick={() => runSweep(false)} disabled={running || config.dry_run || !config.scheduler_enabled}>
-            Run Live Sweep
-          </Button>
-          <span className={styles.footerSpacer} />
-          {preview && (
-            <span className={styles.savedHint}>
-              {preview.eligibleEmployees} employees · window {preview.reportDates[0] ?? '—'} to {preview.reportDates[preview.reportDates.length - 1] ?? '—'} ·{' '}
-              {Object.entries(preview.byKind).map(([kind, count]) => `${kind.replace('REMINDER_', '').toLowerCase()} ${count}`).join(', ') || 'nothing due'}
-            </span>
-          )}
-        </div>
+        </section>
       </div>
-
-      {/* ----------------------------------------------------------- logs */}
-      <div className={styles.sectionHead}>
-        <h2 className={styles.sectionTitle}>Scheduler runs</h2>
-      </div>
-      {data.runs.length === 0 ? (
-        <EmptyState icon={Settings2} title="The sweep has not run yet" message="Run a dry sweep above, or wait for the scheduled call." />
-      ) : (
-        <div className={historyStyles.tableWrap}>
-          <table className={historyStyles.table}>
-            <thead>
-              <tr><th>Started</th><th>Trigger</th><th>Mode</th><th>Status</th><th>Result</th><th>Error</th></tr>
-            </thead>
-            <tbody>
-              {data.runs.map((run) => (
-                <tr key={run.id}>
-                  <td>{formatDateTime(run.started_at)}</td>
-                  <td>{run.trigger}</td>
-                  <td>{run.dry_run ? <span className={`${styles.badge} ${styles.badgeDraft}`}>dry run</span> : <span className={`${styles.badge} ${styles.badgeSubmitted}`}>live</span>}</td>
-                  <td>
-                    <span
-                      className={`${styles.badge} ${
-                        run.status === 'ok' ? styles.badgeSubmitted : run.status === 'failed' ? styles.badgeMissing : styles.badgeLate
-                      }`}
-                    >
-                      {run.status}
-                    </span>
-                  </td>
-                  <td className={calcStyles.small}>
-                    {(() => {
-                      const stats = run.stats as { subjects?: number; sent?: Record<string, number>; warningsRecorded?: number; escalationsSent?: number; catchUp?: number };
-                      if (!stats || typeof stats !== 'object') return '—';
-                      const parts = [
-                        typeof stats.subjects === 'number' ? `${stats.subjects} subjects` : '',
-                        stats.sent && Object.keys(stats.sent).length ? Object.entries(stats.sent).map(([k, v]) => `${k.toLowerCase()} ${v}`).join(', ') : 'nothing sent',
-                        stats.warningsRecorded ? `${stats.warningsRecorded} warnings` : '',
-                        stats.escalationsSent ? `${stats.escalationsSent} escalations` : '',
-                        stats.catchUp ? `${stats.catchUp} caught up late` : ''
-                      ].filter(Boolean);
-                      return parts.join(' · ') || '—';
-                    })()}
-                  </td>
-                  <td className={calcStyles.small}>{run.error || '—'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      <div className={styles.sectionHead}>
-        <h2 className={styles.sectionTitle}>Notification delivery log</h2>
-      </div>
-      <p className={styles.sectionHint}>
-        Every reminder, warning and submission notice the module has processed, newest first. A row exists because the event was claimed — which is
-        also what stops it being sent twice.
-      </p>
-      {data.recent_events.length === 0 ? (
-        <EmptyState icon={Settings2} title="No notifications processed yet" message="Reminders and warnings appear here once the sweep has run." />
-      ) : (
-        <div className={historyStyles.tableWrap}>
-          <table className={historyStyles.table}>
-            <thead>
-              <tr><th>Processed</th><th>Employee</th><th>Reporting date</th><th>Event</th><th>Status</th><th>Due at</th><th>Error</th></tr>
-            </thead>
-            <tbody>
-              {data.recent_events.map((event) => (
-                <tr key={event.id}>
-                  <td>{formatDateTime(event.processed_at)}</td>
-                  <td>{event.employee_name || '—'}</td>
-                  <td>{event.report_date}</td>
-                  <td>{event.event_key.replace(/_/g, ' ').toLowerCase()}</td>
-                  <td>
-                    <span
-                      className={`${styles.badge} ${
-                        event.status === 'sent' ? styles.badgeSubmitted : event.status === 'failed' ? styles.badgeMissing : styles.badgeDraft
-                      }`}
-                    >
-                      {event.status}
-                    </span>
-                  </td>
-                  <td>{formatDateTime(event.due_at)}</td>
-                  <td className={calcStyles.small}>{event.error || '—'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
     </AppShell>
   );
 }

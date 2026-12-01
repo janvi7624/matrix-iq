@@ -3,14 +3,21 @@
 import { useEffect, useMemo, useState } from 'react';
 import { CustomModuleDef, CustomModuleRecord, UserRole } from '@/lib/types';
 import { BRAND } from '@/lib/branding';
-import { Download, Plus, Check, Pencil, Trash2, X } from 'lucide-react';
+import { Download, Inbox, Plus, Printer, Check, Pencil, Trash2, X } from 'lucide-react';
 import AppShell from './AppShell';
 import CommonButton from './ui/CommonButton';
 import SearchInput from './ui/SearchInput';
 import CustomFieldInput from './CustomFieldInput';
 import historyStyles from './quotationHistory.module.css';
 import calcStyles from './calculator.module.css';
-import styles from './customModuleView.module.css';
+import cm from './customModuleView.module.css';
+import StatTile from './ui/StatTile';
+import FilterBar from './ui/FilterBar';
+import Table, { TableColumn } from './ui/Table';
+import TablePager, { usePagination } from './ui/TablePager';
+import Modal from './ui/Modal';
+import EmptyState from './ui/EmptyState';
+import ErrorState from './ui/ErrorState';
 import { useToast } from './ui/ToastProvider';
 import { useConfirm } from './ui/ConfirmDialog';
 import { SkeletonPage } from './ui/Skeleton';
@@ -22,12 +29,6 @@ const STATUS_LABEL: Record<CustomModuleRecord['status'], string> = {
   pending_approval: 'Pending Approval',
   approved: 'Approved',
   rejected: 'Rejected'
-};
-const STATUS_CLASS: Record<CustomModuleRecord['status'], string> = {
-  active: historyStyles.statusPillActive,
-  pending_approval: historyStyles.rolePillManager,
-  approved: historyStyles.statusPillActive,
-  rejected: historyStyles.rolePillSuperadmin
 };
 
 interface CustomModuleViewProps {
@@ -159,91 +160,145 @@ export default function CustomModuleView({ moduleKey }: CustomModuleViewProps) {
     await load();
   }
 
+  const [bucket, setBucket] = useState<'all' | 'mine' | 'pending_approval' | 'approved' | 'rejected'>('all');
+  const bucketRows = useMemo(
+    () =>
+      visibleRecords.filter((r) =>
+        bucket === 'all' ? true : bucket === 'mine' ? r.created_by === currentUsername : r.status === bucket
+      ),
+    [visibleRecords, bucket, currentUsername]
+  );
+  const pager = usePagination(bucketRows, 25);
+  const count = (b: typeof bucket) => records.filter((r) => (b === 'all' ? true : b === 'mine' ? r.created_by === currentUsername : r.status === b)).length;
+  const pick = (b: typeof bucket) => setBucket((cur) => (cur === b && b !== 'all' ? 'all' : b));
+  const fmtValue = (v: unknown) => (Array.isArray(v) ? v.join(', ') : v === undefined || v === null || v === '' ? '' : String(v));
+
   if (loadError) {
     return (
       <AppShell title={BRAND.appName} subtitle="">
-          <div className={historyStyles.status}>{status}</div>
+        <ErrorState message={status} onRetry={() => { setLoadError(false); load(); }} />
       </AppShell>
     );
   }
 
-  return (
-    <AppShell fillPage={!formOpen} title={`${module_?.icon ?? ''} ${module_?.name || '...'}`} subtitle="Custom module — created from the UI, no code involved.">
-        {!module_ && <SkeletonPage columns={5} />}
-        {module_ && (
-          <>
-            <div className={historyStyles.toolbar}>
-              <SearchInput inline placeholder="Search..." value={q} onChange={(v) => setQ(v)} />
-              <CommonButton variant="primary" leadingIcon={<Plus />} onClick={openCreate}>New</CommonButton>
-              <CommonButton variant="secondary" leadingIcon={<Download />} href={`/api/custom-modules/${moduleKey}/records/export.csv`} native>Export CSV</CommonButton>
-              <CommonButton variant="secondary" onClick={() => window.print()}>Print</CommonButton>
-              <RefreshButton onRefresh={load} pushRight />
+  const columns: TableColumn<CustomModuleRecord>[] = module_
+    ? [
+        ...module_.fields.map((f, i) => ({
+          key: f.id,
+          header: f.label,
+          cellClassName: cm.clip,
+          render: (r: CustomModuleRecord) => {
+            const text = fmtValue(r.values[f.id]);
+            if (!text) return <span className={cm.muted}>—</span>;
+            return i === 0 ? <strong className={cm.first} title={text}>{text}</strong> : <span title={text}>{text}</span>;
+          }
+        })),
+        ...(module_.requiresApproval
+          ? [{ key: '__status', header: 'Status', headerClassName: cm.cStatus, render: (r: CustomModuleRecord) => <span className={`${cm.pill} ${cm[`st_${r.status}`]}`}>{STATUS_LABEL[r.status]}</span> }]
+          : []),
+        {
+          key: '__by',
+          header: 'Created',
+          headerClassName: cm.cBy,
+          render: (r: CustomModuleRecord) => (
+            <div className={cm.twoLine}>
+              <span className={cm.clip}>{r.created_by}</span>
+              <span className={cm.sub}>{r.created_at ? new Date(r.created_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : ''}</span>
             </div>
-            <div className={historyStyles.status}>{status}</div>
+          )
+        },
+        {
+          key: '__actions',
+          header: '',
+          headerClassName: cm.cActions,
+          render: (r: CustomModuleRecord) => {
+            const canEdit = isPrivileged || r.created_by === currentUsername;
+            const canDecide = r.status === 'pending_approval' && (isPrivileged || isApprover);
+            return (
+              <RowActions
+                label="Record actions"
+                actions={[
+                  { key: 'edit', label: 'Edit', icon: <Pencil />, hidden: !canEdit, onClick: () => openEdit(r) },
+                  { key: 'approve', pinned: true, label: 'Approve', icon: <Check />, variant: 'success', hidden: !canDecide, onClick: () => handleDecision(r, 'approve') },
+                  { key: 'reject', pinned: true, label: 'Reject', icon: <X />, destructive: true, hidden: !canDecide, onClick: () => handleDecision(r, 'reject') },
+                  { key: 'delete', label: 'Delete', icon: <Trash2 />, destructive: true, hidden: !isPrivileged, onClick: () => handleDelete(r) }
+                ]}
+              />
+            );
+          }
+        }
+      ]
+    : [];
 
-            {formOpen && (
-              <div className={`${calcStyles.sectionPanel} ${calcStyles.sectionPanelSpaced}`}>
-                <h2 className={`${calcStyles.h2} ${calcStyles.h2Flush}`}>{editingRecordId ? 'Edit record' : 'New record'}</h2>
-                {formError && <div className={historyStyles.loginError}>{formError}</div>}
+  return (
+    <AppShell fillPage title={`${module_?.icon ?? ''} ${module_?.name || '...'}`} subtitle="Custom module — created from the UI, no code involved.">
+      {!module_ && <SkeletonPage columns={5} />}
+      {module_ && (
+        <>
+          <div className={cm.statRow}>
+            <StatTile value={records.length} label="All records" onClick={() => pick('all')} active={bucket === 'all'} />
+            <StatTile value={count('mine')} label="Created by me" tone="info" onClick={() => pick('mine')} active={bucket === 'mine'} />
+            {module_.requiresApproval && (
+              <>
+                <StatTile value={count('pending_approval')} label="Pending approval" tone={count('pending_approval') ? 'warning' : 'default'} onClick={() => pick('pending_approval')} active={bucket === 'pending_approval'} />
+                <StatTile value={count('approved')} label="Approved" tone="success" onClick={() => pick('approved')} active={bucket === 'approved'} />
+                <StatTile value={count('rejected')} label="Rejected" tone={count('rejected') ? 'danger' : 'default'} onClick={() => pick('rejected')} active={bucket === 'rejected'} />
+              </>
+            )}
+          </div>
+
+          <FilterBar>
+            <SearchInput placeholder={`Search ${module_.name.toLowerCase()}…`} value={q} onChange={(v) => setQ(v)} />
+            <span className={cm.grow} />
+            <RefreshButton onRefresh={load} label="Refresh records" />
+            <CommonButton variant="secondary" leadingIcon={<Printer />} onClick={() => window.print()}>Print</CommonButton>
+            <CommonButton variant="secondary" leadingIcon={<Download />} href={`/api/custom-modules/${moduleKey}/records/export.csv`} native>Export CSV</CommonButton>
+            <CommonButton variant="primary" leadingIcon={<Plus />} onClick={openCreate}>New record</CommonButton>
+          </FilterBar>
+
+          <Table
+            columns={columns}
+            rows={pager.rows}
+            rowKey={(r) => r.id}
+            tableClassName={cm.fitTable}
+            rowClassName={(r) => (r.status === 'pending_approval' ? cm.rowPending : undefined)}
+            empty={
+              <EmptyState
+                icon={Inbox}
+                title={records.length === 0 ? 'No records yet' : 'No records match'}
+                message={records.length === 0 ? 'Add the first record with New record.' : 'Try another tile or clear the search.'}
+              />
+            }
+          />
+          <TablePager {...pager.props} noun="records" />
+
+          {formOpen && (
+            <Modal
+              title={editingRecordId ? 'Edit record' : `New ${module_.name} record`}
+              ariaLabel={editingRecordId ? 'Edit record' : 'New record'}
+              size="wide"
+              onClose={() => !saving && setFormOpen(false)}
+              dismissible={!saving}
+              footer={
+                <>
+                  <CommonButton variant="secondary" onClick={() => setFormOpen(false)} disabled={saving}>Cancel</CommonButton>
+                  <CommonButton variant="primary" leadingIcon={<Check />} loading={saving} loadingLabel="Saving…" onClick={handleSubmit}>Save</CommonButton>
+                </>
+              }
+            >
+              {formError && <div className={historyStyles.loginError}>{formError}</div>}
+              <div className={cm.formGrid}>
                 {module_.fields.map((field) => (
                   <div className={calcStyles.field} key={field.id}>
                     <label className={calcStyles.label}>{field.label}{field.required && ' *'}</label>
                     <CustomFieldInput field={field} value={formValues[field.id]} onChange={(v) => setFormValues((prev) => ({ ...prev, [field.id]: v }))} />
                   </div>
                 ))}
-                <div className={styles.saveActionsRow}>
-                  <CommonButton variant="primary" loading={saving} loadingLabel="Saving..." onClick={handleSubmit}>Save</CommonButton>
-                  <CommonButton variant="secondary" onClick={() => setFormOpen(false)}>Cancel</CommonButton>
-                </div>
               </div>
-            )}
-
-            <div className={historyStyles.tableWrap}>
-              <table className={historyStyles.table}>
-                <thead>
-                  <tr>
-                    {module_.fields.map((f) => <th key={f.id}>{f.label}</th>)}
-                    {module_.requiresApproval && <th>Status</th>}
-                    <th>Created By</th>
-                    <th></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {visibleRecords.map((r) => {
-                    const canEdit = isPrivileged || r.created_by === currentUsername;
-                    const canDecide = r.status === 'pending_approval' && (isPrivileged || isApprover);
-                    return (
-                      <tr key={r.id}>
-                        {module_.fields.map((f) => {
-                          const v = r.values[f.id];
-                          return <td key={f.id}>{Array.isArray(v) ? v.join(', ') : String(v ?? '-')}</td>;
-                        })}
-                        {module_.requiresApproval && (
-                          <td><span className={`${historyStyles.rolePill} ${STATUS_CLASS[r.status]}`}>{STATUS_LABEL[r.status]}</span></td>
-                        )}
-                        <td>{r.created_by}</td>
-                        <td>
-                          <RowActions
-                            label="Record actions"
-                            actions={[
-                              { key: 'edit', label: 'Edit', icon: <Pencil />, hidden: !canEdit, onClick: () => openEdit(r) },
-                              { key: 'approve', pinned: true, label: 'Approve', icon: <Check />, variant: 'success', hidden: !canDecide, onClick: () => handleDecision(r, 'approve') },
-                              { key: 'reject', pinned: true, label: 'Reject', icon: <X />, destructive: true, hidden: !canDecide, onClick: () => handleDecision(r, 'reject') },
-                              { key: 'delete', label: 'Delete', icon: <Trash2 />, destructive: true, hidden: !isPrivileged, onClick: () => handleDelete(r) }
-                            ]}
-                          />
-                        </td>
-                      </tr>
-                    );
-                  })}
-                  {visibleRecords.length === 0 && (
-                    <tr><td colSpan={module_.fields.length + 2} className={historyStyles.empty}>No records match.</td></tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </>
-        )}
+            </Modal>
+          )}
+        </>
+      )}
     </AppShell>
   );
 }

@@ -6,12 +6,11 @@ import { AuditLogEntry, GeneralTaskDeadlineChangeRecord, GeneralTaskPriority, Ge
 import { GENERAL_TASK_PRIORITY_LABEL, GENERAL_TASK_PRIORITY_TONE, GENERAL_TASK_SOURCE_LABEL, GENERAL_TASK_STATUS_LABEL, GENERAL_TASK_STATUS_TONE } from '@/lib/generalTaskLabels';
 import historyStyles from './quotationHistory.module.css';
 import calcStyles from './calculator.module.css';
-import styles from './tmsDetail.module.css';
+import gt from './generalTaskDetail.module.css';
 import StatusBadge from './ui/StatusBadge';
 import PriorityBadge from './ui/PriorityBadge';
 import ActivityTimeline from './ui/ActivityTimeline';
 import Textarea from './ui/Textarea';
-import ToolbarButton from './ui/ToolbarButton';
 import CommonButton from './ui/CommonButton';
 import { useToast } from './ui/ToastProvider';
 import { SkeletonDetail } from './ui/Skeleton';
@@ -344,225 +343,248 @@ export default function GeneralTaskDetailPanel({ taskId, onTitleChange, onChange
 
   const { task, updates, deadlineChanges, activity, permissions } = data;
 
+  const OPEN_STATUSES = ['pending', 'in_progress', 'under_review', 'rework_required'];
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const isOpenTask = OPEN_STATUSES.includes(task.status);
+  const dueTag = isOpenTask && task.deadline ? (task.deadline < todayStr ? 'Overdue' : task.deadline === todayStr ? 'Due today' : '') : '';
+  const canManageOpen = permissions.canManage && task.status !== 'approved' && task.status !== 'completed' && task.status !== 'cancelled' && task.status !== 'rejected';
+  const noActions = !permissions.canAct && !permissions.canSubmit && !permissions.canReopen && !permissions.canDecline && !permissions.canReview && !permissions.canManage;
+  const cancelAction = (
+    <CommonButton variant="secondary" disabled={acting} onClick={() => setPendingAction(null)}>Cancel</CommonButton>
+  );
+
   return (
-    <>
-      <div className={styles.headerRow}>
+    <div className={gt.wrap}>
+      {/* ---- Title + labels ---- */}
+      <div className={gt.titleRow}>
+        <h2 className={gt.title}>{task.title}</h2>
         <StatusBadge tone={GENERAL_TASK_STATUS_TONE[task.status]} label={GENERAL_TASK_STATUS_LABEL[task.status]} />
         <PriorityBadge tone={GENERAL_TASK_PRIORITY_TONE[task.priority]} label={GENERAL_TASK_PRIORITY_LABEL[task.priority]} />
+        {dueTag && <span className={dueTag === 'Overdue' ? gt.tagDanger : gt.tagWarn}>{dueTag}</span>}
       </div>
-      <div className={`${calcStyles.h2} ${calcStyles.h2Flush}`} style={{ marginBottom: 12 }}>{task.title}</div>
 
-      <div className={`${calcStyles.sectionPanel} ${styles.panelSpaced16}`}>
-        <div className={`${calcStyles.row} ${calcStyles.columns}`}>
-          <div><strong>Assigned By:</strong> {task.created_by}</div>
-          <div><strong>Assigned To:</strong> {task.assignee_name || 'Unassigned'}</div>
-          <div><strong>Reviewer:</strong> {task.reviewer_name || '-'}</div>
-        </div>
-        <div className={`${calcStyles.row} ${calcStyles.columns}`}>
-          <div><strong>Department:</strong> {task.department_name}</div>
-          <div><strong>Category:</strong> {task.category || '-'}</div>
-          <div><strong>Deadline:</strong> {formatDate(task.deadline)}</div>
-        </div>
-        {(task.project_name || task.tms_project_name) && (
-          <div className={`${calcStyles.row} ${calcStyles.columns}`}>
-            {task.project_name && <div><strong>Project:</strong> {task.project_name}</div>}
-            {task.tms_project_name && <div><strong>TMS Project:</strong> {task.tms_project_name}</div>}
-          </div>
-        )}
+      {/* ---- Facts ---- */}
+      <section className={gt.summary}>
+        <dl className={gt.facts}>
+          <div className={gt.fact}><dt>Assigned to</dt><dd>{task.assignee_name || <span className={gt.unassigned}>Unassigned</span>}</dd></div>
+          <div className={gt.fact}><dt>Assigned by</dt><dd>{task.created_by || '—'}</dd></div>
+          <div className={gt.fact}><dt>Reviewer</dt><dd>{task.reviewer_name || '—'}</dd></div>
+          <div className={gt.fact}><dt>Deadline</dt><dd className={dueTag === 'Overdue' ? gt.danger : undefined}>{formatDate(task.deadline)}</dd></div>
+          <div className={gt.fact}><dt>Department</dt><dd>{task.department_name || '—'}</dd></div>
+          <div className={gt.fact}><dt>Category</dt><dd>{task.category || '—'}</dd></div>
+          {task.project_name && <div className={gt.fact}><dt>Project</dt><dd>{task.project_name}</dd></div>}
+          {task.tms_project_name && <div className={gt.fact}><dt>TMS project</dt><dd>{task.tms_project_name}</dd></div>}
+          {task.source_module && <div className={gt.fact}><dt>From</dt><dd>{GENERAL_TASK_SOURCE_LABEL[task.source_module]}</dd></div>}
+        </dl>
         {task.labels.length > 0 && (
-          <div className={styles.pillRow} style={{ marginTop: 8 }}>
-            {task.labels.map((l) => <span key={l} className={styles.namePill}>{l}</span>)}
+          <div className={gt.labels}>
+            {task.labels.map((l) => <span key={l} className={gt.label}>{l}</span>)}
           </div>
         )}
-        <div className={styles.infoRow}><strong>Description:</strong></div>
-        <div className={styles.descriptionValue}>{task.description || 'No description provided.'}</div>
-        {task.remarks && (
-          <>
-            <div className={styles.infoRow}><strong>Remarks:</strong></div>
-            <div className={styles.descriptionValue}>{task.remarks}</div>
-          </>
-        )}
-      </div>
+      </section>
 
-      <div className={`${calcStyles.sectionPanel} ${styles.panelSpaced16}`}>
-        <div className={`${calcStyles.h2} ${calcStyles.h2Flush}`}>Actions</div>
-        <div className={styles.actionButtonsRow}>
-          {permissions.canAct && <CommonButton variant="primary" size="md" disabled={acting} onClick={submitStart}>Start Task</CommonButton>}
-          {permissions.canSubmit && <CommonButton variant="primary" size="md" disabled={acting} onClick={() => startAction('submit')}>Submit</CommonButton>}
-          {permissions.canReopen && <CommonButton variant="primary" size="md" disabled={acting} onClick={submitReopen}>Resume</CommonButton>}
-          {permissions.canDecline && <ToolbarButton disabled={acting} onClick={() => startAction('decline')}>Deny Task</ToolbarButton>}
-          {permissions.canReview && (
-            <>
-              <CommonButton variant="success" size="md" disabled={acting} onClick={() => startAction('review-approve')}>Approve</CommonButton>
-              <ToolbarButton disabled={acting} onClick={() => startAction('review-rework')}>Rework Required</ToolbarButton>
-              <ToolbarButton disabled={acting} onClick={() => startAction('review-reject')}>Reject</ToolbarButton>
-            </>
-          )}
-          {permissions.canManage && task.status !== 'approved' && task.status !== 'completed' && task.status !== 'cancelled' && task.status !== 'rejected' && (
-            <>
-              <ToolbarButton disabled={acting} onClick={() => startAction('reassign')}>{task.assignee_id ? 'Reassign' : 'Assign'}</ToolbarButton>
-              <ToolbarButton disabled={acting} onClick={() => startAction('extend-deadline')}>Extend Deadline</ToolbarButton>
-            </>
-          )}
-          {/* Editing details or deleting a mistaken task isn't a workflow
-              transition the way reassign/extend-deadline are, so these stay
-              available regardless of status — a typo in a completed task's
-              title is still worth fixing, and a task created by mistake is
-              still worth removing. */}
-          {permissions.canManage && (
-            <>
-              <ToolbarButton disabled={acting} onClick={() => startAction('edit')}>Edit Details</ToolbarButton>
-              <ToolbarButton disabled={acting} onClick={() => startAction('delete')}>Delete Task</ToolbarButton>
-            </>
-          )}
-          {!permissions.canAct && !permissions.canSubmit && !permissions.canReopen && !permissions.canDecline && !permissions.canReview && !permissions.canManage && (
-            <span className={styles.mutedText13}>No action available for you on this task right now.</span>
-          )}
+      <div className={gt.layout}>
+        {/* ================= Main ================= */}
+        <div className={gt.main}>
+          {/* ---- Actions ---- */}
+          <section className={`${gt.panel} ${gt.actionPanel}`}>
+            <h3 className={gt.panelTitle}>Actions</h3>
+            <div className={gt.actions}>
+              {permissions.canAct && <CommonButton variant="primary" disabled={acting} onClick={submitStart}>Start Task</CommonButton>}
+              {permissions.canSubmit && <CommonButton variant="primary" disabled={acting} onClick={() => startAction('submit')}>Submit</CommonButton>}
+              {permissions.canReopen && <CommonButton variant="primary" disabled={acting} onClick={submitReopen}>Resume</CommonButton>}
+              {permissions.canReview && (
+                <>
+                  <CommonButton variant="success" disabled={acting} onClick={() => startAction('review-approve')}>Approve</CommonButton>
+                  <CommonButton variant="secondary" disabled={acting} onClick={() => startAction('review-rework')}>Rework Required</CommonButton>
+                  <CommonButton variant="secondary" disabled={acting} onClick={() => startAction('review-reject')}>Reject</CommonButton>
+                </>
+              )}
+              {permissions.canDecline && <CommonButton variant="secondary" disabled={acting} onClick={() => startAction('decline')}>Deny Task</CommonButton>}
+              {canManageOpen && (
+                <>
+                  <CommonButton variant="secondary" disabled={acting} onClick={() => startAction('reassign')}>{task.assignee_id ? 'Reassign' : 'Assign'}</CommonButton>
+                  <CommonButton variant="secondary" disabled={acting} onClick={() => startAction('extend-deadline')}>Extend Deadline</CommonButton>
+                </>
+              )}
+              {/* Editing details or deleting a mistaken task isn't a workflow
+                  transition, so these stay available regardless of status. */}
+              {permissions.canManage && (
+                <>
+                  <span className={gt.grow} />
+                  <CommonButton variant="ghost" disabled={acting} onClick={() => startAction('edit')}>Edit Details</CommonButton>
+                  <CommonButton variant="ghost" disabled={acting} className={gt.dangerBtn} onClick={() => startAction('delete')}>Delete</CommonButton>
+                </>
+              )}
+              {noActions && <span className={gt.muted}>No action available for you on this task right now.</span>}
+            </div>
+
+            {pendingAction === 'submit' && (
+              <div className={gt.actionForm}>
+                <Textarea rows={2} placeholder="Work summary (required)" value={workSummary} onChange={(e) => setWorkSummary(e.target.value)} />
+                <Textarea rows={2} placeholder="Remarks (optional)" value={remark} onChange={(e) => setRemark(e.target.value)} />
+                <div className={gt.formButtons}>
+                  {cancelAction}
+                  <CommonButton variant="primary" disabled={acting} onClick={confirmSubmit}>{acting ? 'Saving…' : 'Confirm Submit'}</CommonButton>
+                </div>
+              </div>
+            )}
+
+            {pendingAction === 'decline' && (
+              <div className={gt.actionForm}>
+                <Textarea rows={2} placeholder="Why are you denying this task? (required)" value={remark} onChange={(e) => setRemark(e.target.value)} />
+                <span className={gt.muted}>This goes back to whoever created the task, with your reason, so they can reassign it.</span>
+                <div className={gt.formButtons}>
+                  {cancelAction}
+                  <CommonButton variant="primary" disabled={acting} onClick={confirmDecline}>{acting ? 'Saving…' : 'Confirm Deny'}</CommonButton>
+                </div>
+              </div>
+            )}
+
+            {(pendingAction === 'review-approve' || pendingAction === 'review-rework' || pendingAction === 'review-reject') && (
+              <div className={gt.actionForm}>
+                <Textarea
+                  rows={2}
+                  placeholder={pendingAction === 'review-approve' ? 'Remark (optional)' : 'Remark (required)'}
+                  value={remark}
+                  onChange={(e) => setRemark(e.target.value)}
+                />
+                <div className={gt.formButtons}>
+                  {cancelAction}
+                  <CommonButton
+                    variant={pendingAction === 'review-approve' ? 'success' : pendingAction === 'review-reject' ? 'destructive' : 'primary'}
+                    disabled={acting}
+                    onClick={() => confirmReview(pendingAction === 'review-approve' ? 'approve' : pendingAction === 'review-rework' ? 'rework' : 'reject')}
+                  >
+                    {acting ? 'Saving…' : pendingAction === 'review-approve' ? 'Confirm Approve' : pendingAction === 'review-rework' ? 'Send for Rework' : 'Confirm Reject'}
+                  </CommonButton>
+                </div>
+              </div>
+            )}
+
+            {pendingAction === 'reassign' && (
+              <div className={gt.actionForm}>
+                <Select value={newAssigneeId} onChange={(e) => setNewAssigneeId(e.target.value)}>
+                  <option value="">Select employee</option>
+                  {assignableEmployees.filter((e) => e.id !== task.assignee_id).map((e) => (
+                    <option key={e.id} value={e.id}>{e.name}</option>
+                  ))}
+                </Select>
+                <Textarea rows={2} placeholder="Reason (required)" value={remark} onChange={(e) => setRemark(e.target.value)} />
+                <div className={gt.formButtons}>
+                  {cancelAction}
+                  <CommonButton variant="primary" disabled={acting} onClick={confirmReassign}>{acting ? 'Saving…' : 'Confirm'}</CommonButton>
+                </div>
+              </div>
+            )}
+
+            {pendingAction === 'extend-deadline' && (
+              <div className={gt.actionForm}>
+                <label className={gt.inlineField}>
+                  <span>New deadline</span>
+                  <input type="date" className={calcStyles.formControl} min={task.deadline} value={newDeadline} onChange={(e) => setNewDeadline(e.target.value)} />
+                </label>
+                <Textarea rows={2} placeholder="Reason (required)" value={remark} onChange={(e) => setRemark(e.target.value)} />
+                <div className={gt.formButtons}>
+                  {cancelAction}
+                  <CommonButton variant="primary" disabled={acting} onClick={confirmExtendDeadline}>{acting ? 'Saving…' : 'Confirm'}</CommonButton>
+                </div>
+              </div>
+            )}
+
+            {pendingAction === 'edit' && (
+              <div className={gt.actionForm}>
+                <input className={calcStyles.formControl} placeholder="Title (required)" value={editTitle} onChange={(e) => setEditTitle(e.target.value)} />
+                <Textarea rows={3} placeholder="Description" value={editDescription} onChange={(e) => setEditDescription(e.target.value)} />
+                <div className={gt.twoCol}>
+                  <Select value={editPriority} onChange={(e) => setEditPriority(e.target.value as GeneralTaskPriority)}>
+                    {(['low', 'medium', 'high', 'critical'] as GeneralTaskPriority[]).map((p) => (
+                      <option key={p} value={p}>{GENERAL_TASK_PRIORITY_LABEL[p]}</option>
+                    ))}
+                  </Select>
+                  <input className={calcStyles.formControl} placeholder="Category" value={editCategory} onChange={(e) => setEditCategory(e.target.value)} />
+                </div>
+                <Textarea rows={2} placeholder="Remarks" value={editRemarks} onChange={(e) => setEditRemarks(e.target.value)} />
+                <div className={gt.formButtons}>
+                  {cancelAction}
+                  <CommonButton variant="primary" disabled={acting} onClick={confirmEdit}>{acting ? 'Saving…' : 'Save Changes'}</CommonButton>
+                </div>
+              </div>
+            )}
+
+            {pendingAction === 'delete' && (
+              <div className={`${gt.actionForm} ${gt.actionFormDanger}`}>
+                <span className={gt.text}>
+                  Delete &ldquo;{task.title}&rdquo;? This removes it from everyone&rsquo;s task list — assignee and reviewer included. This can&rsquo;t be undone from here.
+                </span>
+                <div className={gt.formButtons}>
+                  {cancelAction}
+                  <CommonButton variant="destructive" disabled={acting} onClick={confirmDelete}>{acting ? 'Deleting…' : 'Confirm Delete'}</CommonButton>
+                </div>
+              </div>
+            )}
+          </section>
+
+          {/* ---- Description ---- */}
+          <section className={gt.panel}>
+            <h3 className={gt.panelTitle}>Description</h3>
+            <p className={task.description ? gt.text : gt.muted}>{task.description || 'No description provided.'}</p>
+            {task.remarks && (
+              <>
+                <h3 className={gt.panelTitle}>Remarks</h3>
+                <p className={gt.text}>{task.remarks}</p>
+              </>
+            )}
+          </section>
+
+          {/* ---- Progress & submissions ---- */}
+          <section className={gt.panel}>
+            <h3 className={gt.panelTitle}>Progress &amp; submissions <span className={gt.count}>{updates.length}</span></h3>
+            {updates.length === 0 ? (
+              <p className={gt.muted}>No updates yet.</p>
+            ) : (
+              <ol className={gt.timeline}>
+                {updates.map((u) => (
+                  <li key={u.id} className={gt.tlItem}>
+                    <span className={gt.tlDot} aria-hidden="true" />
+                    <div className={gt.tlBody}>
+                      <span className={gt.tlStatus}>{GENERAL_TASK_STATUS_LABEL[u.statusAtUpdate]}</span>
+                      {u.workSummary && <p className={gt.text}>{u.workSummary}</p>}
+                      {u.remarks && <p className={gt.tlNote}>{u.remarks}</p>}
+                      <span className={gt.tlMeta}>{u.updatedByName || u.updatedByUsername} · {formatDateTime(u.createdAt)}</span>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </section>
         </div>
 
-        {pendingAction === 'submit' && (
-          <div className={`${calcStyles.field} ${styles.commentBox}`}>
-            <Textarea rows={2} placeholder="Work summary (required)" value={workSummary} onChange={(e) => setWorkSummary(e.target.value)} />
-            <Textarea rows={2} placeholder="Remarks (optional)" value={remark} onChange={(e) => setRemark(e.target.value)} />
-            <div className={`${styles.actionButtonsRow} ${calcStyles.mt10}`}>
-              <CommonButton variant="primary" size="md" disabled={acting} onClick={confirmSubmit}>{acting ? 'Saving…' : 'Confirm Submit'}</CommonButton>
-              <ToolbarButton disabled={acting} onClick={() => setPendingAction(null)}>Cancel</ToolbarButton>
-            </div>
-          </div>
-        )}
+        {/* ================= Side ================= */}
+        <aside className={gt.side}>
+          {deadlineChanges.length > 0 && (
+            <section className={gt.panel}>
+              <h3 className={gt.panelTitle}>Deadline history <span className={gt.count}>{deadlineChanges.length}</span></h3>
+              <ul className={gt.list}>
+                {deadlineChanges.map((d) => (
+                  <li key={d.id} className={gt.listItem}>
+                    <span className={gt.change}>{formatDate(d.previousDeadline)} <span aria-hidden="true">→</span> <strong>{formatDate(d.newDeadline)}</strong></span>
+                    {d.remark && <p className={gt.tlNote}>{d.remark}</p>}
+                    <span className={gt.tlMeta}>{d.changedByName} · {formatDateTime(d.createdAt)}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
-        {pendingAction === 'decline' && (
-          <div className={`${calcStyles.field} ${styles.commentBox}`}>
-            <Textarea
-              rows={2}
-              placeholder="Why are you denying this task? (required)"
-              value={remark}
-              onChange={(e) => setRemark(e.target.value)}
-            />
-            <div className={styles.mutedText13}>
-              This goes back to whoever created the task, with your reason, so they can reassign it.
+          <section className={gt.panel}>
+            <h3 className={gt.panelTitle}>Activity <span className={gt.count}>{activity.length}</span></h3>
+            <div className={gt.activityScroll}>
+              <ActivityTimeline entries={activity.map((a) => ({ id: a.id, label: a.action, by: a.by, at: a.at }))} empty="No activity recorded yet." />
             </div>
-            <div className={`${styles.actionButtonsRow} ${calcStyles.mt10}`}>
-              <CommonButton variant="primary" size="md" disabled={acting} onClick={confirmDecline}>{acting ? 'Saving…' : 'Confirm Deny'}</CommonButton>
-              <ToolbarButton disabled={acting} onClick={() => setPendingAction(null)}>Cancel</ToolbarButton>
-            </div>
-          </div>
-        )}
-
-        {(pendingAction === 'review-approve' || pendingAction === 'review-rework' || pendingAction === 'review-reject') && (
-          <div className={`${calcStyles.field} ${styles.commentBox}`}>
-            <Textarea
-              rows={2}
-              placeholder={pendingAction === 'review-approve' ? 'Remark (optional)' : 'Remark (required)'}
-              value={remark}
-              onChange={(e) => setRemark(e.target.value)}
-            />
-            <div className={`${styles.actionButtonsRow} ${calcStyles.mt10}`}>
-              <CommonButton
-                variant="primary"
-                size="md"
-                disabled={acting}
-                onClick={() => confirmReview(pendingAction === 'review-approve' ? 'approve' : pendingAction === 'review-rework' ? 'rework' : 'reject')}
-              >
-                {acting ? 'Saving…' : 'Confirm'}
-              </CommonButton>
-              <ToolbarButton disabled={acting} onClick={() => setPendingAction(null)}>Cancel</ToolbarButton>
-            </div>
-          </div>
-        )}
-
-        {pendingAction === 'reassign' && (
-          <div className={`${calcStyles.field} ${styles.commentBox}`}>
-            <Select value={newAssigneeId} onChange={(e) => setNewAssigneeId(e.target.value)}>
-              <option value="">Select employee</option>
-              {assignableEmployees.filter((e) => e.id !== task.assignee_id).map((e) => (
-                <option key={e.id} value={e.id}>{e.name}</option>
-              ))}
-            </Select>
-            <Textarea rows={2} placeholder="Reason (required)" value={remark} onChange={(e) => setRemark(e.target.value)} />
-            <div className={`${styles.actionButtonsRow} ${calcStyles.mt10}`}>
-              <CommonButton variant="primary" size="md" disabled={acting} onClick={confirmReassign}>{acting ? 'Saving…' : 'Confirm'}</CommonButton>
-              <ToolbarButton disabled={acting} onClick={() => setPendingAction(null)}>Cancel</ToolbarButton>
-            </div>
-          </div>
-        )}
-
-        {pendingAction === 'extend-deadline' && (
-          <div className={`${calcStyles.field} ${styles.commentBox}`}>
-            <input type="date" className={calcStyles.formControl} min={task.deadline} value={newDeadline} onChange={(e) => setNewDeadline(e.target.value)} />
-            <Textarea rows={2} placeholder="Reason (required)" value={remark} onChange={(e) => setRemark(e.target.value)} />
-            <div className={`${styles.actionButtonsRow} ${calcStyles.mt10}`}>
-              <CommonButton variant="primary" size="md" disabled={acting} onClick={confirmExtendDeadline}>{acting ? 'Saving…' : 'Confirm'}</CommonButton>
-              <ToolbarButton disabled={acting} onClick={() => setPendingAction(null)}>Cancel</ToolbarButton>
-            </div>
-          </div>
-        )}
-
-        {pendingAction === 'edit' && (
-          <div className={`${calcStyles.field} ${styles.commentBox}`}>
-            <input className={calcStyles.formControl} placeholder="Title (required)" value={editTitle} onChange={(e) => setEditTitle(e.target.value)} />
-            <Textarea rows={3} placeholder="Description" value={editDescription} onChange={(e) => setEditDescription(e.target.value)} />
-            <Select value={editPriority} onChange={(e) => setEditPriority(e.target.value as GeneralTaskPriority)}>
-              {(['low', 'medium', 'high', 'critical'] as GeneralTaskPriority[]).map((p) => (
-                <option key={p} value={p}>{GENERAL_TASK_PRIORITY_LABEL[p]}</option>
-              ))}
-            </Select>
-            <input className={calcStyles.formControl} placeholder="Category" value={editCategory} onChange={(e) => setEditCategory(e.target.value)} />
-            <Textarea rows={2} placeholder="Remarks" value={editRemarks} onChange={(e) => setEditRemarks(e.target.value)} />
-            <div className={`${styles.actionButtonsRow} ${calcStyles.mt10}`}>
-              <CommonButton variant="primary" size="md" disabled={acting} onClick={confirmEdit}>{acting ? 'Saving…' : 'Save Changes'}</CommonButton>
-              <ToolbarButton disabled={acting} onClick={() => setPendingAction(null)}>Cancel</ToolbarButton>
-            </div>
-          </div>
-        )}
-
-        {pendingAction === 'delete' && (
-          <div className={`${calcStyles.field} ${styles.commentBox}`}>
-            <div className={styles.mutedText13}>
-              Delete &ldquo;{task.title}&rdquo;? This removes it from everyone&rsquo;s task list — assignee and reviewer included. This can&rsquo;t be undone from here.
-            </div>
-            <div className={`${styles.actionButtonsRow} ${calcStyles.mt10}`}>
-              <CommonButton variant="destructive" size="md" disabled={acting} onClick={confirmDelete}>{acting ? 'Deleting…' : 'Confirm Delete'}</CommonButton>
-              <ToolbarButton disabled={acting} onClick={() => setPendingAction(null)}>Cancel</ToolbarButton>
-            </div>
-          </div>
-        )}
+          </section>
+        </aside>
       </div>
-
-      <div className={`${calcStyles.sectionPanel} ${styles.panelSpaced16}`}>
-        <div className={`${calcStyles.h2} ${calcStyles.h2Flush}`}>Progress &amp; Submissions</div>
-        {updates.length === 0 ? (
-          <div className={styles.mutedText13}>No updates yet.</div>
-        ) : (
-          <div className={styles.activityList}>
-            {updates.map((u) => (
-              <div key={u.id} className={styles.activityItem}>
-                <div className={styles.activityAction}>{GENERAL_TASK_STATUS_LABEL[u.statusAtUpdate]}{u.workSummary ? `: ${u.workSummary}` : ''}{u.remarks ? ` — ${u.remarks}` : ''}</div>
-                <div className={styles.activityMeta}>{u.updatedByName || u.updatedByUsername} · {formatDateTime(u.createdAt)}</div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {deadlineChanges.length > 0 && (
-        <div className={`${calcStyles.sectionPanel} ${styles.panelSpaced16}`}>
-          <div className={`${calcStyles.h2} ${calcStyles.h2Flush}`}>Deadline History</div>
-          <div className={styles.activityList}>
-            {deadlineChanges.map((d) => (
-              <div key={d.id} className={styles.activityItem}>
-                <div className={styles.activityAction}>{formatDate(d.previousDeadline)} → {formatDate(d.newDeadline)}: {d.remark}</div>
-                <div className={styles.activityMeta}>{d.changedByName} · {formatDateTime(d.createdAt)}</div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      <div className={calcStyles.sectionPanel}>
-        <div className={`${calcStyles.h2} ${calcStyles.h2Flush}`}>Activity</div>
-        <ActivityTimeline entries={activity.map((a) => ({ id: a.id, label: a.action, by: a.by, at: a.at }))} empty="No activity recorded yet." />
-      </div>
-    </>
+    </div>
   );
 }

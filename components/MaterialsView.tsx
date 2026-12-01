@@ -11,6 +11,8 @@ import {
   ExternalLink,
   FileText,
   FolderOpen,
+  LayoutGrid,
+  List,
   Layers,
   Pencil,
   Plus,
@@ -47,6 +49,10 @@ import calcStyles from './calculator.module.css';
 import styles from './materials.module.css';
 import { MATERIAL_CONFIDENTIALITY_NOTICE } from '@/lib/materialConfidentiality';
 import RowActions from './ui/RowActions';
+import Table, { TableColumn } from './ui/Table';
+import TablePager, { usePagination } from './ui/TablePager';
+import StatTile from './ui/StatTile';
+import Drawer from './ui/Drawer';
 import Select from '@/components/ui/Select';
 
 // Kept in lockstep with lib/materialStore.ts's MaterialSource — a duplicate
@@ -156,6 +162,10 @@ export default function MaterialsView({ canManage: canManageInitial }: { canMana
   const [reloadKey, setReloadKey] = useState(0);
   const [editing, setEditing] = useState<MaterialDocument | 'new' | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  // List (table) or cards. List is the default: it scans faster and pages.
+  const [view, setView] = useState<'list' | 'grid'>('list');
+  // The product whose files are open in the side panel (list view).
+  const [filesKey, setFilesKey] = useState<string | null>(null);
 
   // Derived rather than its own state, so the fetch effect sets nothing
   // synchronously in its body (react-hooks/set-state-in-effect).
@@ -335,6 +345,105 @@ export default function MaterialsView({ canManage: canManageInitial }: { canMana
   // different thing said about it.
   const folderIsEmpty = !loading && !loadFailed && !flatMode && !groups.length && !subfolders.length;
 
+  // ---- List view: every product row across the visible categories ----
+  type ListRow = ProductGroup & { category: MaterialCategory; key: string };
+  const listRows = useMemo<ListRow[]>(
+    () => groups.flatMap((g) => g.products.map((p) => ({ ...p, category: g.category, key: `${g.category}|${p.product}` }))),
+    [groups]
+  );
+  const listPager = usePagination(listRows, 25);
+  const filesRow = filesKey ? listRows.find((r) => r.key === filesKey) ?? null : null;
+
+  const sharingLabel = (product: ProductGroup): { text: string; blocked: boolean } | null => {
+    if (!product.documents.some((d) => d.partnerVisible)) return null;
+    if (!folderChainShared) return { text: 'Shared, but folder is internal', blocked: true };
+    const multiple = product.documents.length > 1;
+    return { text: multiple && !product.documents.every((d) => d.partnerVisible) ? 'Some shared' : 'Shared with partners', blocked: false };
+  };
+
+  const listColumns: TableColumn<ListRow>[] = [
+    {
+      key: 'product',
+      header: 'Product',
+      render: (row) => {
+        const Icon = KIND_ICON[row.fileKind] ?? FileText;
+        return (
+          <div className={styles.listProduct}>
+            <span className={`${styles.kindTile} ${row.isFolder ? styles.kindTileFolder : ''}`} aria-hidden>
+              <Icon size={16} />
+            </span>
+            <span className={styles.listText}>
+              <span className={styles.listName}>{row.product}</span>
+              {row.description && <span className={styles.listDesc} title={row.description}>{row.description}</span>}
+            </span>
+          </div>
+        );
+      }
+    },
+    {
+      key: 'category',
+      header: 'Category',
+      render: (row) => {
+        const CatIcon = CATEGORY_ICON[row.category];
+        return (
+          <span className={styles.listCategory}>
+            <CatIcon size={13} aria-hidden /> {MATERIAL_CATEGORY_LABEL[row.category]}
+          </span>
+        );
+      }
+    },
+    {
+      key: 'docs',
+      header: 'Files',
+      render: (row) =>
+        row.documents.length > 1 ? (
+          <CommonButton variant="link" size="sm" onClick={() => setFilesKey(row.key)}>
+            {row.documents.length} files
+          </CommonButton>
+        ) : (
+          <span className={styles.listMuted}>{row.isFolder ? 'Drive folder' : '1 file'}</span>
+        )
+    },
+    {
+      key: 'sharing',
+      header: 'Sharing',
+      render: (row) => {
+        const share = sharingLabel(row);
+        return share ? (
+          <span className={share.blocked ? styles.sharedPillBlocked : styles.sharedPill}>
+            <Handshake size={11} /> {share.text}
+          </span>
+        ) : (
+          <span className={styles.listMuted}>Internal</span>
+        );
+      }
+    },
+    { key: 'updated', header: 'Updated', render: (row) => <span className={styles.listMuted}>{row.updatedAt ? formatWhen(row.updatedAt) : '—'}</span> },
+    {
+      key: 'actions',
+      header: '',
+      render: (row) => {
+        const single = row.documents.length === 1 ? row.documents[0] : null;
+        return (
+          <div className={styles.listActions}>
+            <CommonButton variant="primary" size="sm" href={row.primaryLink} native target="_blank" rel="noopener noreferrer" leadingIcon={<ExternalLink />}>
+              {row.isFolder ? 'Open folder' : 'Open'}
+            </CommonButton>
+            {canManage && single && (
+              <RowActions
+                label={`Actions for ${row.product}`}
+                actions={[
+                  { key: 'edit', label: 'Edit', icon: <Pencil />, onClick: () => setEditing(single) },
+                  { key: 'remove', label: 'Remove', icon: <Trash2 />, destructive: true, onClick: () => handleDelete(single) }
+                ]}
+              />
+            )}
+          </div>
+        );
+      }
+    }
+  ];
+
   return (
     <AppShell
       title="Materials"
@@ -348,6 +457,15 @@ export default function MaterialsView({ canManage: canManageInitial }: { canMana
         {MATERIAL_CONFIDENTIALITY_NOTICE}
       </p>
 
+      {!isEmptyLibrary && data && (
+        <div className={styles.statRow}>
+          <StatTile value={data.totalProducts} label="Products" tone="brand" />
+          <StatTile value={data.totalDocuments} label="Documents" tone="info" />
+          <StatTile value={subfolders.length} label={folderId ? 'Folders here' : 'Folders'} />
+          <StatTile value={Object.values(data.countByCategory ?? {}).filter((n) => n > 0).length} label="Categories in use" />
+        </div>
+      )}
+
       <div className={styles.toolbar}>
         <SearchInput
           className={styles.searchWrap}
@@ -356,6 +474,15 @@ export default function MaterialsView({ canManage: canManageInitial }: { canMana
           value={search}
           onChange={(v) => setSearch(v)}
           aria-label="Search materials"
+        />
+        <span className={styles.toolbarGrow} />
+        <SegmentedToggle<'list' | 'grid'>
+          value={view}
+          onChange={setView}
+          options={[
+            { value: 'list', label: <span className={styles.viewOpt}><List size={14} /> List</span> },
+            { value: 'grid', label: <span className={styles.viewOpt}><LayoutGrid size={14} /> Cards</span> }
+          ]}
         />
         {canManage && (
           <>
@@ -550,7 +677,17 @@ export default function MaterialsView({ canManage: canManageInitial }: { canMana
           </section>
         )}
 
-        {groups.map((group) => {
+        {view === 'list' ? (
+          <>
+            <Table
+              columns={listColumns}
+              rows={listPager.rows}
+              rowKey={(row) => row.key}
+              empty={<EmptyState icon={FileText} title="No materials here" message="Only folders are filed at this level." />}
+            />
+            <TablePager {...listPager.props} noun="products" />
+          </>
+        ) : groups.map((group) => {
           const CategoryIcon = CATEGORY_ICON[group.category];
           return (
             <section key={group.category} className={styles.categoryBlock}>
@@ -670,6 +807,36 @@ export default function MaterialsView({ canManage: canManageInitial }: { canMana
           );
         })}
         </>
+      )}
+
+      {filesRow && (
+        <Drawer title={filesRow.product} ariaLabel={`Files for ${filesRow.product}`} onClose={() => setFilesKey(null)}>
+          <p className={styles.listMuted}>
+            {MATERIAL_CATEGORY_LABEL[filesRow.category]} · {filesRow.documents.length} files
+          </p>
+          <ul className={styles.docList}>
+            {filesRow.documents.map((document) => {
+              const DocIcon = KIND_ICON[document.fileKind] ?? FileText;
+              return (
+                <li key={document.id} className={styles.docRow}>
+                  <DocIcon size={13} aria-hidden />
+                  <a className={styles.docLink} href={document.webViewLink} target="_blank" rel="noopener noreferrer">
+                    {document.title}
+                  </a>
+                  {canManage && (
+                    <RowActions
+                      label={`Actions for ${document.title}`}
+                      actions={[
+                        { key: 'edit', label: 'Edit', icon: <Pencil />, onClick: () => { setFilesKey(null); setEditing(document); } },
+                        { key: 'remove', label: 'Remove', icon: <Trash2 />, destructive: true, onClick: () => handleDelete(document) }
+                      ]}
+                    />
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </Drawer>
       )}
 
       {folderDialog && (

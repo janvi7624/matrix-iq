@@ -1,7 +1,7 @@
 'use client';
 
 import { FormEvent, useEffect, useMemo, useState } from 'react';
-import { FolderKanban, Plus, Eye, ExternalLink, Trash2 } from 'lucide-react';
+import { FolderKanban, Plus, Eye, ExternalLink, Trash2, Download, Printer, RefreshCw, BellRing, MapPin, CalendarClock, FileText, Presentation, Clock, Handshake, ClipboardCheck } from 'lucide-react';
 import { ProjectPriority, ProjectRecord, ProjectStage, ProjectStatus, UserRole } from '@/lib/types';
 import { closingProbabilityStyle, FORWARD_STAGES, STAGE_LABEL, stageProgressPercent } from '@/lib/projectStages';
 import { clientDirectoryKey, findClosestClient } from '@/lib/clientSimilarity';
@@ -16,12 +16,12 @@ import historyStyles from './quotationHistory.module.css';
 import calcStyles from './calculator.module.css';
 import { useToast } from './ui/ToastProvider';
 import { todayDateInputValue, closingDatePresetRange, ClosingDatePreset } from '@/lib/dateHelpers';
-import StatTile from './ui/StatTile';
 import ProjectDetailRemindersDialog from './ProjectDetailRemindersDialog';
 import { usePrompt } from './ui/PromptDialog';
 import { useAutoRefresh } from '@/lib/useAutoRefresh';
 import { useConfirm } from './ui/ConfirmDialog';
 import { Skeleton, SkeletonTable } from './ui/Skeleton';
+import SegmentedToggle from './ui/SegmentedToggle';
 import EmptyState from './ui/EmptyState';
 import ErrorState from './ui/ErrorState';
 import StatusBadge from './ui/StatusBadge';
@@ -43,7 +43,6 @@ import FilterPanel, {
   FilterToggle,
   filterPanelStyles,
 } from './ui/FilterPanel';
-import ToolbarButton from './ui/ToolbarButton';
 import Table, { TableColumn } from './ui/Table';
 import TablePager from './ui/TablePager';
 import Modal, { ModalCancelButton } from './ui/Modal';
@@ -69,6 +68,8 @@ import {
   sumDepartmentAmounts
 } from '@/lib/projectDepartmentOptions';
 import RowActions from './ui/RowActions';
+import StatTile from './ui/StatTile';
+import pv from './projectsView.module.css';
 
 const EMPTY_FORM = {
   clientName: '',
@@ -582,6 +583,22 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
   // not just this page. See that function for the one copy of this
   // arithmetic (departmentValueOf, closed-visibility).
   const hiddenClosedCount = facets?.hiddenClosedCount ?? 0;
+
+  // Overview / List. Opens on Overview; filter deep links (any ?query) land on List.
+  const [view, setView] = useState<'overview' | 'list'>(() =>
+    typeof window !== 'undefined' && window.location.search.length > 1 ? 'list' : 'overview'
+  );
+  const [pipeline, setPipeline] = useState<{
+    siteVisitsToday: number; upcomingSiteVisits: number; quotationsSent: number; upcomingDemos: number;
+    pendingResponses: number; negotiations: number; wonDeals: number; lostDeals: number; conversionRate: number; pendingApprovals: number;
+  } | null>(null);
+  useEffect(() => {
+    if (view !== 'overview' || pipeline) return;
+    fetch('/api/projects/kpis')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => { if (data) setPipeline(data); })
+      .catch(() => {});
+  }, [view, pipeline]);
   const dashboardKpis = {
     total: facets?.total ?? 0,
     won: facets?.statusCounts.won ?? 0,
@@ -592,7 +609,6 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
   };
   // First load only — the facets stay on screen through any refetch.
   const kpiPending = !facets && (loading || !loaded);
-  const kpiSkeleton = <Skeleton width={64} height={24} />;
 
   // A live, non-blocking nudge while the New Project form is open — the
   // typed client name/company against every project the viewer can see
@@ -887,10 +903,10 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
       header: 'Client',
       headerClassName: historyStyles.colClient,
       render: (p) => (
-        <>
-          {p.client_name || p.company || '-'}
-          {p.company && p.client_name ? ` (${p.company})` : ''}
-        </>
+        <div className={pv.twoLine}>
+          <span className={pv.lineMain}>{p.client_name || p.company || '-'}</span>
+          {p.company && p.client_name && <span className={pv.lineSub}>{p.company}</span>}
+        </div>
       )
     },
     { key: 'salesPerson', header: 'Sales Person', headerClassName: historyStyles.colSalesPerson, render: (p) => p.sales_person_name || p.sales_person },
@@ -979,7 +995,7 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
       // every other column in this table now behaves. Click toggles the full
       // text open/closed (see expandedRemarkIds above) — no longer hover.
       render: (p) => (
-        <>
+        <div className={pv.remarkCell}>
           {p.last_remark ? (
             <button
               type="button"
@@ -999,15 +1015,15 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
           <CommonButton
             variant="ghost"
             size="sm"
+            iconOnly
             leadingIcon={<Plus />}
             loading={savingRemarkId === p.id}
             loadingLabel="Saving…"
             onClick={() => handleAddRemark(p)}
             title="Add a remark visible on this dashboard"
-          >
-            {p.last_remark ? 'Add' : 'Add remark'}
-          </CommonButton>
-        </>
+            aria-label="Add remark"
+          />
+        </div>
       )
     },
     {
@@ -1049,15 +1065,135 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
   ];
 
   return (
-    <AppShell fillPage={!showForm} title="Project Dashboard" subtitle="Every sales project, site visit to close, in one pipeline.">
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12, marginBottom: 18 }}>
+    <AppShell fillPage={view === 'list' && !showForm} title="Project Dashboard" subtitle="Every sales project, site visit to close, in one pipeline.">
+        <div className={pv.tabRow}>
+          <SegmentedToggle<'overview' | 'list'>
+            value={view}
+            onChange={setView}
+            options={[
+              { value: 'overview', label: 'Overview' },
+              { value: 'list', label: `List (${kpiPending ? '…' : dashboardKpis.total})` }
+            ]}
+          />
+        </div>
+
+        {view === 'overview' && (
+          <div className={pv.overview}>
+            {/* Status split — each card opens the List filtered to it. */}
+            <section className={pv.ovPanel}>
+              <header className={pv.ovHead}>
+                <h3 className={pv.ovTitle}>Projects by status</h3>
+                <span className={pv.ovMeta}>{kpiPending ? '…' : `${dashboardKpis.total} in view · ${formatMoneyCompact(dashboardKpis.totalValue)}`}</span>
+              </header>
+              <div className={pv.statusBar} aria-hidden="true">
+                {([
+                  ['active', dashboardKpis.active, pv.segInfo],
+                  ['on_hold', dashboardKpis.onHold, pv.segWarn],
+                  ['won', dashboardKpis.won, pv.segGood],
+                  ['lost', dashboardKpis.lost, pv.segBad]
+                ] as [string, number, string][]).map(([key, value, cls]) =>
+                  value > 0 ? <span key={key} className={cls} style={{ flexGrow: value }} /> : null
+                )}
+              </div>
+              <div className={pv.statRow}>
+                {([
+                  ['active', 'Active', dashboardKpis.active, 'info'],
+                  ['on_hold', 'On Hold', dashboardKpis.onHold, 'warning'],
+                  ['won', 'Won', dashboardKpis.won, 'success'],
+                  ['lost', 'Lost', dashboardKpis.lost, 'danger']
+                ] as [ProjectStatus, string, number, 'info' | 'warning' | 'success' | 'danger'][]).map(([status, label, value, tone]) => (
+                  <StatTile
+                    key={status}
+                    label={dashboardKpis.total ? `${label} · ${Math.round((value / dashboardKpis.total) * 100)}%` : label}
+                    value={kpiPending ? '…' : value}
+                    tone={tone}
+                    onClick={() => { setFStatus([status]); setView('list'); }}
+                  />
+                ))}
+              </div>
+            </section>
+
+            <div className={pv.ovGrid}>
+              <section className={pv.ovPanel}>
+                <header className={pv.ovHead}>
+                  <h3 className={pv.ovTitle}>Win / loss</h3>
+                  {pipeline && <span className={pv.ovBig}>{pipeline.conversionRate}%<small> conversion</small></span>}
+                </header>
+                {pipeline ? (
+                  <>
+                    <div className={pv.statusBar} aria-hidden="true">
+                      {pipeline.wonDeals + pipeline.lostDeals > 0 ? (
+                        <>
+                          <span className={pv.segGood} style={{ flexGrow: pipeline.wonDeals }} />
+                          <span className={pv.segBad} style={{ flexGrow: pipeline.lostDeals }} />
+                        </>
+                      ) : null}
+                    </div>
+                    <div className={pv.legend}>
+                      <span><i className={pv.dotGood} /> {pipeline.wonDeals} won</span>
+                      <span><i className={pv.dotBad} /> {pipeline.lostDeals} lost</span>
+                    </div>
+                  </>
+                ) : (
+                  <Skeleton width="100%" height={40} />
+                )}
+              </section>
+
+              <section className={pv.ovPanel}>
+                <header className={pv.ovHead}>
+                  <h3 className={pv.ovTitle}>Pipeline value</h3>
+                </header>
+                <span className={pv.ovValue} title={formatMoney(dashboardKpis.totalValue)}>
+                  {kpiPending ? '…' : formatMoney(dashboardKpis.totalValue)}
+                </span>
+                <span className={pv.ovMeta}>Approx. value of the {dashboardKpis.total} projects in view</span>
+              </section>
+            </div>
+
+            <section className={pv.ovPanel}>
+              <header className={pv.ovHead}>
+                <h3 className={pv.ovTitle}>Pipeline activity</h3>
+              </header>
+              {pipeline ? (
+                <div className={pv.activityGrid}>
+                  {([
+                    ['Site visits today', pipeline.siteVisitsToday, MapPin],
+                    ['Upcoming site visits', pipeline.upcomingSiteVisits, CalendarClock],
+                    ['Quotations sent', pipeline.quotationsSent, FileText],
+                    ['Upcoming demos', pipeline.upcomingDemos, Presentation],
+                    ['Pending responses', pipeline.pendingResponses, Clock],
+                    ['Negotiations', pipeline.negotiations, Handshake],
+                    ...(isPrivileged ? ([['Pending approvals', pipeline.pendingApprovals, ClipboardCheck]] as [string, number, typeof MapPin][]) : [])
+                  ] as [string, number, typeof MapPin][]).map(([label, value, Icon]) => (
+                    <div key={label} className={pv.activityItem}>
+                      <span className={pv.activityIcon} aria-hidden="true"><Icon size={15} /></span>
+                      <span className={pv.activityText}>
+                        <span className={pv.activityValue}>{value}</span>
+                        <span className={pv.activityLabel}>{label}</span>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <SkeletonTable rows={2} columns={4} />
+              )}
+            </section>
+          </div>
+        )}
+
+        {view === 'list' && (
+        <>
+        {/* One slim strip instead of a row of tall tiles. Each status chip is
+            the Status filter: clicking sets it, clicking the same one again
+            clears it; Total clears it outright. Total Value is a sum, not a
+            subset of rows, so it is a highlighted figure, not a filter. */}
+        <div className={pv.statRow}>
           {/* Each status tile is the Status filter: clicking sets it, clicking
               the same one again clears it. Total clears it outright. Total
-              Value is a sum, not a subset of rows, so it stays a plain tile —
-              there is nothing for it to filter to. */}
+              Value is a sum, not a subset of rows, so it stays a plain tile. */}
           <StatTile
             label="Total (filtered)"
-            value={kpiPending ? kpiSkeleton : dashboardKpis.total}
+            value={kpiPending ? '…' : dashboardKpis.total}
             onClick={() => setFStatus([])}
             active={!fStatus.length}
             ariaPressed={!fStatus.length}
@@ -1071,50 +1207,19 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
             <StatTile
               key={status}
               label={label}
-              value={kpiPending ? kpiSkeleton : value}
+              value={kpiPending ? '…' : value}
               tone={tone}
               onClick={() => setFStatus((current) => (current.length === 1 && current[0] === status ? [] : [status]))}
               active={fStatus.includes(status)}
               ariaPressed={fStatus.includes(status)}
             />
           ))}
-          {/* Short form in the tile, exact figure on hover: the full value runs
-              to eighteen characters and used to render outside the box. */}
+          {/* Short form in the tile, exact figure on hover. */}
           <StatTile
             label="Total Value"
-            value={kpiPending ? kpiSkeleton : <span title={formatMoney(dashboardKpis.totalValue)}>{formatMoneyCompact(dashboardKpis.totalValue)}</span>}
+            value={kpiPending ? '…' : <span title={formatMoney(dashboardKpis.totalValue)}>{formatMoneyCompact(dashboardKpis.totalValue)}</span>}
             tone="brand"
           />
-        </div>
-
-        <div className={historyStyles.actionRow}>
-          {/* Hidden whenever the table is showing its empty state, because that
-              state carries the New button itself. Keyed on the FILTERED rows,
-              so a filter matching nothing stands this one down too. Still
-              shown while loading (the empty state isn't up yet) and whenever
-              the form is open, since this same button is its Cancel. */}
-          {(loading || filtered.length > 0 || showForm) && (
-            <CommonButton variant="primary" size="md" leadingIcon={showForm ? undefined : <Plus />} onClick={() => setShowForm((v) => !v)}>
-              {showForm ? 'Cancel' : 'New Project'}
-            </CommonButton>
-          )}
-          <ToolbarButton onClick={handleExportPdf} disabled={exportingPdf}>
-            {exportingPdf ? 'Exporting…' : 'Export PDF'}
-          </ToolbarButton>
-          <ToolbarButton onClick={() => window.print()}>
-            Print
-          </ToolbarButton>
-          <ToolbarButton onClick={() => { load(); loadFacets(); }}>
-            Refresh
-          </ToolbarButton>
-          {/* Chasing the whole roster is an admin job, so this is the only
-              button here that is privilege-gated. The dialog previews exactly
-              what each person would be told before anything is sent. */}
-          {isPrivileged && (
-            <ToolbarButton onClick={() => setShowReminders(true)}>
-              Detail Reminders
-            </ToolbarButton>
-          )}
         </div>
 
         {showReminders && <ProjectDetailRemindersDialog onClose={() => setShowReminders(false)} />}
@@ -1370,6 +1475,27 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
               activeCount={advancedActiveCount}
               controls="projectFilterGrid"
             />
+            {/* Actions live on the filter row so they cost no row of their
+                own. New Project stays visible (it is also the form's Cancel);
+                the rest sit in one ⋮ menu. */}
+            <span className={pv.actionsPush} />
+            {(loading || filtered.length > 0 || showForm) && (
+              <CommonButton variant="primary" size="md" leadingIcon={showForm ? undefined : <Plus />} onClick={() => setShowForm((v) => !v)}>
+                {showForm ? 'Cancel' : 'New Project'}
+              </CommonButton>
+            )}
+            <RowActions
+              size="md"
+              label="More project actions"
+              actions={[
+                { key: 'pdf', label: exportingPdf ? 'Exporting…' : 'Export PDF', icon: <Download size={14} />, disabled: exportingPdf, onClick: handleExportPdf },
+                { key: 'print', label: 'Print', icon: <Printer size={14} />, onClick: () => window.print() },
+                { key: 'refresh', label: 'Refresh', icon: <RefreshCw size={14} />, onClick: () => { load(); loadFacets(); } },
+                // Chasing the whole roster is an admin job — the dialog previews
+                // exactly what each person would be told before anything is sent.
+                { key: 'reminders', label: 'Detail Reminders', icon: <BellRing size={14} />, hidden: !isPrivileged, onClick: () => setShowReminders(true) }
+              ]}
+            />
           </FilterPrimaryRow>
 
           {showFilters && (
@@ -1562,7 +1688,7 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
             columns={columns}
             rows={pageRows}
             rowKey={(p) => p.id}
-            tableClassName={historyStyles.tableFixed}
+            tableClassName={`${historyStyles.tableFixed} ${pv.compact}`}
             wrapClassName={historyStyles.tableViewport}
             empty={
               <EmptyState
@@ -1588,6 +1714,8 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
           />
           </>
         )
+        )}
+        </>
         )}
     </AppShell>
   );

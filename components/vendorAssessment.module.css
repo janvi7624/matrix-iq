@@ -817,3 +817,31 @@
     flex-wrap: wrap;
     row-gap: 8px;
 }
+
+/* ---------- Redesign: tiles, filter row, list view ---------- */
+.statRow { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.grow { flex: 1 1 auto; }
+.viewOpt { display: inline-flex; align-items: center; gap: 6px; }
+
+/* Highlighted "How it works" — opens the guide pop-up. */
+.guideBtn { display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 14px; border-radius: var(--mx-radius-full); border: 1px solid var(--mx-info); background: var(--mx-info-subtle); color: var(--mx-info); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; transition: box-shadow var(--mx-duration-fast) var(--mx-ease), background var(--mx-duration-fast) var(--mx-ease); }
+.guideBtn:hover { box-shadow: 0 0 0 3px var(--mx-info-subtle); background: var(--mx-surface); }
+.guideBtn:focus-visible { outline: var(--mx-focus-ring-width) solid var(--mx-focus-ring-color); outline-offset: 2px; }
+
+/* List table fits the screen. */
+.fitTable.fitTable { table-layout: fixed; width: 100%; }
+.fitTable td, .fitTable th { overflow: hidden; vertical-align: middle; }
+.cVendor { width: 28%; }
+.cCats { width: 14%; }
+.cApproval { width: 26%; }
+.cStatus { width: 16%; }
+.cBy { width: 16%; }
+.listPerson { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.listLogo { width: 32px; height: 32px; flex-shrink: 0; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 800; color: var(--mx-brand); background: var(--mx-brand-subtle); }
+.listText { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.listName { font-weight: 700; color: var(--mx-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.listSub { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--mx-ink-muted); }
+.listClip { color: var(--mx-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.listAction { font-size: 11.5px; font-weight: 700; color: var(--mx-danger); }
+.rowAction td:first-child { box-shadow: inset 3px 0 0 var(--mx-danger); }
+.fitTable .stepper { margin: 0; }

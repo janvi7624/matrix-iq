@@ -1,0 +1,51 @@
+/* components/TeamTasksView.tsx — tabs + actions row, tiles, task table, activity. */
+
+.tabRow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.grow { flex: 1 1 auto; }
+.tabCount { margin-left: 6px; font-size: 11px; font-weight: 700; opacity: 0.65; font-variant-numeric: tabular-nums; }
+.tabAlert { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; margin-left: 6px; padding: 0 5px; border-radius: 999px; background: var(--mx-warning); color: #fff; font-size: 11px; font-weight: 700; }
+
+.statRow { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 12px; }
+
+.fitTable.fitTable { table-layout: fixed; width: 100%; }
+.fitTable td, .fitTable th { overflow: hidden; vertical-align: middle; }
+.fitTable tbody tr { cursor: pointer; }
+.cTask { width: auto; }
+.cAssignee { width: 18%; }
+.cPriority { width: 100px; }
+.cStatus { width: 190px; }
+.cDate { width: 130px; }
+.cAction { width: 76px; }
+
+.twoLine { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.title { font-weight: 600; color: var(--mx-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sub { font-size: 12px; color: var(--mx-ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.clip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.danger { color: var(--mx-danger); font-weight: 700; }
+.person { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.avatar { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 28px; height: 28px; border-radius: 50%; font-size: 11px; font-weight: 800; color: var(--mx-brand); background: var(--mx-brand-subtle); }
+
+.tagDanger, .tagWarn { display: inline-flex; width: fit-content; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+.tagDanger { color: var(--mx-danger); background: var(--mx-danger-subtle); }
+.tagWarn { color: var(--mx-warning); background: var(--mx-warning-subtle); }
+
+.rowOverdue td:first-child { box-shadow: inset 3px 0 0 var(--mx-danger); }
+.rowToday td:first-child { box-shadow: inset 3px 0 0 var(--mx-warning); }
+.rowDone td { opacity: 0.72; }
+
+/* ---- Activity tab ---- */
+.activityGrid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr); gap: 16px; align-items: start; margin-top: 16px; }
+.panel { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 16px 18px; border-radius: var(--mx-radius-lg, 14px); background: var(--mx-surface); border: 1px solid var(--mx-border); box-shadow: var(--mx-shadow-xs); }
+.panelTitle { display: flex; align-items: baseline; gap: 8px; margin: 0; font-size: 14px; font-weight: 700; color: var(--mx-ink); }
+.panelHint { font-size: 12px; font-weight: 500; color: var(--mx-ink-muted); }
+.empty { margin: 0; padding: 16px 0; text-align: center; font-size: 13px; color: var(--mx-ink-muted); }
+.loadList { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.loadList li + li { border-top: 1px solid var(--mx-border); }
+.loadRow { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 6px; border: 0; border-radius: 8px; background: transparent; font: inherit; text-align: left; cursor: pointer; }
+.loadRow:hover { background: var(--mx-surface-sunken); }
+.loadName { flex: 1; min-width: 0; font-weight: 600; color: var(--mx-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.loadStat { font-size: 12px; font-weight: 600; color: var(--mx-ink-muted); white-space: nowrap; }
+
+@media (max-width: 900px) {
+  .activityGrid { grid-template-columns: 1fr; }
+}

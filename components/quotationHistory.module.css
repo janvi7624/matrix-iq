@@ -1781,21 +1781,20 @@
    the columns up proportionally, which is still an exact fit, not an
    overflow. Client is widest — it is the longest free text and the thing
    people scan the list for. */
-.colQExpand { width: 3%; }
-.colQNumber { width: 11%; }
-.colQDate { width: 8%; }
-.colQPreparedBy { width: 9%; }
-.colQSalesPerson { width: 9%; }
-.colQClient { width: 16%; }
+.colQExpand { width: 36px; }
+.colQNumber { width: 15%; }
+.colQDate { width: 9%; }
+.colQPreparedBy { width: 11%; }
+.colQSalesPerson { width: 11%; }
+.colQClient { width: 19%; }
 .colQTotal { width: 11%; }
-.colQStatus { width: 10%; }
-.colQFollowUp { width: 11%; }
-/* 12%, not 10%: measured at a 1280px screen the actions cell needs 112px for
-   its buttons (which are nowrap by design) and 10% gave it only 97px, so the
-   row spilled 15px past the table and the horizontal scrollbar came back for
-   the sake of one column. The 2% came from the two people columns, which had
-   room to spare. */
-.colQActions { width: 12%; }
+.colQStatus { width: 11%; }
+.colQFollowUp { width: 13%; }
+/* Actions is just the ⋮ menu now (plus the partner-share button on partner
+   quotations), so it gets a fixed slim width instead of 12% of the table;
+   the freed space went to Quotation No., Client and the two people columns,
+   which were wrapping onto three lines. */
+.colQActions { width: 76px; }
 /* A select's intrinsic width is its widest option, which in a fixed-layout
    cell overflows rather than clipping. Same fix the filter bar above already
    needed for its selects. */

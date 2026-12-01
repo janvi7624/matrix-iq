@@ -15,6 +15,7 @@ import Table, { TableColumn } from './ui/Table';
 import TablePager from './ui/TablePager';
 import { Skeleton, SkeletonTable } from './ui/Skeleton';
 import { RefreshButton } from './ui/ListControls';
+import Modal from './ui/Modal';
 
 const ENTITY_OPTIONS: { value: string; label: string }[] = [
   { value: 'demo', label: 'Demo requests' },
@@ -71,6 +72,7 @@ function formatDateTime(iso: string): string {
 
 export default function AuditLogView() {
   const [rows, setRows] = useState<AuditLogEntry[]>([]);
+  const [openEntry, setOpenEntry] = useState<AuditLogEntry | null>(null);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
@@ -148,15 +150,62 @@ export default function AuditLogView() {
     );
   }
 
+  const entityLabel = (t: string) => t.replace(/_/g, ' ');
+  const clip = (text: string, cls: string) =>
+    text ? <span className={cls} title={text}>{text}</span> : <span className={auditStyles.muted}>-</span>;
+
   const columns: TableColumn<AuditLogEntry>[] = [
-    { key: 'at', header: 'Date/Time', render: (r) => formatDateTime(r.at) },
-    { key: 'by', header: 'User', render: (r) => r.by },
-    { key: 'role', header: 'Role', render: (r) => r.role },
-    { key: 'entity', header: 'Entity', render: (r) => `${r.entity_type} ${r.entity_id}` },
-    { key: 'action', header: 'Action', render: (r) => r.action },
-    { key: 'statusChange', header: 'Previous → New', render: (r) => `${r.previous_status || '-'} → ${r.new_status || '-'}` },
-    { key: 'remarks', header: 'Remarks', render: (r) => r.remarks || '-' },
-    { key: 'ip', header: 'IP', render: (r) => r.ip || '-' }
+    {
+      key: 'at',
+      header: 'Date/Time',
+      headerClassName: auditStyles.cAt,
+      render: (r) => {
+        const d = new Date(r.at);
+        return (
+          <div className={auditStyles.twoLine}>
+            <span>{d.toLocaleDateString()}</span>
+            <span className={auditStyles.sub}>{d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>
+          </div>
+        );
+      }
+    },
+    {
+      key: 'by',
+      header: 'User',
+      headerClassName: auditStyles.cBy,
+      render: (r) => (
+        <div className={auditStyles.twoLine}>
+          {clip(r.by, auditStyles.oneLine)}
+          <span className={auditStyles.sub}>{r.role}</span>
+        </div>
+      )
+    },
+    {
+      key: 'entity',
+      header: 'Entity',
+      headerClassName: auditStyles.cEntity,
+      render: (r) => (
+        <div className={auditStyles.twoLine}>
+          <span className={auditStyles.entityType}>{entityLabel(r.entity_type)}</span>
+          <span className={auditStyles.entityId} title={r.entity_id}>{r.entity_id.slice(0, 8)}…</span>
+        </div>
+      )
+    },
+    { key: 'action', header: 'Action', headerClassName: auditStyles.cAction, render: (r) => clip(r.action, auditStyles.clamp2) },
+    {
+      key: 'statusChange',
+      header: 'Previous → New',
+      headerClassName: auditStyles.cStatus,
+      render: (r) => (
+        <span className={auditStyles.statusChange}>
+          <span className={auditStyles.statusPill}>{r.previous_status || '-'}</span>
+          <span aria-hidden="true">→</span>
+          <span className={`${auditStyles.statusPill} ${auditStyles.statusNew}`}>{r.new_status || '-'}</span>
+        </span>
+      )
+    },
+    { key: 'remarks', header: 'Remarks', headerClassName: auditStyles.cRemarks, render: (r) => clip(r.remarks, auditStyles.clamp2) },
+    { key: 'ip', header: 'IP', headerClassName: auditStyles.cIp, render: (r) => clip(r.ip, auditStyles.oneLine) }
   ];
 
 
@@ -231,6 +280,8 @@ export default function AuditLogView() {
             columns={columns}
             rows={rows}
             rowKey={(r) => r.id}
+            onRowClick={(r) => setOpenEntry(r)}
+            tableClassName={auditStyles.fitTable}
             empty={
               <div className={styles.empty}>
                 {activeCount > 0 ? 'No entries match these filters.' : 'No audit log entries yet.'}
@@ -251,6 +302,19 @@ export default function AuditLogView() {
             allowAll={false}
           />
         </>
+      )}
+      {openEntry && (
+        <Modal title="Audit entry" ariaLabel="Audit entry details" size="wide" onClose={() => setOpenEntry(null)}>
+          <dl className={auditStyles.detailGrid}>
+            <dt>Date/Time</dt><dd>{formatDateTime(openEntry.at)}</dd>
+            <dt>User</dt><dd>{openEntry.by} <span className={auditStyles.sub}>({openEntry.role})</span></dd>
+            <dt>Entity</dt><dd>{entityLabel(openEntry.entity_type)} <code className={auditStyles.entityId}>{openEntry.entity_id}</code></dd>
+            <dt>Action</dt><dd>{openEntry.action || '-'}</dd>
+            <dt>Status</dt><dd>{openEntry.previous_status || '-'} → {openEntry.new_status || '-'}</dd>
+            <dt>IP</dt><dd>{openEntry.ip || '-'}</dd>
+            <dt>Remarks</dt><dd className={auditStyles.remarksFull}>{openEntry.remarks || '-'}</dd>
+          </dl>
+        </Modal>
       )}
     </AppShell>
   );

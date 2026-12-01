@@ -2,7 +2,7 @@
     position: fixed;
     top: 16px;
     right: 16px;
-    z-index: 1000;
+    z-index: var(--mx-z-toast, 1300);
     display: flex;
     flex-direction: column;
     gap: 10px;
@@ -58,7 +58,7 @@
     align-items: center;
     justify-content: center;
     padding: 20px;
-    z-index: 1100;
+    z-index: var(--mx-z-modal, 1100);
     animation: overlayIn 0.16s ease-out;
 }
 @keyframes overlayIn {

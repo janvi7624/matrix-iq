@@ -12,6 +12,10 @@ import { SkeletonForm } from './ui/Skeleton';
 import { AdminEntry, UserOption } from './AdminExpensesView';
 import calcStyles from './calculator.module.css';
 import styles from './adminExpenses.module.css';
+import rd from './tmsRecordDetail.module.css';
+import ae from './adminExpenseForm.module.css';
+import { Bus, Check, Hotel, Pencil, Plane, Receipt, Stamp, TrainFront, Users } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { fetchCached } from '@/lib/fetchCached';
 import Select from './ui/Select';
 
@@ -250,194 +254,208 @@ export default function AdminExpenseForm({ editBatchId }: AdminExpenseFormProps)
     }
   }
 
+  const TYPE_ICON: Record<string, LucideIcon> = {
+    Hotel: Hotel,
+    'Visa Expense': Stamp,
+    'Bus Ticket': Bus,
+    'Train Ticket': TrainFront,
+    'Flight Ticket': Plane,
+    'Other Expense': Receipt
+  };
+  const fieldCls = `${calcStyles.formControl} ${styles.fullWidth}`;
+  const whenText = isHotel
+    ? checkInDate ? `${checkInDate}${checkOutDate ? ` → ${checkOutDate}` : ''}` : '—'
+    : date ? `${date}${isReturnFlight && checkOutDate ? ` ⇄ ${checkOutDate}` : ''}` : '—';
+  const whereText = isTicket ? (fromLocation || toLocation ? `${fromLocation || '…'} → ${toLocation || '…'}` : '—') : location || '—';
+
   return (
     <AppShell title={editBatchId ? 'Edit Expense' : 'Add Expense'} subtitle="Add hotel & ticket expenses split across employees">
-      <div className={styles.pageWrap}>
-        <div className={styles.headerRow} style={{ justifyContent: 'flex-start', gap: 12 }}>
-          <PageBackButton fallbackRoute="/admin-expenses" />
-          <h2 className={styles.headerTitle}>{editBatchId ? 'Edit Expense' : 'Add Expense'}</h2>
-        </div>
+      <div className={rd.topBar}>
+        <PageBackButton fallbackRoute="/admin-expenses" />
+        {editBatchId && <span className={rd.pendingPill}><Pencil size={13} aria-hidden="true" /> Editing — changes update every employee row in this batch</span>}
+      </div>
 
-        {loadingEntry ? (
-          <SkeletonForm fields={8} />
-        ) : (
-          <form onSubmit={handleSubmit}>
-            {editBatchId && (
-              <div className={styles.editingBanner}>
-                Editing entry — changes will update all employee records in this batch
+      {loadingEntry ? (
+        <SkeletonForm fields={8} />
+      ) : (
+        <form onSubmit={handleSubmit} className={ae.layout}>
+          <div className={ae.main}>
+            {/* ---- Type ---- */}
+            <section className={rd.panel}>
+              <h3 className={rd.panelTitle}>Expense type</h3>
+              <div className={ae.typeGrid} role="radiogroup" aria-label="Expense type">
+                {EXPENSE_TYPES.map((t) => {
+                  const Icon = TYPE_ICON[t] || Receipt;
+                  return (
+                    <button key={t} type="button" role="radio" aria-checked={type === t} className={`${ae.typeCard} ${type === t ? ae.typeCardOn : ''}`} onClick={() => setType(t)}>
+                      <Icon size={20} aria-hidden="true" />
+                      <span>{t.replace(' Expense', '').replace(' Ticket', '')}</span>
+                    </button>
+                  );
+                })}
               </div>
+            </section>
+
+            {/* ---- Details ---- */}
+            {type && (
+              <section className={rd.panel}>
+                <h3 className={rd.panelTitle}>Details</h3>
+                <div className={ae.fields}>
+                  {isHotel ? (
+                    <>
+                      <div>
+                        <label className={styles.fieldLabel}>Check-in date *</label>
+                        <input type="date" className={fieldCls} value={checkInDate} onChange={(e) => setCheckInDate(e.target.value)} />
+                      </div>
+                      <div>
+                        <label className={styles.fieldLabel}>Check-out date *</label>
+                        <input type="date" className={fieldCls} value={checkOutDate} min={checkInDate || undefined} onChange={(e) => setCheckOutDate(e.target.value)} />
+                        {nights > 0 && <div className={styles.fieldHint}>{dateRangeHint('Hotel', nights)}</div>}
+                      </div>
+                      <div>
+                        <label className={styles.fieldLabel}>Location *</label>
+                        <input type="text" className={fieldCls} placeholder="e.g. Ahmedabad" value={location} onChange={(e) => setLocation(e.target.value)} />
+                      </div>
+                    </>
+                  ) : (
+                    <div>
+                      <label className={styles.fieldLabel}>{isTicket ? 'Travel date *' : 'Date *'}</label>
+                      <input type="date" className={fieldCls} value={date} onChange={(e) => setDate(e.target.value)} />
+                    </div>
+                  )}
+
+                  {isTicket && (
+                    <>
+                      <div>
+                        <label className={styles.fieldLabel}>From *</label>
+                        <input type="text" className={fieldCls} placeholder="e.g. Ahmedabad" value={fromLocation} onChange={(e) => setFromLocation(e.target.value)} />
+                      </div>
+                      <div>
+                        <label className={styles.fieldLabel}>To *</label>
+                        <input type="text" className={fieldCls} placeholder="e.g. Mumbai" value={toLocation} onChange={(e) => setToLocation(e.target.value)} />
+                      </div>
+                    </>
+                  )}
+
+                  {isFlight && (
+                    <div>
+                      <label className={styles.fieldLabel}>Trip type *</label>
+                      <div className={ae.seg}>
+                        {(['one_way', 'return'] as const).map((k) => (
+                          <button key={k} type="button" className={`${ae.segBtn} ${flightTripType === k ? ae.segBtnOn : ''}`} onClick={() => setFlightTripType(k)}>
+                            {k === 'one_way' ? 'One-way' : 'Return'}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {isReturnFlight && (
+                    <div>
+                      <label className={styles.fieldLabel}>Return date *</label>
+                      <input type="date" className={fieldCls} value={checkOutDate} min={date || undefined} onChange={(e) => setCheckOutDate(e.target.value)} />
+                      {checkOutDate && <div className={styles.fieldHint}>{dateRangeHint('Flight Ticket', returnGapDays)}</div>}
+                    </div>
+                  )}
+
+                  {isVisa && (
+                    <div>
+                      <label className={styles.fieldLabel}>Details (optional)</label>
+                      <input type="text" className={fieldCls} placeholder="e.g. US Visa, UK Visa Renewal" value={location} onChange={(e) => setLocation(e.target.value)} />
+                    </div>
+                  )}
+
+                  {isOther && (
+                    <>
+                      <div>
+                        <label className={styles.fieldLabel}>Specify type *</label>
+                        <input type="text" className={fieldCls} placeholder="e.g. Taxi, Courier, Parking" value={otherType} onChange={(e) => setOtherType(e.target.value)} />
+                      </div>
+                      <div>
+                        <label className={styles.fieldLabel}>Location / details (optional)</label>
+                        <input type="text" className={fieldCls} placeholder="e.g. Ahmedabad" value={location} onChange={(e) => setLocation(e.target.value)} />
+                      </div>
+                    </>
+                  )}
+
+                  <div>
+                    <label className={styles.fieldLabel}>Total amount (₹) *</label>
+                    <input type="number" className={`${fieldCls} ${ae.amount}`} placeholder="e.g. 4000" value={totalAmount} onChange={(e) => setTotalAmount(e.target.value)} min="0" step="0.01" />
+                  </div>
+                </div>
+              </section>
             )}
-            <div className={styles.fieldsGrid}>
-              <div>
-                <label className={styles.fieldLabel}>Expense Type *</label>
-                <Select className={styles.fullWidth} value={type} onChange={(e) => setType(e.target.value)}>
-                  <option value="">Select type…</option>
-                  {EXPENSE_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
-                </Select>
-              </div>
 
-              {isHotel ? (
-                <>
-                  <div>
-                    <label className={styles.fieldLabel}>Check-in Date *</label>
-                    <input type="date" className={`${calcStyles.formControl} ${styles.fullWidth}`} value={checkInDate} onChange={(e) => setCheckInDate(e.target.value)} />
-                  </div>
-                  <div>
-                    <label className={styles.fieldLabel}>Check-out Date *</label>
-                    <input
-                      type="date"
-                      className={`${calcStyles.formControl} ${styles.fullWidth}`}
-                      value={checkOutDate}
-                      min={checkInDate || undefined}
-                      onChange={(e) => setCheckOutDate(e.target.value)}
-                    />
-                    {nights > 0 && <div className={styles.fieldHint}>{dateRangeHint('Hotel', nights)}</div>}
-                  </div>
-                  <div>
-                    <label className={styles.fieldLabel}>Location *</label>
-                    <input type="text" className={`${calcStyles.formControl} ${styles.fullWidth}`} placeholder="e.g. Ahmedabad" value={location} onChange={(e) => setLocation(e.target.value)} />
-                  </div>
-                </>
-              ) : (
-                <div>
-                  <label className={styles.fieldLabel}>{isTicket ? 'Travel Date *' : 'Date *'}</label>
-                  <input type="date" className={`${calcStyles.formControl} ${styles.fullWidth}`} value={date} onChange={(e) => setDate(e.target.value)} />
-                </div>
-              )}
-
-              {isTicket && (
-                <>
-                  <div>
-                    <label className={styles.fieldLabel}>From *</label>
-                    <input type="text" className={`${calcStyles.formControl} ${styles.fullWidth}`} placeholder="e.g. Ahmedabad" value={fromLocation} onChange={(e) => setFromLocation(e.target.value)} />
-                  </div>
-                  <div>
-                    <label className={styles.fieldLabel}>To *</label>
-                    <input type="text" className={`${calcStyles.formControl} ${styles.fullWidth}`} placeholder="e.g. Mumbai" value={toLocation} onChange={(e) => setToLocation(e.target.value)} />
-                  </div>
-                </>
-              )}
-
-              {isFlight && (
-                <div>
-                  <label className={styles.fieldLabel}>Trip Type *</label>
-                  <Select
-                    className={styles.fullWidth}
-                    value={flightTripType}
-                    onChange={(e) => setFlightTripType(e.target.value as 'one_way' | 'return')}
-                  >
-                    <option value="one_way">One-Way</option>
-                    <option value="return">Return</option>
-                  </Select>
-                </div>
-              )}
-
-              {isReturnFlight && (
-                <div>
-                  <label className={styles.fieldLabel}>Return Date *</label>
-                  <input
-                    type="date"
-                    className={`${calcStyles.formControl} ${styles.fullWidth}`}
-                    value={checkOutDate}
-                    min={date || undefined}
-                    onChange={(e) => setCheckOutDate(e.target.value)}
-                  />
-                  {checkOutDate && <div className={styles.fieldHint}>{dateRangeHint('Flight Ticket', returnGapDays)}</div>}
-                </div>
-              )}
-
-              {isVisa && (
-                <div>
-                  <label className={styles.fieldLabel}>Details (optional)</label>
-                  <input type="text" className={`${calcStyles.formControl} ${styles.fullWidth}`} placeholder="e.g. US Visa, UK Visa Renewal" value={location} onChange={(e) => setLocation(e.target.value)} />
-                </div>
-              )}
-
-              {isOther && (
-                <>
-                  <div>
-                    <label className={styles.fieldLabel}>Specify Type *</label>
-                    <input type="text" className={`${calcStyles.formControl} ${styles.fullWidth}`} placeholder="e.g. Taxi, Courier, Parking" value={otherType} onChange={(e) => setOtherType(e.target.value)} />
-                  </div>
-                  <div>
-                    <label className={styles.fieldLabel}>Location / Details (optional)</label>
-                    <input type="text" className={`${calcStyles.formControl} ${styles.fullWidth}`} placeholder="e.g. Ahmedabad" value={location} onChange={(e) => setLocation(e.target.value)} />
-                  </div>
-                </>
-              )}
-
-              <div>
-                <label className={styles.fieldLabel}>Total Amount (₹) *</label>
-                <input type="number" className={`${calcStyles.formControl} ${styles.fullWidth}`} placeholder="e.g. 4000" value={totalAmount} onChange={(e) => setTotalAmount(e.target.value)} min="0" step="0.01" />
-              </div>
-            </div>
-
-            <div className={styles.employeesField}>
-              <label className={styles.fieldLabelSpaced}>
-                Select Employees * ({isUnallocated ? 'Other / Unallocated' : `${selectedEmployees.length} selected`})
-              </label>
+            {/* ---- Employees ---- */}
+            <section className={rd.panel}>
+              <h3 className={rd.panelTitle}>
+                <Users size={16} aria-hidden="true" /> Employees
+                <span className={rd.count}>{isUnallocated ? 'Unallocated' : `${selectedEmployees.length} selected`}</span>
+              </h3>
 
               {/* For a cost nobody is the beneficiary of — a courier fee, a
                   stall rental. Without it such an expense had to be pinned to
                   whoever happened to be picked. */}
-              <label className={styles.unallocatedRow}>
+              <label className={`${ae.unalloc} ${isUnallocated ? ae.unallocOn : ''}`}>
                 <input type="checkbox" checked={isUnallocated} onChange={toggleUnallocated} />
                 <span>
                   <strong>Other / Unallocated</strong>
-                  <span className={calcStyles.small}>
-                    No specific employee — the full amount is recorded on its own, not split.
-                  </span>
+                  <span className={rd.hint}>No specific employee — the full amount is recorded on its own, not split.</span>
                 </span>
               </label>
-              <div className={styles.employeeSearchRow}>
-                <SearchInput
-                  className={styles.employeeSearchInput}
-                  placeholder="Search employees…"
-                  value={empSearch}
-                  onChange={(v) => setEmpSearch(v)}
-                />
-                <CommonButton size="sm" onClick={selectAll}>Select All</CommonButton>
-                <CommonButton size="sm" onClick={deselectAll}>Clear</CommonButton>
-              </div>
-              <div className={styles.employeeListBox}>
-                {filteredUsers.map((u) => (
-                  <label key={u.id} className={styles.employeeOption} style={{
-                    background: selectedEmployees.includes(u.id) ? 'var(--mx-brand-subtle, #eff6ff)' : 'transparent',
-                  }}>
-                    <input
-                      type="checkbox"
-                      checked={selectedEmployees.includes(u.id)}
-                      onChange={() => toggleEmployee(u.id)}
-                      className={styles.employeeCheckbox}
-                    />
-                    <span style={{ fontWeight: selectedEmployees.includes(u.id) ? 600 : 400 }}>
-                      {u.name || u.username}
-                    </span>
-                  </label>
-                ))}
-                {filteredUsers.length === 0 && (
-                  <div className={styles.employeeEmpty}>No employees found</div>
-                )}
-              </div>
-            </div>
 
-            {amt > 0 && splitCount > 0 && (
-              <div className={styles.splitPreview}>
-                <strong>Split Preview:</strong> {formatCurrency(amt)} ÷ {splitCount} employee{splitCount > 1 ? 's' : ''} = <strong>{formatCurrency(perPerson)}</strong> per person
+              <div className={ae.empTools}>
+                <SearchInput className={styles.employeeSearchInput} placeholder="Search employees…" value={empSearch} onChange={(v) => setEmpSearch(v)} />
+                <CommonButton variant="secondary" size="sm" onClick={selectAll}>Select all</CommonButton>
+                <CommonButton variant="ghost" size="sm" onClick={deselectAll}>Clear</CommonButton>
               </div>
-            )}
 
-            <div className={styles.formButtonsRow}>
-              <CommonButton type="submit" variant="primary" loading={saving} loadingLabel={editBatchId ? 'Updating…' : 'Adding…'}>
-                {editBatchId ? 'Update Expense' : 'Add Expense'}
-              </CommonButton>
-              <CommonButton onClick={goBack} disabled={saving}>
-                Cancel
-              </CommonButton>
-            </div>
-          </form>
-        )}
-      </div>
+              <div className={ae.empGrid}>
+                {filteredUsers.map((u) => {
+                  const on = selectedEmployees.includes(u.id);
+                  const name = u.name || u.username;
+                  return (
+                    <label key={u.id} className={`${ae.emp} ${on ? ae.empOn : ''}`}>
+                      <input type="checkbox" checked={on} onChange={() => toggleEmployee(u.id)} />
+                      <span className={ae.empAvatar} aria-hidden="true">{on ? <Check size={13} /> : name.slice(0, 1).toUpperCase()}</span>
+                      <span className={ae.empName} title={name}>{name}</span>
+                    </label>
+                  );
+                })}
+                {filteredUsers.length === 0 && <p className={rd.muted}>No employees found</p>}
+              </div>
+            </section>
+          </div>
+
+          {/* ---- Summary (sticky) ---- */}
+          <aside className={ae.side}>
+            <section className={`${rd.panel} ${ae.summary}`}>
+              <h3 className={rd.panelTitle}>Summary</h3>
+              <dl className={ae.sumList}>
+                <div><dt>Type</dt><dd>{type ? (isOther && otherType ? otherType : type) : '—'}</dd></div>
+                <div><dt>When</dt><dd>{whenText}</dd></div>
+                <div><dt>Where</dt><dd>{whereText}</dd></div>
+                <div><dt>Split between</dt><dd>{isUnallocated ? 'Unallocated' : splitCount ? `${splitCount} employee${splitCount > 1 ? 's' : ''}` : '—'}</dd></div>
+              </dl>
+              <div className={ae.total}>
+                <span>Total</span>
+                <strong>{amt > 0 ? formatCurrency(amt) : '₹0'}</strong>
+              </div>
+              {amt > 0 && splitCount > 1 && (
+                <div className={ae.perPerson}>
+                  {formatCurrency(amt)} ÷ {splitCount} = <strong>{formatCurrency(perPerson)}</strong> each
+                </div>
+              )}
+              <div className={ae.sumButtons}>
+                <CommonButton type="submit" variant="primary" leadingIcon={<Check />} loading={saving} loadingLabel={editBatchId ? 'Updating…' : 'Adding…'}>
+                  {editBatchId ? 'Update Expense' : 'Add Expense'}
+                </CommonButton>
+                <CommonButton variant="secondary" onClick={goBack} disabled={saving}>Cancel</CommonButton>
+              </div>
+            </section>
+          </aside>
+        </form>
+      )}
     </AppShell>
   );
 }

@@ -328,6 +328,8 @@ interface ProductCatalogViewProps {
   /** Renders without its own AppShell/Sidebar — for hosting inside a tabbed
       parent page (see components/ProductsAdminView.tsx) instead of as its own route. */
   embedded?: boolean;
+  /** Tab switcher from the parent page; rendered on the left of the action row. */
+  tabs?: ReactNode;
 }
 
 /** A catalog table with the shared pager (20 rows a page) right under it. */
@@ -349,7 +351,7 @@ function PagedCatalogTable({ items, head, renderRow, empty }: { items: string[];
   );
 }
 
-export default function ProductCatalogView({ embedded }: ProductCatalogViewProps = {}) {
+export default function ProductCatalogView({ embedded, tabs }: ProductCatalogViewProps = {}) {
   const toast = useToast();
   const [activeId, setActiveId] = useState(TAB_CATALOGS[0].id);
   const [overrides, setOverrides] = useState<OverrideRecord[]>([]);
@@ -493,6 +495,19 @@ export default function ProductCatalogView({ embedded }: ProductCatalogViewProps
 
   const content = (
     <>
+        <div className={pageStyles.tabActions}>
+          {tabs}
+          <CommonButton
+            variant="primary"
+            size="md"
+            leadingIcon={<Plus />}
+            className={pageStyles.pushRight}
+            expanded={addingTo === activeCatalog.id}
+            onClick={() => setAddingTo(addingTo === activeCatalog.id ? null : activeCatalog.id)}
+          >
+            Add New Product
+          </CommonButton>
+        </div>
         {loaded && <div className={historyStyles.status}>{status}</div>}
         <div className={historyStyles.status}>
           Changes here apply to every NEW quotation from now on — a quotation already saved keeps whatever price/name it had at the time it was created.
@@ -514,17 +529,6 @@ export default function ProductCatalogView({ embedded }: ProductCatalogViewProps
             options={TAB_CATALOGS.map((c) => ({ value: c.id, label: c.label }))}
           />
           <SearchInput className={pageStyles.maxWidth260} placeholder="Search by key or name…" value={search} onChange={(v) => setSearch(v)} />
-          {/* Pinned to the far right of the toolbar. */}
-          <CommonButton
-            variant="primary"
-            size="md"
-            leadingIcon={<Plus />}
-            className={pageStyles.pushRight}
-            expanded={addingTo === activeCatalog.id}
-            onClick={() => setAddingTo(addingTo === activeCatalog.id ? null : activeCatalog.id)}
-          >
-            Add New Product
-          </CommonButton>
         </div>
 
         {addingTo === activeCatalog.id && (

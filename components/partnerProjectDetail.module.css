@@ -1,0 +1,9 @@
+/* components/PartnerProjectDetailView.tsx — extras on top of the shared
+   sales-project (hero, stage path, facts, tabs) and record-detail styles. */
+
+.actionForm { margin-bottom: 16px; }
+.editGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 4px 14px; }
+.formButtons { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+.overviewGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px 22px; margin: 0; }
+.cap { text-transform: capitalize; }
+.num { font-variant-numeric: tabular-nums; }

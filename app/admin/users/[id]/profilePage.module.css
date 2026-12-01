@@ -36,3 +36,49 @@
 .infoCardsRow { composes: mx-grid from global; }
 
 .activityGroupsRow { composes: mx-grid from global; }
+
+/* ---- Redesign: profile header, counts, activity lists, logins ---- */
+.hero { display: flex; align-items: center; gap: 18px; padding: 18px 22px; margin-bottom: 16px; border-radius: var(--mx-radius-lg, 14px); background: var(--mx-surface); border: 1px solid var(--mx-border); box-shadow: var(--mx-shadow-xs); }
+.avatar { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 72px; height: 72px; border-radius: 50%; font-size: 24px; font-weight: 800; color: #fff; background: linear-gradient(135deg, var(--mx-brand), var(--mx-brand-hover, #b91c1c)); box-shadow: 0 10px 22px -10px var(--mx-brand); }
+.avatarOff { background: var(--mx-slate-400, #94a3b8); box-shadow: none; }
+.heroMain { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1; }
+.heroTitleRow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.heroName { margin: 0 4px 0 0; font-size: 22px; font-weight: 800; color: var(--mx-ink); }
+.heroSub { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0; font-size: 13.5px; color: var(--mx-ink-muted); }
+.empId { font-family: var(--mx-font-mono, monospace); font-size: 12px; font-weight: 700; color: var(--mx-brand); padding: 1px 8px; border-radius: 6px; background: var(--mx-brand-subtle); }
+.contactRow { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
+.contact { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 600; color: var(--mx-ink); background: var(--mx-surface-sunken); text-decoration: none; }
+a.contact:hover { color: var(--mx-brand); background: var(--mx-brand-subtle); }
+
+.pill { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 700; }
+.pillOn { color: var(--mx-success); background: var(--mx-success-subtle); }
+.pillOff { color: var(--mx-ink-muted); background: var(--mx-surface-sunken); }
+.pillRole { color: var(--mx-info); background: var(--mx-info-subtle); }
+.pillWarn { color: var(--mx-warning); background: var(--mx-warning-subtle); }
+
+.statRow { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 16px; }
+
+.groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+.groupIcon { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 8px; color: var(--mx-brand); background: var(--mx-brand-subtle); }
+.itemList { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.item { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; }
+.item + .item { border-top: 1px solid var(--mx-border); }
+.itemMain { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.itemLink, .itemLabel { font-size: 13px; font-weight: 600; color: var(--mx-ink); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.itemLink:hover { color: var(--mx-brand); text-decoration: underline; }
+.itemTime { font-size: 11.5px; color: var(--mx-ink-faint); }
+.itemStatus { flex-shrink: 0; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; text-transform: capitalize; color: var(--mx-ink-muted); background: var(--mx-surface-sunken); }
+
+.facts { display: flex; flex-direction: column; gap: 12px; margin: 0; }
+
+.logins { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.login { display: flex; align-items: center; gap: 8px; padding: 7px 0; font-size: 12.5px; }
+.login + .login { border-top: 1px solid var(--mx-border); }
+.loginOk { color: var(--mx-success); flex-shrink: 0; }
+.loginBad { color: var(--mx-danger); flex-shrink: 0; }
+.loginTime { flex: 1; color: var(--mx-ink); }
+.loginIp { font-family: var(--mx-font-mono, monospace); font-size: 11.5px; color: var(--mx-ink-faint); }
+
+@media (max-width: 640px) {
+  .hero { flex-direction: column; align-items: flex-start; }
+}

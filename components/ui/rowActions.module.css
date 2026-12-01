@@ -1,6 +1,7 @@
 /* RowActions — the ⋮ menu for table rows with more than one action. */
 
 .menu {
+    composes: mx-menu-scroll from global;
   position: fixed;
   z-index: var(--mx-z-dropdown);
   min-width: 180px;

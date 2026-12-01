@@ -18,7 +18,7 @@ import historyStyles from './quotationHistory.module.css';
 import calcStyles from './calculator.module.css';
 import styles from './quotationRequests.module.css';
 import { RefreshButton } from './ui/ListControls';
-import CommonChip from './ui/CommonChip';
+import qr from './quotationRequests.module.css';
 
 // The sales-side queue of partner quotation requests.
 //
@@ -177,10 +177,12 @@ export default function QuotationRequestsView({ embedded }: { embedded?: boolean
   const body = (
     <>
       <div className={historyStyles.toolbar}>
-        {/* A filter, so it looks like one: a toggle chip with its count. */}
-        <CommonChip selected={openOnly} onSelectedChange={setOpenOnly} count={counts.open}>
-          Open requests only
-        </CommonChip>
+        {/* An on/off switch: the list is either open requests only, or all. */}
+        <label className={qr.switch}>
+          <input type="checkbox" role="switch" checked={openOnly} onChange={(e) => setOpenOnly(e.target.checked)} />
+          <span className={qr.switchTrack} aria-hidden="true" />
+          <span className={qr.switchText}>Open requests only</span>
+        </label>
         <span className={calcStyles.small}>
           {counts.open} open · {counts.total} shown
         </span>

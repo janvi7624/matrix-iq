@@ -790,6 +790,8 @@ async function ensureSeededAndReconciled(): Promise<void> {
     if (FORCED_ICON_KEYS.has(key) && plain.icon === OLD_DEFAULT_ICONS[key]) attrs.icon = NEW_DEFAULT_ICONS.get(key);
     if (key === TASK_PLANNER_KEY && plain.label === OLD_TASK_PLANNER_LABEL) attrs.label = 'Task Planner';
     if (key === TASK_PLANNER_KEY && plain.href === OLD_TASK_PLANNER_HREF) attrs.href = '/admin/task-planner';
+    // Users merged into /tms/team; a stored row still on the redirect URL is moved to the real one.
+    if (key === 'tms-users' && plain.href === '/tms/users') attrs.href = '/tms/team';
     if (key === TASK_PLANNER_KEY && plain.icon === OLD_TASK_PLANNER_ICON) attrs.icon = 'kanban-square';
     if (key === TASK_PLANNER_KEY && plain.desc === OLD_TASK_PLANNER_DESC) attrs.desc = 'Plan, assign and track work across departments and employees.';
     if (key === TASK_PLANNER_KEY && plain.section === OLD_TASK_PLANNER_SECTION) { attrs.section = NEW_TASK_PLANNER_SECTION; attrs.order = NEW_TASK_PLANNER_ORDER; }

@@ -357,6 +357,7 @@
 
 /* ---------- Navigation List ---------- */
 .nav {
+    composes: mx-menu-scroll from global;
     flex: 1;
     overflow-y: auto;
     overflow-x: hidden;
@@ -488,7 +489,108 @@
 }
 
 .sectionBody {
-    margin-top: 2px;
+    position: relative;
+    margin: 4px 0 6px 19px;
+    padding-left: 10px;
+    border-left: 1.5px solid #e2e8f0;
+}
+
+/* ---------- Main menu vs sub menu ----------
+   Main menu (section headers) reads as a heading: larger icon tile, title
+   case, darker text, a card when open. Sub menu items sit indented under a
+   guide line with a smaller, flat icon and lighter text, so the two levels
+   never look alike. Dashboard and Pinned links keep the full style. */
+.sectionLabel {
+    padding: 8px 8px;
+}
+
+.sectionIcon {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    background: #f1f5f9;
+    color: #334155;
+}
+
+.sectionLabelText {
+    font-size: 13.5px;
+    font-weight: 700;
+    text-transform: none;
+    letter-spacing: 0;
+    color: #0f172a;
+}
+
+.sectionLabel[aria-expanded='true'] {
+    background: #ffffff;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 0 0 1px rgba(15, 23, 42, 0.05);
+}
+
+.sectionLabel[aria-expanded='true'] .sectionLabelText {
+    color: #0f172a;
+}
+
+.sectionBody .link {
+    gap: 8px;
+    padding: 8px 8px;
+    font-size: 13px;
+    font-weight: 500;
+    color: #475569;
+    margin-bottom: 1px;
+}
+
+.sectionBody .linkIcon {
+    width: 20px;
+    height: 20px;
+    border-radius: 5px;
+    background: transparent;
+    color: #94a3b8;
+}
+
+.sectionBody .linkIcon svg {
+    width: 14px;
+    height: 14px;
+}
+
+.sectionBody .link:hover {
+    background: #f9eef1;
+    transform: none;
+}
+
+.sectionBody .link:hover .linkIcon {
+    background: transparent;
+    color: var(--mx-brand);
+}
+
+.sectionBody .linkActive {
+    font-weight: 700;
+    color: var(--mx-brand);
+    background: rgba(220, 38, 38, 0.07);
+}
+
+.sectionBody .linkActive .linkIcon {
+    background: transparent;
+    color: var(--mx-brand);
+    box-shadow: none;
+}
+
+/* Active marker sits on the guide line instead of the sidebar edge. */
+.sectionBody .linkActive::before {
+    left: -11.5px;
+    width: 2.5px;
+    height: 18px;
+    border-radius: 2px;
+    box-shadow: none;
+}
+
+.sidebarCollapsed .sectionBody {
+    margin: 2px 0 0;
+    padding-left: 0;
+    border-left: none;
+}
+
+.sidebarCollapsed .sectionBody .linkIcon {
+    width: 28px;
+    height: 28px;
 }
 
 .sidebarCollapsed .sectionContainer {
@@ -734,6 +836,7 @@
 }
 
 .quickPickerList {
+    composes: mx-menu-scroll from global;
     max-height: 180px;
     overflow-y: auto;
     display: flex;

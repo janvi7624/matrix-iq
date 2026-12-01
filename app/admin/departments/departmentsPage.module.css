@@ -13,3 +13,8 @@
     flex-wrap: wrap;
     row-gap: 8px;
 }
+
+.topBar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.topBar h2 { margin: 0; }
+.modalForm { display: flex; flex-direction: column; gap: 16px; }
+.modalForm > * { margin: 0; }
