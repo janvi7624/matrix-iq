@@ -4,6 +4,7 @@ import { ModuleConfigRecord, UserRole } from './types';
 import { db, isUuid } from './db';
 import { cached, invalidateCache } from './memoCache';
 import { TMS_ROLE_KEYS, TMS_DEPARTMENTS } from './tmsConstants';
+import { AI_ADMIN_ROLES } from './ai/aiAccess';
 import {
   PARTNER_MARKETING_SECTION,
   PARTNER_PORTAL_MODULE_KEYS,
@@ -98,6 +99,27 @@ const PRODUCT_MANAGER_ADMIN_RESTRICTED_KEYS = new Set(['admin-product-managers']
 // being enough on its own to reach the portal.
 const PARTNER_RESTRICTED_KEYS = new Set<string>(PARTNER_PORTAL_MODULE_KEYS);
 
+// AI Sales Agent, for the same structural reason as TMS/HR/Accounts above.
+// These screens hold the provider choice, the spend log, the real-lead
+// data-approval list and the scoring weights — commercial and privacy
+// controls, not department preferences. visibleToRoles alone cannot keep
+// 'manager' out, because isModuleAccessAllowed's generic isPrivileged bypass
+// is true for every manager account and would return true before the role
+// list was ever consulted. Listing the keys here routes them through
+// AI_ADMIN_ROLES instead.
+//
+// That list is IMPORTED from lib/ai/aiAccess.ts, not re-declared here. The
+// API routes check it directly, so a second copy could drift — and the drift
+// would be invisible, with the nav no longer matching what the endpoints
+// allow, in whichever direction the stale copy happened to point. One list,
+// two enforcement points.
+// ai-sales-agent ONLY. ai-knowledge is deliberately NOT here: knowledge
+// belongs to the department that owns the products, so a department manager
+// must be able to reach it, and membership of this set would answer
+// AI_ADMIN_ROLES.includes(role) and hide the tile from them. It is gated
+// through MANAGER_GATED_KEYS instead — see below.
+const AI_RESTRICTED_KEYS = new Set(['ai-sales-agent']);
+
 /**
  * Whether a portal tile is meant for this partner account's role.
  *
@@ -146,7 +168,13 @@ const PARTNER_INTERNAL_ROLES: UserRole[] = ['superadmin', 'admin', 'manager'];
 // department boundary and the non-admin role list (lib/userAdminScope.ts,
 // resolveDepartmentOnlyScope); proxy.ts lets department heads into exactly
 // the User Management screen via the departmentHead session claim.
-const MANAGER_GATED_KEYS = new Set(['team-tasks', 'team-daily-reports', 'hr-appreciation', 'user-management', 'employee-exit']);
+// ai-knowledge is here for the reason this set exists: a department manager
+// can hold ANY role (technical-manager, engineer, plain 'user', legacy
+// 'manager'), so no static visibleToRoles list can name them, and the
+// isDepartmentManager flag is the only thing that can. Admins keep access
+// through the isPrivileged arm, because somebody has to be able to fix a
+// department whose manager has left.
+const MANAGER_GATED_KEYS = new Set(['team-tasks', 'team-daily-reports', 'hr-appreciation', 'user-management', 'employee-exit', 'ai-knowledge']);
 // "My Products" — shown only to Product Managers (anyone managing at least one
 // product). The caller resolves isProductManager and passes it in.
 const PRODUCT_MANAGER_KEY = 'product-manager';
@@ -192,6 +220,19 @@ const SEED_MODULES: Omit<ModuleConfigRecord, 'id'>[] = [
   { key: 'product-manager', label: 'My Products', desc: 'Products you created, their Pending/Won/Lost value across every quotation, and your own feedback/action/plan log.', icon: 'package', href: '/product-manager', section: 'Workspace', order: 97, enabled: true, isCustom: false, visibleToRoles: ALL_ROLES },
   // The admin side — every Product Manager's rollup in one place. Strictly
   // admin/superadmin, see PRODUCT_MANAGER_ADMIN_RESTRICTED_KEYS below.
+  // AI Sales Agent. Enabled now that the pages exist — they were seeded
+  // disabled while only the APIs did, because a tile that 404s is worse than
+  // no tile. Two tiles cover four screens: these are the entry points, and
+  // AiAdminTabs moves between Settings / Scoring Rules / Run Log / Knowledge
+  // once you are inside. Four tiles for one job would make the
+  // Administration section longer without making anything easier to find.
+  { key: 'ai-sales-agent', label: 'AI Settings', desc: 'Provider, spend policy, data approval and the per-department pilot switch.', icon: 'settings', href: '/admin/ai/settings', section: 'Administration', order: 94, enabled: true, isCustom: false, visibleToRoles: ['superadmin', 'admin'] },
+  // href is /ai/knowledge, NOT /admin/ai/knowledge: /admin is admin-only in
+  // proxy.ts, which would lock out the department managers this screen is
+  // for. visibleToRoles still names the admin pair, but MANAGER_GATED_KEYS
+  // bypasses that list entirely — it has to, since a department manager's
+  // role could be anything.
+  { key: 'ai-knowledge', label: 'AI Knowledge', desc: 'Approved product knowledge the AI may cite, per department, with conflicts flagged.', icon: 'library', href: '/ai/knowledge', section: 'Administration', order: 95, enabled: true, isCustom: false, visibleToRoles: ['superadmin', 'admin'] },
   { key: 'admin-product-managers', label: 'Product Managers', desc: "Every Product Manager's Pending/Won/Lost rollup, by person.", icon: 'package', href: '/admin/product-managers', section: 'Administration', order: 96, enabled: true, isCustom: false, visibleToRoles: ['superadmin', 'admin'] },
   { key: 'projects', label: 'Project Dashboard', desc: 'Every sales project — site visit to close — with a full pipeline timeline.', icon: 'folder-kanban', href: '/projects', section: 'Sales', order: 1, enabled: true, isCustom: false, visibleToRoles: SALES_ROLES_WITH_TMS },
   // my-quotations absorbed as a second tab on this same page — see
@@ -999,7 +1040,9 @@ export async function isModuleAccessAllowed(
         ? ACCOUNTS_MODULE_ROLES.includes(viewer.role)
         : PRODUCT_MANAGER_ADMIN_RESTRICTED_KEYS.has(key)
           ? PRODUCT_MANAGER_ADMIN_ROLES.includes(viewer.role)
-          : viewer.isPrivileged;
+          : AI_RESTRICTED_KEYS.has(key)
+            ? AI_ADMIN_ROLES.includes(viewer.role)
+            : viewer.isPrivileged;
 
   if (!departmentAllowsModule(config, viewer.department, isPrivilegedHere)) return false;
   if (isPrivilegedHere) return true;

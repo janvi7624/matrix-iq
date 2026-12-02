@@ -7,7 +7,7 @@ import { ProjectPriority, ProjectRecord, ProjectStage, ProjectStatus, UserRecord
 import { requestTechnicalPerson } from '@/lib/projectTechnicalRequest';
 import { findSalesPersonCandidate, notifySalesPersonAssigned, SalesOwnerError } from '@/lib/projectSalesOwner';
 import { isTechnicalRole } from '@/lib/technicalRoles';
-import { parseProjectIntake, ProjectIntakeError } from '@/lib/projectIntake';
+import { parseProjectIntake, ProjectIntakeError, projectNameBriefError, PROJECT_BRIEF_MAX } from '@/lib/projectIntake';
 import { resolveProjectLead } from '@/lib/projectLeadStore';
 import { parseOpportunityType } from '@/lib/projectLeadOptions';
 import { parseDepartmentAmounts, parseProjectDepartments, sumDepartmentAmounts } from '@/lib/projectDepartmentOptions';
@@ -209,6 +209,8 @@ export async function POST(request: NextRequest) {
   let intake;
   try {
     intake = parseProjectIntake(body, source);
+    const nameBriefError = projectNameBriefError(body.projectName, body.projectBrief);
+    if (nameBriefError) return NextResponse.json({ error: nameBriefError }, { status: 400 });
   } catch (error) {
     if (error instanceof ProjectIntakeError) return NextResponse.json({ error: error.message }, { status: 400 });
     return apiErrorResponse(error);
@@ -274,9 +276,8 @@ export async function POST(request: NextRequest) {
     expected_closing_date: typeof body.expectedClosingDate === 'string' ? body.expectedClosingDate : '',
     next_follow_up_date: typeof body.nextFollowUpDate === 'string' ? body.nextFollowUpDate : '',
     remarks: typeof body.remarks === 'string' ? body.remarks.trim() : '',
-    // Optional at creation, same as project_name — only enforced at Won (see
-    // lib/salesStageRules.ts's STATUS_GATES).
-    project_brief: typeof body.projectBrief === 'string' ? body.projectBrief.trim() : '',
+    // Required at creation, same as project_name (projectNameBriefError above).
+    project_brief: body.projectBrief.trim().slice(0, PROJECT_BRIEF_MAX),
     closing_probability_percent: '',
     // Closing % is derived on read from the stage, so these are the
     // starting state, not an estimate anybody typed.

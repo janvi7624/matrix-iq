@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getViewerContext } from '@/lib/viewerContext';
+import { projectNameBriefError } from '@/lib/projectIntake';
 import { leadStore, canWorkLead } from '@/lib/leadStore';
 import { createProjectFromLead } from '@/lib/leadProjectAutomation';
 import { resolveProjectLead } from '@/lib/projectLeadStore';
@@ -50,7 +51,18 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const departments = parseProjectDepartments(body?.departments);
     if (!departments.length) return NextResponse.json({ error: 'Department is required — AI, AV, Robotics, or a combination' }, { status: 400 });
 
-    const result = await createProjectFromLead(lead, { attributeToUsername: viewer.username, autoCreated: false, projectLeadId: projectLead.id, opportunityType, departments });
+    const nameBriefError = projectNameBriefError(body?.projectName, body?.projectBrief);
+    if (nameBriefError) return NextResponse.json({ error: nameBriefError }, { status: 400 });
+
+    const result = await createProjectFromLead(lead, {
+      attributeToUsername: viewer.username,
+      autoCreated: false,
+      projectLeadId: projectLead.id,
+      opportunityType,
+      departments,
+      projectName: body.projectName,
+      projectBrief: body.projectBrief
+    });
     if (!result) return NextResponse.json({ error: 'Already converted to a project' }, { status: 400 });
 
     await logAudit({

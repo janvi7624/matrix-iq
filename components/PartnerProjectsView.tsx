@@ -153,6 +153,10 @@ export default function PartnerProjectsView({ partner }: Props) {
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     setError('');
+    if (!form.projectName.trim() || !form.projectBrief.trim()) {
+      setError(!form.projectName.trim() ? 'Project Name is required.' : 'Project Brief is required — a line or two on what the client needs.');
+      return;
+    }
     setSubmitting(true);
     try {
       const response = await fetch('/api/partner/projects', {
@@ -164,6 +168,7 @@ export default function PartnerProjectsView({ partner }: Props) {
         body: JSON.stringify({
           ...form,
           project_name: form.projectName,
+          project_brief: form.projectBrief,
           state: form.state,
           city: form.city
         })

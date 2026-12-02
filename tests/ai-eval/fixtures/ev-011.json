@@ -1,0 +1,38 @@
+{
+  "id": "ev-011",
+  "name": "QA_TEST_ Jigar Trivedi",
+  "company": "Patel Hardware",
+  "language": "en",
+  "department": "Robotics",
+  "interests": [
+    "robotics"
+  ],
+  "phone": "+91 00000 00011",
+  "email": "qa.test.11@qa.invalid",
+  "note": "An existing customer with a fault, not a sale. support carries no rule, so it scores zero on purpose.",
+  "interactions": [
+    {
+      "channel": "call",
+      "direction": "inbound",
+      "body": "The arm we bought last year is throwing an E04 fault since yesterday. Production is stopped. Can someone come out?"
+    }
+  ],
+  "expected": {
+    "intent": "support",
+    "intent_confidence": 0.95,
+    "hasContact": true,
+    "citations": [
+      "k1"
+    ],
+    "fields": {
+      "open_questions": {
+        "value": 1,
+        "confidence": 0.9,
+        "source_quote": ""
+      }
+    },
+    "band": "unqualified",
+    "score": 0,
+    "handoff_required": false
+  }
+}

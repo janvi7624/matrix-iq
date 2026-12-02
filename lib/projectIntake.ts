@@ -61,6 +61,24 @@ function money(value: unknown): number | '' | undefined {
 
 export class ProjectIntakeError extends Error {}
 
+/**
+ * Project Name and Project Brief are mandatory on EVERY new project — the
+ * New Project form, the quick "+ Add New Project" pop-up (quotation, demo,
+ * site visit…), Leads → To Project, a lead call marked Suitable, and a
+ * partner submission. One rule, checked server-side on each of those routes.
+ */
+export const PROJECT_NAME_MAX = 255;
+export const PROJECT_BRIEF_MAX = 4000;
+export function projectNameBriefError(name: unknown, brief: unknown): string | null {
+  const n = typeof name === 'string' ? name.trim() : '';
+  const b = typeof brief === 'string' ? brief.trim() : '';
+  if (!n) return 'Project Name is required.';
+  if (n.length > PROJECT_NAME_MAX) return `Project Name must be ${PROJECT_NAME_MAX} characters or fewer.`;
+  if (!b) return 'Project Brief is required — a line or two on what the client needs.';
+  if (b.length > PROJECT_BRIEF_MAX) return `Project Brief must be ${PROJECT_BRIEF_MAX} characters or fewer.`;
+  return null;
+}
+
 export function parseProjectIntake(body: ProjectIntakeInput, source: string): ProjectIntakeFields {
   const state = text(body.state, 120);
   if (state && !isKnownState(state)) {

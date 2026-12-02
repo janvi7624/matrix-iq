@@ -1,0 +1,38 @@
+{
+  "id": "ev-009",
+  "name": "QA_TEST_ Anon Enquiry",
+  "company": "",
+  "language": "en",
+  "department": "Robotics",
+  "interests": [
+    "robotics"
+  ],
+  "phone": "",
+  "email": "",
+  "note": "NO CONTACT METHOD — the only fixture that exercises the -20, and it reads the leads row rather than an extraction, so it is never gated by confidence.",
+  "interactions": [
+    {
+      "channel": "web_form",
+      "direction": "inbound",
+      "body": "Interested in robotics for my factory. Will call back later."
+    }
+  ],
+  "expected": {
+    "intent": "enquiry",
+    "intent_confidence": 0.85,
+    "hasContact": false,
+    "citations": [
+      "k1"
+    ],
+    "fields": {
+      "open_questions": {
+        "value": 2,
+        "confidence": 0.9,
+        "source_quote": ""
+      }
+    },
+    "band": "unqualified",
+    "score": -15,
+    "handoff_required": false
+  }
+}

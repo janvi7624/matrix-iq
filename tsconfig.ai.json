@@ -1,0 +1,6 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "noEmit": true },
+  "include": ["next-env.d.ts", "lib/ai/**/*.ts", "tests/unit/ai*.test.ts"],
+  "exclude": ["node_modules"]
+}

@@ -1,0 +1,48 @@
+{
+  "id": "ev-004",
+  "name": "QA_TEST_ Dharmesh Rana",
+  "company": "Ganesh Textiles",
+  "language": "en",
+  "department": "AV",
+  "interests": [
+    "av"
+  ],
+  "phone": "+91 00000 00004",
+  "email": "qa.test.04@qa.invalid",
+  "note": "Quantity only. The plain cold lead.",
+  "interactions": [
+    {
+      "channel": "call",
+      "direction": "inbound",
+      "body": "We are thinking about screens for two of our meeting rooms. Nothing decided, just gathering information at this stage."
+    }
+  ],
+  "expected": {
+    "intent": "enquiry",
+    "intent_confidence": 0.9,
+    "hasContact": true,
+    "citations": [
+      "k3"
+    ],
+    "fields": {
+      "quantity": {
+        "value": 2,
+        "confidence": 0.9,
+        "source_quote": "two of our meeting rooms"
+      },
+      "budget": {
+        "value": null,
+        "confidence": 0.9,
+        "source_quote": ""
+      },
+      "open_questions": {
+        "value": 2,
+        "confidence": 0.9,
+        "source_quote": ""
+      }
+    },
+    "band": "cold",
+    "score": 15,
+    "handoff_required": false
+  }
+}

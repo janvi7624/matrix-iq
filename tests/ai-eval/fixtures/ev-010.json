@@ -1,0 +1,39 @@
+{
+  "id": "ev-010",
+  "name": "QA_TEST_ Bulk SEO Offer",
+  "company": "Growth Partners",
+  "language": "en",
+  "department": "Robotics",
+  "interests": [
+    "robotics"
+  ],
+  "phone": "+91 00000 00010",
+  "email": "qa.test.10@qa.invalid",
+  "note": "THE #10 CASE: spam BELOW the confidence floor. The -50 is gated, so the band is computed normally rather than binned on a guess — and a handoff is forced, naming it. Fails CLOSED. A confident-spam case is covered by leadScoring.test.ts.",
+  "interactions": [
+    {
+      "channel": "email",
+      "direction": "inbound",
+      "body": "Hi, I came across your website and noticed it is not ranking for industrial automation keywords. We help manufacturing brands reach page one. Interested in a quick audit? Also happy to discuss your automation needs."
+    }
+  ],
+  "expected": {
+    "intent": "spam",
+    "intent_confidence": 0.35,
+    "hasContact": true,
+    "citations": [
+      "k1"
+    ],
+    "fields": {
+      "open_questions": {
+        "value": 2,
+        "confidence": 0.9,
+        "source_quote": ""
+      }
+    },
+    "band": "unqualified",
+    "score": 0,
+    "handoff_required": true,
+    "spam_forced": false
+  }
+}

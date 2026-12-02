@@ -1,0 +1,43 @@
+{
+  "id": "ev-008",
+  "name": "QA_TEST_ Rekha Nair",
+  "company": "Lotus Foods",
+  "language": "en",
+  "department": "AV",
+  "interests": [
+    "av"
+  ],
+  "phone": "+91 00000 00008",
+  "email": "qa.test.08@qa.invalid",
+  "note": "Rewritten: now names two rooms, so a thin but real enquiry lands in COLD rather than unqualified. Without it the set had six unqualified rows and only two cold.",
+  "interactions": [
+    {
+      "channel": "email",
+      "direction": "inbound",
+      "body": "Please send your brochure for conference room audio. We have two rooms that need doing eventually."
+    }
+  ],
+  "expected": {
+    "intent": "enquiry",
+    "intent_confidence": 0.85,
+    "hasContact": true,
+    "citations": [
+      "k3"
+    ],
+    "fields": {
+      "quantity": {
+        "value": 2,
+        "confidence": 0.9,
+        "source_quote": "We have two rooms"
+      },
+      "open_questions": {
+        "value": 2,
+        "confidence": 0.9,
+        "source_quote": ""
+      }
+    },
+    "band": "cold",
+    "score": 15,
+    "handoff_required": false
+  }
+}

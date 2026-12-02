@@ -15,6 +15,7 @@ import { REFERRAL_SOURCE, TENDER_SOURCE } from '@/lib/projectIntake';
 
 export interface ProjectIntakeValues {
   projectName: string;
+  projectBrief: string;
   state: string;
   city: string;
   referralName: string;
@@ -30,7 +31,7 @@ export interface ProjectIntakeValues {
 }
 
 export const EMPTY_PROJECT_INTAKE: ProjectIntakeValues = {
-  projectName: '', state: '', city: '', referralName: '',
+  projectName: '', projectBrief: '', state: '', city: '', referralName: '',
   tenderCapex: '', tenderOpex: '', tenderRefNumber: '', tenderName: '',
   tenderDeadline: '', tenderEstimatedValue: '', tenderPbg: '', tenderEmd: '', paymentTerms: ''
 };
@@ -53,7 +54,7 @@ function Labelled({ label, hint, children }: { label: string; hint?: string; chi
 }
 
 interface LocationProps {
-  values: Pick<ProjectIntakeValues, 'projectName' | 'state' | 'city'>;
+  values: Pick<ProjectIntakeValues, 'projectName' | 'projectBrief' | 'state' | 'city'>;
   onChange: (patch: Partial<ProjectIntakeValues>) => void;
 }
 
@@ -64,23 +65,39 @@ interface LocationProps {
 // Tender), which stay next to the Source field they depend on instead.
 export function ProjectLocationFields({ values, onChange }: LocationProps) {
   return (
-    <div className={`${calcStyles.row} ${calcStyles.columns}`}>
-      <Labelled label="Project Name" hint="e.g. MeetIQ - Adani">
-        <input
+    <>
+      <div className={`${calcStyles.row} ${calcStyles.columns}`}>
+        <Labelled label="Project Name *" hint="e.g. MeetIQ - Adani">
+          <input
+            className={calcStyles.formControl}
+            placeholder="e.g. MeetIQ - Adani"
+            required
+            maxLength={255}
+            value={values.projectName}
+            onChange={(e) => onChange({ projectName: e.target.value })}
+          />
+        </Labelled>
+
+        <StateCitySelect
+          state={values.state}
+          city={values.city}
+          onChange={onChange}
+          idPrefix="project"
+        />
+      </div>
+      {/* Mandatory with Project Name on every new project — see lib/projectIntake.ts projectNameBriefError. */}
+      <Labelled label="Project Brief *" hint="A line or two on what the client needs — the requirement, scope or problem to solve.">
+        <textarea
           className={calcStyles.formControl}
-          placeholder="e.g. MeetIQ - Adani"
-          value={values.projectName}
-          onChange={(e) => onChange({ projectName: e.target.value })}
+          rows={3}
+          required
+          maxLength={4000}
+          placeholder="e.g. 3 meeting rooms with video conferencing and wireless presentation for the Adani Ahmedabad office"
+          value={values.projectBrief}
+          onChange={(e) => onChange({ projectBrief: e.target.value })}
         />
       </Labelled>
-
-      <StateCitySelect
-        state={values.state}
-        city={values.city}
-        onChange={onChange}
-        idPrefix="project"
-      />
-    </div>
+    </>
   );
 }
 

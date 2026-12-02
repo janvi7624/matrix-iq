@@ -217,6 +217,8 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
   const [convertLeadPick, setConvertLeadPick] = useState('');
   const [convertType, setConvertType] = useState<OpportunityType | ''>('');
   const [convertDepartments, setConvertDepartments] = useState<ProjectDepartment[]>([]);
+  const [convertName, setConvertName] = useState('');
+  const [convertBrief, setConvertBrief] = useState('');
   const [convertLeadTouched, setConvertLeadTouched] = useState(false);
   const [converting, setConverting] = useState(false);
   const projectLeads = useProjectLeads();
@@ -272,7 +274,7 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
 
   // ── Qualification call ──────────────────────────────────────────────────
   const [callLead, setCallLead] = useState<LeadRecord | null>(null);
-  const [callForm, setCallForm] = useState<{ outcome: LeadCallOutcome; remark: string; callbackAt: string; opportunityType: OpportunityType | ''; projectLeadId: string; departments: ProjectDepartment[] }>({ outcome: '', remark: '', callbackAt: '', opportunityType: '', projectLeadId: '', departments: [] });
+  const [callForm, setCallForm] = useState<{ outcome: LeadCallOutcome; remark: string; callbackAt: string; opportunityType: OpportunityType | ''; projectLeadId: string; departments: ProjectDepartment[]; projectName: string; projectBrief: string }>({ outcome: '', remark: '', callbackAt: '', opportunityType: '', projectLeadId: '', departments: [], projectName: '', projectBrief: '' });
   // Once a lead is picked by hand, changing the Opportunity Type stops moving it.
   const [callLeadTouched, setCallLeadTouched] = useState(false);
   const [callError, setCallError] = useState('');
@@ -648,6 +650,8 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
       setConvertLeadPick('');
       setConvertType('');
       setConvertDepartments([]);
+      setConvertName(leads.find((l) => l.id === leadId)?.company || '');
+      setConvertBrief('');
       setConvertLeadTouched(false);
       setConvertPicker({ leadId, resolve });
     });
@@ -659,13 +663,13 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
   }
 
   async function submitConvert() {
-    if (!convertPicker || !convertLeadPick || !convertType || !convertDepartments.length) return;
+    if (!convertPicker || !convertLeadPick || !convertType || !convertDepartments.length || !convertName.trim() || !convertBrief.trim()) return;
     setConverting(true);
     try {
       const response = await fetch(`/api/leads/${convertPicker.leadId}/convert-to-project`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ projectLeadId: convertLeadPick, opportunityType: convertType, departments: convertDepartments })
+        body: JSON.stringify({ projectLeadId: convertLeadPick, opportunityType: convertType, departments: convertDepartments, projectName: convertName.trim(), projectBrief: convertBrief.trim() })
       });
       if (!response.ok) {
         const body = await response.json().catch(() => null);
@@ -696,7 +700,7 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
   }
 
   function openCallLead(lead: LeadRecord) {
-    setCallForm({ outcome: lead.call_outcome || '', remark: lead.call_remark || '', callbackAt: lead.callback_at || '', opportunityType: '', projectLeadId: '', departments: [] });
+    setCallForm({ outcome: lead.call_outcome || '', remark: lead.call_remark || '', callbackAt: lead.callback_at || '', opportunityType: '', projectLeadId: '', departments: [], projectName: lead.company || '', projectBrief: '' });
     setCallLeadTouched(false);
     setCallError('');
     setCallLead(lead);
@@ -736,6 +740,10 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
       setCallError('Pick the Project Lead / Mentor for the new project.');
       return;
     }
+    if (createsProject && (!callForm.projectName.trim() || !callForm.projectBrief.trim())) {
+      setCallError(!callForm.projectName.trim() ? 'Project Name is required for the new project.' : 'Project Brief is required — a line or two on what the client needs.');
+      return;
+    }
     setSavingCall(true);
     setCallError('');
     try {
@@ -744,7 +752,7 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           outcome, remark, callbackAt: callForm.callbackAt,
-          ...(createsProject ? { opportunityType: callForm.opportunityType, projectLeadId: callForm.projectLeadId, departments: callForm.departments } : {})
+          ...(createsProject ? { opportunityType: callForm.opportunityType, projectLeadId: callForm.projectLeadId, departments: callForm.departments, projectName: callForm.projectName.trim(), projectBrief: callForm.projectBrief.trim() } : {})
         })
       });
       const body: { error?: string; lead?: LeadRecord; projectCreated?: boolean } | null = await response.json().catch(() => null);
@@ -1436,10 +1444,16 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
           footer={
             <>
               <ModalCancelButton disabled={converting} onClick={cancelConvert}>Cancel</ModalCancelButton>
-              <ModalOkButton disabled={converting || !convertLeadPick || !convertType || !convertDepartments.length} onClick={submitConvert}>{converting ? 'Creating…' : 'Create Project'}</ModalOkButton>
+              <ModalOkButton disabled={converting || !convertLeadPick || !convertType || !convertDepartments.length || !convertName.trim() || !convertBrief.trim()} onClick={submitConvert}>{converting ? 'Creating…' : 'Create Project'}</ModalOkButton>
             </>
           }
         >
+          <Field label="Project Name *">
+            <Input value={convertName} maxLength={255} disabled={converting} placeholder="e.g. MeetIQ - Adani" onChange={(e) => setConvertName(e.target.value)} />
+          </Field>
+          <Field label="Project Brief *">
+            <Textarea rows={3} value={convertBrief} maxLength={4000} disabled={converting} placeholder="A line or two on what the client needs" onChange={(e) => setConvertBrief(e.target.value)} />
+          </Field>
           <Field label="Opportunity Type *">
             <OpportunityTypeField
               required
@@ -1612,6 +1626,12 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
           </Field>
           {callForm.outcome === 'suitable' && !callLead.project_id && (
             <>
+              <Field label="Project Name *">
+                <Input value={callForm.projectName} maxLength={255} disabled={savingCall} placeholder="e.g. MeetIQ - Adani" onChange={(e) => setCallForm((f) => ({ ...f, projectName: e.target.value }))} />
+              </Field>
+              <Field label="Project Brief *">
+                <Textarea rows={3} value={callForm.projectBrief} maxLength={4000} disabled={savingCall} placeholder="A line or two on what the client needs" onChange={(e) => setCallForm((f) => ({ ...f, projectBrief: e.target.value }))} />
+              </Field>
               <Field label="Opportunity Type *">
                 <OpportunityTypeField
                   required
