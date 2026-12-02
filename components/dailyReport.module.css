@@ -1843,3 +1843,14 @@
 }
 .calendarHead { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; }
 .calendarTitle { font-size: 12px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--mx-ink-muted); }
+
+/* TmsNewTaskProjectSelect — the field stacks label, search and dropdown in a
+   column. SearchInput (flex: 1 1 260px) and the dropdown trigger are sized for
+   a ROW, so in a column they grew 260px TALL and hid the dropdown. Keep every
+   child of this field at its natural height. */
+.tmsNewTaskPicker > * {
+  flex: 0 0 auto !important;
+}
+.projectPickerSearch {
+  flex: 0 0 auto !important;
+}

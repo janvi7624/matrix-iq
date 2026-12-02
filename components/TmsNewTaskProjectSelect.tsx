@@ -1,8 +1,6 @@
 'use client';
 
-import { useState } from 'react';
 import Select from './ui/Select';
-import SearchInput from './ui/SearchInput';
 import { Skeleton } from './ui/Skeleton';
 import calcStyles from './calculator.module.css';
 import styles from './dailyReport.module.css';
@@ -73,7 +71,6 @@ export default function TmsNewTaskProjectSelect({
   locked: boolean;
   onChange: (selection: { projectId: string; salesProjectId: string; projectName: string }) => void;
 }) {
-  const [search, setSearch] = useState('');
 
   if (error) return <div className={styles.errorText}>{error}</div>;
 
@@ -114,20 +111,11 @@ export default function TmsNewTaskProjectSelect({
 
   const stillLoading = projects === null || salesProjects === null;
 
-  // A manager can be on forty-odd projects, which is more than a native
-  // dropdown shows without scrolling — so the list is filterable. Matching
-  // on the name only; the status suffix is decoration, not something anyone
-  // would search for.
-  const needle = search.trim().toLowerCase();
-  const matches = (name: string) => !needle || name.toLowerCase().includes(needle);
-
-  // The selected option always survives the filter. Dropping it would make
-  // the control look empty while the row still holds that value.
-  const tmsShown = (projects ?? []).filter((p) => matches(p.name) || p.id === projectId);
-  const salesShown = (salesProjects ?? []).filter((p) => matches(p.name) || p.id === salesProjectId);
-
-  const totalAll = (projects ?? []).length + (salesProjects ?? []).length;
-  const totalShown = tmsShown.length + salesShown.length;
+  // A manager can be on forty-odd projects — the dropdown's own search box
+  // (Select `searchable`) filters them; nothing is pre-filtered here.
+  const tmsShown = projects ?? [];
+  const salesShown = salesProjects ?? [];
+  const totalAll = tmsShown.length + salesShown.length;
 
   return (
     <div className={`${calcStyles.field} ${styles.tmsNewTaskPicker}`}>
@@ -139,15 +127,11 @@ export default function TmsNewTaskProjectSelect({
         <Skeleton height={44} radius={12} />
       ) : (
         <>
-          {totalAll > 8 && (
-            <SearchInput
-              value={search}
-              placeholder={`Search ${totalAll} projects…`}
-              aria-label="Search your projects"
-              onChange={(v) => setSearch(v)}
-            />
-          )}
-          <Select value={selectValue} onChange={(e) => handleChange(e.target.value)}>
+          {/* One dropdown, same height as Priority / Status beside it. The
+              search lives INSIDE the dropdown panel (searchable) rather than
+              as a separate box above it, which pushed this field out of line
+              with its neighbours. */}
+          <Select value={selectValue} searchable onChange={(e) => handleChange(e.target.value)} placeholder={`Select project (${totalAll})`}>
             <option value="">— Select —</option>
             {tmsShown.length > 0 && (
               <optgroup label="TMS Projects">
@@ -168,13 +152,6 @@ export default function TmsNewTaskProjectSelect({
             )}
             <option value={OTHER_VALUE}>Other (not tracked in TMS)</option>
           </Select>
-          {needle && (
-            <div className={calcStyles.small}>
-              {totalShown === 0
-                ? 'No project matches that. Clear the search, or pick "Other".'
-                : `Showing ${totalShown} of ${totalAll}.`}
-            </div>
-          )}
         </>
       )}
       {projectId && (
