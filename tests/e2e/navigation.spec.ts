@@ -26,6 +26,9 @@ test('the main header has no back button', async ({ page }) => {
 
 test('a sub-page shows the back button first in its own content and falls back to its parent', async ({ page }) => {
   await loginAsFixture(page, viewer);
+  // Simulate a fresh tab: login lands on the dashboard, which the in-app nav
+  // stack records as a previous screen (Back would then rightly return there).
+  await page.evaluate(() => window.sessionStorage.clear());
   await page.goto('/admin/users/import', { waitUntil: 'domcontentloaded' });
   await page.waitForTimeout(1200);
   const main = page.locator('main');

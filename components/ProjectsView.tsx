@@ -3,7 +3,7 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { FolderKanban, Plus, Eye, ExternalLink, Trash2, Download, Printer, RefreshCw, BellRing, MapPin, CalendarClock, FileText, Presentation, Clock, Handshake, ClipboardCheck } from 'lucide-react';
 import { ProjectPriority, ProjectRecord, ProjectStage, ProjectStatus, UserRole } from '@/lib/types';
-import { closingProbabilityStyle, FORWARD_STAGES, STAGE_LABEL, stageProgressPercent } from '@/lib/projectStages';
+import { closingProbabilityStyle, FORWARD_STAGES, STAGE_LABEL, projectProgressPercent } from '@/lib/projectStages';
 import { clientDirectoryKey, findClosestClient } from '@/lib/clientSimilarity';
 import { closedProjectsVisible, isClosedProject } from '@/lib/projectVisibility';
 import PhoneInput from '@/components/ui/PhoneInput';
@@ -1035,11 +1035,11 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
           <div className={historyStyles.progressTrack}>
             <div
               className={`${historyStyles.progressFill} ${p.status === 'lost' ? historyStyles.progressFillLost : p.status === 'won' ? historyStyles.progressFillWon : historyStyles.progressFillActive}`}
-              style={{ width: `${p.status === 'lost' || p.status === 'won' ? 100 : stageProgressPercent(p.stage)}%` }}
+              style={{ width: `${p.status === 'lost' ? 100 : projectProgressPercent(p)}%` }}
             />
           </div>
           <div className={historyStyles.progressLabel}>
-            {p.status === 'lost' ? 'Closed Lost' : p.status === 'won' ? 'Won' : `${stageProgressPercent(p.stage)}%`}
+            {p.status === 'lost' ? 'Closed Lost' : p.status === 'won' ? 'Won' : `${projectProgressPercent(p)}%`}
           </div>
         </>
       )

@@ -24,7 +24,7 @@ import {
   ProjectHandoverRecord,
   ProjectTechnicalRequestView
 } from '@/lib/types';
-import { ASSIGNABLE_STAGES, closingProbabilityStyle, FORWARD_STAGES, stageIndex, STAGE_LABEL, stageProgressPercent } from '@/lib/projectStages';
+import { ASSIGNABLE_STAGES, closingProbabilityStyle, FORWARD_STAGES, stageIndex, STAGE_LABEL, projectProgressPercent } from '@/lib/projectStages';
 import { TechnicalRosterEntry } from '@/lib/technicalRoster';
 import { isTechnicalRole } from '@/lib/technicalRoles';
 import { DOMAIN_DISPLAY_NAME } from '@/lib/domainLabels';
@@ -1163,7 +1163,8 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
   // value) — stage === 'completed' is kept for existing legacy records.
   const isClosed = project.stage === 'closed_lost' || project.status === 'lost' || project.status === 'won' || project.stage === 'completed';
   const isOverdue = !isClosed && !!project.next_follow_up_date && project.next_follow_up_date < new Date().toISOString().slice(0, 10);
-  const progressPercent = project.status === 'lost' ? 100 : stageProgressPercent(project.stage);
+  // A linked quotation counts even before quote_value has been filled in.
+  const progressPercent = project.status === 'lost' ? 100 : projectProgressPercent({ ...project, quote_value: quotations.length ? Math.max(Number(project.quote_value) || 0, 1) : project.quote_value });
   const totalPoAmount = purchaseOrders.reduce((sum, po) => sum + po.amount, 0);
   const totalAdvance = purchaseOrders.reduce((sum, po) => sum + po.advance_received, 0);
   const followUps = quotations
