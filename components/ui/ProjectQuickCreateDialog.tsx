@@ -207,6 +207,14 @@ export function ProjectQuickCreateProvider({ children }: { children: React.React
       toast.error('Client name or company is required.');
       return;
     }
+    if (!form.projectName.trim()) {
+      toast.error('Project Name is required.');
+      return;
+    }
+    if (!form.projectBrief.trim()) {
+      toast.error('Project Brief is required — a line or two on what the client needs.');
+      return;
+    }
     if (!form.source.trim()) {
       toast.error('Source is required.');
       return;
