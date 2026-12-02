@@ -1,0 +1,48 @@
+{
+  "id": "ev-003",
+  "name": "QA_TEST_ Meera Joshi",
+  "company": "Sunrise Pack",
+  "language": "en",
+  "department": "AI",
+  "interests": [
+    "ai"
+  ],
+  "phone": "+91 00000 00003",
+  "email": "qa.test.03@qa.invalid",
+  "note": "Material budget, soft timeline, nobody named.",
+  "interactions": [
+    {
+      "channel": "web_form",
+      "direction": "inbound",
+      "body": "Looking for pricing on the video analytics package for 4 lines. We have about 8 lakh set aside and would like it running this quarter."
+    }
+  ],
+  "expected": {
+    "intent": "price_request",
+    "intent_confidence": 0.88,
+    "hasContact": true,
+    "citations": [
+      "k2"
+    ],
+    "fields": {
+      "budget": {
+        "value": 800000,
+        "confidence": 0.9,
+        "source_quote": "We have about 8 lakh set aside"
+      },
+      "timeline_days": {
+        "value": 60,
+        "confidence": 0.6,
+        "source_quote": "running this quarter"
+      },
+      "open_questions": {
+        "value": 1,
+        "confidence": 0.9,
+        "source_quote": ""
+      }
+    },
+    "band": "warm",
+    "score": 48,
+    "handoff_required": false
+  }
+}

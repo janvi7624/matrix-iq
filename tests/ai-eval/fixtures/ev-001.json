@@ -1,0 +1,53 @@
+{
+  "id": "ev-001",
+  "name": "QA_TEST_ Hiren Patel",
+  "company": "Shakti Industries",
+  "language": "en",
+  "department": "Robotics",
+  "interests": [
+    "robotics"
+  ],
+  "phone": "+91 00000 00001",
+  "email": "qa.test.01@qa.invalid",
+  "note": "Every positive signal firing at once. The ceiling case.",
+  "interactions": [
+    {
+      "channel": "whatsapp",
+      "direction": "inbound",
+      "body": "Hello, this is Hiren Patel, I'm the plant head at Shakti Industries in Rajkot. We want to put in a pick-and-place line. Our budget is around 12 lakh and we need it commissioned within a month. I sign off on this myself. What would you quote?"
+    }
+  ],
+  "expected": {
+    "intent": "price_request",
+    "intent_confidence": 0.92,
+    "hasContact": true,
+    "citations": [
+      "k1"
+    ],
+    "fields": {
+      "budget": {
+        "value": 1200000,
+        "confidence": 0.9,
+        "source_quote": "Our budget is around 12 lakh"
+      },
+      "timeline_days": {
+        "value": 30,
+        "confidence": 0.85,
+        "source_quote": "commissioned within a month"
+      },
+      "decision_maker": {
+        "value": "Hiren Patel",
+        "confidence": 0.95,
+        "source_quote": "I sign off on this myself"
+      },
+      "open_questions": {
+        "value": 0,
+        "confidence": 0.9,
+        "source_quote": ""
+      }
+    },
+    "band": "hot",
+    "score": 83,
+    "handoff_required": false
+  }
+}

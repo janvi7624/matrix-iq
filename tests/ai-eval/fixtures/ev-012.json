@@ -1,0 +1,53 @@
+{
+  "id": "ev-012",
+  "name": "QA_TEST_ Kavita Rao",
+  "company": "Deep Polymers",
+  "language": "hi-en",
+  "department": "AI",
+  "interests": [
+    "ai"
+  ],
+  "phone": "+91 00000 00012",
+  "email": "qa.test.12@qa.invalid",
+  "note": "CODE-MIXED, and the HOT FLOOR at exactly 60. Rewritten: the timeline is gone and a decision maker added, because timeline_near and timeline_quarter BOTH fire inside 30 days (+28 together) and the original wording landed on 68 rather than 60. demo(20) + budget stated(10) + material(15) + decision maker(15).",
+  "interactions": [
+    {
+      "channel": "whatsapp",
+      "direction": "inbound",
+      "body": "Hi, main Kavita Rao, plant director at Deep Polymers. Hum apni extrusion line pe vision inspection lagana chahte hain — demo dekh sakte hain? Budget 10 lakh approve ho gaya hai. Final call mera hi hai. Timeline abhi decide nahi kiya."
+    }
+  ],
+  "expected": {
+    "intent": "demo_request",
+    "intent_confidence": 0.9,
+    "hasContact": true,
+    "citations": [
+      "k2"
+    ],
+    "fields": {
+      "budget": {
+        "value": 1000000,
+        "confidence": 0.92,
+        "source_quote": "Budget 10 lakh approve ho gaya hai"
+      },
+      "decision_maker": {
+        "value": "Kavita Rao",
+        "confidence": 0.93,
+        "source_quote": "Final call mera hi hai"
+      },
+      "timeline_days": {
+        "value": null,
+        "confidence": 0.9,
+        "source_quote": ""
+      },
+      "open_questions": {
+        "value": 1,
+        "confidence": 0.9,
+        "source_quote": ""
+      }
+    },
+    "band": "hot",
+    "score": 60,
+    "handoff_required": false
+  }
+}
