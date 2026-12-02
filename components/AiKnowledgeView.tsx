@@ -1,10 +1,18 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { BookOpen, GitCompareArrows, Info, Plus } from 'lucide-react';
 import AppShell from './AppShell';
 import AiAdminTabs from './AiAdminTabs';
 import { SkeletonRows } from './ui/Skeleton';
-import historyStyles from './quotationHistory.module.css';
+import Input from './ui/Input';
+import Select from './ui/Select';
+import Textarea from './ui/Textarea';
+import CommonButton from './ui/CommonButton';
+import EmptyState from './ui/EmptyState';
+import { Field, FieldRow } from './ui/Field';
+import { useToast } from './ui/ToastProvider';
+import { AiNotice, AiPill, AiSection, aiStyles } from './ai/AiUi';
 
 interface Entry {
   id: string;
@@ -41,33 +49,40 @@ interface Department {
 }
 
 const KINDS = ['spec', 'faq', 'service', 'pricing_rule', 'policy', 'brochure'];
-
-const STATUS_CLASS: Record<string, string> = {
-  approved: historyStyles.statusConfirmed,
-  draft: historyStyles.statusPending,
-  archived: historyStyles.statusNotStarted
+const KIND_LABEL: Record<string, string> = {
+  spec: 'Specification',
+  faq: 'FAQ',
+  service: 'Service',
+  pricing_rule: 'Pricing rule',
+  policy: 'Policy',
+  brochure: 'Brochure'
 };
+const STATUS_TONE: Record<string, 'on' | 'off' | 'warn'> = { approved: 'on', draft: 'warn', archived: 'off' };
+const STATUS_LABEL: Record<string, string> = { approved: 'Approved', draft: 'Draft', archived: 'Archived' };
 
 export default function AiKnowledgeView() {
+  const toast = useToast();
   const [data, setData] = useState<Payload | null>(null);
   const [departments, setDepartments] = useState<Department[]>([]);
-  const [error, setError] = useState('');
+  const [loadError, setLoadError] = useState('');
   const [busyId, setBusyId] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
 
   const [newDept, setNewDept] = useState('');
   const [newTitle, setNewTitle] = useState('');
   const [newKind, setNewKind] = useState('faq');
   const [newBody, setNewBody] = useState('');
   const [creating, setCreating] = useState(false);
+  const [formOpen, setFormOpen] = useState(false);
 
   async function load() {
-    setError('');
     try {
       const response = await fetch('/api/ai/knowledge');
       if (!response.ok) throw new Error(String(response.status));
       setData((await response.json()) as Payload);
+      setLoadError('');
     } catch {
-      setError('Could not load the knowledge base.');
+      setLoadError('Could not load the knowledge base.');
     }
   }
 
@@ -81,9 +96,14 @@ export default function AiKnowledgeView() {
 
   const deptName = (id: string) => departments.find((d) => d.id === id)?.name ?? id.slice(0, 8);
 
+  const counts = useMemo(() => {
+    const e = data?.entries ?? [];
+    return { all: e.length, approved: e.filter((x) => x.status === 'approved').length, draft: e.filter((x) => x.status === 'draft').length, archived: e.filter((x) => x.status === 'archived').length };
+  }, [data]);
+  const shown = (data?.entries ?? []).filter((e) => !statusFilter || e.status === statusFilter);
+
   async function setStatus(entry: Entry, status: string) {
     setBusyId(entry.id);
-    setError('');
     try {
       const response = await fetch('/api/ai/knowledge', {
         method: 'PATCH',
@@ -92,8 +112,9 @@ export default function AiKnowledgeView() {
       });
       if (!response.ok) throw new Error(String(response.status));
       await load();
+      toast.success(`"${entry.title}" is now ${STATUS_LABEL[status]?.toLowerCase() ?? status}.`);
     } catch {
-      setError('Could not change that entry.');
+      toast.error('Could not change that entry.');
     } finally {
       setBusyId('');
     }
@@ -102,7 +123,6 @@ export default function AiKnowledgeView() {
   async function create() {
     if (!newDept || !newTitle.trim() || !newBody.trim()) return;
     setCreating(true);
-    setError('');
     try {
       const response = await fetch('/api/ai/knowledge', {
         method: 'POST',
@@ -112,52 +132,104 @@ export default function AiKnowledgeView() {
       if (!response.ok) throw new Error(String(response.status));
       setNewTitle('');
       setNewBody('');
+      setFormOpen(false);
       await load();
+      toast.success('Draft saved. Approve it to let the AI use it.');
     } catch {
-      setError('Could not create that draft.');
+      toast.error('Could not create that draft.');
     } finally {
       setCreating(false);
     }
   }
 
+  const deptOptions = departments.filter(
+    (d) => !data?.managedDepartmentIds || data.managedDepartmentIds.length === 0 || data.managedDepartmentIds.includes(d.id)
+  );
+
   const content = !data ? (
-    error ? <div className={historyStyles.loginError}>{error}</div> : <SkeletonRows rows={6} />
+    loadError ? <AiNotice tone="error">{loadError}</AiNotice> : <SkeletonRows rows={6} />
   ) : (
-    <>
+    <div className={aiStyles.stack}>
       <AiAdminTabs active="/ai/knowledge" isAiAdmin={Boolean(data.isAiAdmin)} />
-      {error && <div className={historyStyles.loginError}>{error}</div>}
 
-      <div className={historyStyles.historyCard}>
-        <p className={historyStyles.sub}>
-          Only <strong>approved</strong> entries ever reach the model, and every factual claim in a drafted
-          reply has to cite one. An entry past its review date is still sent, but labelled as possibly out of
-          date &mdash; dropping it would quietly make the AI less useful, while flagging it gets it fixed.
-        </p>
-        <p className={historyStyles.sub}>
-          <strong>Editing the title, body, kind or attributes of an approved entry returns it to draft.</strong>{' '}
-          Approval is what lets text reach a prompt, so changed words need approving again. Changing only the
-          review or effective date does not.
-        </p>
-      </div>
+      <AiSection icon={Info} title="How knowledge is used" padded>
+        <ul style={{ margin: 0, paddingLeft: 18, display: 'grid', gap: 6, fontSize: 13, lineHeight: 1.5, color: 'var(--mx-ink-muted)' }}>
+          <li>Only <strong>approved</strong> entries reach the AI, and every factual claim in a drafted reply must cite one.</li>
+          <li>An entry past its <strong>review date</strong> is still sent but labelled possibly out of date — so it gets fixed rather than silently dropped.</li>
+          <li><strong>Editing the title, body, kind or attributes of an approved entry returns it to draft</strong>; it must be approved again. Changing only the review or effective date does not.</li>
+        </ul>
+      </AiSection>
 
-      <div className={historyStyles.historyCard}>
-        <h3 className={historyStyles.h3Flush}>Conflicts</h3>
+      <AiSection
+        icon={Plus}
+        title="Add knowledge"
+        description="New entries are always drafts. Approving is a separate, audited step."
+        aside={
+          !formOpen && (
+            <CommonButton variant="primary" size="sm" leadingIcon={<Plus size={14} />} onClick={() => setFormOpen(true)}>
+              New entry
+            </CommonButton>
+          )
+        }
+        padded={formOpen}
+      >
+        {formOpen && (
+          <div style={{ display: 'grid', gap: 12 }}>
+            <FieldRow>
+              <Field label="Department *">
+                <Select value={newDept} onChange={(e) => setNewDept(e.target.value)}>
+                  <option value="">Choose a department…</option>
+                  {deptOptions.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label="Kind">
+                <Select value={newKind} onChange={(e) => setNewKind(e.target.value)}>
+                  {KINDS.map((k) => (
+                    <option key={k} value={k}>
+                      {KIND_LABEL[k]}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            </FieldRow>
+            <Field label="Title *">
+              <Input type="text" value={newTitle} placeholder="e.g. Video bar — supported room sizes" onChange={(e) => setNewTitle(e.target.value)} />
+            </Field>
+            <Field label="Body *">
+              <Textarea rows={6} value={newBody} placeholder="The facts the AI may quote, in plain language." onChange={(e) => setNewBody(e.target.value)} />
+            </Field>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <CommonButton variant="secondary" size="md" onClick={() => setFormOpen(false)} disabled={creating}>
+                Cancel
+              </CommonButton>
+              <CommonButton variant="primary" size="md" disabled={creating || !newDept || !newTitle.trim() || !newBody.trim()} onClick={create}>
+                {creating ? 'Saving…' : 'Save draft'}
+              </CommonButton>
+            </div>
+          </div>
+        )}
+      </AiSection>
+
+      <AiSection
+        icon={GitCompareArrows}
+        title="Conflicts"
+        description="Approved entries in the same department that state different values for the same attribute."
+        aside={data.conflicts.length ? <AiPill tone="bad">{data.conflicts.length} found</AiPill> : <AiPill tone="on">None</AiPill>}
+        padded={data.conflicts.length === 0}
+      >
         {data.conflicts.length === 0 ? (
-          <p className={historyStyles.sub}>
-            No conflicts found among {data.comparable} comparable {data.comparable === 1 ? 'entry' : 'entries'}.
-            {data.withoutAttributes > 0 && (
-              <>
-                {' '}
-                {data.withoutAttributes} approved {data.withoutAttributes === 1 ? 'entry carries' : 'entries carry'}{' '}
-                no attributes, so there was nothing to compare for{' '}
-                {data.withoutAttributes === 1 ? 'it' : 'them'}. &ldquo;No conflicts&rdquo; and &ldquo;nothing to
-                compare&rdquo; are not the same thing.
-              </>
-            )}
+          <p className={aiStyles.muted} style={{ margin: 0 }}>
+            No conflicts among {data.comparable} comparable {data.comparable === 1 ? 'entry' : 'entries'}.
+            {data.withoutAttributes > 0 &&
+              ` ${data.withoutAttributes} approved ${data.withoutAttributes === 1 ? 'entry has' : 'entries have'} no attributes, so ${data.withoutAttributes === 1 ? 'it was' : 'they were'} not compared — "no conflicts" is not the same as "nothing to compare".`}
           </p>
         ) : (
-          <div className={historyStyles.tableWrap}>
-            <table className={historyStyles.table}>
+          <div className={aiStyles.tableWrap} style={{ margin: '0 -20px' }}>
+            <table className={aiStyles.table}>
               <thead>
                 <tr>
                   <th>Department</th>
@@ -169,11 +241,11 @@ export default function AiKnowledgeView() {
                 {data.conflicts.map((c) => (
                   <tr key={`${c.department_id}-${c.attribute}`}>
                     <td>{deptName(c.department_id)}</td>
-                    <td>{c.attribute}</td>
+                    <td className={aiStyles.mono}>{c.attribute}</td>
                     <td>
                       {c.values.map((v) => (
                         <div key={v.entryId}>
-                          <strong>{v.value}</strong> &mdash; {v.title}
+                          <strong>{v.value}</strong> <span className={aiStyles.muted}>— {v.title}</span>
                         </div>
                       ))}
                     </td>
@@ -183,131 +255,90 @@ export default function AiKnowledgeView() {
             </table>
           </div>
         )}
-      </div>
+      </AiSection>
 
-      <div className={historyStyles.historyCard}>
-        <h3 className={historyStyles.h3Flush}>Add a draft</h3>
-        <p className={historyStyles.sub}>
-          New entries are always drafts. Approving is a separate, audited step by someone who may approve for
-          that department.
-        </p>
-        <label className={historyStyles.loginField}>
-          Department
-          <select className={historyStyles.plainSelect} value={newDept} onChange={(e) => setNewDept(e.target.value)}>
-            <option value="">Choose…</option>
-            {departments
-              .filter((d) => !data.managedDepartmentIds || data.managedDepartmentIds.length === 0 || data.managedDepartmentIds.includes(d.id))
-              .map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name}
-                </option>
-              ))}
-          </select>
-        </label>
-        <label className={historyStyles.loginField}>
-          Kind
-          <select className={historyStyles.plainSelect} value={newKind} onChange={(e) => setNewKind(e.target.value)}>
-            {KINDS.map((k) => (
-              <option key={k} value={k}>
-                {k}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className={historyStyles.loginField}>
-          Title
-          <input type="text" value={newTitle} onChange={(e) => setNewTitle(e.target.value)} />
-        </label>
-        <label className={historyStyles.loginField}>
-          Body
-          <textarea rows={6} value={newBody} onChange={(e) => setNewBody(e.target.value)} />
-        </label>
-        <button
-          type="button"
-          className={historyStyles.actionBtnPrimary}
-          disabled={creating || !newDept || !newTitle.trim() || !newBody.trim()}
-          onClick={create}
-        >
-          {creating ? 'Saving…' : 'Save draft'}
-        </button>
-      </div>
-
-      <div className={historyStyles.tableWrap}>
-        <table className={historyStyles.table}>
-          <thead>
-            <tr>
-              <th>Title</th>
-              <th>Department</th>
-              <th>Kind</th>
-              <th>Status</th>
-              <th>Tokens</th>
-              <th>Review by</th>
-              <th>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.entries.map((entry) => (
-              <tr key={entry.id} className={entry.stale ? historyStyles.rowHighlighted : ''}>
-                <td className={historyStyles.truncateCell}>
-                  {entry.title}
-                  <div className={historyStyles.small}>v{entry.version}</div>
-                </td>
-                <td>{deptName(entry.department_id)}</td>
-                <td>{entry.kind}</td>
-                <td>
-                  <span className={`${historyStyles.statusBadge} ${STATUS_CLASS[entry.status] ?? ''}`}>
-                    {entry.status}
-                  </span>
-                  {entry.stale && <div className={historyStyles.small}>past review date</div>}
-                </td>
-                <td className={historyStyles.num}>{entry.token_estimate}</td>
-                <td className={historyStyles.cellDate}>{entry.review_by || '—'}</td>
-                <td className={historyStyles.rowActionsInline}>
-                  {entry.status !== 'approved' && (
-                    <button
-                      type="button"
-                      className={historyStyles.rowActionPrimary}
-                      disabled={busyId === entry.id}
-                      onClick={() => setStatus(entry, 'approved')}
-                    >
-                      Approve
-                    </button>
-                  )}
-                  {entry.status === 'approved' && (
-                    <button
-                      type="button"
-                      className={historyStyles.rowAction}
-                      disabled={busyId === entry.id}
-                      onClick={() => setStatus(entry, 'draft')}
-                    >
-                      Unapprove
-                    </button>
-                  )}
-                  {entry.status !== 'archived' && (
-                    <button
-                      type="button"
-                      className={historyStyles.rowActionDanger}
-                      disabled={busyId === entry.id}
-                      onClick={() => setStatus(entry, 'archived')}
-                    >
-                      Archive
-                    </button>
-                  )}
-                </td>
-              </tr>
-            ))}
-            {data.entries.length === 0 && (
-              <tr>
-                <td colSpan={7}>
-                  Nothing here yet. Until a department has approved entries, every analysis for it will cite
-                  nothing and hand off to a human.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-    </>
+      <AiSection
+        icon={BookOpen}
+        title="Entries"
+        aside={
+          <div style={{ minWidth: 180 }}>
+            <Select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} aria-label="Filter by status">
+              <option value="">All ({counts.all})</option>
+              <option value="approved">Approved ({counts.approved})</option>
+              <option value="draft">Draft ({counts.draft})</option>
+              <option value="archived">Archived ({counts.archived})</option>
+            </Select>
+          </div>
+        }
+      >
+        {shown.length === 0 ? (
+          <div style={{ padding: '12px 0' }}>
+            <EmptyState
+              icon={BookOpen}
+              title={data.entries.length ? 'No entries with this status' : 'No knowledge yet'}
+              message={data.entries.length ? undefined : 'Until a department has approved entries, every analysis for it cites nothing and hands off to a person.'}
+            />
+          </div>
+        ) : (
+          <div className={aiStyles.tableWrap} style={{ margin: '0 -20px' }}>
+            <table className={aiStyles.table}>
+              <thead>
+                <tr>
+                  <th>Title</th>
+                  <th>Department</th>
+                  <th>Kind</th>
+                  <th>Status</th>
+                  <th className={aiStyles.num}>Tokens</th>
+                  <th>Review by</th>
+                  <th style={{ textAlign: 'right' }}>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((entry) => (
+                  <tr key={entry.id}>
+                    <td style={{ maxWidth: 300 }}>
+                      <strong>{entry.title}</strong>
+                      <div className={aiStyles.muted}>v{entry.version}</div>
+                    </td>
+                    <td>{deptName(entry.department_id)}</td>
+                    <td>{KIND_LABEL[entry.kind] ?? entry.kind}</td>
+                    <td>
+                      <AiPill tone={STATUS_TONE[entry.status] ?? 'off'}>{STATUS_LABEL[entry.status] ?? entry.status}</AiPill>
+                      {entry.stale && (
+                        <div style={{ marginTop: 4 }}>
+                          <AiPill tone="bad">Past review date</AiPill>
+                        </div>
+                      )}
+                    </td>
+                    <td className={aiStyles.num}>{entry.token_estimate}</td>
+                    <td style={{ whiteSpace: 'nowrap' }}>{entry.review_by || '—'}</td>
+                    <td>
+                      <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+                        {entry.status !== 'approved' && (
+                          <CommonButton variant="success" size="sm" disabled={busyId === entry.id} onClick={() => setStatus(entry, 'approved')}>
+                            Approve
+                          </CommonButton>
+                        )}
+                        {entry.status === 'approved' && (
+                          <CommonButton variant="secondary" size="sm" disabled={busyId === entry.id} onClick={() => setStatus(entry, 'draft')}>
+                            Unapprove
+                          </CommonButton>
+                        )}
+                        {entry.status !== 'archived' && (
+                          <CommonButton variant="destructive" size="sm" disabled={busyId === entry.id} onClick={() => setStatus(entry, 'archived')}>
+                            Archive
+                          </CommonButton>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </AiSection>
+    </div>
   );
 
   return (

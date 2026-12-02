@@ -1,10 +1,13 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { Info, ListChecks } from 'lucide-react';
 import AppShell from './AppShell';
 import AiAdminTabs from './AiAdminTabs';
 import { SkeletonRows } from './ui/Skeleton';
-import historyStyles from './quotationHistory.module.css';
+import Input from './ui/Input';
+import { useToast } from './ui/ToastProvider';
+import { AiNotice, AiPill, AiSection, aiStyles } from './ai/AiUi';
 
 interface Rule {
   key: string;
@@ -44,9 +47,10 @@ function describeComparand(value: unknown): string {
 }
 
 export default function AiScoreRulesView() {
+  const toast = useToast();
   const [rules, setRules] = useState<Rule[] | null>(null);
   const [departments, setDepartments] = useState<Department[]>([]);
-  const [error, setError] = useState('');
+  const [loadError, setLoadError] = useState('');
   const [savingKey, setSavingKey] = useState('');
 
   useEffect(() => {
@@ -56,7 +60,7 @@ export default function AiScoreRulesView() {
         return r.json();
       })
       .then((data) => setRules(data as Rule[]))
-      .catch(() => setError('Could not load scoring rules.'));
+      .catch(() => setLoadError('Could not load scoring rules.'));
     fetch('/api/departments')
       .then((r) => (r.ok ? r.json() : []))
       .then((d) => setDepartments(Array.isArray(d) ? (d as Department[]) : []))
@@ -68,7 +72,6 @@ export default function AiScoreRulesView() {
 
   async function saveWeight(rule: Rule, weight: number) {
     setSavingKey(ruleId(rule));
-    setError('');
     try {
       const response = await fetch('/api/admin/ai/score-rules', {
         method: 'PUT',
@@ -93,94 +96,88 @@ export default function AiScoreRulesView() {
         throw new Error(body.error || String(response.status));
       }
       setRules((prev) => prev?.map((r) => (ruleId(r) === ruleId(rule) ? { ...r, weight } : r)) ?? null);
+      toast.success(`Saved — ${rule.label} is now ${weight > 0 ? '+' : ''}${weight} points.`);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not save the rule.');
+      toast.error(e instanceof Error ? e.message : 'Could not save the rule.');
     } finally {
       setSavingKey('');
     }
   }
 
   const content = !rules ? (
-    error ? <div className={historyStyles.loginError}>{error}</div> : <SkeletonRows rows={6} />
+    loadError ? <AiNotice tone="error">{loadError}</AiNotice> : <SkeletonRows rows={6} />
   ) : (
-    <>
+    <div className={aiStyles.stack}>
       <AiAdminTabs active="/admin/ai/score-rules" isAiAdmin />
-      {error && <div className={historyStyles.loginError}>{error}</div>}
 
-      <div className={historyStyles.historyCard}>
-        <p className={historyStyles.sub}>
-          The AI extracts fields; these rules turn fields into points. It does not set the band itself &mdash;
-          that separation is what makes a score arguable with rather than asserted. A field below its
-          confidence floor contributes nothing, so a guess cannot quietly become a score.
-        </p>
-        <p className={historyStyles.sub}>
-          There is deliberately no rule for message volume. Somebody sending five messages because they are
-          confused is not a hotter lead than somebody who stated a budget once.
-        </p>
-        <p className={historyStyles.sub}>
-          A rule marked <em>override</em> applies to one department and sits alongside the company-wide rule of
-          the same name. Both can be edited here, and they are separate rows &mdash; a rule is identified by its
-          name and its department together.
-        </p>
-      </div>
+      <AiSection icon={Info} title="How scoring works" padded>
+        <ul style={{ margin: 0, paddingLeft: 18, display: 'grid', gap: 6, fontSize: 13, lineHeight: 1.5, color: 'var(--mx-ink-muted)' }}>
+          <li>The AI only <strong>extracts</strong> facts from the lead; these rules turn facts into <strong>points</strong>. The band comes from the total — never from the model.</li>
+          <li>A fact below its <strong>confidence floor</strong> adds nothing, so a guess can never quietly become a score.</li>
+          <li>There is deliberately no rule for message volume — five confused messages are not a hotter lead than one stated budget.</li>
+          <li>An <strong>override</strong> applies to one department and sits beside the company-wide rule of the same name; edit each separately.</li>
+        </ul>
+      </AiSection>
 
-      <div className={historyStyles.tableWrap}>
-        <table className={historyStyles.table}>
-          <thead>
-            <tr>
-              <th>Rule</th>
-              <th>Applies to</th>
-              <th>Reads</th>
-              <th>Condition</th>
-              <th>Weight</th>
-              <th>Confidence floor</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rules.map((rule) => (
-              <tr key={ruleId(rule)}>
-                <td>
-                  {rule.label}
-                  <div className={historyStyles.small}>{rule.key}</div>
-                </td>
-                <td>
-                  {deptName(rule.department_id)}
-                  {rule.department_id && <div className={historyStyles.small}>override</div>}
-                </td>
-                <td className={historyStyles.truncateCell}>{rule.signal}</td>
-                <td>
-                  {rule.operator} {describeComparand(rule.comparand)}
-                </td>
-                <td className={historyStyles.num}>
-                  <input
-                    type="number"
-                    value={rule.weight}
-                    disabled={savingKey === ruleId(rule)}
-                    onChange={(e) =>
-                      setRules(
-                        (prev) =>
-                          prev?.map((r) =>
-                            ruleId(r) === ruleId(rule) ? { ...r, weight: Number(e.target.value) } : r
-                          ) ?? null
-                      )
-                    }
-                    onBlur={(e) => saveWeight(rule, Number(e.target.value))}
-                  />
-                </td>
-                <td className={historyStyles.num}>{Number(rule.min_confidence).toFixed(3)}</td>
-              </tr>
-            ))}
-            {rules.length === 0 && (
+      <AiSection icon={ListChecks} title="Rules" description="Change a weight and click away (or press Enter) to save." aside={<AiPill tone="off">{rules.length} rules</AiPill>}>
+        <div className={aiStyles.tableWrap} style={{ margin: '0 -20px' }}>
+          <table className={aiStyles.table}>
+            <thead>
               <tr>
-                <td colSpan={6}>
-                  No rules seeded yet. Until there are, every lead scores zero and lands in Unqualified.
-                </td>
+                <th>Rule</th>
+                <th>Applies to</th>
+                <th>Reads</th>
+                <th>Condition</th>
+                <th className={aiStyles.num}>Weight</th>
+                <th className={aiStyles.num}>Confidence floor</th>
               </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-    </>
+            </thead>
+            <tbody>
+              {rules.map((rule) => (
+                <tr key={ruleId(rule)}>
+                  <td>
+                    <strong>{rule.label}</strong>
+                    <div className={`${aiStyles.muted} ${aiStyles.mono}`}>{rule.key}</div>
+                  </td>
+                  <td>
+                    {deptName(rule.department_id)}
+                    {rule.department_id && (
+                      <div style={{ marginTop: 4 }}>
+                        <AiPill tone="warn">Override</AiPill>
+                      </div>
+                    )}
+                  </td>
+                  <td className={aiStyles.mono}>{rule.signal}</td>
+                  <td>
+                    <span className={aiStyles.mono}>{rule.operator}</span> {describeComparand(rule.comparand)}
+                  </td>
+                  <td className={aiStyles.num}>
+                    <Input
+                      type="number"
+                      value={rule.weight}
+                      disabled={savingKey === ruleId(rule)}
+                      style={{ width: 90, textAlign: 'right', marginLeft: 'auto' }}
+                      onChange={(e) =>
+                        setRules((prev) => prev?.map((r) => (ruleId(r) === ruleId(rule) ? { ...r, weight: Number(e.target.value) } : r)) ?? null)
+                      }
+                      onBlur={(e) => saveWeight(rule, Number(e.target.value))}
+                      onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+                      aria-label={`Weight for ${rule.label}`}
+                    />
+                  </td>
+                  <td className={aiStyles.num}>{Number(rule.min_confidence).toFixed(3)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {rules.length === 0 && (
+          <div style={{ padding: '14px 0' }}>
+            <AiNotice tone="warn">No rules seeded yet. Until there are, every lead scores zero and lands in Unqualified.</AiNotice>
+          </div>
+        )}
+      </AiSection>
+    </div>
   );
 
   return (
