@@ -258,7 +258,7 @@ export default function MetaIntegrationPage() {
                 <div className={pageStyles.webhookFieldLabel}>Last Connection Test</div>
                 {config.lastConnectionTestAt ? (
                   <div className={pageStyles.statValueRow}>
-                    <StatusBadge ok={config.lastConnectionTestOk} label={config.lastConnectionTestOk ? 'Passed' : 'Failed'} fail={!config.lastConnectionTestOk} />
+                    <StatusBadge ok={config.lastConnectionTestOk === true} label={config.lastConnectionTestOk ? 'Passed' : 'Failed'} fail={!config.lastConnectionTestOk} />
                     <span className={pageStyles.statValue}>{formatDateTime(config.lastConnectionTestAt)}</span>
                   </div>
                 ) : (

@@ -1034,6 +1034,26 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
   const [wonDraft, setWonDraft] = useState({ projectName: '', company: '', projectBrief: '', poNumber: '', poValue: '', poDate: '' });
   const [savingWon, setSavingWon] = useState(false);
 
+  // Opens the "Close as Won" checklist: every missing item is shown red with
+  // a box to fill it right there (or a link to it), so nobody has to close an
+  // error toast and hunt for the field.
+  function openCloseWon() {
+    if (!data) return;
+    if (!data.project.assigned_technical_person_id && !data.technicalRequests.length) {
+      toast.error('Assign a technical owner first — use "Request a technical person" in the Assigned Technical People field below, then close as won.');
+      return;
+    }
+    setWonDraft({
+      projectName: String(overviewValue('projectName') || data.project.project_name || ''),
+      company: String(overviewValue('company') || data.project.company || ''),
+      projectBrief: String(overviewValue('projectBrief') || data.project.project_brief || ''),
+      poNumber: '',
+      poValue: '',
+      poDate: ''
+    });
+    setCloseWonOpen(true);
+  }
+
   async function handleCloseProject() {
     if (!data) return;
     const won = await confirm({ title: 'Close project', message: 'Close this project as won or lost?', confirmLabel: 'Won', cancelLabel: 'Lost' });
@@ -1047,19 +1067,7 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
       // that flow. Kept as its own early check, outside the checklist dialog
       // below — unlike the others, there is nothing to type here, only a
       // picker to use, so a dialog row for it would just repeat this toast.
-      if (!data.project.assigned_technical_person_id && !data.technicalRequests.length) {
-        toast.error('Assign a technical owner first — use "Request a technical person" in the Assigned Technical People field below, then close as won.');
-        return;
-      }
-      setWonDraft({
-        projectName: data.project.project_name || '',
-        company: data.project.company || '',
-        projectBrief: data.project.project_brief || '',
-        poNumber: '',
-        poValue: '',
-        poDate: ''
-      });
-      setCloseWonOpen(true);
+      openCloseWon();
       return;
     }
 
@@ -1894,6 +1902,10 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
                       // it otherwise), so picking Lost here opens the same
                       // "Close as Lost" dialog that asks for one, instead of
                       // a save that silently fails.
+                      if (e.target.value === 'won' && project.status !== 'won') {
+                        openCloseWon();
+                        return;
+                      }
                       if (e.target.value === 'lost' && project.status !== 'lost') {
                         setLostReason('');
     setLostOtherText('');
@@ -1942,7 +1954,18 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
               <div className={calcStyles.field}>
                 <label className={calcStyles.label}>Current stage</label>
                 {canEdit ? (
-                  <Select value={overviewValue('stage')} onChange={(e) => setOverviewField('stage', e.target.value)}>
+                  <Select
+                    value={overviewValue('stage')}
+                    onChange={(e) => {
+                      // Completed = Won: open the same checklist instead of a
+                      // save that fails with a list of missing fields.
+                      if (e.target.value === 'completed' && project.stage !== 'completed') {
+                        openCloseWon();
+                        return;
+                      }
+                      setOverviewField('stage', e.target.value);
+                    }}
+                  >
                     {stageSelectOptions.map((s) => <option key={s} value={s}>{STAGE_LABEL[s as ProjectStage]}</option>)}
                   </Select>
                 ) : <div className={calcStyles.small}>{STAGE_LABEL[project.stage]}</div>}

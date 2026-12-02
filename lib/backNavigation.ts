@@ -96,6 +96,7 @@ export const PAGE_ROUTES: readonly string[] = [
   '/projects/[id]',
   '/quotation',
   '/quotation-history',
+  '/quotation-requests',
   '/reimbursement',
   '/request-demo',
   '/site-visits',
