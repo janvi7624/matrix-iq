@@ -439,6 +439,8 @@
 .tableViewport {
     composes: mx-visible-scroll from global;
     max-height: min(72vh, 780px);
+    /* Header + 5 two-line project rows + the sideways-scroll hint and bar. */
+    --mx-table-min-h: 460px;
     overflow: auto;
 }
 /* .table sets overflow:hidden (for its rounded corners), which makes the

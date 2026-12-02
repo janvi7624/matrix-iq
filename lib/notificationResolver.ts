@@ -43,7 +43,7 @@ async function appreciationExists(entityId: string): Promise<boolean> {
 // valid route" in the actionability rule, just not a deep link.
 const RESOLVERS: Record<string, EntityResolver> = {
   demo: { href: () => '/demo-schedule', exists: (id) => existsIn('DemoSchedule', id) },
-  marketing_request: { href: () => '/marketing-requests', exists: (id) => existsIn('MarketingRequest', id) },
+  marketing_request: { href: (id) => `/marketing-requests/${id}`, exists: (id) => existsIn('MarketingRequest', id) },
   // Client festival greeting campaign awaiting approval / sent / skipped (lib/festivalCampaignStore.ts).
   festival_campaign: { href: () => '/festival-campaigns', exists: (id) => existsIn('FestivalCampaign', id) },
   // Employee Appreciation (app/api/hr/appreciations). Submitted / decided

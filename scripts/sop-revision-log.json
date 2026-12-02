@@ -6,6 +6,13 @@
       "summary": "Initial issue, generated from the live MatrixIQ configuration. 52 modules in clause 8.0.",
       "issuedBy": "MatrixIQ Document Control",
       "hash": "a0574fe668a56add"
+    },
+    {
+      "revision": "02",
+      "date": "2026-12-02",
+      "summary": "Reissued from the live MatrixIQ configuration. 60 modules in clause 8.0.",
+      "issuedBy": "MatrixIQ Document Control",
+      "hash": "eb8cf6a310df12ce"
     }
   ],
   "manager": [
@@ -15,6 +22,13 @@
       "summary": "Initial issue, generated from the live MatrixIQ configuration. 35 modules in clause 8.0.",
       "issuedBy": "MatrixIQ Document Control",
       "hash": "bf616d73b2cdd2e1"
+    },
+    {
+      "revision": "02",
+      "date": "2026-12-02",
+      "summary": "Reissued from the live MatrixIQ configuration. 41 modules in clause 8.0.",
+      "issuedBy": "MatrixIQ Document Control",
+      "hash": "7d5606a3b53936ea"
     }
   ],
   "backoffice": [
@@ -24,6 +38,13 @@
       "summary": "Initial issue, generated from the live MatrixIQ configuration. 20 modules in clause 8.0.",
       "issuedBy": "MatrixIQ Document Control",
       "hash": "af3ec1d07ad8cada"
+    },
+    {
+      "revision": "02",
+      "date": "2026-12-02",
+      "summary": "Reissued from the live MatrixIQ configuration. 26 modules in clause 8.0.",
+      "issuedBy": "MatrixIQ Document Control",
+      "hash": "9a9e22e6de13d99f"
     }
   ],
   "user": [
@@ -33,6 +54,13 @@
       "summary": "Initial issue, generated from the live MatrixIQ configuration. 19 modules in clause 8.0.",
       "issuedBy": "MatrixIQ Document Control",
       "hash": "8aac91b9a46fab15"
+    },
+    {
+      "revision": "02",
+      "date": "2026-12-02",
+      "summary": "Reissued from the live MatrixIQ configuration. 25 modules in clause 8.0.",
+      "issuedBy": "MatrixIQ Document Control",
+      "hash": "1f3fa34df6cd1133"
     }
   ],
   "technical-manager": [
@@ -42,6 +70,13 @@
       "summary": "Initial issue, generated from the live MatrixIQ configuration. 25 modules in clause 8.0.",
       "issuedBy": "MatrixIQ Document Control",
       "hash": "0999c986ff6b4a65"
+    },
+    {
+      "revision": "02",
+      "date": "2026-12-02",
+      "summary": "Reissued from the live MatrixIQ configuration. 26 modules in clause 8.0.",
+      "issuedBy": "MatrixIQ Document Control",
+      "hash": "6ba8bf520206a474"
     }
   ],
   "team-lead": [
@@ -51,6 +86,13 @@
       "summary": "Initial issue, generated from the live MatrixIQ configuration. 23 modules in clause 8.0.",
       "issuedBy": "MatrixIQ Document Control",
       "hash": "bdc00189886f6bed"
+    },
+    {
+      "revision": "02",
+      "date": "2026-12-02",
+      "summary": "Reissued from the live MatrixIQ configuration. 24 modules in clause 8.0.",
+      "issuedBy": "MatrixIQ Document Control",
+      "hash": "e1afdfc0ed8b9424"
     }
   ],
   "engineer": [
@@ -60,6 +102,13 @@
       "summary": "Initial issue, generated from the live MatrixIQ configuration. 25 modules in clause 8.0.",
       "issuedBy": "MatrixIQ Document Control",
       "hash": "85e0fb6a0a51e35c"
+    },
+    {
+      "revision": "02",
+      "date": "2026-12-02",
+      "summary": "Reissued from the live MatrixIQ configuration. 31 modules in clause 8.0.",
+      "issuedBy": "MatrixIQ Document Control",
+      "hash": "a1ca779af1f09c3b"
     }
   ],
   "marketing": [
@@ -69,6 +118,13 @@
       "summary": "Initial issue, generated from the live MatrixIQ configuration. 19 modules in clause 8.0.",
       "issuedBy": "MatrixIQ Document Control",
       "hash": "f7c1524ace3db184"
+    },
+    {
+      "revision": "02",
+      "date": "2026-12-02",
+      "summary": "Reissued from the live MatrixIQ configuration. 25 modules in clause 8.0.",
+      "issuedBy": "MatrixIQ Document Control",
+      "hash": "d95789257e0e051a"
     }
   ],
   "accounts": [
@@ -78,6 +134,13 @@
       "summary": "Initial issue, generated from the live MatrixIQ configuration. 20 modules in clause 8.0.",
       "issuedBy": "MatrixIQ Document Control",
       "hash": "39160da9c4b31b8d"
+    },
+    {
+      "revision": "02",
+      "date": "2026-12-02",
+      "summary": "Reissued from the live MatrixIQ configuration. 26 modules in clause 8.0.",
+      "issuedBy": "MatrixIQ Document Control",
+      "hash": "654b134bdbaf32fd"
     }
   ],
   "hr": [
@@ -87,6 +150,13 @@
       "summary": "Initial issue, generated from the live MatrixIQ configuration. 24 modules in clause 8.0.",
       "issuedBy": "MatrixIQ Document Control",
       "hash": "48fddacaa31ae9b4"
+    },
+    {
+      "revision": "02",
+      "date": "2026-12-02",
+      "summary": "Reissued from the live MatrixIQ configuration. 29 modules in clause 8.0.",
+      "issuedBy": "MatrixIQ Document Control",
+      "hash": "5be12e0cb1a6e770"
     }
   ],
   "partner-admin": [
@@ -96,6 +166,13 @@
       "summary": "Initial issue, generated from the live MatrixIQ configuration. 8 modules in clause 8.0.",
       "issuedBy": "MatrixIQ Document Control",
       "hash": "3702b9d739d57796"
+    },
+    {
+      "revision": "02",
+      "date": "2026-12-02",
+      "summary": "Reissued from the live MatrixIQ configuration. 9 modules in clause 8.0.",
+      "issuedBy": "MatrixIQ Document Control",
+      "hash": "7970f99fa91f7d3a"
     }
   ],
   "partner-user": [
@@ -105,6 +182,13 @@
       "summary": "Initial issue, generated from the live MatrixIQ configuration. 8 modules in clause 8.0.",
       "issuedBy": "MatrixIQ Document Control",
       "hash": "1308db2c60c003b8"
+    },
+    {
+      "revision": "02",
+      "date": "2026-12-02",
+      "summary": "Reissued from the live MatrixIQ configuration. 8 modules in clause 8.0.",
+      "issuedBy": "MatrixIQ Document Control",
+      "hash": "d13579042a1a1350"
     }
   ]
 }

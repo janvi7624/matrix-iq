@@ -24,6 +24,7 @@ const FIELDS = [
   { name: 'final_submission_notes' },
   { name: 'final_submission_files', kind: 'json' as const },
   { name: 'timeline', kind: 'json' as const },
+  { name: 'deadline_proposal', kind: 'json' as const },
   { name: 'rejection_reason' },
   { name: 'completion_notes' },
   { name: 'delivered_files', kind: 'json' as const },
@@ -99,7 +100,7 @@ function toRecord(row: Model): MarketingRequestRecord {
   for (const { name, kind = 'string' } of FIELDS) {
     const raw = plain[name];
     if (kind === 'nullable') record[name] = raw ?? '';
-    else if (kind === 'json') record[name] = name === 'timeline' ? (raw ?? null) : (raw ?? []);
+    else if (kind === 'json') record[name] = name === 'timeline' || name === 'deadline_proposal' ? (raw ?? null) : (raw ?? []);
     else record[name] = raw ?? '';
   }
 

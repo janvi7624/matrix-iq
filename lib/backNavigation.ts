@@ -65,6 +65,7 @@ export const PAGE_ROUTES: readonly string[] = [
   '/leads',
   '/login',
   '/marketing-requests',
+  '/marketing-requests/[id]',
   '/materials',
   '/modules/[key]',
   '/my-tasks',

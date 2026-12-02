@@ -2,8 +2,8 @@
 
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import Link from '@/components/ui/AppLink';
-import { useSearchParams } from 'next/navigation';
-import { Megaphone, CheckCircle2, AlertTriangle, Send, UserCheck, ShieldAlert, Clock, FileText, Paperclip, ChevronDown, ChevronUp, Trash2, Lock, ArrowRight, MessageSquare, Wrench, Sparkles, Check, X, ExternalLink, Layers, Handshake, Plus } from 'lucide-react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { CalendarClock, Megaphone, CheckCircle2, AlertTriangle, Send, UserCheck, ShieldAlert, Clock, FileText, Paperclip, ChevronRight, Trash2, Lock, ArrowRight, MessageSquare, Wrench, Sparkles, Check, X, ExternalLink, Layers, Handshake, Plus } from 'lucide-react';
 import {
   MARKETING_PRODUCT_CATEGORIES,
   MarketingProductCategory,
@@ -19,7 +19,6 @@ import {
   MARKETING_INTERNAL_STATUS_LABEL,
   MARKETING_STATUS_LABEL,
   getProductCategoryStyle,
-  isMarketingRequestOverdue,
   isTechnicalMarketingCategory
 } from '@/lib/marketingRequestHelpers';
 import { MarketingReminderBand, marketingReminderBand, daysOverdue } from '@/lib/marketingRequestReminder';
@@ -37,6 +36,9 @@ import historyStyles from './quotationHistory.module.css';
 import calcStyles from './calculator.module.css';
 import styles from './marketingRequests.module.css';
 import md from './marketingRequestModal.module.css';
+import Input from './ui/Input';
+import Textarea from './ui/Textarea';
+import { Field } from './ui/Field';
 import Button from './ui/Button';
 import CommonButton from './ui/CommonButton';
 import StatTile from './ui/StatTile';
@@ -45,7 +47,6 @@ import FilterBar from './ui/FilterBar';
 import SegmentedToggle from './ui/SegmentedToggle';
 import PageBackButton from './ui/PageBackButton';
 import TablePager, { usePagination } from './ui/TablePager';
-import Modal from './ui/Modal';
 import SharedStatusBadge, { StatusTone } from './ui/StatusBadge';
 import SharedPriorityBadge, { PriorityTone } from './ui/PriorityBadge';
 import { fetchCached } from '@/lib/fetchCached';
@@ -59,6 +60,8 @@ interface MarketingRequestsViewProps {
   isReviewer: boolean;
   /** Ordinary Marketing department member (e.g. Divya/Shivam) — may self-claim an unassigned request and hand it off to a teammate, without the approval authority isReviewer carries. */
   isMarketingTeamMember?: boolean;
+  /** Set on /marketing-requests/[id]: render that one request as a full page. */
+  detailId?: string;
 }
 
 const STATUS_TONE: Record<MarketingRequestStatus, StatusTone> = {
@@ -358,6 +361,155 @@ interface RowProps {
   onDeclineAssignment: (id: string, reason: string) => Promise<void>;
   onComment: (id: string, text: string) => Promise<void>;
   onDelete: (record: MarketingRequestRecord) => Promise<void>;
+  onDeadline: (id: string, payload: DeadlinePayload) => Promise<void>;
+  onRequestChanges: (id: string, payload: { changes: string; newDeadline?: string }) => Promise<void>;
+  /** Render the request's full detail (the /marketing-requests/[id] page) instead of a table row. */
+  asPage?: boolean;
+}
+
+interface DeadlinePayload {
+  action: 'set' | 'propose' | 'accept' | 'decline';
+  date?: string;
+  reason?: string;
+}
+
+function istTodayKey(): string {
+  return new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+}
+
+/**
+ * Deadline box in the request pop-up.
+ *  - The requester changes the deadline (and answers a proposal).
+ *  - The assigned marketing person / manager proposes a new date with a reason.
+ *  - Everyone else just sees the deadline and any pending proposal.
+ * The server (api/marketing-requests/[id]/deadline) enforces the same rules.
+ */
+function DeadlinePanel({ record: r, isRequester, canPropose, busy, onSubmit }: {
+  record: MarketingRequestRecord;
+  isRequester: boolean;
+  canPropose: boolean;
+  busy: boolean;
+  onSubmit: (payload: DeadlinePayload) => Promise<void>;
+}) {
+  const [mode, setMode] = useState<'' | 'edit' | 'propose'>('');
+  const [date, setDate] = useState('');
+  const [reason, setReason] = useState('');
+  const closed = ['completed', 'rejected', 'cancelled'].includes(r.status);
+  const proposal = r.deadline_proposal;
+  const today = istTodayKey();
+
+  function open(next: 'edit' | 'propose') {
+    setMode(next);
+    setDate(next === 'edit' ? r.needed_by_date || '' : proposal?.date || '');
+    setReason('');
+  }
+
+  async function save() {
+    await onSubmit({ action: mode === 'edit' ? 'set' : 'propose', date, reason: reason.trim() });
+    setMode('');
+  }
+
+  const invalid = !date || date < today || (mode === 'propose' && (!reason.trim() || date === r.needed_by_date));
+
+  return (
+    <section className={`${calcStyles.sectionPanel} ${md.deadline}`} onClick={(e) => e.stopPropagation()}>
+      <div className={md.deadlineHead}>
+        <span className={md.deadlineIcon} aria-hidden="true"><CalendarClock size={18} /></span>
+        <div className={md.deadlineText}>
+          <span className={md.deadlineLabel}>Deadline</span>
+          <span className={md.deadlineValue}>{r.needed_by_date ? formatDate(r.needed_by_date) : 'No deadline set'}</span>
+        </div>
+        {!closed && !mode && (
+          <div className={md.deadlineActions}>
+            {isRequester && <CommonButton variant="outlined" size="sm" onClick={() => open('edit')} disabled={busy}>Change deadline</CommonButton>}
+            {canPropose && !isRequester && <CommonButton variant="outlined" size="sm" onClick={() => open('propose')} disabled={busy}>{proposal ? 'Update proposal' : 'Propose new date'}</CommonButton>}
+          </div>
+        )}
+      </div>
+
+      {proposal && !mode && (
+        <div className={md.proposal}>
+          <div className={md.proposalText}>
+            <strong>{proposal.byName || proposal.by}</strong> proposes <strong>{formatDate(proposal.date)}</strong>
+            <span className={md.proposalReason}>Reason: {proposal.reason}</span>
+          </div>
+          {isRequester && !closed ? (
+            <div className={md.deadlineActions}>
+              <CommonButton variant="primary" size="sm" onClick={() => onSubmit({ action: 'accept' })} disabled={busy}>Accept {formatDate(proposal.date)}</CommonButton>
+              <CommonButton variant="secondary" size="sm" onClick={() => onSubmit({ action: 'decline' })} disabled={busy}>Keep my date</CommonButton>
+            </div>
+          ) : (
+            <span className={md.proposalWaiting}>Waiting for the requester</span>
+          )}
+        </div>
+      )}
+
+      {mode && (
+        <div className={md.deadlineForm}>
+          <Field label={mode === 'edit' ? 'New deadline' : 'We can deliver by'}>
+            <Input type="date" value={date} min={today} onChange={(e) => setDate(e.target.value)} />
+          </Field>
+          <Field label={mode === 'edit' ? 'Reason (optional)' : 'Reason for the new date'}>
+            <Textarea rows={2} value={reason} maxLength={1000} onChange={(e) => setReason(e.target.value)} placeholder={mode === 'edit' ? 'Why the deadline is changing' : 'e.g. waiting for product photos from the site'} />
+          </Field>
+          <div className={md.deadlineActions}>
+            <CommonButton variant="secondary" size="sm" onClick={() => setMode('')} disabled={busy}>Cancel</CommonButton>
+            <CommonButton variant="primary" size="sm" onClick={save} disabled={busy || invalid}>
+              {mode === 'edit' ? 'Save deadline' : 'Send proposal'}
+            </CommonButton>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/**
+ * Shown to the requester on a delivered request: "this needs changes".
+ * Sends it back to Marketing with what to change (and, optionally, a new
+ * deadline) — see api/marketing-requests/[id]/request-changes.
+ */
+function RequestChangesBox({ busy, onSubmit }: { busy: boolean; onSubmit: (payload: { changes: string; newDeadline?: string }) => Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  const [changes, setChanges] = useState('');
+  const [newDeadline, setNewDeadline] = useState('');
+  const today = istTodayKey();
+
+  if (!open) {
+    return (
+      <div className={md.changesPrompt}>
+        <span>Not quite right?</span>
+        <CommonButton variant="outlined" size="sm" onClick={() => setOpen(true)} disabled={busy}>Request changes</CommonButton>
+      </div>
+    );
+  }
+
+  return (
+    <div className={md.changesForm} onClick={(e) => e.stopPropagation()}>
+      <Field label="What needs to change?">
+        <Textarea rows={3} value={changes} maxLength={4000} onChange={(e) => setChanges(e.target.value)} placeholder="e.g. Use the new logo, change the headline to …, make the banner 1080×1080" />
+      </Field>
+      <Field label="New deadline (optional)">
+        <Input type="date" value={newDeadline} min={today} onChange={(e) => setNewDeadline(e.target.value)} />
+      </Field>
+      <div className={md.deadlineActions}>
+        <CommonButton variant="secondary" size="sm" onClick={() => setOpen(false)} disabled={busy}>Cancel</CommonButton>
+        <CommonButton
+          variant="primary"
+          size="sm"
+          disabled={busy || !changes.trim() || (!!newDeadline && newDeadline < today)}
+          onClick={async () => {
+            await onSubmit({ changes: changes.trim(), newDeadline: newDeadline || undefined });
+            setOpen(false);
+            setChanges('');
+            setNewDeadline('');
+          }}
+        >
+          Send back to Marketing
+        </CommonButton>
+      </div>
+    </div>
+  );
 }
 
 function MarketingRequestRow({
@@ -378,7 +530,10 @@ function MarketingRequestRow({
   onAcceptAssignment,
   onDeclineAssignment,
   onComment,
-  onDelete
+  onDelete,
+  onDeadline,
+  onRequestChanges,
+  asPage = false
 }: RowProps) {
   const toast = useToast();
   const promptText = usePrompt();
@@ -433,7 +588,7 @@ function MarketingRequestRow({
     if (!ok) return;
     run(() => onAssign(r.id, kind === 'marketing' ? { assigneeId: id } : { technicalMemberId: id }));
   }
-  const [expanded, setExpanded] = useState(false);
+  const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [commentText, setCommentText] = useState('');
 
@@ -465,7 +620,7 @@ function MarketingRequestRow({
   const [loadingCategoryTech, setLoadingCategoryTech] = useState(false);
 
   useEffect(() => {
-    if (!expanded) return;
+    if (!asPage) return;
     let active = true;
     setLoadingCategoryTech(true);
     const query = r.product_category ? `?category=${encodeURIComponent(r.product_category)}` : '';
@@ -484,7 +639,7 @@ function MarketingRequestRow({
     return () => {
       active = false;
     };
-  }, [expanded, r.product_category, technicalRoster]);
+  }, [asPage, r.product_category, technicalRoster]);
 
   const effectiveTechList = categoryTechRoster.length > 0 ? categoryTechRoster : technicalRoster;
   const categoryMatchedList = effectiveTechList.filter((t) => t.categoryMatched);
@@ -519,7 +674,6 @@ function MarketingRequestRow({
   const needsTechnicalReview = isTechnicalMarketingCategory(r.product_category);
 
   const isAssignedTechnical = r.technical_member_username === currentUser.username || (currentUser.role === 'engineer' && r.status === 'pending_technical_review');
-  const overdue = isMarketingRequestOverdue(r);
   // Role Management's isPrivileged flag, resolved server-side — NOT
   // re-derived from role name, since an admin can toggle a role's
   // privileged status independently of what the role is called.
@@ -629,149 +783,7 @@ function MarketingRequestRow({
     );
   }
 
-  return (
-    <>
-      <tr onClick={() => setExpanded((v) => !v)} className={styles.clickableRow}>
-        <td className={styles.titleCell}>
-          <div className={calcStyles.inlineFlexGap6}>
-            <span>{r.title}</span>
-          </div>
-          {r.description && (
-            <div className={styles.descriptionPreview}>
-              {r.description}
-            </div>
-          )}
-        </td>
-        <td>
-          <ProductCategoryBadge category={r.product_category} />
-        </td>
-        <td>
-          <PriorityBadge priority={r.priority} />
-        </td>
-        <td>
-          <div className={styles.statusCell}>
-            <StatusBadge status={r.status} detailed={isReviewer || isMarketingTeamMember} />
-            {overdue && (
-              <span className={`${historyStyles.reminderBadge} ${styles.overdueInline}`}>
-                <AlertTriangle size={12} /> Overdue
-              </span>
-            )}
-          </div>
-        </td>
-        <td>
-          {/* Who is on it: requester, marketing, technical — one clean row each.
-              Managers can assign straight from here; clicks inside don't open
-              the request (the wrapper stops them bubbling to the row). */}
-          <div className={md.team} onClick={(e) => e.stopPropagation()}>
-            <span className={md.teamRow}>
-              <span className={md.teamLabel}>Requested by</span>
-              <span className={md.teamValue}>
-                <span className={md.teamAvatar} aria-hidden="true">{initialsOf(r.creator_name || r.created_by)}</span>
-                <span className={md.teamName} title={r.creator_name || r.created_by}>{r.creator_name || r.created_by}</span>
-                <PartnerOriginBadge request={r} />
-              </span>
-            </span>
-
-            <span className={md.teamRow}>
-              <span className={md.teamLabel}>Marketing</span>
-              {r.assigned_to ? (
-                <span className={md.teamValue}>
-                  <span className={`${md.teamAvatar} ${md.teamAvatarMkt}`} aria-hidden="true">{initialsOf(r.assigned_to_name || r.assigned_to)}</span>
-                  <span className={md.teamName} title={r.assigned_to_name || r.assigned_to}>{r.assigned_to_name || r.assigned_to}</span>
-                </span>
-              ) : isReviewer ? (
-                <Dropdown
-                  size="sm"
-                  searchable
-                  clearable={false}
-                  className={md.teamPicker}
-                  value=""
-                  disabled={busy}
-                  placeholder="Assign someone"
-                  ariaLabel={`Assign a marketing member to ${r.title}`}
-                  options={marketingRoster.map((u) => ({ value: u.id, label: u.name || u.username }))}
-                  onChange={(v) => { if (v) void assignWithConfirm('marketing', v); }}
-                />
-              ) : (
-                <span className={md.teamEmpty}>Not assigned yet</span>
-              )}
-            </span>
-
-            <span className={md.teamRow}>
-              <span className={md.teamLabel}>Technical</span>
-              {(r.technical_member_name || r.technical_member_username) && canHandOffTech ? (
-                // It's you, and you manage a team: hand it to one of them.
-                teamPicker('You · hand to team')
-              ) : r.technical_member_name || r.technical_member_username ? (
-                <span className={md.teamValue}>
-                  <span className={`${md.teamAvatar} ${md.teamAvatarTech}`} aria-hidden="true">{initialsOf(r.technical_member_name || r.technical_member_username)}</span>
-                  <span className={md.teamName} title={r.technical_member_name || r.technical_member_username}>{r.technical_member_name || r.technical_member_username}</span>
-                </span>
-              ) : !needsTechnicalReview ? (
-                <span className={md.teamMuted}>Not needed</span>
-              ) : isReviewer && r.status !== 'completed' ? (
-                <Dropdown
-                  size="sm"
-                  searchable
-                  clearable={false}
-                  className={md.teamPicker}
-                  value=""
-                  disabled={busy}
-                  placeholder="Assign reviewer"
-                  ariaLabel={`Assign a technical reviewer to ${r.title}`}
-                  options={(categoryMatchedList.length || otherTechList.length ? [...categoryMatchedList, ...otherTechList] : technicalRoster).map((t) => ({
-                    value: t.id,
-                    label: `${t.name}${t.isRecommended ? ' ★' : ''}`,
-                    description: [
-                      t.categoryMatched ? `${r.product_category} specialist` : t.department || 'Technical',
-                      `${t.pendingTasksCount ?? 0} pending`
-                    ].join(' · ')
-                  }))}
-                  onChange={(v) => { if (v) void assignWithConfirm('technical', v); }}
-                />
-              ) : (
-                <span className={md.teamEmpty}>Not assigned yet</span>
-              )}
-            </span>
-          </div>
-        </td>
-        <td className={styles.deadlineCell}>
-          {formatDate(r.needed_by_date || r.created_at)}
-          <div className={calcStyles.mt4}><ReminderBadge record={r} /></div>
-        </td>
-        <td>
-          <CommonButton
-            variant="ghost"
-            size="sm"
-            iconOnly
-            leadingIcon={expanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-            aria-label={expanded ? 'Hide details' : 'Show details'}
-            aria-expanded={expanded}
-            onClick={(e) => { e.stopPropagation(); setExpanded((v) => !v); }}
-          />
-        </td>
-      </tr>
-
-      {expanded && (
-        <Modal
-          title={
-            <div className={md.header}>
-              <span className={md.headerIcon}><Megaphone size={20} aria-hidden="true" /></span>
-              <div className={md.headerText}>
-                <span className={md.headerTitle} title={r.title}>{tidyTitle(r.title)}</span>
-                <span className={md.headerMeta}>
-                  <StatusBadge status={r.status} />
-                  <ProductCategoryBadge category={r.product_category} />
-                  {r.needed_by_date && <span className={md.metaChip}><Clock size={12} aria-hidden="true" /> Needed by {formatDate(r.needed_by_date)}</span>}
-                  <ReminderBadge record={r} />
-                </span>
-              </div>
-            </div>
-          }
-          ariaLabel={`Marketing request details: ${r.title}`}
-          onClose={() => setExpanded(false)}
-          size="full"
-        >
+  const detailBody = (
           <div className={styles.detailWrap}>
             {/* Visual Workflow Stepper */}
             <WorkflowStepper record={r} />
@@ -804,25 +816,32 @@ function MarketingRequestRow({
               );
             })()}
 
-            <div className={md.people}>
-              {[
-                { role: 'Requested by', name: r.creator_name || r.created_by, meta: r.partner_id ? `Partner Portal · ${formatDate(r.created_at)}` : formatDate(r.created_at), extra: <PartnerOriginBadge request={r} /> },
-                { role: 'Marketing', name: r.assigned_to_name || r.assigned_to || '', meta: r.status === 'submitted' ? 'Not picked up yet' : 'Preparing content' },
-                { role: 'Technical check', name: r.technical_member_name || r.technical_member_username || '', meta: !isTechnicalMarketingCategory(r.product_category) ? 'Not needed for this category' : r.technical_review_decision ? `Decision: ${r.technical_review_decision}` : 'Reviews before delivery' }
-              ].map((p) => (
-                <div key={p.role} className={md.person}>
-                  <span className={`${md.avatar} ${p.name ? '' : md.avatarEmpty}`} aria-hidden="true">{p.name ? initialsOf(p.name) : '?'}</span>
-                  <span className={md.personText}>
-                    <span className={md.personRole}>{p.role}</span>
-                    <span className={md.personName}>{p.name || 'Not assigned yet'} {p.extra}</span>
-                    <span className={md.personMeta}>{p.meta}</span>
-                  </span>
+            <div className={calcStyles.sectionPanel}>
+              <dl className={historyStyles.quickFacts}>
+                <div><dt>Status</dt><dd><StatusBadge status={r.status} detailed={isReviewer || isMarketingTeamMember} /></dd></div>
+                <div><dt>Category</dt><dd><ProductCategoryBadge category={r.product_category} /></dd></div>
+                <div><dt>Priority</dt><dd><PriorityBadge priority={r.priority} /></dd></div>
+                <div><dt>Raised On</dt><dd>{formatDate(r.created_at)}</dd></div>
+                <div><dt>Requested By</dt><dd>{r.creator_name || r.created_by || '-'} <PartnerOriginBadge request={r} /></dd></div>
+                <div><dt>Marketing</dt><dd>{r.assigned_to_name || r.assigned_to || 'Not assigned yet'}</dd></div>
+                <div>
+                  <dt>Technical Check</dt>
+                  <dd>{!isTechnicalMarketingCategory(r.product_category) ? 'Not needed' : r.technical_member_name || r.technical_member_username || 'Not assigned yet'}</dd>
                 </div>
-              ))}
+                <div><dt>Deadline</dt><dd className={md.factDeadline}>{r.needed_by_date ? formatDate(r.needed_by_date) : '-'} <ReminderBadge record={r} /></dd></div>
+              </dl>
             </div>
 
+            <DeadlinePanel
+              record={r}
+              isRequester={!!r.created_by && r.created_by === currentUser.username}
+              canPropose={isAssignedMarketing || isReviewer}
+              busy={busy}
+              onSubmit={(payload) => run(() => onDeadline(r.id, payload))}
+            />
+
             {/* SECTION 1: Original Request Details */}
-            <div className={`${calcStyles.sectionPanel} ${calcStyles.mb14}`}>
+            <div className={calcStyles.sectionPanel}>
               <div className={styles.rowHeaderBetween}>
                 <div className={calcStyles.inlineFlexGap8}>
                   <Megaphone size={16} className={styles.iconBlue} />
@@ -890,7 +909,7 @@ function MarketingRequestRow({
             {(r.status === 'submitted' || r.status === 'marketing_in_progress' || r.status === 'tech_changes_requested') && (
               <>
                 {canAccessMarketingWorkspace && (
-                  <div className={`${calcStyles.sectionPanel} ${calcStyles.mb14} ${styles.workspaceAccent}`}>
+                  <div className={`${calcStyles.sectionPanel} ${styles.workspaceAccent}`}>
                     <div className={styles.workspaceHeaderRow}>
                       <div className={calcStyles.inlineFlexGap8}>
                         <Wrench size={16} className={styles.iconBlue} />
@@ -1022,7 +1041,7 @@ function MarketingRequestRow({
 
             {/* Display Marketing Prepared Content (Read Only when in later stages) */}
             {r.status !== 'submitted' && r.status !== 'marketing_in_progress' && r.status !== 'pending_technical_review' && (r.marketing_prepared_content || r.marketing_attachments?.length > 0) && (
-              <div className={`${calcStyles.sectionPanel} ${calcStyles.mb14}`}>
+              <div className={calcStyles.sectionPanel}>
                 <div className={styles.readOnlyContentTitle}>
                   Prepared Content by Marketing ({r.assigned_to_name || r.assigned_to || 'Marketing'})
                 </div>
@@ -1174,12 +1193,15 @@ function MarketingRequestRow({
                     </div>
                   </div>
                 )}
+                {r.created_by === currentUser.username && (
+                  <RequestChangesBox busy={busy} onSubmit={(payload) => run(() => onRequestChanges(r.id, payload))} />
+                )}
               </div>
             )}
 
             {/* Assignment Controls for Marketing Manager / Reviewer */}
             {isReviewer && (
-              <div className={`${calcStyles.sectionPanel} ${calcStyles.mt14} ${calcStyles.mb14} ${styles.managerPanelAccent}`}>
+              <div className={calcStyles.sectionPanel}>
                 <div className={styles.managerPanelTitle}>
                   <UserCheck size={16} className={styles.iconBlue} /> Who&apos;s working on this
                 </div>
@@ -1286,8 +1308,133 @@ function MarketingRequestRow({
               </div>
             )}
           </div>
-        </Modal>
-      )}
+  );
+
+  // On /marketing-requests/[id] the row component renders the full request.
+  if (asPage) return detailBody;
+
+  const openPage = () => router.push(`/marketing-requests/${r.id}`);
+
+  return (
+    <>
+      <tr onClick={openPage} className={styles.clickableRow}>
+        <td className={styles.titleCell}>
+          <div className={calcStyles.inlineFlexGap6}>
+            <span>{r.title}</span>
+          </div>
+          {r.description && (
+            <div className={styles.descriptionPreview}>
+              {r.description}
+            </div>
+          )}
+        </td>
+        <td>
+          <ProductCategoryBadge category={r.product_category} />
+        </td>
+        <td>
+          <PriorityBadge priority={r.priority} />
+        </td>
+        <td>
+          <div className={styles.statusCell}>
+            <StatusBadge status={r.status} detailed={isReviewer || isMarketingTeamMember} />
+          </div>
+        </td>
+        <td>
+          {/* Who is on it: requester, marketing, technical — one clean row each.
+              Managers can assign straight from here; clicks inside don't open
+              the request (the wrapper stops them bubbling to the row). */}
+          <div className={md.team} onClick={(e) => e.stopPropagation()}>
+            <span className={md.teamRow}>
+              <span className={md.teamLabel}>Requested by</span>
+              <span className={md.teamValue}>
+                <span className={md.teamAvatar} aria-hidden="true">{initialsOf(r.creator_name || r.created_by)}</span>
+                <span className={md.teamName} title={r.creator_name || r.created_by}>{r.creator_name || r.created_by}</span>
+                <PartnerOriginBadge request={r} />
+              </span>
+            </span>
+
+            <span className={md.teamRow}>
+              <span className={md.teamLabel}>Marketing</span>
+              {r.assigned_to ? (
+                <span className={md.teamValue}>
+                  <span className={`${md.teamAvatar} ${md.teamAvatarMkt}`} aria-hidden="true">{initialsOf(r.assigned_to_name || r.assigned_to)}</span>
+                  <span className={md.teamName} title={r.assigned_to_name || r.assigned_to}>{r.assigned_to_name || r.assigned_to}</span>
+                </span>
+              ) : isReviewer ? (
+                <Dropdown
+                  size="sm"
+                  searchable
+                  clearable={false}
+                  className={md.teamPicker}
+                  value=""
+                  disabled={busy}
+                  placeholder="Assign someone"
+                  ariaLabel={`Assign a marketing member to ${r.title}`}
+                  options={marketingRoster.map((u) => ({ value: u.id, label: u.name || u.username }))}
+                  onChange={(v) => { if (v) void assignWithConfirm('marketing', v); }}
+                />
+              ) : (
+                <span className={md.teamEmpty}>Not assigned yet</span>
+              )}
+            </span>
+
+            <span className={md.teamRow}>
+              <span className={md.teamLabel}>Technical</span>
+              {(r.technical_member_name || r.technical_member_username) && canHandOffTech ? (
+                // It's you, and you manage a team: hand it to one of them.
+                teamPicker('You · hand to team')
+              ) : r.technical_member_name || r.technical_member_username ? (
+                <span className={md.teamValue}>
+                  <span className={`${md.teamAvatar} ${md.teamAvatarTech}`} aria-hidden="true">{initialsOf(r.technical_member_name || r.technical_member_username)}</span>
+                  <span className={md.teamName} title={r.technical_member_name || r.technical_member_username}>{r.technical_member_name || r.technical_member_username}</span>
+                </span>
+              ) : !needsTechnicalReview ? (
+                <span className={md.teamMuted}>Not needed</span>
+              ) : isReviewer && r.status !== 'completed' ? (
+                <Dropdown
+                  size="sm"
+                  searchable
+                  clearable={false}
+                  className={md.teamPicker}
+                  value=""
+                  disabled={busy}
+                  placeholder="Assign reviewer"
+                  ariaLabel={`Assign a technical reviewer to ${r.title}`}
+                  options={(categoryMatchedList.length || otherTechList.length ? [...categoryMatchedList, ...otherTechList] : technicalRoster).map((t) => ({
+                    value: t.id,
+                    label: `${t.name}${t.isRecommended ? ' ★' : ''}`,
+                    description: [
+                      t.categoryMatched ? `${r.product_category} specialist` : t.department || 'Technical',
+                      `${t.pendingTasksCount ?? 0} pending`
+                    ].join(' · ')
+                  }))}
+                  onChange={(v) => { if (v) void assignWithConfirm('technical', v); }}
+                />
+              ) : (
+                <span className={md.teamEmpty}>Not assigned yet</span>
+              )}
+            </span>
+          </div>
+        </td>
+        <td className={styles.deadlineCell}>
+          {/* The one place "Overdue" shows — it used to repeat in the status column too. */}
+          <div className={styles.deadlineStack}>
+            <span className={styles.deadlineDate}>{formatDate(r.needed_by_date || r.created_at)}</span>
+            <ReminderBadge record={r} />
+          </div>
+        </td>
+        <td>
+          <CommonButton
+            variant="ghost"
+            size="sm"
+            iconOnly
+            leadingIcon={<ChevronRight size={16} />}
+            aria-label={`Open ${r.title}`}
+            onClick={(e) => { e.stopPropagation(); openPage(); }}
+          />
+        </td>
+      </tr>
+
     </>
   );
 }
@@ -1298,8 +1445,9 @@ function MarketingRequestRow({
 
 type FilterTab = 'all' | 'marketing_queue' | 'technical_review' | 'ready_delivery' | 'completed' | 'my_requests';
 
-function MarketingRequestsViewContent({ currentUser, isReviewer, isMarketingTeamMember = false }: MarketingRequestsViewProps) {
+function MarketingRequestsViewContent({ currentUser, isReviewer, isMarketingTeamMember = false, detailId }: MarketingRequestsViewProps) {
   const toast = useToast();
+  const router = useRouter();
   const confirm = useConfirm();
   const searchParams = useSearchParams();
   const startFilter = searchParams.get('filter');
@@ -1513,6 +1661,15 @@ function MarketingRequestsViewContent({ currentUser, isReviewer, isMarketingTeam
     await postAction(`/api/marketing-requests/${id}/decline-assignment`, { reason }, 'Assignment declined.');
   }
 
+  async function handleDeadline(id: string, payload: DeadlinePayload) {
+    const message = { set: 'Deadline updated.', propose: 'New deadline proposed to the requester.', accept: 'New deadline accepted.', decline: 'You kept your deadline.' }[payload.action];
+    await postAction(`/api/marketing-requests/${id}/deadline`, payload, message);
+  }
+
+  async function handleRequestChanges(id: string, payload: { changes: string; newDeadline?: string }) {
+    await postAction(`/api/marketing-requests/${id}/request-changes`, payload, 'Sent back to Marketing with your changes.');
+  }
+
   async function handleComment(id: string, text: string) {
     await postAction(`/api/marketing-requests/${id}/comments`, { text });
   }
@@ -1526,6 +1683,57 @@ function MarketingRequestsViewContent({ currentUser, isReviewer, isMarketingTeam
     }
     setRequests((prev) => prev.filter((r) => r.id !== record.id));
     toast.success('Request deleted.');
+  }
+
+  if (detailId) {
+    const record = requests.find((x) => x.id === detailId);
+    const back = () => router.push('/marketing-requests');
+    return (
+      <AppShell
+        title={record ? tidyTitle(record.title) : 'Marketing Request'}
+        subtitle={record ? `Marketing request · raised by ${record.creator_name || record.created_by || '-'} on ${formatDate(record.created_at)}` : 'Marketing request'}
+      >
+        <div className={styles.detailPage}>
+          <div className={styles.newTopBar}>
+            <PageBackButton onBack={back} label="Back to Marketing Requests" />
+          </div>
+          {loading && !record ? (
+            <SkeletonPage stats={4} columns={4} />
+          ) : !record ? (
+            <EmptyState
+              icon={Megaphone}
+              title="Request not found"
+              message="It may have been deleted, or you don't have access to it."
+              action={<CommonButton variant="primary" size="md" onClick={back}>Back to Marketing Requests</CommonButton>}
+            />
+          ) : (
+            <MarketingRequestRow
+              asPage
+              record={record}
+              currentUser={currentUser}
+              isReviewer={isReviewer}
+              isMarketingTeamMember={isMarketingTeamMember}
+              technicalRoster={technicalRoster}
+              marketingRoster={marketingRoster}
+              users={users}
+              myTeam={myTeam}
+              onSendToTechnical={handleSendToTechnical}
+              onTechnicalReview={handleTechnicalReview}
+              onFinalSubmission={handleFinalSubmission}
+              onStatusAction={handleStatusAction}
+              onAssign={handleAssign}
+              onExchange={handleExchange}
+              onAcceptAssignment={handleAcceptAssignment}
+              onDeclineAssignment={handleDeclineAssignment}
+              onComment={handleComment}
+              onDelete={async (rec) => { await handleDelete(rec); if (!requests.some((x) => x.id === rec.id && x.id !== detailId)) back(); }}
+              onDeadline={handleDeadline}
+              onRequestChanges={handleRequestChanges}
+            />
+          )}
+        </div>
+      </AppShell>
+    );
   }
 
   return (
@@ -1648,7 +1856,7 @@ function MarketingRequestsViewContent({ currentUser, isReviewer, isMarketingTeam
             />
           ) : (
             <>
-              <div className={historyStyles.tableWrap}>
+              <div className={historyStyles.tableWrap} style={{ ["--mx-table-min-h" as string]: "600px" }}>
                 <table className={`${historyStyles.table} ${styles.board}`}>
                   <colgroup>
                     <col className={styles.colTitle} />
@@ -1692,6 +1900,8 @@ function MarketingRequestsViewContent({ currentUser, isReviewer, isMarketingTeam
                         onDeclineAssignment={handleDeclineAssignment}
                         onComment={handleComment}
                         onDelete={handleDelete}
+                        onDeadline={handleDeadline}
+                        onRequestChanges={handleRequestChanges}
                       />
                     ))}
                     {visible.length === 0 && (

@@ -58,6 +58,88 @@ export interface BackOfficeDemoSummaryReport {
   totals: { demoCount: number; costRecordedCount: number; totalExpense: number };
   /** Org-wide, oldest first — independent of the from/to filter above. */
   monthlyTrend: MonthlyTrendRow[];
+  /** Per-project demo spend for the period, with each project's outcome. */
+  projects: ProjectDemoPortfolioRow[];
+  /** Demo spend split by project outcome — "what did demos on won vs lost deals cost". */
+  outcomes: Record<ProjectDemoOutcome, { projectCount: number; demoCount: number; totalExpense: number }>;
+}
+
+/** A project's status, or 'unlinked' for a manual DC with no project behind it. */
+export type ProjectDemoOutcome = 'won' | 'lost' | 'active' | 'on_hold' | 'unlinked';
+
+export interface ProjectDemoPortfolioRow {
+  /** '' for an unlinked (manual) DC group. */
+  projectId: string;
+  projectName: string;
+  client: string;
+  salesPerson: string;
+  outcome: ProjectDemoOutcome;
+  lostReason: string;
+  /** The project's quoted value, or null when none was recorded. */
+  quoteValue: number | null;
+  demoCount: number;
+  costRecordedCount: number;
+  totalExpense: number;
+  lastDemoDate: string;
+}
+
+export interface ProjectInfo {
+  owner?: { username: string; name: string };
+  name: string;
+  client: string;
+  status: 'won' | 'lost' | 'active' | 'on_hold';
+  lostReason: string;
+  quoteValue: number | null;
+}
+
+const OUTCOME_ORDER: ProjectDemoOutcome[] = ['won', 'lost', 'active', 'on_hold', 'unlinked'];
+
+// Pure. One row per linked project; manual DCs without a project are grouped
+// by their typed project label so they still show their spend.
+export function buildProjectPortfolio(dcs: DeliveryChallanRecord[], projectInfo: Map<string, ProjectInfo>): ProjectDemoPortfolioRow[] {
+  const byKey = new Map<string, ProjectDemoPortfolioRow>();
+  for (const dc of dcs) {
+    const info = dc.project_id ? projectInfo.get(dc.project_id) : undefined;
+    const label = (dc.project_name || dc.custom_project_name || '').trim();
+    const key = info ? `p:${dc.project_id}` : `m:${label.toLowerCase() || dc.client_name.trim().toLowerCase()}`;
+    let row = byKey.get(key);
+    if (!row) {
+      row = {
+        projectId: info ? dc.project_id : '',
+        projectName: info?.name || label || '(No project)',
+        client: info?.client || dc.client_name || '',
+        salesPerson: info?.owner?.name || '',
+        outcome: info ? info.status : 'unlinked',
+        lostReason: info?.lostReason || '',
+        quoteValue: info ? info.quoteValue : null,
+        demoCount: 0,
+        costRecordedCount: 0,
+        totalExpense: 0,
+        lastDemoDate: ''
+      };
+      byKey.set(key, row);
+    }
+    row.demoCount += 1;
+    if (dc.demo_cost_amount !== '') {
+      row.costRecordedCount += 1;
+      row.totalExpense += Number(dc.demo_cost_amount) || 0;
+    }
+    if (dc.issued_date && dc.issued_date > row.lastDemoDate) row.lastDemoDate = dc.issued_date;
+  }
+  return Array.from(byKey.values()).sort(
+    (a, b) => OUTCOME_ORDER.indexOf(a.outcome) - OUTCOME_ORDER.indexOf(b.outcome) || b.totalExpense - a.totalExpense || a.projectName.localeCompare(b.projectName)
+  );
+}
+
+export function sumOutcomes(rows: ProjectDemoPortfolioRow[]): BackOfficeDemoSummaryReport['outcomes'] {
+  const out = Object.fromEntries(OUTCOME_ORDER.map((o) => [o, { projectCount: 0, demoCount: 0, totalExpense: 0 }])) as BackOfficeDemoSummaryReport['outcomes'];
+  for (const r of rows) {
+    const b = out[r.outcome];
+    b.projectCount += 1;
+    b.demoCount += r.demoCount;
+    b.totalExpense += r.totalExpense;
+  }
+  return out;
 }
 
 export function monthKeyOf(year: number, month: number): string {
@@ -81,12 +163,22 @@ export function trailingMonthKeys(count: number, now: Date = new Date()): string
   return keys;
 }
 
-// 'this_month' (default) | 'last_month' | 'all' | an explicit 'YYYY-MM'.
+// 'this_month' (default) | 'last_month' | 'all' | an explicit 'YYYY-MM' |
+// a month range 'YYYY-MM..YYYY-MM' (inclusive of both months, either order).
 // Half-open [from, to) throughout, matching monthKeyBounds' own convention —
 // deliberately not inclusive-end, so there's no day-before-the-1st
 // arithmetic anywhere in this module.
 export function resolvePeriodRange(period: string, now: Date = new Date()): { from: string; to: string; label: string } | null {
   if (period === 'all') return null;
+
+  const range = /^(\d{4}-\d{2})\.\.(\d{4}-\d{2})$/.exec(period);
+  if (range) {
+    const [a, b] = [range[1], range[2]].sort();
+    const start = monthKeyBounds(a);
+    const end = monthKeyBounds(b);
+    if (!start || !end) return null;
+    return { from: start.from, to: end.to, label: a === b ? monthLabelOf(a) : `${monthLabelOf(a)} to ${monthLabelOf(b)}` };
+  }
 
   let key: string;
   if (period === 'last_month') {
@@ -218,18 +310,26 @@ function sumTotals(rows: SalesPersonDemoSummaryRow[]): BackOfficeDemoSummaryRepo
 // references, instead of N round-trips. Deliberately a direct, narrow
 // Sequelize read (not projectStore.readAll(), which hydrates every one of
 // Project's ~60 columns per row) — this only ever needs the resolved owner.
-async function fetchProjectOwners(projectIds: string[]): Promise<Map<string, { username: string; name: string }>> {
-  const map = new Map<string, { username: string; name: string }>();
+async function fetchProjectInfo(projectIds: string[]): Promise<Map<string, ProjectInfo>> {
+  const map = new Map<string, ProjectInfo>();
   if (!projectIds.length) return map;
   const rows = await db.Project.findAll({
     where: { id: projectIds } as never,
     include: [{ model: db.User, as: 'creator', attributes: ['username', 'name'] }],
-    attributes: ['id']
+    attributes: ['id', 'project_name', 'company', 'client_name', 'status', 'lost_reason', 'quote_value']
   });
   for (const row of rows) {
     const plain = row.get({ plain: true }) as Record<string, unknown>;
     const creator = plain.creator as { username?: string; name?: string } | null;
-    if (creator?.username) map.set(plain.id as string, { username: creator.username, name: creator.name || creator.username });
+    const quote = plain.quote_value;
+    map.set(plain.id as string, {
+      owner: creator?.username ? { username: creator.username, name: creator.name || creator.username } : undefined,
+      name: String(plain.project_name || plain.company || plain.client_name || ''),
+      client: String(plain.client_name || ''),
+      status: (plain.status as ProjectInfo['status']) || 'active',
+      lostReason: String(plain.lost_reason || ''),
+      quoteValue: quote === null || quote === undefined || quote === '' ? null : Number(quote)
+    });
   }
   return map;
 }
@@ -252,18 +352,23 @@ export async function getBackOfficeDemoSummary(params: BackOfficeDemoSummaryPara
 
   const [allDcs, activeEmployees] = await Promise.all([readDeliveryChallans(), listActiveInternalEmployees()]);
   const projectIds = Array.from(new Set(allDcs.map((dc) => dc.project_id).filter(Boolean)));
-  const projectOwnerById = await fetchProjectOwners(projectIds);
+  const projectInfo = await fetchProjectInfo(projectIds);
+  const projectOwnerById = new Map<string, { username: string; name: string }>();
+  for (const [id, info] of projectInfo) if (info.owner) projectOwnerById.set(id, info.owner);
   const employeeLookup = buildEmployeeLookup(activeEmployees);
 
   const inRange = range ? allDcs.filter((dc) => dc.issued_date && dc.issued_date >= range.from && dc.issued_date < range.to) : allDcs;
 
   const rows = buildSalesPersonRows(inRange, projectOwnerById, employeeLookup);
+  const projects = buildProjectPortfolio(inRange, projectInfo);
   return {
     from: range?.from ?? '',
     to: range?.to ?? '',
     label: range?.label ?? 'All Time',
     rows,
     totals: sumTotals(rows),
-    monthlyTrend: buildMonthlyTrend(allDcs, trendKeys)
+    monthlyTrend: buildMonthlyTrend(allDcs, trendKeys),
+    projects,
+    outcomes: sumOutcomes(projects)
   };
 }

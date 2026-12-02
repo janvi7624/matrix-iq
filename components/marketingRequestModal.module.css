@@ -70,3 +70,47 @@
 .legacy { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 16px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--mx-success) 40%, transparent); background: var(--mx-success-subtle); }
 .legacyIcon { color: var(--mx-success); flex-shrink: 0; }
 .legacyText { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 220px; font-size: 13px; color: var(--mx-ink); }
+
+/* ---------- Team cell polish ----------
+   Tighter rows (28px), quieter labels, and a compact assign picker that
+   actually wins over the Dropdown's own trigger height. */
+.team { gap: 4px; padding-left: 0; }
+.teamRow { grid-template-columns: 96px minmax(0, 1fr); gap: 10px; min-height: 28px; }
+.teamLabel { font-size: 11px; font-weight: 700; letter-spacing: 0.03em; color: var(--mx-ink-muted); }
+.teamAvatar { width: 22px; height: 22px; font-size: 9px; }
+.teamName { font-size: 13px; }
+.teamMuted, .teamEmpty { font-size: 12.5px; line-height: 28px; }
+.team .teamPicker.teamPicker.teamPicker {
+  height: 28px;
+  min-height: 28px;
+  max-width: 180px;
+  padding: 0 8px 0 10px;
+  font-size: 12.5px;
+  border-radius: 8px;
+}
+
+/* ---------- Deadline box (pop-up) ---------- */
+.deadline { display: flex; flex-direction: column; gap: 12px; }
+.deadlineHead { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.deadlineIcon { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 10px; color: var(--mx-brand); background: var(--mx-brand-subtle); flex-shrink: 0; }
+.deadlineText { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto; }
+.deadlineLabel { font-size: 11px; font-weight: 700; letter-spacing: 0.03em; text-transform: uppercase; color: var(--mx-ink-muted); }
+.deadlineValue { font-size: 15px; font-weight: 700; color: var(--mx-ink); }
+.deadlineActions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.proposal { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 10px 12px; border-radius: 10px; border: 1px dashed color-mix(in srgb, var(--mx-warning) 50%, transparent); background: var(--mx-amber-50, #fffbeb); }
+.proposalText { display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: var(--mx-ink); min-width: 0; }
+.proposalReason { font-size: 12.5px; color: var(--mx-ink-muted); overflow-wrap: anywhere; }
+.proposalWaiting { font-size: 12.5px; font-weight: 600; color: var(--mx-warning); }
+.deadlineForm { display: grid; grid-template-columns: minmax(160px, 220px) minmax(0, 1fr); gap: 12px; align-items: start; }
+.deadlineForm > .deadlineActions { grid-column: 1 / -1; justify-content: flex-end; }
+@media (max-width: 640px) { .deadlineForm { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---------- Request changes after delivery ---------- */
+.changesPrompt { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--mx-border); font-size: 13px; color: var(--mx-ink-muted); }
+.changesForm { display: grid; grid-template-columns: minmax(0, 1fr) minmax(160px, 220px); gap: 12px; align-items: start; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--mx-border); }
+.changesForm > .deadlineActions { grid-column: 1 / -1; justify-content: flex-end; }
+@media (max-width: 640px) { .changesForm { grid-template-columns: minmax(0, 1fr); } }
+
+
+/* Deadline value in the facts grid: date + its Overdue / Due-soon badge. */
+.factDeadline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

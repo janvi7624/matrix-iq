@@ -52,7 +52,7 @@ import StatusBadge, { StatusTone } from './ui/StatusBadge';
 import ProjectDeadlineExtendModal from './ProjectDeadlineExtendModal';
 import PartnerSubmissionReviewPanel from './PartnerSubmissionReviewPanel';
 import Modal, { ModalCancelButton, ModalOkButton } from './ui/Modal';
-import { LOST_REASONS, LOST_REASON_LABEL, LostReason } from '@/lib/salesStageRules';
+import { LOST_OTHER_MAX, LOST_OTHER_PREFIX, LOST_REASONS, LOST_REASON_LABEL, LostReason, lostReasonLabel } from '@/lib/salesStageRules';
 import ProjectSourceField from './ui/ProjectSourceField';
 import ProjectLeadField from './ui/ProjectLeadField';
 import OpportunityTypeField from './ui/OpportunityTypeField';
@@ -1020,6 +1020,7 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
   // anything else.
   const [closeLostOpen, setCloseLostOpen] = useState(false);
   const [lostReason, setLostReason] = useState<LostReason | ''>('');
+  const [lostOtherText, setLostOtherText] = useState('');
 
   // The Won checklist dialog. The server has always demanded project_name,
   // company, a quotation, and PO details before allowing Won (see
@@ -1067,12 +1068,15 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
     // there is no second confirm — a reason has to be chosen before the
     // button does anything, which makes the intent explicit on its own.
     setLostReason('');
+    setLostOtherText('');
     setCloseLostOpen(true);
   }
 
   async function handleConfirmCloseLost() {
     if (!lostReason) return;
-    const saved = await patchProject({ stage: 'closed_lost', lostReason });
+    if (lostReason === 'other' && !lostOtherText.trim()) return;
+    const reason = lostReason === 'other' ? `${LOST_OTHER_PREFIX}${lostOtherText.trim()}` : lostReason;
+    const saved = await patchProject({ stage: 'closed_lost', lostReason: reason });
     if (saved) setCloseLostOpen(false);
   }
 
@@ -1390,7 +1394,7 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
             // The reason is shown, not just stored.
             <span className={sp.lostLine}>
               <XCircle size={16} aria-hidden="true" /> Closed Lost
-              {project.lost_reason ? ` — ${LOST_REASON_LABEL[project.lost_reason as LostReason] ?? project.lost_reason}` : ''}
+              {project.lost_reason ? ` — ${lostReasonLabel(project.lost_reason)}` : ''}
             </span>
           ) : (
             <ol className={sp.steps}>
@@ -1883,7 +1887,22 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
               <div className={calcStyles.field}>
                 <label className={calcStyles.label}>Status</label>
                 {canEdit ? (
-                  <Select value={overviewValue('status')} onChange={(e) => setOverviewField('status', e.target.value)}>
+                  <Select
+                    value={overviewValue('status')}
+                    onChange={(e) => {
+                      // Lost needs a reason (the server's Lost gate rejects
+                      // it otherwise), so picking Lost here opens the same
+                      // "Close as Lost" dialog that asks for one, instead of
+                      // a save that silently fails.
+                      if (e.target.value === 'lost' && project.status !== 'lost') {
+                        setLostReason('');
+    setLostOtherText('');
+                        setCloseLostOpen(true);
+                        return;
+                      }
+                      setOverviewField('status', e.target.value);
+                    }}
+                  >
                     {(Object.keys(STATUS_LABEL) as ProjectStatus[]).map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
                   </Select>
                 ) : <div className={calcStyles.small}>{STATUS_LABEL[project.status]}</div>}
@@ -2416,7 +2435,7 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
             footer={
               <>
                 <ModalCancelButton onClick={() => setCloseLostOpen(false)}>Cancel</ModalCancelButton>
-                <ModalOkButton disabled={!lostReason} onClick={handleConfirmCloseLost}>Close as Lost</ModalOkButton>
+                <ModalOkButton disabled={!lostReason || (lostReason === 'other' && !lostOtherText.trim())} onClick={handleConfirmCloseLost}>Close as Lost</ModalOkButton>
               </>
             }
           >
@@ -2436,6 +2455,22 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
                 ))}
               </Select>
             </div>
+            {lostReason === 'other' && (
+              <div className={calcStyles.field}>
+                <label className={calcStyles.label} htmlFor="lost-reason-other">Write the reason</label>
+                <textarea
+                  id="lost-reason-other"
+                  className={calcStyles.formControl}
+                  rows={3}
+                  maxLength={LOST_OTHER_MAX}
+                  placeholder="e.g. Client cancelled the project / merged with another vendor's scope"
+                  value={lostOtherText}
+                  onChange={(e) => setLostOtherText(e.target.value)}
+                  autoFocus
+                />
+                <div className={calcStyles.small}>{lostOtherText.trim().length}/{LOST_OTHER_MAX}</div>
+              </div>
+            )}
           </Modal>
         )}
 

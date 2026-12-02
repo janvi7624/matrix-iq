@@ -7,7 +7,7 @@ import { useToast } from './ui/ToastProvider';
 import { SkeletonTable } from './ui/Skeleton';
 import ExpenseCategoryEditor from './ExpenseCategoryEditor';
 import OfficeOperationExpenseBulkForm from './OfficeOperationExpenseBulkForm';
-import { Plus, Pencil, Trash2 } from 'lucide-react';
+import { Plus, Pencil, Search, Trash2, X } from 'lucide-react';
 import CommonButton from './ui/CommonButton';
 import { OfficeOperationExpenseRecord } from '@/lib/types';
 import { exportOfficeOperationExpensesXlsx } from '@/lib/officeOperationExpenseXlsx';
@@ -50,7 +50,24 @@ export default function OfficeOperationExpensesView({ currentUser }: OfficeOpera
 
   const [records, setRecords] = useState<OfficeOperationExpenseRecord[]>([]);
   // Rows per page + page number for the table footer (components/ui/TablePager).
-  const pager = usePagination(records, 25);
+  // Free-text search over whatever period is loaded (one month or a custom
+  // range) — "electri" finds every electricity bill in it. Client-side: the
+  // period's rows are already here, so this needs no API change.
+  const [search, setSearch] = useState('');
+  const query = search.trim().toLowerCase();
+  const shown = useMemo(() => {
+    if (!query) return records;
+    const words = query.split(/s+/);
+    return records.filter((r) => {
+      const hay = [
+        r.usecase, r.usecase_detail, r.item_name, ...r.item_sub_names, r.description, r.remarks,
+        r.office_location, r.creator_name, String(r.amount), r.date, formatSrNo(r.sr_no)
+      ].join(' ').toLowerCase();
+      return words.every((w) => hay.includes(w));
+    });
+  }, [records, query]);
+  const shownTotal = useMemo(() => shown.reduce((n, r) => n + (Number(r.amount) || 0), 0), [shown]);
+  const pager = usePagination(shown, 25);
   const [total, setTotal] = useState(0);
   const [totalInWords, setTotalInWords] = useState('');
   const [year, setYear] = useState(now.getFullYear());
@@ -272,16 +289,45 @@ export default function OfficeOperationExpensesView({ currentUser }: OfficeOpera
         )}
 
         {records.length > 0 && (
+          <div className={styles.searchBar}>
+            <Search size={16} className={styles.searchIcon} aria-hidden />
+            <input
+              type="search"
+              className={styles.searchInput}
+              placeholder="Search this period — e.g. electricity bill, rent, Mumbai, 2500…"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              aria-label="Search expenses"
+            />
+            {search && (
+              <button type="button" className={styles.searchClear} onClick={() => setSearch('')} aria-label="Clear search">
+                <X size={14} />
+              </button>
+            )}
+          </div>
+        )}
+
+        {records.length > 0 && (
           <div
             className={styles.totalBanner}
             style={loading ? { opacity: 0.55 } : undefined}
           >
             <div className={styles.totalBannerText}>
-              <strong>{periodLabel} total:</strong>{' '}
-              <strong className={styles.totalAmount}>{formatCurrency(total)}</strong>
-              <span className={styles.mutedText}> across {records.length} {records.length === 1 ? 'entry' : 'entries'}</span>
+              {query ? (
+                <>
+                  <strong>“{search.trim()}” in {periodLabel}:</strong>{' '}
+                  <strong className={styles.totalAmount}>{formatCurrency(shownTotal)}</strong>
+                  <span className={styles.mutedText}> across {shown.length} of {records.length} {records.length === 1 ? 'entry' : 'entries'} · full period {formatCurrency(total)}</span>
+                </>
+              ) : (
+                <>
+                  <strong>{periodLabel} total:</strong>{' '}
+                  <strong className={styles.totalAmount}>{formatCurrency(total)}</strong>
+                  <span className={styles.mutedText}> across {records.length} {records.length === 1 ? 'entry' : 'entries'}</span>
+                </>
+              )}
             </div>
-            {totalInWords && <div className={styles.totalInWordsText}>{totalInWords}</div>}
+            {totalInWords && !query && <div className={styles.totalInWordsText}>{totalInWords}</div>}
           </div>
         )}
 
@@ -290,6 +336,10 @@ export default function OfficeOperationExpensesView({ currentUser }: OfficeOpera
         ) : records.length === 0 ? (
           <div className={styles.emptyState}>
             No expenses recorded for {MONTH_NAMES[month]} {year}. Click &quot;+ Add Expense&quot; to add the first entry.
+          </div>
+        ) : shown.length === 0 ? (
+          <div className={styles.emptyState}>
+            No expenses match “{search.trim()}” in {periodLabel}. Try a shorter word, or <button type="button" className={styles.linkBtn} onClick={() => setSearch('')}>clear the search</button>.
           </div>
         ) : (
           <>

@@ -58,7 +58,11 @@ export const MODULE_SOP: Record<string, ModuleSop> = {
     rules: [
       'Visibility extends to the user\'s own department and to any department for which the user is named as manager in Department Master. No department beyond those.',
       'Filing on someone\'s behalf is recorded as on-behalf-of, not as them. The record stays honest.',
-      'The Month preset counts every working day in the month, including ones that have not happened yet, so a mid-month figure reads lower than the department is actually running at.'
+      'The Month preset counts every working day in the month, including ones that have not happened yet, so a mid-month figure reads lower than the department is actually running at.',
+      'Reading the downloaded PDF: Reports to fill = employees × working days. Every row adds up as Reports filed + Missing + On leave + Before joining = Reports to fill.',
+      'On-time % = On time ÷ (Reports filed + Missing). Late and missing reports lower it; approved leave does not.',
+      '"48 (+3)" in Reports filed means 48 reports on working days plus 3 filed on a holiday or Sunday. The extra 3 are shown but not counted. "5*" in On leave means some of that leave still awaits HR approval.',
+      'The PDF omits the Task ID column. Department formats with many columns (for example GEM Sales) print each entry as its own card.'
     ]
   },
   'my-tasks': {
@@ -90,24 +94,32 @@ export const MODULE_SOP: Record<string, ModuleSop> = {
       'Open Project Dashboard for every sales project, from site visit through to close.',
       'Add a project with New Project. Type the client name — if they already exist, the form offers to use their details.',
       'Choose "Use their details for this new project" to copy the client\'s identity and contacts from their most recent project. This still creates a NEW project.',
-      'Advance the project through its stages as the position changes, and add remarks at each step; the remark trail is what makes the timeline readable afterwards.'
+      'Advance the project through its stages as the position changes, and add remarks at each step; the remark trail is what makes the timeline readable afterwards.',
+      'To mark a deal lost, choose Lost in Status (or use Close as Lost). A dialog asks for the reason: Price, Competitor, Budget, Timing, No Response, or Other.',
+      'Where the reason is Other, write it in the box that appears. "Close as Lost" stays disabled until it is written.'
     ],
     rules: [
       'The duplicate suggestion copies the client ONLY — never the value, stage, departments or assignees. A second project for an existing client is the ordinary case, not a copy of their last deal.',
       '"Open the existing one" opens in a new tab deliberately, so that the project being entered is not discarded.',
-      'Visibility depends on the role\'s data scope: without org-wide visibility, the user sees their own records and those of any department they manage.'
+      'Visibility depends on the role\'s data scope: without org-wide visibility, the user sees their own records and those of any department they manage.',
+      'A project cannot be closed as Lost without a reason; the reason feeds pipeline reporting.',
+      'An engineer assigned to a demo of the project, or attending it, may open the project to read it, even if not assigned to the project itself.'
     ]
   },
   quotation: {
     steps: [
-      'Open Quotations and start a new one, picking the client or project it belongs to.',
-      'Add products from the catalogue, or a custom line where nothing fits.',
-      'Set quantities and review the totals.',
-      'Save, then send or print the PDF.'
+      'Open Quotations. The "New Quotation" tab is the builder.',
+      'Step 1 — tap the kind of quotation: Standard products (from the catalogue), Custom items (own items and prices), or Tender proposal (bid terms and an attached document).',
+      'Step 2 — pick the project the quotation is for, where there is one. The client details are filled in from it. Skip this where there is no project.',
+      'Step 3 — tap the product category (AV, Robotics, AI Video Analytics, System Integration, VisitIQ). For AV, Step 4 asks which AV product.',
+      'Configure the product in the panel that opens, add it to the quote, and repeat for further products.',
+      'Press Next to enter the client details, then review and send.',
+      'Set quantities and review the totals, then save, send or print the PDF.'
     ],
     rules: [
       'Markup, discount, custom-product pricing and the AMC percentage are governed by a permission separate from creating a quotation. Where those inputs are locked, that is a configured control; the permission shall be requested rather than circumvented.',
-      'Revise an existing quotation rather than creating a near-duplicate: the revision keeps the history attached to the same client.'
+      'Revise an existing quotation rather than creating a near-duplicate: the revision keeps the history attached to the same client.',
+      'A numbered step turns green once complete. Where Next does nothing, read the red message above the card — a required step is still open.'
     ]
   },
   'my-quotations': {
@@ -151,8 +163,16 @@ export const MODULE_SOP: Record<string, ModuleSop> = {
   'demo-schedule': {
     steps: [
       'Open Demo Schedule and book the demo against its client or project.',
+      'Choose the products to demonstrate: tap the domain (AV, Robotics, AI, or Other domain), then the product, then its model and quantity. Where the product or model is not listed, select "Other" and type the name.',
+      'Tick the technical team member(s) attending, and write the objective of the demo — the engineer reads it first.',
+      'Technical person: the list opens on "Needs my action" whenever a demo awaits the user. Read the Demo brief (why, when, where, products, notes from sales) shown above the form, then approve or reject.',
+      'Use "Open project" in the brief to read the full sales project; the assigned technical person and every attending team member may open it.',
       'Record what was demonstrated and the outcome afterwards.',
       'Record the demo cost where one was incurred — the monthly review to management reports demos and total cost together.'
+    ],
+    rules: [
+      'A demo is visible only to its creator, its sales rep, its assigned technical person and its attending team members. Department managers see every demo.',
+      'A demo with no objective shows "No objective given" to the engineer. Always write why the demo is needed.'
     ]
   },
   billing: {
@@ -183,7 +203,40 @@ export const MODULE_SOP: Record<string, ModuleSop> = {
       'Open Partner to review only the partners the user created, or for which the user is the relationship manager.',
       'Track their documents, activity and requirements from here rather than from the admin list.'
     ],
-    rules: ['This module is scoped to the user by design. Visibility of another user\'s partners is a defect and shall be reported as a suspected access defect rather than used.']
+    rules: [
+      'This module is scoped to the user by design. Visibility of another user\'s partners is a defect and shall be reported as a suspected access defect rather than used.',
+      'Once a partner login is created, the partner, the creator and the relationship manager receive an email listing the onboarding documents still pending. The reminder repeats every Monday and Thursday from 10:00 until all documents are uploaded.',
+      'Once every document is uploaded, approval runs Sales Manager → Accounts Manager → Admin Manager. The manager whose step is pending is reminded every Monday and Thursday until it is approved; the creator is copied.'
+    ]
+  },
+  'vendor-assessment': {
+    steps: [
+      'Open Vendor Assessment (Sales section). The "How it works" box at the top explains the three steps; hide it once read.',
+      'Click "+ New assessment". The form asks one thing at a time; complete each step and press Next.',
+      'Company — name, address and business purpose. Contacts — at least one person (Management, Purchase, Finance or Logistics) with email, mobile and landline.',
+      'Relation — tap the categories (AV / AI / Robotics) and the Nanta relation (Trading, Distribution, Joint Venture or Project partner only); add the collaboration date and agreement period.',
+      'Documents — attach the signed copies held (Distribution, Trading, Joint Venture, Business commercial agreement). Optional.',
+      'Deal — generic project or deal details. Team — tick the Nanta team member(s) who initiated it. Remarks — the business overview.',
+      'Press "Submit for approval". It goes automatically to VP / GM Sales, then Finance, then MD.',
+      'Approvers: open a card marked "Your approval needed", read it, then press Approve, or write the reason and press Reject.'
+    ],
+    rules: [
+      'Approvers are the managers of Sales, Accounts and Management in Department Master. Changing a manager there changes the approver, with no code change.',
+      'Editing an assessment sends it back to VP / GM Sales for approval from the start.',
+      'A rejection requires a remark; the creator and initiators are notified of every decision.',
+      'Admins and the three approvers see every assessment; anyone else sees only those they created or are named on.'
+    ]
+  },
+  'hr-appreciation': {
+    steps: [
+      'Open Employee Appreciation and submit an appreciation for a member of the user\'s team: the task dates, the savings achieved, and a description.',
+      'Time savings are entered with the unit chosen from the buttons: minutes, hours or days.',
+      'HR Manager: review each pending appreciation and approve or reject it. Approved ones are announced on the dashboard.'
+    ],
+    rules: [
+      'Only the HR Manager, Admin and Super Admin may choose from every employee in the company. A department manager may choose only from the departments managed and the user\'s direct reports.',
+      'A submission may be edited or deleted by its author only while it awaits HR.'
+    ]
   },
   'my-sold-projects': {
     steps: [
@@ -266,8 +319,10 @@ export const MODULE_SOP: Record<string, ModuleSop> = {
       'Open Office Operation Expenses.',
       'Add several expenses in one go using the multi-row form, exactly as Reimbursement works.',
       'Give each row its use case and item, and attach its bill.',
-      'Submit the set together.'
-    ]
+      'Submit the set together.',
+      'To find a transaction, choose the month (or Custom range for several months) and type in the search box above the table — for example "electricity", "rent", "Mumbai" or an amount. Only matching entries are listed, and the banner shows the total of those entries alone.'
+    ],
+    rules: ['The search covers only the period loaded. To search further back, widen the Custom range first.']
   },
   'admin-expenses': {
     steps: [
