@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from 'react';
 import { ProjectRecord } from '@/lib/types';
 import { useProjectQuickCreate } from './ProjectQuickCreateDialog';
 import calcStyles from '../calculator.module.css';
+import ps from './projectSelect.module.css';
+import { ChevronDown } from 'lucide-react';
 import { fetchCached, OPTIONS_TTL_MS } from '@/lib/fetchCached';
 
 interface ProjectSelectProps {
@@ -29,12 +31,12 @@ function projectLabel(p: ProjectRecord): string {
 
 // Self-fetching shared project picker with a trailing "+ Add New Project"
 // option — replaces every module's own hand-rolled fetch('/api/projects') +
-// local <select>. Selection only: this never edits an already-selected
+// local native select. Selection only: this never edits an already-selected
 // project's fields, that stays exclusive to components/ProjectDetailView.tsx.
 //
 // A type-to-filter combobox (same inline pattern as
-// components/ui/TeamMemberSelect.tsx) rather than a plain native <select> —
-// the project list grows without bound and scrolling a long <select> to find
+// components/ui/TeamMemberSelect.tsx) rather than a plain native select —
+// the project list grows without bound and scrolling a long native select to find
 // one client was the actual complaint. A hidden input carries the real
 // `value` so a caller passing `required` still gets normal native form
 // validation regardless of whatever text happens to be typed in the visible
@@ -44,6 +46,7 @@ export default function ProjectSelect({ value, onChange, required, placeholder =
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const openQuickCreate = useProjectQuickCreate();
 
   useEffect(() => {
@@ -83,17 +86,37 @@ export default function ProjectSelect({ value, onChange, required, placeholder =
   }
 
   return (
-    <div ref={containerRef} className={calcStyles.teamMemberSelect}>
+    <div ref={containerRef} className={`${calcStyles.teamMemberSelect} ${ps.root} ${open ? ps.open : ''}`}>
+      {/* Looks and acts like a dropdown (chevron, pointer, opens on click);
+          typing still searches the list. */}
       <input
+        ref={inputRef}
         id={id}
         type="text"
-        className={className || calcStyles.formControl}
+        role="combobox"
+        aria-expanded={open}
+        aria-haspopup="listbox"
+        className={`${className || calcStyles.formControl} ${ps.trigger}`}
         placeholder={placeholder}
         aria-label={!id ? 'Project' : undefined}
         value={open ? query : (selected ? projectLabel(selected) : '')}
         onFocus={() => { setOpen(true); setQuery(''); }}
         onChange={(e) => setQuery(e.target.value)}
+        onClick={() => setOpen(true)}
       />
+      <button
+        type="button"
+        className={ps.chevron}
+        tabIndex={-1}
+        aria-label={open ? 'Close project list' : 'Open project list'}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => {
+          if (open) setOpen(false);
+          else inputRef.current?.focus();
+        }}
+      >
+        <ChevronDown size={16} />
+      </button>
       {/* Carries the real selection for native form validation — the visible
           input above is search text, not the value, so it can't be trusted
           to reflect "a project is actually selected" on its own. */}

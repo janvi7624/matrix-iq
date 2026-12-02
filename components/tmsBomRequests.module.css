@@ -1,0 +1,27 @@
+/* components/TmsBomRequestsView.tsx — tiles, fit-to-screen table, modal form. */
+
+.statRow { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
+.grow { flex: 1 1 auto; }
+
+.fitTable.fitTable { table-layout: fixed; width: 100%; }
+.fitTable td, .fitTable th { overflow: hidden; vertical-align: middle; }
+.cCode { width: 130px; }
+.cItem { width: auto; }
+.cProject { width: 16%; }
+.cQty { width: 60px; }
+.cBy { width: 13%; }
+.cStatus { width: 190px; }
+.cPending { width: 14%; }
+.cAction { width: 70px; }
+
+.twoLine { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.code { font-family: var(--mx-font-mono, monospace); font-size: 12.5px; font-weight: 700; color: var(--mx-brand); text-decoration: none; white-space: nowrap; }
+.code:hover { text-decoration: underline; }
+.title { font-weight: 600; color: var(--mx-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sub { font-size: 12px; color: var(--mx-ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.clip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.num { font-variant-numeric: tabular-nums; font-weight: 600; }
+.muted { color: var(--mx-ink-faint); }
+.pending { font-size: 12.5px; font-weight: 600; color: var(--mx-warning); }
+
+.form { display: flex; flex-direction: column; gap: 4px; }

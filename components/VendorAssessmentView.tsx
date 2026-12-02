@@ -2,8 +2,17 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
+import { Check, ChevronLeft, ChevronRight, HelpCircle, Plus, X } from 'lucide-react';
 import AppShell from './AppShell';
+import CommonButton from './ui/CommonButton';
+import CommonChip from './ui/CommonChip';
+import SearchInput from './ui/SearchInput';
+import StatTile from './ui/StatTile';
+import FilterBar from './ui/FilterBar';
+import Table, { TableColumn } from './ui/Table';
+import TablePager, { usePagination } from './ui/TablePager';
 import { useToast } from './ui/ToastProvider';
+import { SkeletonTable } from './ui/Skeleton';
 import styles from './vendorAssessment.module.css';
 import {
   EMPTY_CONTACT,
@@ -105,7 +114,7 @@ export default function VendorAssessmentView({ currentUserId }: { currentUserId:
   const [step, setStep] = useState(0);
   const [guideOpen, setGuideOpen] = useState(() => {
     try {
-      return typeof window === 'undefined' || window.localStorage.getItem('va-guide-hidden') !== '1';
+      return typeof window === 'undefined' || window.localStorage.getItem('va-guide-hidden-v2') !== '1';
     } catch {
       return true;
     }
@@ -149,7 +158,7 @@ export default function VendorAssessmentView({ currentUserId }: { currentUserId:
     }),
     [rows]
   );
-  const activeTab: Tab = tab ?? (counts.action ? 'action' : 'all');
+  const activeTab: Tab = tab ?? 'all';
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -160,6 +169,58 @@ export default function VendorAssessmentView({ currentUserId }: { currentUserId:
       return [r.company_name, r.business_purpose, relationLabel(r.relation_type), r.created_by_name, ...r.categories].join(' ').toLowerCase().includes(q);
     }).sort((a, b) => Number(b.can_decide) - Number(a.can_decide) || Number(b.status === 'pending') - Number(a.status === 'pending') || b.created_at.localeCompare(a.created_at));
   }, [rows, activeTab, query]);
+
+  // ---- List view ----
+  const pager = usePagination(visible, 25);
+  const listColumns: TableColumn<Row>[] = [
+    {
+      key: 'company',
+      header: 'Vendor',
+      headerClassName: styles.cVendor,
+      render: (r) => (
+        <div className={styles.listPerson}>
+          <span className={styles.listLogo} aria-hidden="true">{initials(r.company_name)}</span>
+          <span className={styles.listText}>
+            <span className={styles.listName}>{r.company_name}</span>
+            <span className={`${styles.listSub} ${styles[RELATION_TONE[r.relation_type] || 'toneBlue']}`}>{relationLabel(r.relation_type)}</span>
+          </span>
+        </div>
+      )
+    },
+    {
+      key: 'categories',
+      header: 'Categories',
+      headerClassName: styles.cCats,
+      render: (r) => (
+        <div className={styles.chips}>
+          {r.categories.map((c) => <CommonChip key={c} size="sm" tone="neutral" label={c} />)}
+        </div>
+      )
+    },
+    { key: 'approval', header: 'Approval', headerClassName: styles.cApproval, render: (r) => <Stepper record={r} compact /> },
+    {
+      key: 'status',
+      header: 'Status',
+      headerClassName: styles.cStatus,
+      render: (r) => (
+        <div className={styles.listText}>
+          <span className={`${styles.status} ${styles[`status_${r.status}`]}`}>{STATUS_LABEL[r.status]}</span>
+          {r.can_decide && <span className={styles.listAction}>Your approval needed</span>}
+        </div>
+      )
+    },
+    {
+      key: 'by',
+      header: 'Submitted by',
+      headerClassName: styles.cBy,
+      render: (r) => (
+        <div className={styles.listText}>
+          <span className={styles.listClip}>{r.created_by_name || '—'}</span>
+          <span className={styles.listSub}>{r.status === 'pending' ? `Waiting ${daysSince(r.updated_at)}d` : fmtDate(r.updated_at)}</span>
+        </div>
+      )
+    }
+  ];
 
   const open = rows.find((r) => r.id === openId) || null;
 
@@ -309,24 +370,24 @@ export default function VendorAssessmentView({ currentUserId }: { currentUserId:
 
   const teamFiltered = team.filter((t) => !teamSearch.trim() || t.name.toLowerCase().includes(teamSearch.trim().toLowerCase()));
 
+  const closeGuide = () => {
+    setGuideOpen(false);
+    try {
+      window.localStorage.setItem('va-guide-hidden-v2', '1');
+    } catch {}
+  };
+
   return (
-    <AppShell title="Vendor Assessment" subtitle="Assess new vendors and partner companies — approved by VP / GM Sales, Finance and MD.">
-      {guideOpen ? (
+    <AppShell fillPage title="Vendor Assessment" subtitle="Assess new vendors and partner companies — approved by VP / GM Sales, Finance and MD.">
+      {/* The 3-step guide, inline at the top as before. "Got it, hide this"
+          tucks it away; the How it works button in the filter row brings it back. */}
+      {guideOpen && (
         <section className={styles.guide}>
           <div className={styles.guideHead}>
             <strong>How Vendor Assessment works — 3 simple steps</strong>
-            <button
-              type="button"
-              className={styles.guideHide}
-              onClick={() => {
-                setGuideOpen(false);
-                try {
-                  window.localStorage.setItem('va-guide-hidden', '1');
-                } catch {}
-              }}
-            >
+            <CommonButton variant="outlined" size="sm" onClick={closeGuide}>
               Got it, hide this
-            </button>
+            </CommonButton>
           </div>
           <ol className={styles.guideSteps}>
             <li>
@@ -351,94 +412,59 @@ export default function VendorAssessmentView({ currentUserId }: { currentUserId:
               </div>
             </li>
           </ol>
-          {counts.action > 0 && <p className={styles.guideApprover}>👉 You are an approver: open a card marked “Your approval needed”, read it, then press Approve or Reject at the top.</p>}
+          {counts.action > 0 && <p className={styles.guideApprover}>👉 You are an approver: open one marked “Your approval needed”, read it, then press Approve or Reject at the top.</p>}
         </section>
-      ) : (
-        <button type="button" className={styles.guideShow} onClick={() => setGuideOpen(true)}>
-          ❓ How does this work?
-        </button>
       )}
 
-      <div className={styles.stats}>
+      {/* Counts double as the filter (they replace the old tab row). */}
+      <div className={styles.statRow}>
         {[
-          { k: 'all' as Tab, label: 'Total vendors', value: counts.all, tone: '' },
-          { k: 'pending' as Tab, label: 'In approval', value: counts.pending, tone: styles.statAmber },
-          { k: 'approved' as Tab, label: 'Approved', value: counts.approved, tone: styles.statGreen },
-          { k: 'rejected' as Tab, label: 'Rejected', value: counts.rejected, tone: styles.statRed },
-          ...(counts.action ? [{ k: 'action' as Tab, label: 'Awaiting you', value: counts.action, tone: styles.statBrand }] : [])
+          { k: 'all' as Tab, label: 'Total vendors', value: counts.all, tone: 'default' as const },
+          ...(counts.action ? [{ k: 'action' as Tab, label: 'Awaiting you', value: counts.action, tone: 'danger' as const }] : []),
+          { k: 'pending' as Tab, label: 'In approval', value: counts.pending, tone: 'warning' as const },
+          { k: 'approved' as Tab, label: 'Approved', value: counts.approved, tone: 'success' as const },
+          { k: 'rejected' as Tab, label: 'Rejected', value: counts.rejected, tone: 'danger' as const }
         ].map((st) => (
-          <button key={st.k} type="button" className={`${styles.stat} ${st.tone} ${activeTab === st.k ? styles.statActive : ''}`} onClick={() => setTab(st.k)}>
-            <strong>{st.value}</strong>
-            <span>{st.label}</span>
-          </button>
+          <StatTile key={st.k} value={loading ? '…' : st.value} label={st.label} tone={st.tone} active={activeTab === st.k} onClick={() => setTab(st.k)} />
         ))}
       </div>
 
-      <div className={styles.toolbar}>
-        <div className={styles.tabs} role="tablist">
-          {(['action', 'pending', 'approved', 'rejected', 'all'] as Tab[])
-            .filter((t) => t !== 'action' || counts.action > 0)
-            .map((t) => (
-              <button
-                key={t}
-                type="button"
-                role="tab"
-                aria-selected={activeTab === t}
-                className={`${styles.tab} ${activeTab === t ? styles.tabActive : ''} ${t === 'action' ? styles.tabAction : ''}`}
-                onClick={() => setTab(t)}
-              >
-                {t === 'action' ? 'Needs my approval' : t === 'all' ? 'All' : STATUS_LABEL[t]}
-                <span className={styles.count}>{counts[t]}</span>
-              </button>
-            ))}
-        </div>
-        <div className={styles.toolbarRight}>
-          <input className={styles.search} placeholder="Search company, purpose, relation…" value={query} onChange={(e) => setQuery(e.target.value)} />
-          <button type="button" className={styles.primary} onClick={startNew}>
-            + New assessment
+      <FilterBar>
+        <SearchInput placeholder="Search company, purpose, relation…" value={query} onChange={(v) => setQuery(v)} />
+        <span className={styles.grow} />
+        {!guideOpen && (
+          <button type="button" className={styles.guideBtn} onClick={() => setGuideOpen(true)}>
+            <HelpCircle size={16} aria-hidden="true" />
+            How it works
           </button>
-        </div>
-      </div>
+        )}
+        <CommonButton variant="primary" leadingIcon={<Plus />} onClick={startNew}>
+          New assessment
+        </CommonButton>
+      </FilterBar>
 
       {error && <div className={styles.errorBox}>{error}</div>}
 
       {loading ? (
-        <div className={styles.empty}>Loading…</div>
+        <SkeletonTable columns={6} rows={6} />
       ) : visible.length === 0 ? (
         <div className={styles.empty}>
-          <strong>No vendor assessments here yet.</strong>
-          <span>Click the red <strong>“+ New assessment”</strong> button to add your first vendor. The form guides you step by step.</span>
-          <button type="button" className={styles.primary} onClick={startNew}>+ New assessment</button>
+          <strong>{rows.length ? 'No vendor assessments match.' : 'No vendor assessments here yet.'}</strong>
+          <span>{rows.length ? 'Try another tile or clear the search.' : <>Click <strong>“+ New assessment”</strong> to add your first vendor. The form guides you step by step.</>}</span>
+          {!rows.length && <CommonButton variant="primary" leadingIcon={<Plus />} onClick={startNew}>New assessment</CommonButton>}
         </div>
       ) : (
-        <div className={styles.grid}>
-          {visible.map((r) => (
-            <button key={r.id} type="button" className={`${styles.card} ${r.can_decide ? styles.cardAction : ''}`} onClick={() => setOpenId(r.id)}>
-              <div className={styles.cardHead}>
-                <span className={styles.logo}>{initials(r.company_name)}</span>
-                <div className={styles.cardTitle}>
-                  <strong>{r.company_name}</strong>
-                  <small className={styles[RELATION_TONE[r.relation_type] || 'toneBlue']}>{relationLabel(r.relation_type)}</small>
-                </div>
-                <span className={`${styles.status} ${styles[`status_${r.status}`]}`}>{STATUS_LABEL[r.status]}</span>
-              </div>
-              {r.business_purpose && <p className={styles.purpose}>{r.business_purpose}</p>}
-              <div className={styles.chips}>
-                {r.categories.map((c) => (
-                  <span key={c} className={styles.chip}>
-                    {c}
-                  </span>
-                ))}
-              </div>
-              <Stepper record={r} compact />
-              <div className={styles.cardFoot}>
-                <span>By {r.created_by_name || '—'}</span>
-                <span>{r.status === 'pending' ? `Waiting ${daysSince(r.updated_at)}d` : fmtDate(r.updated_at)}</span>
-              </div>
-              {r.can_decide && <span className={styles.actionBadge}>● Your approval needed</span>}
-            </button>
-          ))}
-        </div>
+        <>
+          <Table
+            columns={listColumns}
+            rows={pager.rows}
+            rowKey={(r) => r.id}
+            onRowClick={(r) => setOpenId(r.id)}
+            rowClassName={(r) => (r.can_decide ? styles.rowAction : undefined)}
+            tableClassName={styles.fitTable}
+          />
+          <TablePager {...pager.props} noun="vendors" />
+        </>
       )}
 
       {/* ---------- detail drawer ---------- */}
@@ -453,9 +479,7 @@ export default function VendorAssessmentView({ currentUserId }: { currentUserId:
                   {relationLabel(open.relation_type)} · {open.categories.join(' / ')}
                 </small>
               </div>
-              <button type="button" className={styles.close} onClick={() => setOpenId(null)} aria-label="Close">
-                ×
-              </button>
+              <CommonButton variant="ghost" iconOnly leadingIcon={<X />} onClick={() => setOpenId(null)} aria-label="Close" />
             </header>
 
             <div className={styles.drawerBody}>
@@ -467,12 +491,12 @@ export default function VendorAssessmentView({ currentUserId }: { currentUserId:
                   <p className={styles.hint}>Read the details below. Happy with it? Press <strong>Approve</strong> — it moves to the next approver. Something wrong? Write what is wrong in the box, then press <strong>Reject</strong> — it goes back to the person who filled it.</p>
                   <textarea placeholder="Remarks — required if you reject (e.g. “GST certificate missing”)" value={remarks} onChange={(e) => setRemarks(e.target.value)} rows={3} />
                   <div className={styles.decisionButtons}>
-                    <button type="button" className={styles.reject} disabled={deciding} onClick={() => decide(open, 'rejected')}>
+                    <CommonButton variant="destructive" disabled={deciding} onClick={() => decide(open, 'rejected')}>
                       Reject
-                    </button>
-                    <button type="button" className={styles.approve} disabled={deciding} onClick={() => decide(open, 'approved')}>
+                    </CommonButton>
+                    <CommonButton variant="success" disabled={deciding} onClick={() => decide(open, 'approved')}>
                       Approve
-                    </button>
+                    </CommonButton>
                   </div>
                 </section>
               )}
@@ -557,14 +581,14 @@ export default function VendorAssessmentView({ currentUserId }: { currentUserId:
             {(open.can_edit || isPrivileged || (open.created_by === currentUserId && open.status === 'pending' && !open.approval_trail.length)) && (
               <footer className={styles.drawerFoot}>
                 {(isPrivileged || (open.created_by === currentUserId && open.status === 'pending' && !open.approval_trail.length)) && (
-                  <button type="button" className={styles.ghostDanger} onClick={() => remove(open)}>
+                  <CommonButton variant="destructive" className={styles.pushLeft} onClick={() => remove(open)}>
                     Delete
-                  </button>
+                  </CommonButton>
                 )}
                 {open.can_edit && (
-                  <button type="button" className={styles.primary} onClick={() => startEdit(open)}>
+                  <CommonButton variant="primary" onClick={() => startEdit(open)}>
                     Edit
-                  </button>
+                  </CommonButton>
                 )}
               </footer>
             )}
@@ -584,9 +608,7 @@ export default function VendorAssessmentView({ currentUserId }: { currentUserId:
                   <span style={{ width: `${(ready / 5) * 100}%` }} />
                 </div>
               </div>
-              <button type="button" className={styles.close} onClick={() => setFormOpen(false)} aria-label="Close">
-                ×
-              </button>
+              <CommonButton variant="ghost" iconOnly leadingIcon={<X />} onClick={() => setFormOpen(false)} aria-label="Close" />
             </header>
 
             <div className={styles.drawerBody}>
@@ -653,15 +675,13 @@ export default function VendorAssessmentView({ currentUserId }: { currentUserId:
                     {VENDOR_CATEGORIES.map((c) => {
                       const on = form.categories.includes(c);
                       return (
-                        <button
+                        <CommonChip
                           key={c}
-                          type="button"
-                          aria-pressed={on}
-                          className={`${styles.segBtn} ${on ? styles.segOn : ''}`}
+                          selected={on}
                           onClick={() => setForm({ ...form, categories: on ? form.categories.filter((x) => x !== c) : [...form.categories, c] })}
                         >
                           {c}
-                        </button>
+                        </CommonChip>
                       );
                     })}
                   </div>
@@ -670,15 +690,13 @@ export default function VendorAssessmentView({ currentUserId }: { currentUserId:
                   <span>Nanta relation *</span>
                   <div className={styles.relationGrid}>
                     {VENDOR_RELATIONS.map((r) => (
-                      <button
+                      <CommonChip
                         key={r.key}
-                        type="button"
-                        aria-pressed={form.relation_type === r.key}
-                        className={`${styles.relationBtn} ${form.relation_type === r.key ? styles.segOn : ''}`}
+                        selected={form.relation_type === r.key}
                         onClick={() => setForm({ ...form, relation_type: r.key })}
                       >
                         {r.label}
-                      </button>
+                      </CommonChip>
                     ))}
                   </div>
                 </div>
@@ -712,13 +730,14 @@ export default function VendorAssessmentView({ currentUserId }: { currentUserId:
                           <a href={f.url} target="_blank" rel="noreferrer">
                             📄 {f.name}
                           </a>
-                          <button
-                            type="button"
+                          <CommonButton
+                            variant="ghost"
+                            size="sm"
+                            iconOnly
+                            leadingIcon={<X />}
                             aria-label="Remove file"
                             onClick={() => setForm((s) => ({ ...s, documents: { ...s.documents, [d.key]: (s.documents[d.key] || []).filter((_, j) => j !== i) } }))}
-                          >
-                            ×
-                          </button>
+                          />
                         </div>
                       ))}
                     </div>
@@ -739,9 +758,11 @@ export default function VendorAssessmentView({ currentUserId }: { currentUserId:
                 {form.initiated_by_ids.length > 0 && (
                   <div className={styles.chips}>
                     {form.initiated_by_ids.map((id) => (
-                      <button key={id} type="button" className={`${styles.chip} ${styles.chipOn}`} onClick={() => setForm({ ...form, initiated_by_ids: form.initiated_by_ids.filter((x) => x !== id) })}>
-                        {team.find((t) => t.id === id)?.name || 'Selected'} ×
-                      </button>
+                      <CommonChip
+                        key={id}
+                        label={team.find((t) => t.id === id)?.name || 'Selected'}
+                        onRemove={() => setForm({ ...form, initiated_by_ids: form.initiated_by_ids.filter((x) => x !== id) })}
+                      />
                     ))}
                   </div>
                 )}
@@ -773,23 +794,23 @@ export default function VendorAssessmentView({ currentUserId }: { currentUserId:
 
             <footer className={styles.drawerFoot}>
               {step > 0 ? (
-                <button type="button" className={styles.ghost} onClick={() => setStep((n) => n - 1)} disabled={saving}>
-                  ← Back
-                </button>
+                <CommonButton variant="ghost" leadingIcon={<ChevronLeft />} onClick={() => setStep((n) => n - 1)} disabled={saving}>
+                  Back
+                </CommonButton>
               ) : (
-                <button type="button" className={styles.ghost} onClick={() => setFormOpen(false)} disabled={saving}>
+                <CommonButton variant="outlined" onClick={() => setFormOpen(false)} disabled={saving}>
                   Cancel
-                </button>
+                </CommonButton>
               )}
               {step < WIZARD.length - 1 && (
-                <button type="button" className={styles.primary} onClick={goNext}>
-                  Next: {WIZARD[step + 1].title} →
-                </button>
+                <CommonButton variant="primary" trailingIcon={<ChevronRight />} onClick={goNext}>
+                  Next: {WIZARD[step + 1].title}
+                </CommonButton>
               )}
               {step === WIZARD.length - 1 && (
-              <button type="submit" className={styles.primary} disabled={saving || !!uploadingKey}>
-                {saving ? 'Saving…' : editingId ? '✓ Save & resubmit' : '✓ Submit for approval'}
-              </button>
+              <CommonButton type="submit" variant="primary" leadingIcon={<Check />} loading={saving} loadingLabel="Saving…" disabled={!!uploadingKey}>
+                {editingId ? 'Save & resubmit' : 'Submit for approval'}
+              </CommonButton>
               )}
             </footer>
           </form>

@@ -2,12 +2,21 @@
    top/left/width stay inline (computed from a live getBoundingClientRect()),
    only its static position/z-index moved here. */
 
-.menuPanel { position: fixed; z-index: 1000; }
+.menuPanel { position: fixed; z-index: var(--mx-z-dropdown, 1200); }
 
-.pageActionsRow { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 18px; }
+.pageActionsRow { display: flex; gap: 10px; align-items: center; justify-content: flex-end; flex-wrap: wrap; margin-bottom: 18px; }
+.pageActionsRow > :first-child { order: 2; }
 .iconMr7 { margin-right: 7px; }
 
 .addFormPanel { margin-bottom: 22px; }
 .addFormHeader { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
 .addFormTitle { font-size: 15px; }
 .formActionsRowMt4 { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 4px; }
+
+/* Responsive: these rows hold controls or a title + actions. They wrap
+   onto a second line when the screen is too narrow for them, instead of
+   overflowing or crushing their neighbours. No effect when they fit. */
+.addFormHeader {
+    flex-wrap: wrap;
+    row-gap: 8px;
+}

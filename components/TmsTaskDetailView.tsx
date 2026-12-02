@@ -1,13 +1,16 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/ui/AppLink';
+import { FolderOpen, Send } from 'lucide-react';
 import TaskAttachments from './TaskAttachments';
 import { AuditLogEntry, TmsPriority, TmsTaskRecord, TmsTaskStatus, TmsTaskUpdateRecord, UserRole } from '@/lib/types';
 import { EngineerTaskAction, TMS_PRIORITY_LABEL, TMS_PRIORITY_TONE, TMS_TASK_ACTION_LABEL, TMS_TASK_STATUS_LABEL, TMS_TASK_STATUS_TONE } from '@/lib/tmsLabels';
 import { ENGINEER_ACTIONS_BY_STATUS } from '@/lib/aiTmsStatusMapping';
 import { TMS_MANAGER_TIER_ROLES } from '@/lib/tmsConstants';
 import AppShell from './AppShell';
+import CommonButton from './ui/CommonButton';
+import PageBackButton from './ui/PageBackButton';
 import DecisionModal from './ui/DecisionModal';
 import historyStyles from './quotationHistory.module.css';
 import calcStyles from './calculator.module.css';
@@ -16,10 +19,11 @@ import PriorityBadge from './ui/PriorityBadge';
 import { useToast } from './ui/ToastProvider';
 import Select from './ui/Select';
 import Textarea from './ui/Textarea';
-import ToolbarButton from './ui/ToolbarButton';
 import TmsTaskDeadlineExtendModal from './TmsTaskDeadlineExtendModal';
 import { TmsTaskDeadlineExtensionRecord } from '@/lib/types';
 import styles from './tmsDetail.module.css';
+import td from './tmsTaskDetail.module.css';
+import { SkeletonDetail } from './ui/Skeleton';
 
 interface TaskDetailResponse {
   task: TmsTaskRecord;
@@ -275,8 +279,15 @@ export default function TmsTaskDetailView({ taskId, currentUser }: TmsTaskDetail
 
   if (!data) {
     return (
-      <AppShell title="Task" subtitle="" showBackLink>
-        <div className={historyStyles.status}>{status || 'Loading...'}</div>
+      <AppShell title="Task" subtitle="">
+        <div className={styles.headerRow}>
+          <PageBackButton fallbackRoute="/tms/tasks" />
+        </div>
+        {!status || status === 'Loading...' ? (
+          <SkeletonDetail panels={2} pairs={6} withTopRow={false} />
+        ) : (
+          <div className={historyStyles.status}>{status}</div>
+        )}
       </AppShell>
     );
   }
@@ -286,50 +297,78 @@ export default function TmsTaskDetailView({ taskId, currentUser }: TmsTaskDetail
   // any other caller of this view, simply shows no history panel.
   const extensions = data.extensions ?? [];
 
+  const finished = task.status === 'completed' || task.status === 'cancelled';
+  const today = new Date().toISOString().slice(0, 10);
+  const dueTag = !finished && task.due_date ? (task.due_date < today ? 'Overdue' : task.due_date === today ? 'Due today' : '') : '';
+  const progress = Math.max(0, Math.min(100, Number(task.progress_percent) || 0));
+  const engineerActions = ENGINEER_ACTIONS[task.status] || [];
+
   return (
-    <AppShell title={task.name} subtitle={`Task on ${task.project_name}`} showBackLink>
-      <div className={styles.headerRow}>
+    <AppShell title={task.name} subtitle={`Task on ${task.project_name}`}>
+      <div className={td.topBar}>
+        <PageBackButton fallbackRoute="/tms/tasks" />
         <StatusBadge tone={TMS_TASK_STATUS_TONE[task.status]} label={TMS_TASK_STATUS_LABEL[task.status]} />
         <PriorityBadge tone={TMS_PRIORITY_TONE[task.priority]} label={TMS_PRIORITY_LABEL[task.priority]} />
-        <Link className={historyStyles.button} href={`/tms/projects/${task.project_id}`}>View Project</Link>
-        <Link className={historyStyles.button} href="/tms/tasks">Back to Tasks</Link>
+        {dueTag && <span className={dueTag === 'Overdue' ? td.tagDanger : td.tagWarn}>{dueTag}</span>}
+        <span className={td.grow} />
+        <CommonButton variant="secondary" leadingIcon={<FolderOpen />} href={`/tms/projects/${task.project_id}`}>View Project</CommonButton>
       </div>
 
-      <div className={`${calcStyles.sectionPanel} ${styles.panelSpaced16}`}>
-        <div className={`${calcStyles.row} ${calcStyles.columns}`}>
-          <div><strong>Project:</strong> {task.project_name}</div>
-          <div><strong>Assigned By:</strong> {task.created_by}</div>
-          <div><strong>Assigned To:</strong> {task.assignee_name || 'Unassigned'}</div>
-        </div>
-        <div className={`${calcStyles.row} ${calcStyles.columns}`}>
-          <div><strong>Department:</strong> {task.department_name || '-'}</div>
-          <div><strong>Start Date:</strong> {formatDate(task.start_date)}</div>
-          <div>
-            <strong>Due Date:</strong> {formatDate(task.due_date)}
-            {/* Anyone who can see the task may ask for more time — the
-                client slipping is usually known by the engineer holding it,
-                not by a manager. Granting is a separate decision: the
-                request routes to Manager or Admin by the requester's own
-                tier, and the due date does not move until it is approved
-                (lib/tmsTaskDeadlineExtensionStore.ts). Finished work is
-                excluded — moving the date of a delivered task would only
-                ever be to rewrite its on-time record, which is exactly what
-                departmentScoring.ts measures. */}
-            {task.status !== 'completed' && task.status !== 'cancelled' && (
-              <button
-                type="button"
-                className={styles.extendDueBtn}
-                onClick={() => setShowExtendDeadline(true)}
-                title={task.due_date ? 'Request a later due date' : 'Set a due date'}
-              >
-                {task.due_date ? 'Extend' : 'Set date'}
-              </button>
-            )}
+      {/* ---- Summary: facts + progress ---- */}
+      <section className={td.summary}>
+        <dl className={td.facts}>
+          <div className={td.fact}>
+            <dt>Project</dt>
+            <dd><Link href={`/tms/projects/${task.project_id}`} className={td.link}>{task.project_name}</Link></dd>
+          </div>
+          <div className={td.fact}>
+            <dt>Assigned to</dt>
+            <dd>{task.assignee_name || <span className={td.unassigned}>Unassigned</span>}</dd>
+          </div>
+          <div className={td.fact}>
+            <dt>Assigned by</dt>
+            <dd>{task.created_by || '—'}</dd>
+          </div>
+          <div className={td.fact}>
+            <dt>Department</dt>
+            <dd>{task.department_name || '—'}</dd>
+          </div>
+          <div className={td.fact}>
+            <dt>Start date</dt>
+            <dd>{formatDate(task.start_date)}</dd>
+          </div>
+          <div className={td.fact}>
+            <dt>Due date</dt>
+            <dd className={td.dueLine}>
+              <span className={dueTag === 'Overdue' ? td.danger : undefined}>{formatDate(task.due_date)}</span>
+              {/* Anyone who can see the task may ask for more time; granting is
+                  a separate decision routed by the requester's tier, and the
+                  due date does not move until approved
+                  (lib/tmsTaskDeadlineExtensionStore.ts). Finished work is
+                  excluded so its on-time record can't be rewritten. */}
+              {!finished && (
+                <CommonButton
+                  variant="link"
+                  size="sm"
+                  onClick={() => setShowExtendDeadline(true)}
+                  title={task.due_date ? 'Request a later due date' : 'Set a due date'}
+                >
+                  {task.due_date ? 'Extend' : 'Set date'}
+                </CommonButton>
+              )}
+            </dd>
+          </div>
+        </dl>
+        <div className={td.progressBox}>
+          <div className={td.progressHead}>
+            <span>Progress</span>
+            <strong>{progress}%</strong>
+          </div>
+          <div className={td.progressTrack} role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100}>
+            <span className={td.progressFill} style={{ width: `${progress}%` }} />
           </div>
         </div>
-        <div className={styles.infoRow}><strong>Description:</strong></div>
-        <div className={styles.descriptionValue}>{task.description || 'No description provided.'}</div>
-      </div>
+      </section>
 
       {showExtendDeadline && (
         <TmsTaskDeadlineExtendModal
@@ -341,229 +380,267 @@ export default function TmsTaskDetailView({ taskId, currentUser }: TmsTaskDetail
         />
       )}
 
-      {/* Due-date history, and the place pending requests get decided.
-          Shown only once something exists, so a task nobody has asked about
-          carries no extra panel. */}
-      {extensions.length > 0 && (
-        <div className={`${calcStyles.sectionPanel} ${styles.panelSpaced16}`}>
-          <div className={`${calcStyles.h2} ${calcStyles.h2Flush}`}>Due Date Changes</div>
-          {extensions.map((ext) => {
-            const pending = ext.status === 'pending_manager' || ext.status === 'pending_admin';
-            return (
-              <div key={ext.id} className={styles.activityItem}>
-                <div className={styles.activityAction}>
-                  {ext.previousDeadline ? `${formatDate(ext.previousDeadline)} → ${formatDate(ext.newDeadline)}` : `Due date set to ${formatDate(ext.newDeadline)}`}
-                  {' — '}
-                  {ext.reason === 'client_end' ? 'From Client End' : 'From User End'}
-                </div>
-                <div className={styles.activityMeta}>
-                  {ext.extendedByName || ext.extendedByUsername} · {formatDateTime(ext.createdAt)} ·{' '}
-                  {ext.status === 'approved'
-                    ? `Approved${ext.approvedByName ? ` by ${ext.approvedByName}` : ''}`
-                    : ext.status === 'rejected'
-                      ? `Rejected${ext.approvedByName ? ` by ${ext.approvedByName}` : ''}`
-                      : ext.status === 'pending_admin'
-                        ? 'Awaiting Admin approval'
-                        : 'Awaiting Manager approval'}
-                </div>
-                {ext.remark && <div className={styles.mutedText13}>{ext.remark}</div>}
-                {ext.decisionRemark && <div className={styles.mutedText13}>Decision: {ext.decisionRemark}</div>}
-                {/* Offered to manager tier only as a UI affordance; the server
-                    re-resolves the tier and owns the real rule. */}
-                {pending && isManagerTier && (
-                  <div className={styles.actionButtonsRow}>
-                    <button
-                      type="button"
-                      className={calcStyles.btn}
-                      disabled={deciding}
-                      onClick={() => { setDecidingExtension({ id: ext.id, decision: 'approve' }); setDecisionRemark(''); }}
+      <div className={td.layout}>
+        {/* ================= Main column ================= */}
+        <div className={td.main}>
+          {/* ---- Update ---- */}
+          <section className={`${td.panel} ${td.updatePanel}`}>
+            <h3 className={td.panelTitle}>{isManagerTier ? 'Update status' : 'Update task'}</h3>
+            {isManagerTier ? (
+              <div className={td.actions}>
+                {task.status === 'to_do' && (
+                  <CommonButton variant="primary" disabled={saving} onClick={() => changeStatus('in_progress')}>Start Task</CommonButton>
+                )}
+                {task.status === 'ready_for_review' && (
+                  <CommonButton variant="success" disabled={saving} onClick={() => changeStatus('completed')}>Approve &amp; Complete</CommonButton>
+                )}
+                {!finished && task.status !== 'ready_for_review' && (
+                  <CommonButton variant="primary" disabled={saving} onClick={() => changeStatus('completed')}>Mark Complete</CommonButton>
+                )}
+                {task.status !== 'on_hold' && !finished && (
+                  <CommonButton variant="secondary" disabled={saving} onClick={() => changeStatus('on_hold')}>Put On Hold</CommonButton>
+                )}
+                {task.status === 'on_hold' && (
+                  <CommonButton variant="secondary" disabled={saving} onClick={() => changeStatus('in_progress')}>Resume</CommonButton>
+                )}
+                <span className={td.grow} />
+                <label className={td.statusSelect}>
+                  <span>Set status</span>
+                  <Select auto value={task.status} disabled={saving} onChange={(e) => changeStatus(e.target.value as TmsTaskStatus)}>
+                    {(Object.keys(TMS_TASK_STATUS_LABEL) as TmsTaskStatus[]).map((s) => (
+                      <option key={s} value={s}>{TMS_TASK_STATUS_LABEL[s]}</option>
+                    ))}
+                  </Select>
+                </label>
+              </div>
+            ) : (
+              <>
+                <div className={td.actions}>
+                  {engineerActions.map((action) => (
+                    <CommonButton
+                      key={action}
+                      variant={actingAction === action ? 'primary' : 'secondary'}
+                      disabled={acting}
+                      onClick={() => startAction(action)}
                     >
-                      Approve
-                    </button>
-                    <button
-                      type="button"
-                      className={calcStyles.btn}
-                      disabled={deciding}
-                      onClick={() => { setDecidingExtension({ id: ext.id, decision: 'reject' }); setDecisionRemark(''); }}
-                    >
-                      Reject
-                    </button>
+                      {TMS_TASK_ACTION_LABEL[action]}
+                    </CommonButton>
+                  ))}
+                  {engineerActions.length === 0 && (
+                    <span className={td.muted}>
+                      {task.status === 'ready_for_review'
+                        ? 'Submitted for review — your manager marks it Completed once they approve it.'
+                        : task.status === 'on_hold'
+                          ? 'On hold — your manager will resume it when it’s ready to continue.'
+                          : task.status === 'completed'
+                            ? 'This task is complete.'
+                            : task.status === 'cancelled'
+                              ? 'This task was cancelled.'
+                              : `No action available while this task is "${TMS_TASK_STATUS_LABEL[task.status]}".`}
+                    </span>
+                  )}
+                </div>
+                {actingAction && (
+                  <div className={td.actionForm}>
+                    {actingAction === 'progress' && (
+                      <label className={td.inlineField}>
+                        <span>Progress %</span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={100}
+                          className={calcStyles.formControl}
+                          value={actionProgress}
+                          onChange={(e) => setActionProgress(e.target.value)}
+                          placeholder="0–100"
+                        />
+                      </label>
+                    )}
+                    <Textarea
+                      rows={2}
+                      placeholder={actingAction === 'blocked' ? 'Why is this task blocked? (required)' : 'Optional note'}
+                      value={actionRemark}
+                      onChange={(e) => setActionRemark(e.target.value)}
+                    />
+                    <div className={td.actions}>
+                      <span className={td.grow} />
+                      <CommonButton variant="secondary" disabled={acting} onClick={() => setActingAction(null)}>Cancel</CommonButton>
+                      <CommonButton variant="primary" loading={acting} loadingLabel="Saving…" onClick={submitAction}>
+                        {`Confirm: ${TMS_TASK_ACTION_LABEL[actingAction]}`}
+                      </CommonButton>
+                    </div>
                   </div>
                 )}
-              </div>
-            );
-          })}
+              </>
+            )}
+          </section>
 
-          {decidingExtension && (() => {
-            const ext = extensions.find((e) => e.id === decidingExtension.id);
-            return (
-              <DecisionModal
-                decision={decidingExtension.decision}
-                title={`${decidingExtension.decision === 'approve' ? 'Approve' : 'Reject'} due date change`}
-                summary={ext ? [
-                  { label: 'Task', value: task.name },
-                  { label: 'Due date', value: ext.previousDeadline ? `${formatDate(ext.previousDeadline)} → ${formatDate(ext.newDeadline)}` : formatDate(ext.newDeadline) },
-                  { label: 'Reason', value: ext.reason === 'client_end' ? 'From Client End' : 'From User End' },
-                  { label: 'Requested by', value: ext.extendedByName || ext.extendedByUsername },
-                  ...(ext.remark ? [{ label: 'Their note', value: ext.remark }] : [])
-                ] : []}
-                remark={decisionRemark}
-                onRemarkChange={setDecisionRemark}
-                busy={deciding}
-                onConfirm={decideExtensionRequest}
-                onClose={() => setDecidingExtension(null)}
-              />
-            );
-          })()}
-        </div>
-      )}
+          {/* ---- Description ---- */}
+          <section className={td.panel}>
+            <h3 className={td.panelTitle}>Description</h3>
+            <p className={task.description ? td.description : td.muted}>{task.description || 'No description provided.'}</p>
+          </section>
 
-      {isManagerTier ? (
-        <div className={`${calcStyles.sectionPanel} ${styles.panelSpaced16}`}>
-          <div className={`${calcStyles.h2} ${calcStyles.h2Flush}`}>Update Status</div>
-          <div className={styles.actionButtonsRow}>
-            {task.status === 'to_do' && (
-              <button type="button" className={calcStyles.btn} disabled={saving} onClick={() => changeStatus('in_progress')}>Start Task</button>
+          {/* ---- Progress updates ---- */}
+          <section className={td.panel}>
+            <h3 className={td.panelTitle}>Progress updates <span className={td.count}>{taskUpdates.length}</span></h3>
+            {taskUpdates.length === 0 ? (
+              <p className={td.muted}>No progress updates yet.</p>
+            ) : (
+              <ol className={td.timeline}>
+                {taskUpdates.map((u) => (
+                  <li key={u.id} className={td.tlItem}>
+                    <span className={td.tlDot} aria-hidden="true" />
+                    <div className={td.tlBody}>
+                      <div className={td.tlHead}>
+                        <span className={td.pct}>{u.progressPercent}%</span>
+                        <span className={td.tlStatus}>{TMS_TASK_STATUS_LABEL[u.statusAtUpdate]}</span>
+                      </div>
+                      {u.remark && <p className={td.tlText}>{u.remark}</p>}
+                      <span className={td.tlMeta}>{u.updatedByName || u.updatedByUsername} · {formatDateTime(u.createdAt)}</span>
+                    </div>
+                  </li>
+                ))}
+              </ol>
             )}
-            {task.status === 'ready_for_review' && (
-              <button type="button" className={calcStyles.btn} disabled={saving} onClick={() => changeStatus('completed')}>Approve &amp; Complete</button>
-            )}
-            {task.status !== 'completed' && task.status !== 'cancelled' && (
-              <button type="button" className={calcStyles.btn} disabled={saving} onClick={() => changeStatus('completed')}>Mark Complete</button>
-            )}
-            {task.status !== 'on_hold' && task.status !== 'completed' && task.status !== 'cancelled' && (
-              <ToolbarButton disabled={saving} onClick={() => changeStatus('on_hold')}>Put On Hold</ToolbarButton>
-            )}
-            {task.status === 'on_hold' && (
-              <ToolbarButton disabled={saving} onClick={() => changeStatus('in_progress')}>Resume</ToolbarButton>
-            )}
-            <Select
-              auto
-              value={task.status}
-              disabled={saving}
-              onChange={(e) => changeStatus(e.target.value as TmsTaskStatus)}
-            >
-              {(Object.keys(TMS_TASK_STATUS_LABEL) as TmsTaskStatus[]).map((s) => (
-                <option key={s} value={s}>{TMS_TASK_STATUS_LABEL[s]}</option>
-              ))}
-            </Select>
-          </div>
+          </section>
+
+          {linkedReports.length > 0 && (
+            <section className={td.panel}>
+              <h3 className={td.panelTitle}>Linked daily reports <span className={td.count}>{linkedReports.length}</span></h3>
+              <ul className={td.list}>
+                {linkedReports.map((entry) => (
+                  <li key={`${entry.reportId}-${entry.reportDate}`} className={td.listRow}>
+                    <div className={td.listMain}>
+                      <span className={td.listTitle}>
+                        {entry.employeeName}
+                        <span className={td.tlStatus}>{entry.status || 'reported'}</span>
+                        {entry.progressPercent && <span className={td.pct}>{entry.progressPercent}</span>}
+                      </span>
+                      {entry.notes && <span className={td.tlText}>{entry.notes}</span>}
+                    </div>
+                    <Link href={`/daily-reports?tab=team&date=${entry.reportDate}&report=${entry.reportId}`} className={td.link}>
+                      {formatDate(entry.reportDate)}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          <TaskAttachments attachments={task.attachments} uploading={uploading} onUpload={handleUpload} />
         </div>
-      ) : (
-        <div className={`${calcStyles.sectionPanel} ${styles.panelSpaced16}`}>
-          <div className={`${calcStyles.h2} ${calcStyles.h2Flush}`}>Update Task</div>
-          <div className={styles.actionButtonsRow}>
-            {(ENGINEER_ACTIONS[task.status] || []).map((action) => (
-              <button key={action} type="button" className={calcStyles.btn} disabled={acting} onClick={() => startAction(action)}>
-                {TMS_TASK_ACTION_LABEL[action]}
-              </button>
-            ))}
-            {(ENGINEER_ACTIONS[task.status] || []).length === 0 && (
-              <span className={styles.mutedText13}>
-                {task.status === 'ready_for_review'
-                  ? 'Submitted for review — your manager marks it Completed once they approve it.'
-                  : task.status === 'on_hold'
-                    ? 'On hold — your manager will resume it when it’s ready to continue.'
-                    : task.status === 'completed'
-                      ? 'This task is complete.'
-                      : task.status === 'cancelled'
-                        ? 'This task was cancelled.'
-                        : `No action available while this task is "${TMS_TASK_STATUS_LABEL[task.status]}".`}
-              </span>
-            )}
-          </div>
-          {actingAction && (
-            <div className={`${calcStyles.field} ${styles.commentBox}`}>
-              {actingAction === 'progress' && (
-                <input
-                  type="number"
-                  min={0}
-                  max={100}
-                  className={calcStyles.formControl}
-                  value={actionProgress}
-                  onChange={(e) => setActionProgress(e.target.value)}
-                  placeholder="Progress %"
-                />
-              )}
+
+        {/* ================= Side column ================= */}
+        <aside className={td.side}>
+          {/* Due-date history, and where pending requests get decided. Only
+              shown once something exists. */}
+          {extensions.length > 0 && (
+            <section className={td.panel}>
+              <h3 className={td.panelTitle}>Due date changes <span className={td.count}>{extensions.length}</span></h3>
+              <ul className={td.list}>
+                {extensions.map((ext) => {
+                  const pending = ext.status === 'pending_manager' || ext.status === 'pending_admin';
+                  const tone = ext.status === 'approved' ? td.tagOk : ext.status === 'rejected' ? td.tagDanger : td.tagWarn;
+                  return (
+                    <li key={ext.id} className={td.extItem}>
+                      <div className={td.extHead}>
+                        <strong>
+                          {ext.previousDeadline ? `${formatDate(ext.previousDeadline)} → ${formatDate(ext.newDeadline)}` : `Set to ${formatDate(ext.newDeadline)}`}
+                        </strong>
+                        <span className={tone}>
+                          {ext.status === 'approved'
+                            ? 'Approved'
+                            : ext.status === 'rejected'
+                              ? 'Rejected'
+                              : ext.status === 'pending_admin'
+                                ? 'Awaiting Admin'
+                                : 'Awaiting Manager'}
+                        </span>
+                      </div>
+                      <span className={td.tlMeta}>
+                        {ext.reason === 'client_end' ? 'From client end' : 'From user end'} · {ext.extendedByName || ext.extendedByUsername} · {formatDateTime(ext.createdAt)}
+                      </span>
+                      {ext.remark && <p className={td.tlText}>{ext.remark}</p>}
+                      {ext.decisionRemark && (
+                        <p className={td.tlText}>
+                          Decision{ext.approvedByName ? ` by ${ext.approvedByName}` : ''}: {ext.decisionRemark}
+                        </p>
+                      )}
+                      {/* Manager tier only as a UI affordance; the server owns the rule. */}
+                      {pending && isManagerTier && (
+                        <div className={td.actions}>
+                          <CommonButton variant="success" size="sm" disabled={deciding} onClick={() => { setDecidingExtension({ id: ext.id, decision: 'approve' }); setDecisionRemark(''); }}>
+                            Approve
+                          </CommonButton>
+                          <CommonButton variant="destructive" size="sm" disabled={deciding} onClick={() => { setDecidingExtension({ id: ext.id, decision: 'reject' }); setDecisionRemark(''); }}>
+                            Reject
+                          </CommonButton>
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+
+              {decidingExtension && (() => {
+                const ext = extensions.find((e) => e.id === decidingExtension.id);
+                return (
+                  <DecisionModal
+                    decision={decidingExtension.decision}
+                    title={`${decidingExtension.decision === 'approve' ? 'Approve' : 'Reject'} due date change`}
+                    summary={ext ? [
+                      { label: 'Task', value: task.name },
+                      { label: 'Due date', value: ext.previousDeadline ? `${formatDate(ext.previousDeadline)} → ${formatDate(ext.newDeadline)}` : formatDate(ext.newDeadline) },
+                      { label: 'Reason', value: ext.reason === 'client_end' ? 'From Client End' : 'From User End' },
+                      { label: 'Requested by', value: ext.extendedByName || ext.extendedByUsername },
+                      ...(ext.remark ? [{ label: 'Their note', value: ext.remark }] : [])
+                    ] : []}
+                    remark={decisionRemark}
+                    onRemarkChange={setDecisionRemark}
+                    busy={deciding}
+                    onConfirm={decideExtensionRequest}
+                    onClose={() => setDecidingExtension(null)}
+                  />
+                );
+              })()}
+            </section>
+          )}
+
+          {/* ---- Activity + comment ---- */}
+          <section className={td.panel}>
+            <h3 className={td.panelTitle}>Activity <span className={td.count}>{activity.length}</span></h3>
+            <div className={td.commentBox}>
               <Textarea
                 rows={2}
-                placeholder={actingAction === 'blocked' ? 'Why is this task blocked? (required)' : 'Optional note'}
-                value={actionRemark}
-                onChange={(e) => setActionRemark(e.target.value)}
+                placeholder="Add a comment for your manager or teammates…"
+                value={comment}
+                onChange={(e) => setComment(e.target.value)}
               />
-              <div className={`${styles.actionButtonsRow} ${calcStyles.mt10}`}>
-                <button type="button" className={calcStyles.btn} disabled={acting} onClick={submitAction}>
-                  {acting ? 'Saving…' : `Confirm: ${TMS_TASK_ACTION_LABEL[actingAction]}`}
-                </button>
-                <ToolbarButton disabled={acting} onClick={() => setActingAction(null)}>Cancel</ToolbarButton>
+              <div className={td.actions}>
+                <span className={td.grow} />
+                <CommonButton variant="primary" size="sm" leadingIcon={<Send />} loading={postingComment} loadingLabel="Posting…" disabled={!comment.trim()} onClick={postComment}>
+                  Comment
+                </CommonButton>
               </div>
             </div>
-          )}
-        </div>
-      )}
-
-      <div className={calcStyles.sectionPanel}>
-        <div className={`${calcStyles.h2} ${calcStyles.h2Flush}`}>Progress &amp; Updates ({task.progress_percent}%)</div>
-        {taskUpdates.length === 0 ? (
-          <div className={styles.mutedText13}>No progress updates yet.</div>
-        ) : (
-          <div className={styles.activityList}>
-            {taskUpdates.map((u) => (
-              <div key={u.id} className={styles.activityItem}>
-                <div className={styles.activityAction}>{u.progressPercent}% — {TMS_TASK_STATUS_LABEL[u.statusAtUpdate]}{u.remark ? `: ${u.remark}` : ''}</div>
-                <div className={styles.activityMeta}>{u.updatedByName || u.updatedByUsername} · {formatDateTime(u.createdAt)}</div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {linkedReports.length > 0 && (
-        <div className={`${calcStyles.sectionPanel} ${styles.panelSpaced16}`}>
-          <div className={`${calcStyles.h2} ${calcStyles.h2Flush}`}>Linked Daily Reports</div>
-          <div className={styles.activityList}>
-            {linkedReports.map((entry) => (
-              <div key={`${entry.reportId}-${entry.reportDate}`} className={styles.activityItem}>
-                <div className={styles.activityAction}>
-                  {entry.employeeName} — {entry.status || 'reported'}{entry.progressPercent ? ` (${entry.progressPercent})` : ''}
-                  {entry.notes ? `: ${entry.notes}` : ''}
-                </div>
-                <div className={styles.activityMeta}>
-                  <Link href={`/daily-reports?tab=team&date=${entry.reportDate}&report=${entry.reportId}`}>{formatDate(entry.reportDate)}</Link>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      <TaskAttachments attachments={task.attachments} uploading={uploading} onUpload={handleUpload} />
-
-      <div className={calcStyles.sectionPanel}>
-        <div className={`${calcStyles.h2} ${calcStyles.h2Flush}`}>Activity</div>
-        <div className={`${calcStyles.field} ${styles.commentBox}`}>
-          <Textarea
-            rows={2}
-            placeholder="Add a comment for your manager or teammates…"
-            value={comment}
-            onChange={(e) => setComment(e.target.value)}
-          />
-          <button type="button" className={`${calcStyles.btn} ${calcStyles.mt8}`} disabled={postingComment || !comment.trim()} onClick={postComment}>
-            {postingComment ? 'Posting…' : 'Add Comment'}
-          </button>
-        </div>
-        {activity.length === 0 ? (
-          <div className={styles.mutedText13}>No activity yet.</div>
-        ) : (
-          <div className={styles.activityList}>
-            {activity.map((a) => (
-              <div key={a.id} className={styles.activityItem}>
-                <div className={styles.activityAction}>{a.action}</div>
-                <div className={styles.activityMeta}>{a.by} · {formatDateTime(a.at)}</div>
-              </div>
-            ))}
-          </div>
-        )}
+            {activity.length === 0 ? (
+              <p className={td.muted}>No activity yet.</p>
+            ) : (
+              <ol className={`${td.timeline} ${td.activityScroll}`}>
+                {activity.map((a) => (
+                  <li key={a.id} className={td.tlItem}>
+                    <span className={td.tlDot} aria-hidden="true" />
+                    <div className={td.tlBody}>
+                      <p className={td.tlText}>{a.action}</p>
+                      <span className={td.tlMeta}>{a.by} · {formatDateTime(a.at)}</span>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </section>
+        </aside>
       </div>
     </AppShell>
   );

@@ -76,3 +76,57 @@
 .breakdownList { display: flex; flex-direction: column; gap: 6px; }
 .breakdownRow { display: flex; justify-content: space-between; font-size: 13px; padding: 5px 10px; border-radius: 6px; background: var(--mx-surface-sunken); }
 .breakdownCount { font-weight: 700; }
+
+/* Responsive: these rows hold controls or a title + actions. They wrap
+   onto a second line when the screen is too narrow for them, instead of
+   overflowing or crushing their neighbours. No effect when they fit. */
+.sectionHeader,
+.breakdownRow {
+    flex-wrap: wrap;
+    row-gap: 8px;
+}
+
+/* ---------- Redesign: tabs, hero cards, panels, bar breakdowns ---------- */
+.page { gap: 18px; }
+.tabRow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; overflow-x: auto; }
+.tabLabel { display: inline-flex; align-items: center; gap: 6px; }
+.section { gap: 14px; }
+.sectionTop { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+
+.heroGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 14px; }
+.heroCard { display: flex; flex-direction: column; gap: 8px; padding: 18px 20px; border-radius: var(--mx-radius-lg); background: var(--mx-surface); border: 1px solid var(--mx-border); box-shadow: var(--mx-shadow-xs); min-width: 0; }
+.heroPrimary { background: linear-gradient(135deg, var(--mx-brand-subtle), var(--mx-surface) 70%); }
+.heroLabel { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: var(--mx-tracking-caps, 0.04em); color: var(--mx-ink-muted); }
+.heroValue { font-size: 28px; font-weight: 800; color: var(--mx-ink); line-height: 1.15; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.heroValue small { font-size: 13px; font-weight: 600; color: var(--mx-ink-muted); }
+.heroPrimary .heroValue { color: var(--mx-brand); }
+.heroHint { font-size: 12.5px; color: var(--mx-ink-muted); }
+
+.splitBar { display: flex; height: 10px; border-radius: var(--mx-radius-full); overflow: hidden; background: var(--mx-surface-sunken); }
+.splitBar > span { height: 100%; }
+.splitWon { background: var(--mx-success); }
+.splitLost { background: var(--mx-danger); }
+.splitOpen { background: var(--mx-info); }
+.splitMuted { background: var(--mx-border-strong); }
+.splitEmpty { flex: 1; }
+
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--mx-ink-muted); }
+.legend > span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.dotWon { background: var(--mx-success); }
+.dotLost { background: var(--mx-danger); }
+.dotOpen { background: var(--mx-info); }
+.dotMuted { background: var(--mx-border-strong); }
+
+.panel { display: flex; flex-direction: column; gap: 12px; padding: 16px 18px; border-radius: var(--mx-radius-lg); background: var(--mx-surface); border: 1px solid var(--mx-border); box-shadow: var(--mx-shadow-xs); }
+.panelTitle { font-size: 13px; font-weight: 700; color: var(--mx-ink); }
+
+.breakdownGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 14px; }
+.breakdownCard { display: flex; flex-direction: column; gap: 10px; padding: 16px 18px; border-radius: var(--mx-radius-lg); background: var(--mx-surface); border: 1px solid var(--mx-border); box-shadow: var(--mx-shadow-xs); min-width: 0; }
+.breakdownTitle { margin-bottom: 0; }
+.breakdownList { gap: 8px; }
+.breakdownRow { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) 36px; align-items: center; gap: 10px; padding: 0; background: none; flex-wrap: nowrap; }
+.breakdownLabel { font-size: 12.5px; color: var(--mx-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.breakdownBar { height: 6px; border-radius: var(--mx-radius-full); background: var(--mx-surface-sunken); overflow: hidden; }
+.breakdownFill { display: block; height: 100%; border-radius: inherit; background: var(--mx-amber-500, #f59e0b); }
+.breakdownCount { text-align: right; font-size: 12.5px; font-variant-numeric: tabular-nums; }

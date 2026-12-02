@@ -104,7 +104,10 @@
 .colDeadline { width: 9%; }
 .colChevron { width: 36px; }
 
-.statusCell { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.statusCell { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
+/* A long status ("Submitted / Awaiting Marketing") wraps inside its own
+   column instead of spilling over the Team column next to it. */
+.statusCell > *, .statusCell > * > * { max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: left; line-height: 1.3; }
 
 /* Expanded detail wrapper — now a Modal instead of an inline table row, so
    expanding a request no longer balloons the whole page's scroll height
@@ -264,3 +267,61 @@
   background: #fff7ed;
   border: 1px solid #fed7aa;
 }
+
+/* Responsive: these rows hold controls or a title + actions. They wrap
+   onto a second line when the screen is too narrow for them, instead of
+   overflowing or crushing their neighbours. No effect when they fit. */
+.modalTitleRow,
+.gateActions,
+.workspaceHeaderRow,
+.finalSubmissionHeader,
+.commentsHeader {
+    flex-wrap: wrap;
+    row-gap: 8px;
+}
+
+/* ---------- Redesigned board ---------- */
+.newTopBar { display: flex; align-items: center; margin-bottom: 12px; }
+.tabRow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; overflow-x: auto; }
+.statRow { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+
+/* Title 26 · Category 13 · Priority 9 · Status 20 · Team 18 · Deadline 10 · chevron */
+.colTitle { width: 21%; }
+.colTeam { width: 24%; }
+.colStatus { width: 19%; }
+.colDeadline { width: 10%; }
+
+.teamCell { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.teamLine { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.teamRole { flex-shrink: 0; width: 30px; font-size: 10px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; color: var(--mx-ink-faint); }
+
+@media (max-width: 900px) {
+  .statRow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* ---------- Board polish ----------
+   One rhythm for every row: cells align to the top, 14px vertical padding,
+   and each column's content stacks with the same 6px gap. */
+.board > tbody > tr > td { vertical-align: top; padding-top: 14px; padding-bottom: 14px; }
+.board .titleCell { font-size: 14px; line-height: 1.35; }
+.board .descriptionPreview { margin-top: 4px; font-size: 12.5px; font-weight: 400; }
+
+/* Status: badge(s) stacked, never squeezed against the Team column; a long
+   label still wraps inside its own column (rule above). */
+.statusCell { flex-direction: column; align-items: flex-start; gap: 6px; }
+.statusCell > * { max-width: 100%; }
+
+/* Deadline: date on top, its reminder badge directly under it. */
+.deadlineStack { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.deadlineDate { font-size: 13px; font-weight: 600; color: var(--mx-ink); white-space: nowrap; }
+
+/* Pop-up body: the app's standard section rhythm (16px between blocks, same
+   as mx-block elsewhere). Blocks own no outer margins; the progress card
+   matches the standard section panel. */
+.detailWrap { display: flex; flex-direction: column; gap: 16px; padding: 0; }
+.detailWrap > * { margin-top: 0 !important; margin-bottom: 0 !important; }
+.detailWrap .stepperCard { border: 0; border-radius: var(--mx-radius-xl); background: var(--mx-surface-sunken); box-shadow: var(--mx-shadow-sm); padding: 16px 20px; }
+
+/* Full-page request detail (/marketing-requests/[id]). */
+.detailPage { display: flex; flex-direction: column; gap: 16px; max-width: 1180px; }
+.detailPage > .newTopBar { margin-bottom: 0; }

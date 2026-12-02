@@ -1,23 +1,25 @@
 'use client';
 
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import Link from 'next/link';
-import { Users, ChevronDown, ChevronUp } from 'lucide-react';
+import { Users, Plus, Download, ArrowDown, ArrowUp, Columns3 } from 'lucide-react';
 import { ClientProject, LeadCallOutcome, ProjectPriority, ProjectStatus, UserRole } from '@/lib/types';
 // Type-only import — erased at compile time, so the store's server-side
 // Sequelize imports never reach this client bundle.
 import type { ClientMasterRow } from '@/lib/clientMasterStore';
 import type { ClientMasterStats, ClientMasterOptions } from '@/lib/clientMasterQuery';
 import { STAGE_LABEL } from '@/lib/projectStages';
+import { setListParam } from '@/lib/listParam';
 import AppShell from './AppShell';
+import CommonButton from './ui/CommonButton';
 import historyStyles from './quotationHistory.module.css';
 import calcStyles from './calculator.module.css';
 import styles from './clientMaster.module.css';
-import { SkeletonRows } from './ui/Skeleton';
+import { Skeleton, SkeletonTable, SkeletonText } from './ui/Skeleton';
 import EmptyState from './ui/EmptyState';
 import ErrorState from './ui/ErrorState';
 import FilterBar from './ui/FilterBar';
-import Select from './ui/Select';
+import SearchInput from './ui/SearchInput';
+import Dropdown from './ui/Dropdown';
 import Input from './ui/Input';
 import PhoneInput from './ui/PhoneInput';
 import { Field, FieldRow } from './ui/Field';
@@ -29,7 +31,8 @@ import StatusBadge, { StatusTone } from './ui/StatusBadge';
 import PriorityBadge, { PriorityTone } from './ui/PriorityBadge';
 import Popover from './ui/Popover';
 import Drawer from './ui/Drawer';
-import Pagination from './ui/Pagination';
+import TablePager from './ui/TablePager';
+import SegmentedToggle from './ui/SegmentedToggle';
 
 interface ClientMasterViewProps {
   currentUser: { username: string; role: UserRole };
@@ -38,6 +41,8 @@ interface ClientMasterViewProps {
 const EMPTY_ADD_FORM = { clientName: '', company: '', phone: '', email: '', address: '' };
 
 const PAGE_SIZE = 20;
+// Rows-per-page choices — the API clamps pageSize to 200 (lib/clientMasterQuery.ts).
+const PAGE_SIZE_CHOICES = [10, 20, 50, 100] as const;
 
 const STATUS_LABEL: Record<ProjectStatus, string> = { active: 'Active', on_hold: 'On Hold', won: 'Won', lost: 'Lost' };
 const STATUS_TONE: Record<ProjectStatus, StatusTone> = { active: 'confirmed', on_hold: 'pending', won: 'won', lost: 'lost' };
@@ -55,9 +60,9 @@ const CALL_OUTCOME_TONE: Record<Exclude<LeadCallOutcome, ''>, StatusTone> = {
 };
 
 type ActiveFilter = '' | 'has' | 'none';
-type HandlerFilter = '' | 'has' | 'none';
-type TypeFilter = '' | 'customer' | 'prospect';
-type OutcomeFilter = '' | 'not_called' | 'suitable' | 'not_suitable' | 'completed' | 'callback';
+type HandlerFilter = 'has' | 'none';
+type TypeFilter = 'customer' | 'prospect';
+type OutcomeFilter = 'not_called' | 'suitable' | 'not_suitable' | 'completed' | 'callback';
 type SortKey = 'name' | 'company' | 'owner' | 'projects' | 'updated' | 'created';
 
 const SORT_LABEL: Record<SortKey, string> = {
@@ -128,19 +133,21 @@ export default function ClientMasterView({ currentUser }: ClientMasterViewProps)
 
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
-  const [companyFilter, setCompanyFilter] = useState('');
-  const [ownerFilter, setOwnerFilter] = useState('');
-  const [handlerNameFilter, setHandlerNameFilter] = useState('');
+  // Multi-select: an empty list means "no filter", several values are OR-ed.
+  const [companyFilter, setCompanyFilter] = useState<string[]>([]);
+  const [ownerFilter, setOwnerFilter] = useState<string[]>([]);
+  const [handlerNameFilter, setHandlerNameFilter] = useState<string[]>([]);
   const [activeFilter, setActiveFilter] = useState<ActiveFilter>('');
-  const [typeFilter, setTypeFilter] = useState<TypeFilter>('');
-  const [outcomeFilter, setOutcomeFilter] = useState<OutcomeFilter>('');
-  const [productHandlerFilter, setProductHandlerFilter] = useState<HandlerFilter>('');
+  const [typeFilter, setTypeFilter] = useState<TypeFilter[]>([]);
+  const [outcomeFilter, setOutcomeFilter] = useState<OutcomeFilter[]>([]);
+  const [productHandlerFilter, setProductHandlerFilter] = useState<HandlerFilter[]>([]);
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
 
   const [sortKey, setSortKey] = useState<SortKey>('updated');
   const [sortDesc, setSortDesc] = useState(true);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(PAGE_SIZE);
   // `clients` now holds ONLY the current page. The totals, the KPI tiles and
   // the filter dropdowns are answered by the server from the whole directory,
   // because every one of them has to describe all 1343 rows, not the 20 on
@@ -152,7 +159,8 @@ export default function ClientMasterView({ currentUser }: ClientMasterViewProps)
   // A ref, not state: it must not be a dependency of load() or asking for
   // the options would invalidate the very callback that fetched them.
   const haveOptions = useRef(false);
-  const [showOwnership, setShowOwnership] = useState(false);
+  // Overview (counts + ownership) / List (filters + table).
+  const [view, setView] = useState<'overview' | 'list'>('overview');
   const [drawerKey, setDrawerKey] = useState<string | null>(null);
   const [showColumnMenu, setShowColumnMenu] = useState(false);
   const [visibleColumns, setVisibleColumns] = useState<Set<ColumnKey>>(new Set(COLUMN_KEYS));
@@ -174,6 +182,16 @@ export default function ClientMasterView({ currentUser }: ClientMasterViewProps)
       // ignore — falls back to the all-visible default
     }
   }, []);
+
+  const columnsRef = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!showColumnMenu) return;
+    function onDown(e: MouseEvent) {
+      if (columnsRef.current && !columnsRef.current.contains(e.target as Node)) setShowColumnMenu(false);
+    }
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [showColumnMenu]);
 
   function toggleColumn(key: ColumnKey) {
     setVisibleColumns((prev) => {
@@ -199,19 +217,19 @@ export default function ClientMasterView({ currentUser }: ClientMasterViewProps)
     try {
       const params = new URLSearchParams();
       if (search) params.set('search', search);
-      if (companyFilter) params.set('company', companyFilter);
-      if (ownerFilter) params.set('owner', ownerFilter);
-      if (handlerNameFilter) params.set('handlerName', handlerNameFilter);
-      if (typeFilter) params.set('type', typeFilter);
-      if (outcomeFilter) params.set('outcome', outcomeFilter);
+      setListParam(params, 'company', companyFilter);
+      setListParam(params, 'owner', ownerFilter);
+      setListParam(params, 'handlerName', handlerNameFilter);
+      setListParam(params, 'type', typeFilter);
+      setListParam(params, 'outcome', outcomeFilter);
       if (activeFilter) params.set('active', activeFilter);
-      if (productHandlerFilter) params.set('handler', productHandlerFilter);
+      setListParam(params, 'handler', productHandlerFilter);
       if (dateFrom) params.set('dateFrom', dateFrom);
       if (dateTo) params.set('dateTo', dateTo);
       params.set('sortKey', sortKey);
       params.set('sortDesc', sortDesc ? '1' : '0');
       params.set('page', String(page));
-      params.set('pageSize', String(PAGE_SIZE));
+      params.set('pageSize', String(pageSize));
       // Ask for the dropdown lists only until we have them.
       if (haveOptions.current) params.set('options', '0');
       const response = await fetch(`/api/clients?${params.toString()}`);
@@ -230,7 +248,7 @@ export default function ClientMasterView({ currentUser }: ClientMasterViewProps)
     } finally {
       setLoading(false);
     }
-  }, [search, companyFilter, ownerFilter, handlerNameFilter, typeFilter, outcomeFilter, activeFilter, productHandlerFilter, dateFrom, dateTo, sortKey, sortDesc, page]);
+  }, [search, companyFilter, ownerFilter, handlerNameFilter, typeFilter, outcomeFilter, activeFilter, productHandlerFilter, dateFrom, dateTo, sortKey, sortDesc, page, pageSize]);
 
   // Client Master is a read-only directory derived from Project records and
   // from leads with no project (see lib/clientMasterStore.ts) — there's no
@@ -322,26 +340,29 @@ export default function ClientMasterView({ currentUser }: ClientMasterViewProps)
     }),
     [stats]
   );
+  // First load only — a refetch keeps the previous figures on screen.
+  const kpiPending = loading && !stats;
+  const kpiSkeleton = <Skeleton width={64} height={24} />;
 
   // The filter/search/sort that used to live here now runs on the server
   // (lib/clientMasterQuery.ts). It was moved rather than duplicated: two
   // copies of this logic would drift, and a filter that quietly disagrees
   // about which rows match is a data-visibility bug, not a cosmetic one.
 
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
   // Already the right page, already filtered and sorted, straight from the
   // server — no slicing left to do here.
   const pageRows = clients;
   const drawerClient = drawerKey ? clients.find((c) => c.key === drawerKey) : null;
 
   function clearAllFilters() {
-    setCompanyFilter('');
-    setOwnerFilter('');
-    setHandlerNameFilter('');
+    setCompanyFilter([]);
+    setOwnerFilter([]);
+    setHandlerNameFilter([]);
     setActiveFilter('');
-    setTypeFilter('');
-    setOutcomeFilter('');
-    setProductHandlerFilter('');
+    setTypeFilter([]);
+    setOutcomeFilter([]);
+    setProductHandlerFilter([]);
     setDateFrom('');
     setDateTo('');
     setSearchInput('');
@@ -358,10 +379,11 @@ export default function ClientMasterView({ currentUser }: ClientMasterViewProps)
   }
 
   const allColumns: TableColumn<ClientMasterRow>[] = [
-    { key: 'srNo', header: 'Sr. No.', render: (c) => (page - 1) * PAGE_SIZE + pageRows.indexOf(c) + 1 },
+    { key: 'srNo', header: '#', headerClassName: styles.cSr, cellClassName: styles.cellMuted, render: (c) => (page - 1) * pageSize + pageRows.indexOf(c) + 1 },
     {
       key: 'type',
       header: 'Type',
+      headerClassName: styles.cType,
       render: (c) => (
         <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
           <StatusBadge tone={isProspect(c) ? 'pending' : 'confirmed'} label={typeLabel(c)} />
@@ -372,6 +394,7 @@ export default function ClientMasterView({ currentUser }: ClientMasterViewProps)
     {
       key: 'name',
       header: 'Name',
+      headerClassName: styles.cName,
       render: (c) => {
         const primary = c.contacts[0];
         return (
@@ -395,10 +418,12 @@ export default function ClientMasterView({ currentUser }: ClientMasterViewProps)
         );
       }
     },
-    { key: 'company', header: 'Company Name', cellClassName: historyStyles.clientName, render: (c) => c.displayName },
+    { key: 'company', header: 'Company', headerClassName: styles.cCompany, cellClassName: `${historyStyles.clientName} ${styles.cellClip}`, render: (c) => c.displayName },
     {
       key: 'mobile',
-      header: 'Mobile Number',
+      header: 'Mobile',
+      headerClassName: styles.cMobile,
+      cellClassName: styles.cellNowrap,
       render: (c) => {
         const phone = c.contacts[0]?.phone || '';
         if (!phone) return '-';
@@ -407,7 +432,9 @@ export default function ClientMasterView({ currentUser }: ClientMasterViewProps)
     },
     {
       key: 'email',
-      header: 'E-mail ID',
+      header: 'E-mail',
+      headerClassName: styles.cEmail,
+      cellClassName: styles.cellClip,
       render: (c) => {
         const email = c.contacts[0]?.email || '';
         if (!email) return '-';
@@ -417,6 +444,8 @@ export default function ClientMasterView({ currentUser }: ClientMasterViewProps)
     {
       key: 'newProject',
       header: 'New Project',
+      headerClassName: styles.cNew,
+      cellClassName: styles.cellCenter,
       // Replaced the Product Handlers column. A directory of clients is the
       // natural place to start their next job, and the handler list was
       // read-only trivia in a column people were scanning for an action.
@@ -440,19 +469,27 @@ export default function ClientMasterView({ currentUser }: ClientMasterViewProps)
         if (primary?.altContactPhone) params.set('ncAltPhone', primary.altContactPhone);
         if (primary?.email) params.set('ncEmail', primary.email);
         return (
-          <Link
-            className={historyStyles.button}
-            href={`/projects?${params.toString()}`}
-            onClick={(e) => e.stopPropagation()}
-          >
-            + New Project
-          </Link>
+          // Designed hover pop-up (CSS, data-tip) rather than the browser's title tooltip.
+          <span className={styles.tipWrap} data-tip="New Project">
+            <CommonButton
+              variant="secondary"
+              size="sm"
+              leadingIcon={<Plus />}
+              className={styles.newProjectBtn}
+              href={`/projects?${params.toString()}`}
+              onClick={(e) => e.stopPropagation()}
+              aria-label={`New project for ${c.displayName}`}
+            >
+              New
+            </CommonButton>
+          </span>
         );
       }
     },
     {
       key: 'projects',
       header: 'Projects',
+      headerClassName: styles.cProjects,
       // A prospect has nothing to open — "0 Projects" as a clickable popover
       // that reveals an empty panel is worse than saying so in plain text.
       render: (c) => (c.projectCount === 0 ? (
@@ -472,10 +509,12 @@ export default function ClientMasterView({ currentUser }: ClientMasterViewProps)
         </Popover>
       ))
     },
-    { key: 'owner', header: 'Whose Client', render: (c) => ownerCell(c) },
+    { key: 'owner', header: 'Owner', headerClassName: styles.cOwner, cellClassName: styles.cellClip, render: (c) => ownerCell(c) },
     {
       key: 'remarks',
       header: 'Remarks',
+      headerClassName: styles.cRemarks,
+      cellClassName: styles.cellClip,
       render: (c) =>
         c.remarks.length === 0 ? (
           <span className={calcStyles.small}>-</span>
@@ -488,136 +527,230 @@ export default function ClientMasterView({ currentUser }: ClientMasterViewProps)
           </Popover>
         )
     },
-    { key: 'defaultUser', header: 'By Default User ID', render: (c) => defaultUserCell(c) }
+    { key: 'defaultUser', header: 'Default user', headerClassName: styles.cDefault, cellClassName: styles.cellClip, render: (c) => defaultUserCell(c) }
   ];
   const columns = allColumns.filter((c) => visibleColumns.has(c.key as ColumnKey));
 
   return (
-    <AppShell title="Client Master" subtitle="Every client and prospect — contact details, ownership, and who's handling which product.">
-      <div className={styles.statRow}>
-        <StatTile value={kpis.total} label="Total Clients" onClick={() => clearAllFilters()} tone="brand" />
-        <StatTile
-          value={kpis.withActive}
-          label="Clients With Active Projects"
-          tone="success"
-          active={activeFilter === 'has'}
-          onClick={() => {
-            setTypeFilter('');
-            setActiveFilter((v) => (v === 'has' ? '' : 'has'));
-          }}
+    <AppShell fillPage={view === 'list'} title="Client Master" subtitle="Every client and prospect — contact details, ownership, and who's handling which product.">
+      {/* Tabs on the left; on the List, its actions on the right. */}
+      <div className={styles.topBar}>
+        <SegmentedToggle<'overview' | 'list'>
+          value={view}
+          onChange={setView}
+          options={[
+            { value: 'overview', label: 'Overview' },
+            { value: 'list', label: `List (${kpiPending ? '…' : kpis.total})` }
+          ]}
         />
-        <StatTile
-          value={kpis.withoutActive}
-          label="No Active Projects"
-          tone="warning"
-          active={activeFilter === 'none'}
-          onClick={() => {
-            setTypeFilter('');
-            setActiveFilter((v) => (v === 'none' ? '' : 'none'));
-          }}
-        />
-        <StatTile
-          value={kpis.prospects}
-          label="Prospects (No Project Yet)"
-          tone="accent"
-          active={typeFilter === 'prospect'}
-          onClick={() => {
-            setActiveFilter('');
-            setTypeFilter((v) => (v === 'prospect' ? '' : 'prospect'));
-          }}
-        />
-        <StatTile value={kpis.addedThisMonth} label="Added This Month" tone="info" />
-      </div>
-
-      <div className={styles.ownershipToggleRow}>
-        <button type="button" className={calcStyles.btn} onClick={() => setShowAddForm(true)}>+ Add Client</button>
-        <button type="button" className={historyStyles.button} onClick={() => setShowOwnership((v) => !v)}>
-          {showOwnership ? 'Hide' : 'Show'} Client Ownership {showOwnership ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-        </button>
-        <a className={historyStyles.button} href="/api/clients/export.csv" download>Export CSV</a>
-        <button type="button" className={historyStyles.button} onClick={() => setShowColumnMenu((v) => !v)}>Columns</button>
-        {showColumnMenu && (
-          <div className={styles.columnMenu}>
-            {COLUMN_KEYS.map((key) => (
-              <label key={key} className={styles.columnMenuItem}>
-                <input type="checkbox" checked={visibleColumns.has(key)} onChange={() => toggleColumn(key)} />
-                {COLUMN_LABEL[key]}
-              </label>
-            ))}
+        {view === 'list' && (
+          <div className={styles.topActions}>
+            <CommonButton variant="primary" leadingIcon={<Plus />} onClick={() => setShowAddForm(true)}>Add Client</CommonButton>
+            <CommonButton variant="secondary" leadingIcon={<Download />} href="/api/clients/export.csv" native download>Export CSV</CommonButton>
+            <span className={styles.columnsWrap} ref={columnsRef}>
+              <CommonButton variant="secondary" leadingIcon={<Columns3 />} aria-expanded={showColumnMenu} onClick={() => setShowColumnMenu((v) => !v)}>Columns</CommonButton>
+              {showColumnMenu && (
+                <div className={styles.columnMenu} role="dialog" aria-label="Choose visible columns">
+                  <div className={styles.columnMenuHead}>
+                    <span className={styles.columnMenuTitle}>Columns</span>
+                    <span className={styles.columnMenuCount}>{visibleColumns.size}/{COLUMN_KEYS.length} shown</span>
+                  </div>
+                  <div className={styles.columnMenuList}>
+                    {COLUMN_KEYS.map((key) => (
+                      <label key={key} className={`${styles.columnMenuItem} ${visibleColumns.has(key) ? styles.columnMenuItemOn : ''}`}>
+                        <input type="checkbox" checked={visibleColumns.has(key)} onChange={() => toggleColumn(key)} />
+                        <span>{COLUMN_LABEL[key]}</span>
+                      </label>
+                    ))}
+                  </div>
+                  <div className={styles.columnMenuFoot}>
+                    <CommonButton
+                      variant="link"
+                      size="sm"
+                      disabled={visibleColumns.size === COLUMN_KEYS.length}
+                      onClick={() => COLUMN_KEYS.forEach((k) => { if (!visibleColumns.has(k)) toggleColumn(k); })}
+                    >
+                      Show all
+                    </CommonButton>
+                    <CommonButton variant="secondary" size="sm" onClick={() => setShowColumnMenu(false)}>Done</CommonButton>
+                  </div>
+                </div>
+              )}
+            </span>
           </div>
         )}
       </div>
 
-      {showOwnership && (
-        <div className={styles.ownershipPanel}>
-          {ownerCounts.length === 0 ? (
-            <span className={calcStyles.small}>No client owners found.</span>
-          ) : (
-            ownerCounts.map((o) => (
-              <button
-                key={o.username}
-                type="button"
-                className={styles.ownershipRow}
-                onClick={() => {
-                  setOwnerFilter((v) => (v === o.username ? '' : o.username));
-                  setShowOwnership(false);
-                }}
-              >
-                <span>{o.name}</span>
-                <span className={styles.ownershipCount}>{o.count}</span>
-              </button>
-            ))
-          )}
+      {view === 'overview' && (
+        <div className={styles.overview}>
+          <div className={styles.statRow}>
+            <StatTile value={kpiPending ? kpiSkeleton : kpis.total} label="Total Clients" onClick={() => { clearAllFilters(); setView('list'); }} tone="brand" />
+            <StatTile
+              value={kpiPending ? kpiSkeleton : kpis.withActive}
+              label="Clients With Active Projects"
+              tone="success"
+              active={activeFilter === 'has'}
+              onClick={() => {
+                setTypeFilter([]);
+                setActiveFilter('has');
+                setView('list');
+              }}
+            />
+            <StatTile
+              value={kpiPending ? kpiSkeleton : kpis.withoutActive}
+              label="No Active Projects"
+              tone="warning"
+              active={activeFilter === 'none'}
+              onClick={() => {
+                setTypeFilter([]);
+                setActiveFilter('none');
+                setView('list');
+              }}
+            />
+            <StatTile
+              value={kpiPending ? kpiSkeleton : kpis.prospects}
+              label="Prospects (No Project Yet)"
+              tone="accent"
+              active={typeFilter.length === 1 && typeFilter[0] === 'prospect'}
+              onClick={() => {
+                setActiveFilter('');
+                setTypeFilter(['prospect']);
+                setView('list');
+              }}
+            />
+            <StatTile value={kpiPending ? kpiSkeleton : kpis.addedThisMonth} label="Added This Month" tone="info" />
+          </div>
+
+
+          {/* Client ownership — always open here (it was a Show/Hide panel).
+              Each owner opens the List filtered to their clients. */}
+          <section className={styles.ovPanel}>
+            <div className={styles.ovHead}>
+              <h3 className={styles.ovTitle}>Client ownership</h3>
+              <CommonButton variant="link" size="sm" onClick={() => { clearAllFilters(); setView('list'); }}>Open all clients</CommonButton>
+            </div>
+            {ownerCounts.length === 0 && !options && loading ? (
+              <SkeletonText lines={3} />
+            ) : ownerCounts.length === 0 ? (
+              <span className={calcStyles.small}>No client owners found.</span>
+            ) : (
+              <div className={styles.ovBars}>
+                {ownerCounts.map((o) => (
+                  <button
+                    key={o.username}
+                    type="button"
+                    className={styles.ovBarRow}
+                    onClick={() => {
+                      setOwnerFilter([o.username]);
+                      setView('list');
+                    }}
+                    title={`Show ${o.name}'s clients`}
+                  >
+                    <span className={styles.ovBarLabel}>{o.name}</span>
+                    <span className={styles.ovBarTrack} aria-hidden="true">
+                      <span className={styles.ovBarFill} style={{ width: `${(o.count / Math.max(1, ownerCounts[0].count)) * 100}%` }} />
+                    </span>
+                    <span className={styles.ovBarCount}>{o.count}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </section>
         </div>
       )}
 
+      {view === 'list' && (
+        <>
       <FilterBar>
-        <input type="text" placeholder="Search clients…" value={searchInput} onChange={(e) => setSearchInput(e.target.value)} />
-        <Select auto value={companyFilter} onChange={(e) => setCompanyFilter(e.target.value)}>
-          <option value="">All companies</option>
-          {distinctCompanies.map((c) => <option key={c} value={c}>{c}</option>)}
-        </Select>
-        <Select auto value={ownerFilter} onChange={(e) => setOwnerFilter(e.target.value)}>
-          <option value="">All owners</option>
-          {distinctOwners.map(([username, name]) => <option key={username} value={username}>{name}</option>)}
-        </Select>
-        <Select auto value={handlerNameFilter} onChange={(e) => setHandlerNameFilter(e.target.value)}>
-          <option value="">All product handlers</option>
-          {distinctHandlers.map((h) => <option key={h} value={h}>{h}</option>)}
-        </Select>
-        <Select auto value={productHandlerFilter} onChange={(e) => setProductHandlerFilter(e.target.value as HandlerFilter)}>
-          <option value="">Handler: any</option>
-          <option value="has">Has Product Handler</option>
-          <option value="none">No Product Handler</option>
-        </Select>
-        <Select
-          auto
+        <SearchInput value={searchInput} onChange={(v) => setSearchInput(v)} placeholder="Search clients…" />
+        <Dropdown
+          multiselect
+          value={companyFilter}
+          onChange={(v) => setCompanyFilter(v)}
+          placeholder="All companies"
+          label="Company"
+          options={distinctCompanies.map((c) => ({ value: c, label: c }))}
+        />
+        <Dropdown
+          multiselect
+          value={ownerFilter}
+          onChange={(v) => setOwnerFilter(v)}
+          placeholder="All owners"
+          label="Owner"
+          options={distinctOwners.map(([username, name]) => ({ value: username, label: name }))}
+        />
+        <Dropdown
+          multiselect
+          value={handlerNameFilter}
+          onChange={(v) => setHandlerNameFilter(v)}
+          placeholder="All product handlers"
+          label="Handler"
+          options={distinctHandlers.map((h) => ({ value: h, label: h }))}
+        />
+        <Dropdown
+          multiselect
+          value={productHandlerFilter}
+          onChange={(v) => setProductHandlerFilter(v as HandlerFilter[])}
+          placeholder="Handler: any"
+          label="Handler"
+          options={[
+            { value: 'has', label: 'Has Product Handler' },
+            { value: 'none', label: 'No Product Handler' },
+          ]}
+        />
+        <Dropdown
+          multiselect
           value={typeFilter}
-          onChange={(e) => {
-            setTypeFilter(e.target.value as TypeFilter);
+          onChange={(v) => {
+            setTypeFilter(v as TypeFilter[]);
             setActiveFilter('');
           }}
-        >
-          <option value="">Type: any</option>
-          <option value="customer">Customers (have projects)</option>
-          <option value="prospect">Prospects (lead only)</option>
-        </Select>
-        <Select auto value={outcomeFilter} onChange={(e) => setOutcomeFilter(e.target.value as OutcomeFilter)}>
-          <option value="">Call outcome: any</option>
-          <option value="not_called">Not called yet</option>
-          <option value="suitable">Suitable</option>
-          <option value="not_suitable">Not suitable</option>
-          <option value="completed">Not interested</option>
-          <option value="callback">Call back</option>
-        </Select>
-        <Input auto type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} title="Created from" />
-        <Input auto type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} title="Created to" />
-        <Select auto value={sortKey} onChange={(e) => setSortKey(e.target.value as SortKey)}>
-          {(Object.keys(SORT_LABEL) as SortKey[]).map((k) => <option key={k} value={k}>{SORT_LABEL[k]}</option>)}
-        </Select>
-        <button type="button" className={historyStyles.button} onClick={() => setSortDesc((v) => !v)}>
-          {sortDesc ? '↓ Desc' : '↑ Asc'}
-        </button>
+          placeholder="Type: any"
+          label="Type"
+          options={[
+            { value: 'customer', label: 'Customers (have projects)' },
+            { value: 'prospect', label: 'Prospects (lead only)' },
+          ]}
+        />
+        <Dropdown
+          multiselect
+          value={outcomeFilter}
+          onChange={(v) => setOutcomeFilter(v as OutcomeFilter[])}
+          placeholder="Call outcome: any"
+          label="Call outcome"
+          options={[
+            { value: 'not_called', label: 'Not called yet' },
+            { value: 'suitable', label: 'Suitable' },
+            { value: 'not_suitable', label: 'Not suitable' },
+            { value: 'completed', label: 'Not interested' },
+            { value: 'callback', label: 'Call back' },
+          ]}
+        />
+        {/* Both dates in one captioned box, so it's clear which date the range filters on. */}
+        <div className={styles.dateGroup} role="group" aria-labelledby="cm-created-date">
+          <span id="cm-created-date" className={styles.dateGroupTitle}>Created date</span>
+          <div className={styles.dateRange}>
+            <Input auto type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} aria-label="Created from" title="Created from" />
+            <span className={styles.dateSep}>to</span>
+            <Input auto type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} aria-label="Created to" title="Created to" />
+            {(dateFrom || dateTo) && (
+              <button type="button" className={styles.dateClear} onClick={() => { setDateFrom(''); setDateTo(''); }} aria-label="Clear created date">
+                ×
+              </button>
+            )}
+          </div>
+        </div>
+        <Dropdown
+          value={sortKey}
+          onChange={(v) => setSortKey(v as SortKey)}
+          clearable={false}
+          label="Sort"
+          ariaLabel="Sort clients"
+          options={(Object.keys(SORT_LABEL) as SortKey[]).map((k) => ({ value: k, label: SORT_LABEL[k] }))}
+        />
+        <CommonButton variant="secondary" leadingIcon={sortDesc ? <ArrowDown /> : <ArrowUp />} onClick={() => setSortDesc((v) => !v)}>
+          {sortDesc ? 'Desc' : 'Asc'}
+        </CommonButton>
       </FilterBar>
 
       {!loading && !loadFailed && (
@@ -627,7 +760,7 @@ export default function ClientMasterView({ currentUser }: ClientMasterViewProps)
       )}
 
       {loading ? (
-        <div className={historyStyles.tableWrap}><SkeletonRows rows={8} columns={columns.length} /></div>
+        <SkeletonTable rows={8} columns={columns.length} />
       ) : loadFailed ? (
         <ErrorState message="Could not load the client directory — check your connection and try again." onRetry={load} />
       ) : (
@@ -638,12 +771,15 @@ export default function ClientMasterView({ currentUser }: ClientMasterViewProps)
               rows={pageRows}
               rowKey={(c) => c.key}
               onRowClick={(c) => setDrawerKey(c.key)}
+              // Fixed layout: every column has a width, so the whole table
+              // fits the screen instead of scrolling sideways.
+              tableClassName={`${historyStyles.tableFixed} ${styles.fitTable}`}
               empty={
                 <EmptyState
                   icon={Users}
                   title={(stats?.totalClients ?? 0) === 0 ? 'No clients yet' : 'No clients match your search'}
                   message={(stats?.totalClients ?? 0) === 0 ? 'Clients appear here automatically as leads are captured and projects are created — or add one manually below.' : 'Try a different search or filter.'}
-                  action={(stats?.totalClients ?? 0) === 0 ? <button type="button" className={calcStyles.btn} onClick={() => setShowAddForm(true)}>+ Add Client</button> : undefined}
+                  action={(stats?.totalClients ?? 0) === 0 ? <CommonButton variant="primary" leadingIcon={<Plus />} onClick={() => setShowAddForm(true)}>Add Client</CommonButton> : undefined}
                 />
               }
             />
@@ -655,7 +791,7 @@ export default function ClientMasterView({ currentUser }: ClientMasterViewProps)
                 icon={Users}
                 title={(stats?.totalClients ?? 0) === 0 ? 'No clients yet' : 'No clients match your search'}
                 message={(stats?.totalClients ?? 0) === 0 ? 'Clients appear here automatically as leads are captured and projects are created — or add one manually below.' : 'Try a different search or filter.'}
-                action={(stats?.totalClients ?? 0) === 0 ? <button type="button" className={calcStyles.btn} onClick={() => setShowAddForm(true)}>+ Add Client</button> : undefined}
+                action={(stats?.totalClients ?? 0) === 0 ? <CommonButton variant="primary" leadingIcon={<Plus />} onClick={() => setShowAddForm(true)}>Add Client</CommonButton> : undefined}
               />
             ) : (
               pageRows.map((c) => {
@@ -684,7 +820,22 @@ export default function ClientMasterView({ currentUser }: ClientMasterViewProps)
             )}
           </div>
 
-          <Pagination page={page} totalPages={totalPages} onChange={setPage} />
+          <TablePager
+            page={Math.min(page, totalPages)}
+            pageSize={pageSize}
+            total={total}
+            noun="clients"
+            sizes={PAGE_SIZE_CHOICES}
+            allowAll={false}
+            onPageChange={setPage}
+            onPageSizeChange={(size) => {
+              setPageSize(size);
+              setPage(1);
+            }}
+          />
+        </>
+      )}
+
         </>
       )}
 
@@ -841,11 +992,11 @@ function ClientDetailDrawerBody({ client }: { client: ClientMasterRow }) {
       <div className={styles.drawerActions}>
         {mostRecentProject ? (
           <>
-            <Link className={historyStyles.button} href={`/projects/${mostRecentProject.id}`}>Open Client</Link>
-            <Link className={historyStyles.button} href={`/projects/${mostRecentProject.id}`}>Edit</Link>
+            <CommonButton variant="secondary" href={`/projects/${mostRecentProject.id}`}>Open Client</CommonButton>
+            <CommonButton variant="secondary" href={`/projects/${mostRecentProject.id}`}>Edit</CommonButton>
           </>
         ) : (
-          <Link className={historyStyles.button} href="/leads">Open Lead</Link>
+          <CommonButton variant="secondary" href="/leads">Open Lead</CommonButton>
         )}
       </div>
     </div>

@@ -83,6 +83,12 @@
 }
 
 .detailHeaderRow { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 10px; }
+.summaryPeriodControls { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+/* The toggle carries its own bottom margin; the row owns spacing here so the
+   two pills line up. The month picker sits in a pill matching the toggle. */
+.summaryPeriodControls > * { margin-bottom: 0 !important; }
+.summaryMonthPill { display: inline-flex; padding: 4px; border-radius: 12px; background: #eef0f3; }
+.summaryMonthPill > * { border-color: transparent !important; min-width: 170px; }
 .itemsHeading { margin-bottom: 8px; margin-top: 12px; }
 .addItemRow { margin-top: 8px; }
 .formRowSpacingTop { margin-top: 12px; }
@@ -110,7 +116,56 @@
 /* Demo & Expense Summary dashboard. */
 .summaryTilesRow {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-    gap: 12px;
-    margin: 14px 0 20px;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 14px;
+}
+
+/* Responsive: these rows hold controls or a title + actions. They wrap
+   onto a second line when the screen is too narrow for them, instead of
+   overflowing or crushing their neighbours. No effect when they fit. */
+.flagsRow {
+    flex-wrap: wrap;
+    row-gap: 8px;
+}
+
+/* ---------- Redesigned Delivery Challans list ---------- */
+.boTabRow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.boStatRow { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.awaitingStrip { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 14px; border-radius: var(--mx-radius-md); background: var(--mx-warning-subtle); border: 1px solid var(--mx-amber-200); }
+.awaitingLabel { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; color: var(--mx-amber-800); white-space: nowrap; }
+.awaitingChips { display: flex; flex-wrap: wrap; gap: 6px; }
+
+@media (max-width: 900px) {
+  .boStatRow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* Challans tab wrapper while a Generate / Manual DC form is open. */
+.boStack { display: flex; flex-direction: column; gap: 14px; margin-top: 14px; }
+.boStack > * { margin-top: 0 !important; margin-bottom: 0 !important; }
+.dcNumberCell { white-space: nowrap; }
+
+/* Demo & Expense Summary — one vertical rhythm for the whole tab: 24px
+   between sections, 12px between a section's title and its content. Every
+   child's own margin is reset so nothing stacks extra space on top. */
+.summaryStack { display: flex; flex-direction: column; gap: 24px; }
+.summaryStack > *,
+.summarySection > * { margin-top: 0 !important; margin-bottom: 0 !important; }
+.summaryHeader { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px 16px; }
+.summarySection { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.summarySectionTitle { margin: 0; font-size: 16px; font-weight: 700; color: var(--mx-ink); }
+.portfolioOverview { display: flex; flex-direction: column; gap: 14px; }
+.portfolioOverview > * { margin: 0 !important; }
+
+/* Download -> "which period?" dialog */
+.exportDialog { display: flex; flex-direction: column; gap: 14px; min-width: min(420px, 100%); }
+.exportHint { margin: 0; color: var(--mx-ink-muted); font-size: 14px; }
+.exportChoices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.exportChoice { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid var(--mx-border); border-radius: var(--mx-radius-sm); background: var(--mx-surface); cursor: pointer; font-size: 14px; }
+.exportChoice input { accent-color: var(--mx-brand); margin: 0; }
+.exportChoiceOn { border-color: var(--mx-brand); background: var(--mx-brand-subtle); font-weight: 600; }
+.exportRange { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.exportRange > * { width: 100%; }
+.exportError { margin: 0; color: var(--mx-danger); font-size: 13px; }
+@media (max-width: 520px) {
+  .exportChoices, .exportRange { grid-template-columns: minmax(0, 1fr); }
 }

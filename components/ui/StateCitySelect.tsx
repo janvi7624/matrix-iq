@@ -2,6 +2,7 @@
 
 import calcStyles from '../calculator.module.css';
 import { INDIA_STATES, OTHER_LOCATION, citiesForState } from '@/lib/indiaLocations';
+import Select from './Select';
 
 // The State + City pair, as one control.
 //
@@ -43,9 +44,8 @@ export default function StateCitySelect({ state, city, onChange, idPrefix, requi
     <>
       <div className={calcStyles.field}>
         <label className={calcStyles.label} htmlFor={`${idPrefix}State`}>{`State${star}`}</label>
-        <select
+        <Select
           id={`${idPrefix}State`}
-          className={calcStyles.formControl}
           value={state}
           required={required}
           // Changing state clears the city: a city from the previous state
@@ -56,7 +56,7 @@ export default function StateCitySelect({ state, city, onChange, idPrefix, requi
           {stateOptions.map((s) => (
             <option key={s} value={s}>{s === OTHER_LOCATION ? 'Other / Outside India' : s}</option>
           ))}
-        </select>
+        </Select>
       </div>
 
       <div className={calcStyles.field}>
@@ -71,9 +71,8 @@ export default function StateCitySelect({ state, city, onChange, idPrefix, requi
             onChange={(e) => onChange({ city: e.target.value })}
           />
         ) : (
-          <select
+          <Select
             id={`${idPrefix}City`}
-            className={calcStyles.formControl}
             value={city}
             required={required}
             disabled={!state}
@@ -83,7 +82,7 @@ export default function StateCitySelect({ state, city, onChange, idPrefix, requi
             {cityOptions.map((c) => (
               <option key={c} value={c}>{c === OTHER_LOCATION ? 'Other (type it)' : c}</option>
             ))}
-          </select>
+          </Select>
         )}
         {cityIsFreeText && <span className={calcStyles.small}>Type the city — anywhere, including outside India.</span>}
       </div>

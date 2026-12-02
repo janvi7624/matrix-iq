@@ -24,6 +24,7 @@ export interface PartnerSubmissionInput {
   // technical person(s) and project lead. Those are the sales manager's call
   // at review time, not the partner's.
   project_name: string;
+  project_brief: string;
   client_name: string;
   company: string;
   contact_person?: string;
@@ -83,6 +84,7 @@ export async function submitPartnerProject(
     const row = await db.Project.create(
       {
         project_name: input.project_name?.trim() || '',
+        project_brief: input.project_brief?.trim() || '',
         client_name: input.client_name?.trim() || '',
         company: input.company?.trim() || '',
         contact_person: input.contact_person?.trim() || '',

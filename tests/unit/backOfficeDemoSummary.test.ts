@@ -93,6 +93,18 @@ describe('resolvePeriodRange', () => {
     expect(resolvePeriodRange('2026-05', now)).toEqual({ from: '2026-05-01', to: '2026-06-01', label: 'May 2026' });
   });
 
+  it('accepts a month range, inclusive of both ends', () => {
+    expect(resolvePeriodRange('2026-08..2026-10', now)).toEqual({ from: '2026-08-01', to: '2026-11-01', label: 'August 2026 to October 2026' });
+  });
+
+  it('accepts a range given backwards and one spanning a year end', () => {
+    expect(resolvePeriodRange('2026-02..2025-11', now)).toEqual({ from: '2025-11-01', to: '2026-03-01', label: 'November 2025 to February 2026' });
+  });
+
+  it('labels a one-month range as that month', () => {
+    expect(resolvePeriodRange('2026-05..2026-05', now)).toEqual({ from: '2026-05-01', to: '2026-06-01', label: 'May 2026' });
+  });
+
   it('falls back to this_month for an unrecognized value rather than throwing', () => {
     expect(resolvePeriodRange('garbage', now)).toEqual({ from: '2026-10-01', to: '2026-11-01', label: 'October 2026' });
   });

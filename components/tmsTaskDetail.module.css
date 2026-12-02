@@ -1,0 +1,78 @@
+/* components/TmsTaskDetailView.tsx — summary strip, two-column body. */
+
+.topBar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+.grow { flex: 1 1 auto; }
+
+.tagDanger, .tagWarn, .tagOk { display: inline-flex; align-items: center; width: fit-content; padding: 3px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 700; white-space: nowrap; }
+.tagDanger { color: var(--mx-danger); background: var(--mx-danger-subtle); }
+.tagWarn { color: var(--mx-warning); background: var(--mx-warning-subtle); }
+.tagOk { color: var(--mx-success); background: var(--mx-success-subtle); }
+.danger { color: var(--mx-danger); font-weight: 700; }
+.muted { margin: 0; font-size: 13px; color: var(--mx-ink-muted); }
+.unassigned { color: var(--mx-info); font-weight: 700; }
+.link { color: var(--mx-brand); font-weight: 600; text-decoration: none; }
+.link:hover { text-decoration: underline; }
+
+/* ---- Summary ---- */
+.summary { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 20px; align-items: center; padding: 16px 20px; margin-bottom: 16px; border-radius: var(--mx-radius-lg, 14px); background: var(--mx-surface); border: 1px solid var(--mx-border); box-shadow: var(--mx-shadow-xs); }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px 20px; margin: 0; }
+.fact { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.fact dt { font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--mx-ink-muted); }
+.fact dd { margin: 0; font-size: 14px; font-weight: 600; color: var(--mx-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dueLine { display: flex; align-items: center; gap: 8px; }
+.progressBox { display: flex; flex-direction: column; gap: 8px; padding-left: 20px; border-left: 1px solid var(--mx-border); }
+.progressHead { display: flex; justify-content: space-between; align-items: baseline; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--mx-ink-muted); }
+.progressHead strong { font-size: 22px; letter-spacing: 0; color: var(--mx-ink); font-variant-numeric: tabular-nums; }
+.progressTrack { height: 10px; border-radius: 999px; background: var(--mx-surface-sunken); overflow: hidden; }
+.progressFill { display: block; height: 100%; border-radius: inherit; background: var(--mx-brand); transition: width 0.3s ease; }
+
+/* ---- Body ---- */
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); gap: 16px; align-items: start; }
+.main, .side { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.side { position: sticky; top: 16px; }
+
+.panel { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 16px 18px; border-radius: var(--mx-radius-lg, 14px); background: var(--mx-surface); border: 1px solid var(--mx-border); box-shadow: var(--mx-shadow-xs); }
+.updatePanel { border-left: 3px solid var(--mx-brand); }
+.panelTitle { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; font-weight: 700; color: var(--mx-ink); }
+.count { padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; color: var(--mx-ink-muted); background: var(--mx-surface-sunken); }
+
+.actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.statusSelect { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; color: var(--mx-ink-muted); }
+.actionForm { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 10px; background: var(--mx-surface-sunken); }
+.inlineField { display: flex; align-items: center; gap: 10px; font-size: 12.5px; font-weight: 600; color: var(--mx-ink-muted); }
+.inlineField input { max-width: 140px; }
+
+.description { margin: 0; font-size: 14px; line-height: 1.6; color: var(--mx-ink); white-space: pre-wrap; word-break: break-word; }
+
+/* Timeline (progress + activity) */
+.timeline { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.tlItem { position: relative; display: flex; gap: 12px; padding-bottom: 14px; }
+.tlItem:not(:last-child)::before { content: ''; position: absolute; left: 4px; top: 14px; bottom: 0; width: 2px; background: var(--mx-border); }
+.tlDot { flex-shrink: 0; width: 10px; height: 10px; margin-top: 4px; border-radius: 50%; background: var(--mx-brand); box-shadow: 0 0 0 3px var(--mx-brand-subtle); }
+.tlBody { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.tlHead { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pct { font-weight: 800; color: var(--mx-brand); font-variant-numeric: tabular-nums; }
+.tlStatus { display: inline-flex; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; color: var(--mx-info); background: var(--mx-info-subtle); }
+.tlText { margin: 0; font-size: 13px; color: var(--mx-ink); word-break: break-word; white-space: pre-wrap; }
+.tlMeta { font-size: 12px; color: var(--mx-ink-muted); }
+.activityScroll { max-height: 460px; overflow-y: auto; padding-right: 4px; }
+
+.list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.list > li + li { border-top: 1px solid var(--mx-border); }
+.listRow { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 10px 0; }
+.listMain { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.listTitle { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-weight: 600; color: var(--mx-ink); }
+
+.extItem { display: flex; flex-direction: column; gap: 5px; padding: 10px 0; }
+.extHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
+
+.commentBox { display: flex; flex-direction: column; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--mx-border); }
+
+@media (max-width: 1000px) {
+  .layout { grid-template-columns: 1fr; }
+  .side { position: static; }
+}
+@media (max-width: 700px) {
+  .summary { grid-template-columns: 1fr; }
+  .progressBox { padding-left: 0; border-left: 0; padding-top: 14px; border-top: 1px solid var(--mx-border); }
+}

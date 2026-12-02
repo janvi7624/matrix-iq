@@ -1,24 +1,30 @@
 'use client';
 
-import { FormEvent, useEffect, useState } from 'react';
-import { User as UserIcon } from 'lucide-react';
+import { FormEvent, ReactNode, useEffect, useMemo, useState } from 'react';
+import { Plus, Power, Trash2, User as UserIcon } from 'lucide-react';
 import { PublicUser, UserRole } from '@/lib/types';
 import { TMS_DEPARTMENTS, TMS_ROLE_KEYS } from '@/lib/tmsConstants';
 import { TMS_ROLE_LABEL } from '@/lib/tmsLabels';
 import AppShell from './AppShell';
-import historyStyles from './quotationHistory.module.css';
-import calcStyles from './calculator.module.css';
+import tu from './tmsUsers.module.css';
 import { useToast } from './ui/ToastProvider';
 import { useConfirm } from './ui/ConfirmDialog';
-import { SkeletonRows } from './ui/Skeleton';
+import { SkeletonTable } from './ui/Skeleton';
 import EmptyState from './ui/EmptyState';
 import ErrorState from './ui/ErrorState';
 import { Field, FieldRow } from './ui/Field';
 import Input from './ui/Input';
 import Select from './ui/Select';
-import SubmitButton from './ui/SubmitButton';
-import ToolbarButton, { DeleteButton } from './ui/ToolbarButton';
+import Modal from './ui/Modal';
+import StatTile from './ui/StatTile';
+import FilterBar from './ui/FilterBar';
+import SearchInput from './ui/SearchInput';
+import Dropdown from './ui/Dropdown';
+import RowActions from './ui/RowActions';
+import TablePager, { usePagination } from './ui/TablePager';
+import CommonButton from './ui/CommonButton';
 import Table, { TableColumn } from './ui/Table';
+import { ClearFiltersButton, RefreshButton } from './ui/ListControls';
 
 const EMPTY_FORM = {
   username: '',
@@ -38,9 +44,17 @@ interface TmsUsersViewProps {
   /** Renders without its own AppShell/Sidebar — for hosting inside a tabbed
       parent page (see components/TmsTeamView.tsx) instead of as its own route. */
   embedded?: boolean;
+  /** Tab switcher from the parent page, shown left of this tab's buttons. */
+  tabs?: ReactNode;
 }
 
-export default function TmsUsersView({ currentUser, embedded }: TmsUsersViewProps) {
+function initialsOf(name: string): string {
+  const parts = (name || '').trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return '?';
+  return ((parts[0][0] || '') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase();
+}
+
+export default function TmsUsersView({ currentUser, embedded, tabs }: TmsUsersViewProps) {
   void currentUser;
   const toast = useToast();
   const confirm = useConfirm();
@@ -160,15 +174,72 @@ export default function TmsUsersView({ currentUser, embedded }: TmsUsersViewProp
     }
   }
 
+  const [search, setSearch] = useState('');
+  const [fDept, setFDept] = useState<string[]>([]);
+  const [fRole, setFRole] = useState<string[]>([]);
+  const [quick, setQuick] = useState<'all' | 'active' | 'inactive' | 'leads'>('all');
+
+  const counts = useMemo(() => ({
+    all: users.length,
+    active: users.filter((u) => u.status === 'active').length,
+    inactive: users.filter((u) => u.status !== 'active').length,
+    leads: users.filter((u) => u.role === 'technical-manager' || u.role === 'team-lead').length
+  }), [users]);
+
+  const visible = useMemo(() => {
+    const needle = search.trim().toLowerCase();
+    return users
+      .filter((u) => (quick === 'active' ? u.status === 'active' : quick === 'inactive' ? u.status !== 'active' : quick === 'leads' ? u.role === 'technical-manager' || u.role === 'team-lead' : true))
+      .filter((u) => !fDept.length || fDept.includes(u.department))
+      .filter((u) => !fRole.length || fRole.includes(u.role))
+      .filter((u) => !needle || [u.name, u.username, u.email, u.department, u.designation].some((v) => (v || '').toLowerCase().includes(needle)))
+      .sort((a, b) => Number(a.status !== 'active') - Number(b.status !== 'active') || (a.name || '').localeCompare(b.name || ''));
+  }, [users, search, fDept, fRole, quick]);
+
+  const pager = usePagination(visible, 25);
+  const firstLoad = loading && users.length === 0;
+  const v = (n: number) => (firstLoad ? '…' : n);
+  const pick = (k: typeof quick) => setQuick((cur) => (cur === k && k !== 'all' ? 'all' : k));
+  const filtersActive = !!(search || fDept.length || fRole.length || quick !== 'all');
+
+  function closeForm() {
+    if (creating) return;
+    setShowForm(false);
+  }
+
   const columns: TableColumn<PublicUser>[] = [
-    { key: 'name', header: 'Name', render: (u) => u.name },
-    { key: 'username', header: 'Username', render: (u) => u.username },
-    { key: 'department', header: 'Department', render: (u) => u.department },
+    {
+      key: 'name',
+      header: 'Member',
+      headerClassName: tu.cName,
+      render: (u) => (
+        <div className={tu.person}>
+          <span className={`${tu.avatar} ${u.status !== 'active' ? tu.avatarOff : ''}`} aria-hidden="true">{initialsOf(u.name || u.username)}</span>
+          <span className={tu.twoLine}>
+            <span className={tu.title} title={u.name}>{u.name || '—'}</span>
+            <span className={tu.sub}>@{u.username}{u.designation ? ` · ${u.designation}` : ''}</span>
+          </span>
+        </div>
+      )
+    },
+    { key: 'department', header: 'Department', headerClassName: tu.cDept, render: (u) => <span className={tu.dept}>{u.department || '—'}</span> },
+    {
+      key: 'contact',
+      header: 'Contact',
+      headerClassName: tu.cContact,
+      render: (u) => (
+        <div className={tu.twoLine}>
+          <span className={tu.clip} title={u.email}>{u.email || <span className={tu.muted}>—</span>}</span>
+          {u.phone && <span className={tu.sub}>{u.phone}</span>}
+        </div>
+      )
+    },
     {
       key: 'role',
       header: 'Role',
+      headerClassName: tu.cRole,
       render: (u) => (
-        <Select auto value={u.role} onChange={(e) => changeRole(u, e.target.value)}>
+        <Select auto value={u.role} onChange={(e) => changeRole(u, e.target.value)} aria-label={`Role for ${u.name || u.username}`}>
           {TMS_ROLE_KEYS.map((r) => (
             <option key={r} value={r}>{TMS_ROLE_LABEL[r]}</option>
           ))}
@@ -178,116 +249,140 @@ export default function TmsUsersView({ currentUser, embedded }: TmsUsersViewProp
     {
       key: 'status',
       header: 'Status',
-      render: (u) => (
-        <span className={`${historyStyles.statusPill} ${u.status === 'active' ? historyStyles.statusPillActive : historyStyles.statusPillInactive}`}>
-          {u.status === 'active' ? 'Active' : 'Inactive'}
-        </span>
-      )
+      headerClassName: tu.cStatus,
+      render: (u) => <span className={`${tu.pill} ${u.status === 'active' ? tu.pillOn : tu.pillOff}`}>{u.status === 'active' ? 'Active' : 'Inactive'}</span>
     },
     {
       key: 'actions',
       header: '',
+      headerClassName: tu.cActions,
       render: (u) => (
-        <div className={historyStyles.rowActionsInline}>
-          <ToolbarButton onClick={() => toggleStatus(u)}>
-            {u.status === 'active' ? 'Deactivate' : 'Activate'}
-          </ToolbarButton>
-          {/* Only once they are inactive: deleting an active member would
-              skip the reassignment step and strand their open work with no
-              owner. The route refuses it anyway — this keeps the button from
-              being offered in a state it can never succeed in. */}
-          {u.status !== 'active' && (
-            <DeleteButton onClick={() => deleteMember(u)}>Delete</DeleteButton>
-          )}
-        </div>
+        <RowActions
+          label={`Actions for ${u.name || u.username}`}
+          maxInline={1}
+          actions={[
+            { key: 'toggle', label: u.status === 'active' ? 'Deactivate' : 'Activate', icon: <Power />, onClick: () => toggleStatus(u), destructive: u.status === 'active' },
+            // Only once inactive: deleting an active member would strand their
+            // open work. The route refuses it anyway.
+            { key: 'delete', label: 'Delete', icon: <Trash2 />, destructive: true, hidden: u.status === 'active', onClick: () => deleteMember(u) }
+          ]}
+        />
       )
     }
   ];
 
   const content = (
     <>
-      <div className={historyStyles.actionRow}>
-        {/* Hidden while the list is genuinely empty — the New button lives in
-            the empty state instead, where the person is already looking. Still
-            shown once the form is open, because this same button is the form's
-            Cancel and hiding it would leave no way out. */}
-        {(users.length > 0 || showForm) && (
-          <button type="button" className={calcStyles.btn} onClick={() => setShowForm((v) => !v)}>
-            {showForm ? 'Cancel' : '+ New User'}
-          </button>
-        )}
-        <ToolbarButton onClick={load}>Refresh</ToolbarButton>
+      <div className={tu.tabRow}>
+        {tabs}
+        <span className={tu.grow} />
+        <RefreshButton onRefresh={load} loading={loading} label="Refresh team" />
+        <CommonButton variant="primary" leadingIcon={<Plus />} onClick={() => setShowForm(true)}>New User</CommonButton>
       </div>
 
-      {showForm && (
-        <form className={`${calcStyles.sectionPanel} ${calcStyles.sectionPanelSpaced}`} onSubmit={handleCreate}>
-          <FieldRow>
-            <Field label="Username">
-              <Input value={form.username} onChange={(e) => setForm((f) => ({ ...f, username: e.target.value }))} required />
-            </Field>
-            <Field label="Password">
-              <Input type="password" value={form.password} onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))} required />
-            </Field>
-            <Field label="Name">
-              <Input value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} required />
-            </Field>
-          </FieldRow>
-          <FieldRow>
-            <Field label="Phone">
-              <Input value={form.phone} onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))} />
-            </Field>
-            <Field label="Email">
-              <Input type="email" value={form.email} onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} />
-            </Field>
-            <Field label="Employee ID">
-              <Input value={form.employeeId} onChange={(e) => setForm((f) => ({ ...f, employeeId: e.target.value }))} />
-            </Field>
-          </FieldRow>
-          <FieldRow>
-            <Field label="Department">
-              <Select value={form.department} onChange={(e) => setForm((f) => ({ ...f, department: e.target.value }))}>
-                {TMS_DEPARTMENTS.map((d) => (
-                  <option key={d} value={d}>{d}</option>
-                ))}
-              </Select>
-            </Field>
-            <Field label="Role">
-              <Select value={form.role} onChange={(e) => setForm((f) => ({ ...f, role: e.target.value }))}>
-                {TMS_ROLE_KEYS.map((r) => (
-                  <option key={r} value={r}>{TMS_ROLE_LABEL[r]}</option>
-                ))}
-              </Select>
-            </Field>
-            <Field label="Designation">
-              <Input value={form.designation} onChange={(e) => setForm((f) => ({ ...f, designation: e.target.value }))} />
-            </Field>
-          </FieldRow>
-          <SubmitButton disabled={creating}>{creating ? 'Creating…' : 'Create user'}</SubmitButton>
-        </form>
-      )}
+      <div className={tu.statRow}>
+        <StatTile label="Team members" value={v(counts.all)} onClick={() => pick('all')} active={quick === 'all'} />
+        <StatTile label="Active" value={v(counts.active)} tone="success" onClick={() => pick('active')} active={quick === 'active'} />
+        <StatTile label="Inactive" value={v(counts.inactive)} tone={counts.inactive ? 'warning' : 'default'} onClick={() => pick('inactive')} active={quick === 'inactive'} />
+        <StatTile label="Managers & leads" value={v(counts.leads)} tone="info" onClick={() => pick('leads')} active={quick === 'leads'} />
+      </div>
 
-      {!loading && !loadFailed && <div className={historyStyles.status}>{status}</div>}
+      <FilterBar>
+        <SearchInput placeholder="Search name, username, email or designation…" value={search} onChange={(val) => setSearch(val)} />
+        <Dropdown multiple value={fDept} onChange={setFDept} placeholder="All departments" label="Department" options={TMS_DEPARTMENTS.map((d) => ({ value: d, label: d }))} />
+        <Dropdown multiple value={fRole} onChange={setFRole} placeholder="All roles" label="Role" options={TMS_ROLE_KEYS.map((r) => ({ value: r, label: TMS_ROLE_LABEL[r] }))} />
+        <ClearFiltersButton visible={filtersActive} onClear={() => { setSearch(''); setFDept([]); setFRole([]); setQuick('all'); }} />
+      </FilterBar>
 
-      {loading ? (
-        <div className={historyStyles.tableWrap}><SkeletonRows rows={6} columns={6} /></div>
+      {firstLoad ? (
+        <SkeletonTable rows={6} columns={columns.length} />
       ) : loadFailed ? (
         <ErrorState message="Could not load TMS users — check your connection and try again." onRetry={load} />
-      ) : users.length === 0 ? (
-        <EmptyState
-          icon={UserIcon}
-          title="No technical users yet"
-          message="Create your first Technical Manager, Team Lead, Engineer, or Technician account."
-          action={<button type="button" className={calcStyles.btn} onClick={() => setShowForm(true)}>+ New User</button>}
-        />
       ) : (
-        <Table columns={columns} rows={users} rowKey={(u) => u.id} />
+        <>
+          <Table
+            columns={columns}
+            rows={pager.rows}
+            rowKey={(u) => u.id}
+            tableClassName={tu.fitTable}
+            rowClassName={(u) => (u.status !== 'active' ? tu.rowOff : undefined)}
+            empty={
+              <EmptyState
+                icon={UserIcon}
+                title={users.length === 0 ? 'No technical users yet' : 'No members match'}
+                message={users.length === 0 ? 'Create your first Technical Manager, Team Lead, Engineer, or Technician account.' : 'Try another tile or clear the filters.'}
+              />
+            }
+          />
+          <TablePager {...pager.props} noun="members" />
+        </>
+      )}
+
+      {showForm && (
+        <Modal
+          title="New technical user"
+          ariaLabel="Create a technical user"
+          size="wide"
+          onClose={closeForm}
+          dismissible={!creating}
+          footer={
+            <>
+              <CommonButton variant="secondary" onClick={closeForm} disabled={creating}>Cancel</CommonButton>
+              <CommonButton type="submit" form="tms-user-form" variant="primary" leadingIcon={<Plus />} loading={creating} loadingLabel="Creating…">Create user</CommonButton>
+            </>
+          }
+        >
+          <form id="tms-user-form" onSubmit={handleCreate}>
+            <FieldRow>
+              <Field label="Name *">
+                <Input value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} required autoFocus />
+              </Field>
+              <Field label="Username *">
+                <Input value={form.username} onChange={(e) => setForm((f) => ({ ...f, username: e.target.value }))} required />
+              </Field>
+              <Field label="Password *">
+                <Input type="password" value={form.password} onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))} required />
+              </Field>
+            </FieldRow>
+            <FieldRow>
+              <Field label="Department">
+                <Select value={form.department} onChange={(e) => setForm((f) => ({ ...f, department: e.target.value }))}>
+                  {TMS_DEPARTMENTS.map((d) => (
+                    <option key={d} value={d}>{d}</option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label="Role">
+                <Select value={form.role} onChange={(e) => setForm((f) => ({ ...f, role: e.target.value }))}>
+                  {TMS_ROLE_KEYS.map((r) => (
+                    <option key={r} value={r}>{TMS_ROLE_LABEL[r]}</option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label="Designation">
+                <Input value={form.designation} onChange={(e) => setForm((f) => ({ ...f, designation: e.target.value }))} />
+              </Field>
+            </FieldRow>
+            <FieldRow>
+              <Field label="Email">
+                <Input type="email" value={form.email} onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} />
+              </Field>
+              <Field label="Phone">
+                <Input value={form.phone} onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))} />
+              </Field>
+              <Field label="Employee ID">
+                <Input value={form.employeeId} onChange={(e) => setForm((f) => ({ ...f, employeeId: e.target.value }))} />
+              </Field>
+            </FieldRow>
+          </form>
+        </Modal>
       )}
     </>
   );
 
   if (embedded) return content;
   return (
-    <AppShell title="TMS Users" subtitle="Manage technical team accounts, department, role, and access.">
+    <AppShell fillPage title="TMS Users" subtitle="Manage technical team accounts, department, role, and access.">
       {content}
     </AppShell>
   );

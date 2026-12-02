@@ -1,19 +1,21 @@
 'use client';
 
 import { FormEvent, Suspense, useEffect, useMemo, useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/ui/AppLink';
 import { useSearchParams } from 'next/navigation';
-import { MapPin } from 'lucide-react';
+import { MapPin, Eye, FilePlus2, Plus, Trash2 } from 'lucide-react';
 import { SiteVisitRecord, UserRole, VisitStage } from '@/lib/types';
 import { TECHNICAL_TEAM, SALES_TEAM } from '@/lib/teamMembers';
 import { DOMAIN_DISPLAY_NAME } from '@/lib/domainLabels';
 import { isReminderDue, STAGE_LABEL, STAGE_HINT } from '@/lib/siteVisitReminder';
 import AppShell from './AppShell';
+import CommonButton from './ui/CommonButton';
+import SegmentedToggle from './ui/SegmentedToggle';
 import TeamCheckboxes from './TeamCheckboxes';
 import SiteVisitWizard, { SiteVisitWizardForm } from './SiteVisitWizard';
 import { useToast } from './ui/ToastProvider';
 import { useConfirm } from './ui/ConfirmDialog';
-import { SkeletonRows } from './ui/Skeleton';
+import { SkeletonTable } from './ui/Skeleton';
 import Modal, { ModalOkButton } from './ui/Modal';
 import EmptyState from './ui/EmptyState';
 import ErrorState from './ui/ErrorState';
@@ -21,6 +23,15 @@ import historyStyles from './quotationHistory.module.css';
 import calcStyles from './calculator.module.css';
 import styles from './siteVisitsView.module.css';
 import { todayDateInputValue } from '@/lib/dateHelpers';
+import RowActions from './ui/RowActions';
+import { RefreshButton } from './ui/ListControls';
+import Table, { TableColumn } from './ui/Table';
+import TablePager, { usePagination } from './ui/TablePager';
+import StatTile from './ui/StatTile';
+import FilterBar from './ui/FilterBar';
+import SearchInput from './ui/SearchInput';
+import Dropdown from './ui/Dropdown';
+import Select from './ui/Select';
 
 interface SiteVisitsViewProps {
   currentUser: { username: string; role: UserRole; isPrivileged: boolean };
@@ -119,184 +130,198 @@ function SiteVisitDetail({
     }
   }
 
+  const team = [...visit.team_technical, ...visit.team_sales];
+  const updates = visit.updates.slice().reverse();
+
   return (
     // No .detailPanel wrapper and no title/Close of its own: this renders
-    // inside a Modal now, which supplies the card, the heading and the
-    // dismiss affordance. Keeping them would read as a panel inside a panel
-    // with two close buttons.
-    <div>
-      <div className={styles.headerRow}>
-        <div>
-          <div className={calcStyles.small}>
-            Visited {formatDate(visit.visit_date)} by {visit.created_by}
-            {visit.contact_person ? ` · Contact: ${visit.contact_person}` : ''}
-            {visit.project_id ? (
-              <>
-                {' · '}
-                <Link href={`/projects/${visit.project_id}`}>Project {visit.project_id}</Link>
-              </>
-            ) : ''}
+    // inside a Modal, which supplies the card, the heading and the dismiss
+    // affordance. Two columns: what the visit was on the left, what to do
+    // with it on the right.
+    <div className={styles.detailGrid}>
+      <div className={styles.detailCol}>
+        <section className={styles.card}>
+          <div className={styles.cardHead}>
+            <span className={`${styles.pill} ${visit.status === 'open' ? styles.pillOpen : styles.pillClosed}`}>
+              {visit.status === 'open' ? 'Open' : 'Closed'}
+            </span>
+            {visit.stage && <span className={historyStyles.stageBadge}>{STAGE_LABEL[visit.stage]}</span>}
+            {isReminderDue(visit) && <span className={historyStyles.reminderBadge}>Reminder due</span>}
           </div>
-        </div>
-      </div>
-
-      <div className={`${calcStyles.row} ${calcStyles.columns}`}>
-        <div className={calcStyles.field}>
-          <label className={calcStyles.label}>Client email</label>
-          <div className={calcStyles.small}>{visit.client_email || '-'}</div>
-        </div>
-        <div className={calcStyles.field}>
-          <label className={calcStyles.label}>Client phone</label>
-          <div className={calcStyles.small}>{visit.client_phone || '-'}</div>
-        </div>
-        <div className={calcStyles.field}>
-          <label className={calcStyles.label}>Location</label>
-          <div className={calcStyles.small}>{visit.location || '-'}</div>
-        </div>
-      </div>
-      <div className={`${calcStyles.row} ${calcStyles.columns}`}>
-        <div className={calcStyles.field}>
-          <label className={calcStyles.label}>Purpose</label>
-          <div className={calcStyles.small}>{visit.purpose || '-'}</div>
-        </div>
-        <div className={calcStyles.field}>
-          <label className={calcStyles.label}>Category</label>
-          <div className={calcStyles.small}>{visit.category ? DOMAIN_DISPLAY_NAME[visit.category] : '-'}</div>
-        </div>
-      </div>
-      <div className={calcStyles.field}>
-        <label className={calcStyles.label}>Visit details</label>
-        <div className={calcStyles.small}>{visit.visit_details || '-'}</div>
-      </div>
-      <div className={calcStyles.field}>
-        <label className={calcStyles.label}>Team on registration visit</label>
-        <div className={calcStyles.small}>
-          {[...visit.team_technical, ...visit.team_sales].join(', ') || '-'}
-        </div>
-      </div>
-      {visit.image_urls.length > 0 && (
-        <div className={historyStyles.imageStrip}>
-          {visit.image_urls.map((url) => (
-            // eslint-disable-next-line @next/next/no-img-element
-            <a key={url} href={url} target="_blank" rel="noreferrer">
-              <img src={url} alt="Site visit" />
-            </a>
-          ))}
-        </div>
-      )}
-
-      <hr className={styles.hrDivider} />
-
-      <div className={`${calcStyles.row} ${calcStyles.columns}`}>
-        <div className={calcStyles.field}>
-          <label className={calcStyles.label}>Action plan</label>
-          <textarea className={calcStyles.formControl} rows={2} value={actionPlan} onChange={(e) => setActionPlan(e.target.value)} />
-        </div>
-        <div className={calcStyles.field}>
-          <label className={calcStyles.label}>Reminder date</label>
-          <input type="date" className={calcStyles.formControl} min={todayDateInputValue()} value={reminderDate} onChange={(e) => setReminderDate(e.target.value)} />
-        </div>
-      </div>
-      <StagePicker value={stage} onChange={setStage} />
-      <div className={calcStyles.field}>
-        <label className={calcStyles.label}>Status</label>
-        <select className={calcStyles.formControl} value={status} onChange={(e) => setStatus(e.target.value as SiteVisitRecord['status'])}>
-          <option value="open">Open</option>
-          <option value="closed">Closed</option>
-        </select>
-      </div>
-      <div className={calcStyles.field}>
-        <label className={calcStyles.label}>Remarks (optional)</label>
-        <textarea className={calcStyles.formControl} rows={2} value={remarks} onChange={(e) => setRemarks(e.target.value)} />
-      </div>
-      <button type="button" className={calcStyles.btn} disabled={busy} onClick={handleSaveDetails}>
-        {busy ? 'Saving…' : 'Save details'}
-      </button>
-
-      <hr className={styles.hrDivider} />
-
-      <h3 className={historyStyles.h3Flush}>Project updates</h3>
-      <div className={historyStyles.timeline}>
-        {visit.updates.length === 0 && <div className={calcStyles.small}>No updates logged yet.</div>}
-        {visit.updates
-          .slice()
-          .reverse()
-          .map((u) => (
-            <div key={u.id} className={historyStyles.timelineEntry}>
-              <div className={historyStyles.timelineMeta}>
-                {formatDateTime(u.updated_at)} · {u.updated_by}
-                {[...u.team_technical, ...u.team_sales].length > 0 ? ` · Team: ${[...u.team_technical, ...u.team_sales].join(', ')}` : ''}
-              </div>
-              {u.project_details && <div><strong>Project details:</strong> {u.project_details}</div>}
-              {u.ongoing_activities && <div><strong>Ongoing activities:</strong> {u.ongoing_activities}</div>}
-              {u.remarks && <div><strong>Remark:</strong> {u.remarks}</div>}
+          <dl className={styles.facts}>
+            <div><dt>Visited</dt><dd>{formatDate(visit.visit_date)}</dd></div>
+            <div><dt>Logged by</dt><dd>{visit.created_by}</dd></div>
+            <div><dt>Contact</dt><dd>{visit.contact_person || '—'}</dd></div>
+            <div><dt>Category</dt><dd>{visit.category ? DOMAIN_DISPLAY_NAME[visit.category] : '—'}</dd></div>
+            <div><dt>Phone</dt><dd>{visit.client_phone || '—'}</dd></div>
+            <div><dt>Email</dt><dd className={styles.wrapAny}>{visit.client_email || '—'}</dd></div>
+            <div><dt>Location</dt><dd>{visit.location || '—'}</dd></div>
+            <div>
+              <dt>Project</dt>
+              <dd>{visit.project_id ? <Link href={`/projects/${visit.project_id}`}>Open project</Link> : '—'}</dd>
             </div>
-          ))}
+          </dl>
+          {visit.purpose && (
+            <div className={styles.block}>
+              <span className={styles.blockLabel}>Purpose</span>
+              <p className={styles.blockText}>{visit.purpose}</p>
+            </div>
+          )}
+          {visit.visit_details && (
+            <div className={styles.block}>
+              <span className={styles.blockLabel}>Visit details</span>
+              <p className={styles.blockText}>{visit.visit_details}</p>
+            </div>
+          )}
+          <div className={styles.block}>
+            <span className={styles.blockLabel}>Team on registration visit</span>
+            {team.length ? (
+              <div className={styles.chips}>{team.map((name) => <span key={name} className={styles.chip}>{name}</span>)}</div>
+            ) : (
+              <p className={styles.blockText}>—</p>
+            )}
+          </div>
+          {visit.image_urls.length > 0 && (
+            <div className={historyStyles.imageStrip}>
+              {visit.image_urls.map((url) => (
+                // eslint-disable-next-line @next/next/no-img-element
+                <a key={url} href={url} target="_blank" rel="noreferrer">
+                  <img src={url} alt="Site visit" />
+                </a>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section className={styles.card}>
+          <div className={styles.cardTitleRow}>
+            <h3 className={styles.cardTitle}>Project updates</h3>
+            <span className={styles.count}>{visit.updates.length}</span>
+          </div>
+          {updates.length === 0 ? (
+            <p className={styles.empty}>No updates logged yet.</p>
+          ) : (
+            <ol className={styles.timeline}>
+              {updates.map((u) => {
+                const uTeam = [...u.team_technical, ...u.team_sales];
+                return (
+                  <li key={u.id} className={styles.timelineItem}>
+                    <span className={styles.timelineDot} aria-hidden="true" />
+                    <div className={styles.timelineBody}>
+                      <div className={styles.timelineMeta}>
+                        {formatDateTime(u.updated_at)} · {u.updated_by}
+                        {uTeam.length > 0 ? ` · Team: ${uTeam.join(', ')}` : ''}
+                      </div>
+                      {u.project_details && <p className={styles.timelineText}><strong>Project details:</strong> {u.project_details}</p>}
+                      {u.ongoing_activities && <p className={styles.timelineText}><strong>Ongoing activities:</strong> {u.ongoing_activities}</p>}
+                      {u.remarks && <p className={styles.timelineText}><strong>Remark:</strong> {u.remarks}</p>}
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+        </section>
       </div>
 
-      <h3>Log a new update</h3>
-      <form onSubmit={handleAddUpdate}>
-        <div className={`${calcStyles.row} ${calcStyles.columns}`}>
-          <TeamCheckboxes
-            label="Technical team involved"
-            options={TECHNICAL_TEAM}
-            selected={updateForm.teamTechnical}
-            onChange={(next) => setUpdateForm((f) => ({ ...f, teamTechnical: next }))}
-          />
-          <TeamCheckboxes
-            label="Sales team involved"
-            options={SALES_TEAM}
-            selected={updateForm.teamSales}
-            onChange={(next) => setUpdateForm((f) => ({ ...f, teamSales: next }))}
-          />
-        </div>
-        <div className={calcStyles.field}>
-          <label className={calcStyles.label}>Project details</label>
-          <textarea
-            className={calcStyles.formControl}
-            rows={2}
-            value={updateForm.projectDetails}
-            onChange={(e) => setUpdateForm((f) => ({ ...f, projectDetails: e.target.value }))}
-          />
-        </div>
-        <div className={calcStyles.field}>
-          <label className={calcStyles.label}>Ongoing activities</label>
-          <textarea
-            className={calcStyles.formControl}
-            rows={2}
-            value={updateForm.ongoingActivities}
-            onChange={(e) => setUpdateForm((f) => ({ ...f, ongoingActivities: e.target.value }))}
-          />
-        </div>
-        <div className={calcStyles.field}>
-          <label className={calcStyles.label}>Remarks (optional)</label>
-          <textarea
-            className={calcStyles.formControl}
-            rows={2}
-            value={updateForm.remarks}
-            onChange={(e) => setUpdateForm((f) => ({ ...f, remarks: e.target.value }))}
-          />
-        </div>
-        {/* Editable, because an update is routinely written up a day or two
-            after the visit it describes. It used to stamp "now" with no way
-            to say otherwise, so the log recorded when someone got round to
-            typing rather than when anything happened. Defaults to today,
-            and cannot be set in the future. */}
-        <div className={calcStyles.field}>
-          <label className={calcStyles.label} htmlFor="sv-update-date">Date of update</label>
-          <input
-            id="sv-update-date"
-            type="date"
-            className={calcStyles.formControl}
-            value={updateForm.updatedOn}
-            max={todayDateInputValue()}
-            onChange={(e) => setUpdateForm((f) => ({ ...f, updatedOn: e.target.value }))}
-          />
-        </div>
-        <button type="submit" className={calcStyles.btn} disabled={addingUpdate}>
-          {addingUpdate ? 'Saving…' : 'Add update'}
-        </button>
-      </form>
+      <div className={styles.detailCol}>
+        <section className={styles.card}>
+          <h3 className={styles.cardTitle}>Manage visit</h3>
+          <StagePicker value={stage} onChange={setStage} />
+          <div className={styles.formRow}>
+            <div className={calcStyles.field}>
+              <label className={calcStyles.label}>Status</label>
+              <Select value={status} onChange={(e) => setStatus(e.target.value as SiteVisitRecord['status'])}>
+                <option value="open">Open</option>
+                <option value="closed">Closed</option>
+              </Select>
+            </div>
+            <div className={calcStyles.field}>
+              <label className={calcStyles.label}>Reminder date</label>
+              <input type="date" className={calcStyles.formControl} min={todayDateInputValue()} value={reminderDate} onChange={(e) => setReminderDate(e.target.value)} />
+            </div>
+          </div>
+          <div className={calcStyles.field}>
+            <label className={calcStyles.label}>Action plan</label>
+            <textarea className={calcStyles.formControl} rows={2} value={actionPlan} onChange={(e) => setActionPlan(e.target.value)} />
+          </div>
+          <div className={calcStyles.field}>
+            <label className={calcStyles.label}>Remarks (optional)</label>
+            <textarea className={calcStyles.formControl} rows={2} value={remarks} onChange={(e) => setRemarks(e.target.value)} />
+          </div>
+          <div className={styles.cardActions}>
+            <CommonButton variant="primary" loading={busy} loadingLabel="Saving…" onClick={handleSaveDetails}>
+              Save details
+            </CommonButton>
+          </div>
+        </section>
+
+        <section className={styles.card}>
+          <h3 className={styles.cardTitle}>Log an update</h3>
+          <form onSubmit={handleAddUpdate} className={styles.formStack}>
+            <TeamCheckboxes
+              label="Technical team involved"
+              options={TECHNICAL_TEAM}
+              selected={updateForm.teamTechnical}
+              onChange={(next) => setUpdateForm((f) => ({ ...f, teamTechnical: next }))}
+            />
+            <TeamCheckboxes
+              label="Sales team involved"
+              options={SALES_TEAM}
+              selected={updateForm.teamSales}
+              onChange={(next) => setUpdateForm((f) => ({ ...f, teamSales: next }))}
+            />
+            <div className={calcStyles.field}>
+              <label className={calcStyles.label}>Project details</label>
+              <textarea
+                className={calcStyles.formControl}
+                rows={2}
+                value={updateForm.projectDetails}
+                onChange={(e) => setUpdateForm((f) => ({ ...f, projectDetails: e.target.value }))}
+              />
+            </div>
+            <div className={calcStyles.field}>
+              <label className={calcStyles.label}>Ongoing activities</label>
+              <textarea
+                className={calcStyles.formControl}
+                rows={2}
+                value={updateForm.ongoingActivities}
+                onChange={(e) => setUpdateForm((f) => ({ ...f, ongoingActivities: e.target.value }))}
+              />
+            </div>
+            <div className={calcStyles.field}>
+              <label className={calcStyles.label}>Remarks (optional)</label>
+              <textarea
+                className={calcStyles.formControl}
+                rows={2}
+                value={updateForm.remarks}
+                onChange={(e) => setUpdateForm((f) => ({ ...f, remarks: e.target.value }))}
+              />
+            </div>
+            {/* Editable, because an update is routinely written up a day or
+                two after the visit it describes. Defaults to today, and
+                cannot be set in the future. */}
+            <div className={styles.formRow}>
+              <div className={calcStyles.field}>
+                <label className={calcStyles.label} htmlFor="sv-update-date">Date of update</label>
+                <input
+                  id="sv-update-date"
+                  type="date"
+                  className={calcStyles.formControl}
+                  value={updateForm.updatedOn}
+                  max={todayDateInputValue()}
+                  onChange={(e) => setUpdateForm((f) => ({ ...f, updatedOn: e.target.value }))}
+                />
+              </div>
+              <div className={styles.cardActionsEnd}>
+                <CommonButton type="submit" variant="primary" loading={addingUpdate} loadingLabel="Saving…">
+                  Add update
+                </CommonButton>
+              </div>
+            </div>
+          </form>
+        </section>
+      </div>
     </div>
   );
 }
@@ -314,8 +339,10 @@ function SiteVisitsContent({ currentUser }: SiteVisitsViewProps) {
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const [creating, setCreating] = useState(false);
-  const [mode, setMode] = useState<'register' | 'update'>(searchParams.get('focus') === 'open' ? 'update' : 'register');
-  const [openOnly, setOpenOnly] = useState(searchParams.get('focus') === 'open');
+  // Opens on the Visits list; a ?projectId= prefill link opens the register form.
+  const [mode, setMode] = useState<'register' | 'update'>(searchParams.get('projectId') && searchParams.get('focus') !== 'open' ? 'register' : 'update');
+  // ?focus=open (the Dashboard's "open visits" link) lands on Visits, filtered to Open.
+  const openOnly = searchParams.get('focus') === 'open';
   const [openId, setOpenId] = useState<string | null>(null);
   const prefillProjectId = searchParams.get('projectId') || '';
 
@@ -342,7 +369,6 @@ function SiteVisitsContent({ currentUser }: SiteVisitsViewProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const visibleVisits = useMemo(() => (openOnly ? visits.filter((v) => v.status === 'open') : visits), [visits, openOnly]);
   const openVisit = useMemo(() => visits.find((v) => v.id === openId) || null, [visits, openId]);
 
   async function handleWizardSubmit(wizardForm: SiteVisitWizardForm): Promise<SiteVisitRecord | null> {
@@ -395,104 +421,166 @@ function SiteVisitsContent({ currentUser }: SiteVisitsViewProps) {
     }
   }
 
+  // ---- List: tiles, filters, newest visit first, paged ----
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'open' | 'closed' | 'reminder'>(openOnly ? 'open' : 'all');
+  const [categoryFilter, setCategoryFilter] = useState<string[]>([]);
+  const [stageFilter, setStageFilter] = useState<string[]>([]);
+  const [loggedByFilter, setLoggedByFilter] = useState<string[]>([]);
+
+  const counts = useMemo(
+    () => ({
+      total: visits.length,
+      open: visits.filter((v) => v.status === 'open').length,
+      closed: visits.filter((v) => v.status !== 'open').length,
+      reminder: visits.filter((v) => isReminderDue(v)).length
+    }),
+    [visits]
+  );
+
+  const categoryOptions = useMemo(
+    () => [...new Set(visits.map((v) => v.category).filter(Boolean))].map((c) => ({ value: c as string, label: DOMAIN_DISPLAY_NAME[c as keyof typeof DOMAIN_DISPLAY_NAME] || (c as string) })),
+    [visits]
+  );
+  const stageOptions = useMemo(
+    () => [...new Set(visits.map((v) => v.stage).filter(Boolean))].map((s) => ({ value: s as string, label: STAGE_LABEL[s as VisitStage] || (s as string) })),
+    [visits]
+  );
+  const loggedByOptions = useMemo(
+    () => [...new Set(visits.map((v) => v.created_by).filter(Boolean))].sort().map((u) => ({ value: u, label: u })),
+    [visits]
+  );
+
+  const shownVisits = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return visits
+      .filter((v) =>
+        statusFilter === 'open' ? v.status === 'open' : statusFilter === 'closed' ? v.status !== 'open' : statusFilter === 'reminder' ? isReminderDue(v) : true
+      )
+      .filter((v) => !categoryFilter.length || categoryFilter.includes(v.category as string))
+      .filter((v) => !stageFilter.length || stageFilter.includes(v.stage as string))
+      .filter((v) => !loggedByFilter.length || loggedByFilter.includes(v.created_by))
+      .filter((v) => !q || `${v.company_name} ${v.contact_person || ''} ${v.created_by}`.toLowerCase().includes(q))
+      .sort((a, b) => (b.visit_date || '').localeCompare(a.visit_date || ''));
+  }, [visits, search, statusFilter, categoryFilter, stageFilter, loggedByFilter]);
+
+  const pager = usePagination(shownVisits, 25);
+
+  const columns: TableColumn<SiteVisitRecord>[] = [
+    {
+      key: 'date',
+      header: 'Visit date',
+      render: (v) => <span className={styles.dateCell}>{formatDate(v.visit_date)}</span>
+    },
+    {
+      key: 'company',
+      header: 'Company',
+      render: (v) => (
+        <div className={styles.twoLine}>
+          <span className={styles.lineMain}>{v.company_name}</span>
+          {v.contact_person && <span className={styles.lineSub}>{v.contact_person}</span>}
+        </div>
+      )
+    },
+    { key: 'category', header: 'Category', render: (v) => (v.category ? DOMAIN_DISPLAY_NAME[v.category] : <span className={styles.muted}>—</span>) },
+    { key: 'stage', header: 'Stage', render: (v) => (v.stage ? <span className={historyStyles.stageBadge}>{STAGE_LABEL[v.stage]}</span> : <span className={styles.muted}>—</span>) },
+    {
+      key: 'status',
+      header: 'Status',
+      render: (v) => <span className={`${styles.pill} ${v.status === 'open' ? styles.pillOpen : styles.pillClosed}`}>{v.status === 'open' ? 'Open' : 'Closed'}</span>
+    },
+    {
+      key: 'reminder',
+      header: 'Reminder',
+      render: (v) => (isReminderDue(v) ? <span className={historyStyles.reminderBadge}>Reminder due</span> : <span className={styles.muted}>—</span>)
+    },
+    { key: 'loggedBy', header: 'Logged by', render: (v) => v.created_by },
+    {
+      key: 'actions',
+      header: '',
+      render: (v) => (
+        <RowActions
+          label="Site visit actions"
+          actions={[
+            { key: 'open', label: 'View / Edit', icon: <Eye />, onClick: () => setOpenId(v.id) },
+            { key: 'quote', label: 'Create Quotation', icon: <FilePlus2 />, href: `/quotation${v.project_id ? `?projectId=${v.project_id}` : ''}` },
+            { key: 'delete', label: 'Delete', icon: <Trash2 />, destructive: true, hidden: !isPrivileged, onClick: () => handleDelete(v.id) }
+          ]}
+        />
+      )
+    }
+  ];
+
+  const toggleStatus = (next: 'open' | 'closed' | 'reminder') => setStatusFilter((cur) => (cur === next ? 'all' : next));
+
   return (
-    <AppShell title="Site Visit Reports" subtitle="Register a visit, then keep logging project updates over time.">
-        <div className={historyStyles.modeToggle}>
-          <button
-            type="button"
-            className={`${historyStyles.modeToggleBtn} ${mode === 'register' ? historyStyles.modeToggleBtnActive : ''}`}
-            onClick={() => setMode('register')}
-          >
-            Register new visit
-          </button>
-          <button
-            type="button"
-            className={`${historyStyles.modeToggleBtn} ${mode === 'update' ? historyStyles.modeToggleBtnActive : ''}`}
-            onClick={() => {
-              setMode('update');
-              setOpenOnly(true);
-            }}
-          >
-            Update details of visit
-          </button>
+    <AppShell fillPage={mode === 'update'} title="Site Visit Reports" subtitle="Register a visit, then keep logging project updates over time.">
+        <div className={styles.tabRow}>
+          <SegmentedToggle<'register' | 'update'>
+            value={mode}
+            onChange={setMode}
+            options={[
+              { value: 'update', label: `Visits (${visits.length})` },
+              { value: 'register', label: 'Register new visit' }
+            ]}
+          />
         </div>
 
         {mode === 'register' && (
           <SiteVisitWizard visits={visits} prefillProjectId={prefillProjectId} creating={creating} onSubmit={handleWizardSubmit} />
         )}
 
-        <div className={`${historyStyles.toolbar} ${historyStyles.toolbarSpaced}`}>
-          <label className={styles.checkboxLabelInline}>
-            <input type="checkbox" checked={openOnly} onChange={(e) => setOpenOnly(e.target.checked)} />
-            Open visits only
-          </label>
-          <button type="button" className={historyStyles.button} onClick={load}>
-            Refresh
-          </button>
-        </div>
-        {!loading && !loadFailed && <div className={historyStyles.status}>{status}</div>}
+        {mode === 'update' && (
+          <>
+            <div className={styles.statRow}>
+              <StatTile label="Total visits" value={loading ? '…' : counts.total} onClick={() => setStatusFilter('all')} active={statusFilter === 'all'} />
+              <StatTile label="Open" value={loading ? '…' : counts.open} tone="info" onClick={() => toggleStatus('open')} active={statusFilter === 'open'} />
+              <StatTile label="Closed" value={loading ? '…' : counts.closed} tone="success" onClick={() => toggleStatus('closed')} active={statusFilter === 'closed'} />
+              <StatTile label="Reminders due" value={loading ? '…' : counts.reminder} tone={counts.reminder ? 'danger' : 'default'} onClick={() => toggleStatus('reminder')} active={statusFilter === 'reminder'} />
+            </div>
 
-        {loading ? (
-          <div className={historyStyles.tableWrap}><SkeletonRows rows={8} columns={9} /></div>
-        ) : loadFailed ? (
-          <ErrorState message="Could not load site visits — check your connection and try again." onRetry={load} />
-        ) : (
-          <table className={historyStyles.table}>
-            <thead>
-              <tr>
-                <th>Visit Date</th>
-                <th>Company</th>
-                <th>Category</th>
-                <th>Stage</th>
-                <th>Status</th>
-                <th>Reminder</th>
-                <th>Logged By</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {visibleVisits.length === 0 ? (
-                <tr>
-                  <td colSpan={9}>
+            <FilterBar>
+              <SearchInput value={search} onChange={(v) => setSearch(v)} placeholder="Search company, contact, logged by…" />
+              {categoryOptions.length > 1 && (
+                <Dropdown multiselect value={categoryFilter} onChange={setCategoryFilter} options={categoryOptions} placeholder="All categories" label="Category" />
+              )}
+              {stageOptions.length > 1 && (
+                <Dropdown multiselect value={stageFilter} onChange={setStageFilter} options={stageOptions} placeholder="All stages" label="Stage" />
+              )}
+              {isPrivileged && loggedByOptions.length > 1 && (
+                <Dropdown multiselect value={loggedByFilter} onChange={setLoggedByFilter} options={loggedByOptions} placeholder="Everyone" label="Logged by" />
+              )}
+              <RefreshButton onRefresh={load} loading={loading} label="Refresh site visits" pushRight />
+              <CommonButton variant="primary" leadingIcon={<Plus />} onClick={() => setMode('register')}>
+                Register visit
+              </CommonButton>
+            </FilterBar>
+
+            {loading ? (
+              <SkeletonTable rows={8} columns={8} />
+            ) : loadFailed ? (
+              <ErrorState message="Could not load site visits — check your connection and try again." onRetry={load} />
+            ) : (
+              <>
+                <Table
+                  columns={columns}
+                  rows={pager.rows}
+                  rowKey={(v) => v.id}
+                  onRowClick={(v) => setOpenId(v.id)}
+                  rowClassName={(v) => (isReminderDue(v) ? styles.rowReminder : undefined)}
+                  empty={
                     <EmptyState
                       icon={MapPin}
                       title={visits.length === 0 ? 'No site visits recorded yet' : 'No site visits match your filters'}
                       message={visits.length === 0 ? 'Register a visit to start tracking it here.' : 'Try clearing a filter.'}
-                      action={visits.length === 0 ? <button type="button" className={calcStyles.btn} onClick={() => setMode('register')}>Register a Visit</button> : undefined}
+                      action={visits.length === 0 ? <CommonButton variant="primary" onClick={() => setMode('register')}>Register a Visit</CommonButton> : undefined}
                     />
-                  </td>
-                </tr>
-              ) : (
-                visibleVisits.map((v) => (
-                  <tr key={v.id}>
-                    <td>{formatDate(v.visit_date)}</td>
-                    <td>
-                      {v.company_name}
-                      {v.contact_person ? ` (${v.contact_person})` : ''}
-                    </td>
-                    <td>{v.category ? DOMAIN_DISPLAY_NAME[v.category] : '-'}</td>
-                    <td>{v.stage ? <span className={historyStyles.stageBadge}>{STAGE_LABEL[v.stage]}</span> : '-'}</td>
-                    <td>{v.status === 'open' ? 'Open' : 'Closed'}</td>
-                    <td>{isReminderDue(v) ? <span className={historyStyles.reminderBadge}>Reminder due</span> : <span className={historyStyles.followUpOk}>-</span>}</td>
-                    <td>{v.created_by}</td>
-                    <td className={historyStyles.rowActionsInline}>
-                      <button type="button" className={historyStyles.button} onClick={() => setOpenId(v.id)}>
-                        View / Edit
-                      </button>
-                      <Link className={historyStyles.button} href={`/quotation${v.project_id ? `?projectId=${v.project_id}` : ''}`}>
-                        Create Quotation
-                      </Link>
-                      {isPrivileged && (
-                        <button type="button" className={historyStyles.deleteBtn} onClick={() => handleDelete(v.id)}>
-                          Delete
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+                  }
+                />
+                <TablePager {...pager.props} noun="visits" />
+              </>
+            )}
+          </>
         )}
 
         {/* A dialog rather than a panel appended after the table: the panel

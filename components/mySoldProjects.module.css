@@ -1,5 +1,6 @@
 /* components/MySoldProjectsView.tsx, components/MySoldProjectDetailView.tsx */
-.pageWrap { max-width: 1200px; margin: 0 auto; padding: 0 16px; }
+/* Full width of the app content area (the shell caps it at 1440px). */
+.pageWrap { width: 100%; }
 
 .colCode { width: 10%; }
 .colDept { width: 12%; }
@@ -45,7 +46,7 @@
 
 .detailGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr));
   gap: 16px;
   margin-bottom: 24px;
 }
@@ -67,3 +68,47 @@
   margin-right: 8px;
 }
 .taskProgressFill { height: 100%; background: var(--mx-brand, #2563eb); }
+
+/* ---- List page (MySoldProjectsView): tiles, fit-to-screen table ---- */
+.statRow { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+
+.fitTable.fitTable { table-layout: fixed; width: 100%; }
+.fitTable td, .fitTable th { overflow: hidden; vertical-align: middle; }
+.fitTable tbody tr { cursor: pointer; }
+.cProject { width: auto; }
+.cDept { width: 12%; }
+.cStatus { width: 140px; }
+.cPriority { width: 100px; }
+.cProgress { width: 150px; }
+.cDate { width: 130px; }
+.cSales { width: 13%; }
+.cAction { width: 70px; }
+
+.twoLine { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.title { display: flex; align-items: baseline; gap: 8px; min-width: 0; font-weight: 600; color: var(--mx-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.code { flex-shrink: 0; font-family: var(--mx-font-mono, monospace); font-size: 12px; font-weight: 700; color: var(--mx-brand); }
+.sub { font-size: 12px; color: var(--mx-ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.clip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.muted { color: var(--mx-ink-faint); }
+.danger { color: var(--mx-danger); font-weight: 700; }
+.tagDanger { display: inline-flex; width: fit-content; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; color: var(--mx-danger); background: var(--mx-danger-subtle); }
+.rowLate td:first-child { box-shadow: inset 3px 0 0 var(--mx-danger); }
+
+.progress { display: grid; grid-template-columns: 1fr 40px; align-items: center; gap: 8px; }
+.progressTrack { height: 8px; border-radius: 999px; background: var(--mx-surface-sunken); overflow: hidden; }
+.progressFill { display: block; height: 100%; border-radius: inherit; background: var(--mx-info); }
+.progressDone { background: var(--mx-success); }
+.progressValue { font-size: 12.5px; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; color: var(--mx-ink); }
+
+/* ---- Detail page (MySoldProjectDetailView) ---- */
+.readOnlyPill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 11px; border-radius: 999px; font-size: 12px; font-weight: 700; color: var(--mx-info); background: var(--mx-info-subtle); }
+.heroProgress { display: flex; flex-direction: column; gap: 6px; min-width: 200px; margin-left: auto; padding: 8px 12px; border-radius: 10px; background: var(--mx-surface-sunken); }
+.heroProgressHead { display: flex; justify-content: space-between; align-items: baseline; font-size: 10.5px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--mx-ink-muted); }
+.heroProgressHead strong { font-size: 17px; letter-spacing: 0; color: var(--mx-ink); font-variant-numeric: tabular-nums; }
+.taskStats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.person { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.personName { font-weight: 600; color: var(--mx-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.avatar, .avatarSoft { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 32px; height: 32px; border-radius: 50%; font-size: 11.5px; font-weight: 800; }
+.avatar { color: #fff; background: var(--mx-brand); }
+.avatarSoft { color: var(--mx-brand); background: var(--mx-brand-subtle); }
+.peopleList { list-style: none; margin: 0; padding: 10px 0 0; display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--mx-border); }

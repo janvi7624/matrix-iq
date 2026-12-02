@@ -1,10 +1,18 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2, Send, Undo2, X, Eye, Megaphone } from 'lucide-react';
+import { CheckCircle2, Send, Undo2, X, Eye, Mail, Megaphone } from 'lucide-react';
 import AppShell from './AppShell';
-import historyStyles from './quotationHistory.module.css';
+import CommonButton from './ui/CommonButton';
 import calcStyles from './calculator.module.css';
+import { SkeletonTable } from './ui/Skeleton';
+import Table, { TableColumn } from './ui/Table';
+import TablePager, { usePagination } from './ui/TablePager';
+import StatTile from './ui/StatTile';
+import EmptyState from './ui/EmptyState';
+import ErrorState from './ui/ErrorState';
+import { RefreshButton } from './ui/ListControls';
+import f from './festivals.module.css';
 
 interface Campaign {
   id: string;
@@ -49,6 +57,15 @@ const STATUS_LABEL: Record<Campaign['status'], { text: string; color: string }> 
   skipped: { text: 'Not sent (not approved in time)', color: 'var(--mx-muted, #6b7280)' }
 };
 
+const STATUS_PILL: Record<Campaign['status'], string> = {
+  awaiting_creative: f.pillWarn,
+  pending_approval: f.pillBad,
+  approved: f.pillInfo,
+  sending: f.pillInfo,
+  sent: f.pillOk,
+  skipped: f.pillMuted
+};
+
 function formatDate(value: string): string {
   if (!value) return '—';
   return new Date(value + 'T00:00:00').toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', weekday: 'short' });
@@ -64,7 +81,9 @@ function daysAway(date: string): number {
 // review screen. MatrixIQ raises the banner request to Marketing on its own
 // (lib/festivalCampaignStore.ts); this is where the result is checked,
 // worded, test-sent and approved before it reaches every client.
-export default function FestivalCampaignsView() {
+/** `embedded`: rendered inside another page's shell (the Festival Greetings
+    "Client festival emails" tab) instead of as its own page. */
+export default function FestivalCampaignsView({ embedded = false }: { embedded?: boolean } = {}) {
   const [data, setData] = useState<Overview | null>(null);
   const [status, setStatus] = useState('Loading…');
   const [openId, setOpenId] = useState<string | null>(null);
@@ -157,89 +176,124 @@ export default function FestivalCampaignsView() {
 
   const editable = open && ['awaiting_creative', 'pending_approval', 'approved'].includes(open.status);
 
-  return (
-    <AppShell title="Festival Client Emails" subtitle="Banner from Marketing → approval → sent to every client in Client Master on the festival morning">
-      {data && (
-        <div className={calcStyles.sectionPanel} style={{ marginBottom: 16 }}>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 24, alignItems: 'center' }}>
-            <div>
-              <div className={calcStyles.small}>Client recipients</div>
-              <div style={{ fontSize: 24, fontWeight: 700 }}>{data.recipients.total}</div>
-            </div>
-            <div className={calcStyles.small}>
-              Skipped: {data.recipients.invalid} invalid · {data.recipients.duplicates} duplicate · {data.recipients.unsubscribed} unsubscribed
-            </div>
-            <div style={{ marginLeft: 'auto', fontWeight: 600, color: data.liveSending ? 'var(--mx-success)' : 'var(--mx-warning)' }}>
-              {data.liveSending ? 'Live sending ON' : 'Live sending OFF — sends run as a dry run (no client is emailed)'}
-            </div>
+  const rows = data?.rows ?? [];
+  const pager = usePagination(rows, 25);
+  const counts = {
+    needsApproval: rows.filter((r) => r.campaign?.status === 'pending_approval').length,
+    approved: rows.filter((r) => r.campaign?.status === 'approved').length,
+    sent: rows.filter((r) => r.campaign?.status === 'sent').length
+  };
+
+  const columns: TableColumn<Row>[] = [
+    {
+      key: 'festival',
+      header: 'Festival',
+      render: (row) => {
+        const away = daysAway(row.festival_date);
+        return (
+          <div className={f.nameCell}>
+            <span className={f.name}>{row.festival_name}</span>
+            <span className={f.sub}>
+              {formatDate(row.festival_date)} · {away === 0 ? 'Today' : away > 0 ? `in ${away} day${away === 1 ? '' : 's'}` : 'past'}
+            </span>
           </div>
-        </div>
+        );
+      }
+    },
+    {
+      key: 'marketing',
+      header: 'Marketing request',
+      render: (row) => {
+        const c = row.campaign;
+        const away = daysAway(row.festival_date);
+        return c?.marketing_request_id ? (
+          <a href="/marketing-requests" onClick={(e) => e.stopPropagation()}>
+            {c.marketing_request_status.replace(/_/g, ' ') || 'open'}
+            {c.marketing_request_assignee ? ` · ${c.marketing_request_assignee}` : ''}
+          </a>
+        ) : (
+          <span className={f.muted}>{away > 0 ? 'Raised automatically 10 days before' : '—'}</span>
+        );
+      }
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      render: (row) => {
+        const c = row.campaign;
+        if (!c) return <span className={`${f.pill} ${f.pillMuted}`}>Not started</span>;
+        return (
+          <div className={f.nameCell}>
+            <span className={`${f.pill} ${STATUS_PILL[c.status]}`}>{STATUS_LABEL[c.status].text}</span>
+            {c.status === 'sent' && (
+              <span className={f.sub}>
+                {c.dry_run ? 'Dry run — ' : ''}{c.sent_count} sent{c.failed_count ? `, ${c.failed_count} failed` : ''}
+              </span>
+            )}
+            {c.status === 'approved' && c.approved_by_name && <span className={f.sub}>by {c.approved_by_name}</span>}
+            {c.status === 'awaiting_creative' && c.rejection_reason && <span className={f.sub}>Sent back: {c.rejection_reason}</span>}
+          </div>
+        );
+      }
+    },
+    {
+      key: 'action',
+      header: '',
+      render: (row) => {
+        const c = row.campaign;
+        const away = daysAway(row.festival_date);
+        return c ? (
+          <CommonButton size="sm" variant={c.status === 'pending_approval' ? 'primary' : 'secondary'} leadingIcon={<Eye />} onClick={() => startReview(c)}>
+            {c.status === 'pending_approval' ? 'Review & approve' : 'View'}
+          </CommonButton>
+        ) : away > 0 ? (
+          <CommonButton size="sm" leadingIcon={<Megaphone />} onClick={() => raiseNow(row)} disabled={busy}>
+            Request banner now
+          </CommonButton>
+        ) : null;
+      }
+    }
+  ];
+
+  const body = (
+    <>
+      {data && (
+        <>
+          <div className={f.statRow}>
+            <StatTile value={data.recipients.total} label="Client recipients" tone="brand" />
+            <StatTile value={counts.needsApproval} label="Needs approval" tone={counts.needsApproval ? 'danger' : 'default'} />
+            <StatTile value={counts.approved} label="Approved, waiting to send" tone={counts.approved ? 'info' : 'default'} />
+            <StatTile value={counts.sent} label="Sent" tone="success" />
+          </div>
+          <div className={f.liveBar}>
+            <span className={`${f.pill} ${data.liveSending ? f.pillOk : f.pillWarn}`}>
+              {data.liveSending ? 'Live sending ON' : 'Live sending OFF — dry run'}
+            </span>
+            <span>
+              Skipped: <strong>{data.recipients.invalid}</strong> invalid · <strong>{data.recipients.duplicates}</strong> duplicate ·{' '}
+              <strong>{data.recipients.unsubscribed}</strong> unsubscribed
+            </span>
+            <RefreshButton onRefresh={load} pushRight />
+          </div>
+        </>
       )}
 
-      {status && <p className={calcStyles.small}>{status}</p>}
-      {notice && !open && <p style={{ color: notice.kind === 'ok' ? 'var(--mx-success)' : 'var(--mx-danger)' }}>{notice.text}</p>}
+      {notice && !open && <p className={`${f.notice} ${notice.kind === 'ok' ? f.noticeOk : f.noticeError}`}>{notice.text}</p>}
 
-      {data && data.rows.length > 0 && (
-        <table className={historyStyles.table}>
-          <thead>
-            <tr>
-              <th>Festival</th>
-              <th>Date</th>
-              <th>Marketing request</th>
-              <th>Status</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.rows.map((row) => {
-              const c = row.campaign;
-              const away = daysAway(row.festival_date);
-              return (
-                <tr key={row.festival_id}>
-                  <td>{row.festival_name}</td>
-                  <td>
-                    {formatDate(row.festival_date)}
-                    <div className={calcStyles.small}>{away === 0 ? 'Today' : away > 0 ? `in ${away} day${away === 1 ? '' : 's'}` : 'past'}</div>
-                  </td>
-                  <td>
-                    {c?.marketing_request_id ? (
-                      <a href="/marketing-requests">{c.marketing_request_status.replace(/_/g, ' ') || 'open'}{c.marketing_request_assignee ? ` · ${c.marketing_request_assignee}` : ''}</a>
-                    ) : (
-                      <span className={calcStyles.small}>{away > 0 ? 'Raised automatically 10 days before' : '—'}</span>
-                    )}
-                  </td>
-                  <td>
-                    {c ? (
-                      <>
-                        <span style={{ color: STATUS_LABEL[c.status].color, fontWeight: 600 }}>{STATUS_LABEL[c.status].text}</span>
-                        {c.status === 'sent' && (
-                          <div className={calcStyles.small}>
-                            {c.dry_run ? 'Dry run — ' : ''}{c.sent_count} sent{c.failed_count ? `, ${c.failed_count} failed` : ''}
-                          </div>
-                        )}
-                        {c.status === 'approved' && c.approved_by_name && <div className={calcStyles.small}>by {c.approved_by_name}</div>}
-                        {c.status === 'awaiting_creative' && c.rejection_reason && <div className={calcStyles.small}>Sent back: {c.rejection_reason}</div>}
-                      </>
-                    ) : (
-                      <span className={calcStyles.small}>Not started</span>
-                    )}
-                  </td>
-                  <td>
-                    {c ? (
-                      <button type="button" className={`${historyStyles.button} ${c.status === 'pending_approval' ? historyStyles.primary : ''}`} onClick={() => startReview(c)}>
-                        <Eye size={14} /> {c.status === 'pending_approval' ? 'Review & approve' : 'View'}
-                      </button>
-                    ) : away > 0 ? (
-                      <button type="button" className={historyStyles.button} onClick={() => raiseNow(row)} disabled={busy}>
-                        <Megaphone size={14} /> Request banner now
-                      </button>
-                    ) : null}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+      {status === 'Loading…' && !data ? (
+        <SkeletonTable columns={4} rows={5} />
+      ) : status ? (
+        <ErrorState message={status} onRetry={load} />
+      ) : (
+        <>
+          <Table
+            columns={columns}
+            rows={pager.rows}
+            rowKey={(row) => row.festival_id}
+            empty={<EmptyState icon={Mail} title="No festivals to email about" message="Add festivals to the calendar and their client emails appear here." />}
+          />
+          <TablePager {...pager.props} noun="festivals" />
+        </>
       )}
 
       {open && (
@@ -254,9 +308,7 @@ export default function FestivalCampaignsView() {
             <div style={{ display: 'flex', alignItems: 'center', marginBottom: 12 }}>
               <h2 style={{ margin: 0, fontSize: 18 }}>{open.festival_name} — {formatDate(open.festival_date)}</h2>
               <span style={{ marginLeft: 12, color: STATUS_LABEL[open.status].color, fontWeight: 600 }}>{STATUS_LABEL[open.status].text}</span>
-              <button type="button" className={historyStyles.button} style={{ marginLeft: 'auto' }} onClick={() => setOpenId(null)} aria-label="Close">
-                <X size={14} />
-              </button>
+              <CommonButton variant="ghost" iconOnly leadingIcon={<X />} style={{ marginLeft: 'auto' }} onClick={() => setOpenId(null)} aria-label="Close" />
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 20 }}>
@@ -281,25 +333,25 @@ export default function FestivalCampaignsView() {
 
                 <div className={calcStyles.inlineFlexGap8} style={{ flexWrap: 'wrap', marginTop: 12 }}>
                   {editable && (
-                    <button type="button" className={historyStyles.button} onClick={() => loadPreview(open.id, headline, message)} disabled={busy}>
-                      <Eye size={14} /> Refresh preview
-                    </button>
+                    <CommonButton leadingIcon={<Eye />} onClick={() => loadPreview(open.id, headline, message)} disabled={busy}>
+                      Refresh preview
+                    </CommonButton>
                   )}
                   {editable && (
-                    <button type="button" className={historyStyles.button} onClick={saveWording} disabled={busy}>Save wording</button>
+                    <CommonButton onClick={saveWording} disabled={busy}>Save wording</CommonButton>
                   )}
-                  <button type="button" className={historyStyles.button} onClick={testSend} disabled={busy}>
-                    <Send size={14} /> Send test to me
-                  </button>
+                  <CommonButton leadingIcon={<Send />} onClick={testSend} disabled={busy}>
+                    Send test to me
+                  </CommonButton>
                   {open.status === 'pending_approval' && (
-                    <button type="button" className={`${historyStyles.button} ${historyStyles.primary}`} onClick={approve} disabled={busy}>
-                      <CheckCircle2 size={14} /> Approve for {data?.recipients.total ?? 0} clients
-                    </button>
+                    <CommonButton variant="primary" leadingIcon={<CheckCircle2 />} onClick={approve} disabled={busy}>
+                      Approve for {data?.recipients.total ?? 0} clients
+                    </CommonButton>
                   )}
                   {(open.status === 'pending_approval' || open.status === 'approved') && (
-                    <button type="button" className={historyStyles.button} onClick={sendBack} disabled={busy}>
-                      <Undo2 size={14} /> Send back to Marketing
-                    </button>
+                    <CommonButton leadingIcon={<Undo2 />} onClick={sendBack} disabled={busy}>
+                      Send back to Marketing
+                    </CommonButton>
                   )}
                 </div>
               </div>
@@ -318,6 +370,13 @@ export default function FestivalCampaignsView() {
           </div>
         </div>
       )}
+    </>
+  );
+
+  if (embedded) return body;
+  return (
+    <AppShell fillPage title="Festival Client Emails" subtitle="Banner from Marketing → approval → sent to every client in Client Master on the festival morning">
+      {body}
     </AppShell>
   );
 }

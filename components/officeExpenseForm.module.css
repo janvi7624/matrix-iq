@@ -1,0 +1,13 @@
+/* components/OfficeOperationExpenseForm.tsx — extras on top of
+   adminExpenseForm.module.css (layout, segments, summary). */
+
+.subBlock { display: flex; flex-direction: column; gap: 8px; }
+.subCount { margin-left: 8px; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; color: var(--mx-brand); background: var(--mx-brand-subtle); }
+.subChips { composes: mx-menu-scroll from global; display: flex; flex-wrap: wrap; gap: 6px; padding: 10px; border: 1px solid var(--mx-border); border-radius: 12px; background: var(--mx-surface-sunken); max-height: 200px; overflow-y: auto; }
+
+.paidBy { display: flex; flex-wrap: wrap; gap: 8px; }
+.payer { display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px 6px 6px; border: 1px solid var(--mx-border); border-radius: 999px; background: var(--mx-surface); font: inherit; font-size: 13px; font-weight: 600; color: var(--mx-ink); cursor: pointer; }
+.payer:hover { border-color: var(--mx-brand); }
+.payerDot { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%; font-size: 11px; font-weight: 800; color: var(--mx-ink-muted); background: var(--mx-surface-sunken); }
+.payerOn { border-color: var(--mx-brand); color: var(--mx-brand); background: var(--mx-brand-subtle); }
+.payerOn .payerDot { color: #fff; background: var(--mx-brand); }

@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { resolveCategoryDepartmentManager } from '@/lib/marketingTechAutoAssign';
+import { completionPatch, notifyRequesterCompleted } from '@/lib/marketingRequestCompletion';
 import { getViewerContext } from '@/lib/viewerContext';
 import { marketingRequestStore } from '@/lib/marketingRequestStore';
 import { isMarketingManager, isModuleActionAllowed } from '@/lib/permissions';
@@ -36,6 +38,33 @@ export async function GET(request: NextRequest) {
   try {
     const seesAll = await isMarketingManager(viewer);
     const records = await marketingRequestStore.list(viewer.username, seesAll);
+
+    // Technical approval now completes a request on the spot. Requests that
+    // were approved under the old flow are still parked in
+    // 'technical_approved' / 'marketing_final_review' waiting for a manual
+    // delivery step that no longer exists — finish them here, delivering
+    // what Marketing already submitted, so nobody has to complete them by hand.
+    const parked = records.filter((r) => r.status === 'technical_approved' || r.status === 'marketing_final_review');
+    if (parked.length) {
+      for (const r of parked) {
+        const updated = await marketingRequestStore.update(r.id, completionPatch(r));
+        if (!updated) continue;
+        Object.assign(r, updated);
+        await logAudit({
+          by: r.technical_reviewed_by || 'system',
+          role: viewer.role,
+          entityType: 'marketing_request',
+          entityId: r.id,
+          action: `Completed automatically after technical approval — delivered to ${r.created_by}`,
+          previousStatus: 'technical_approved',
+          newStatus: 'completed',
+          remarks: 'Approved under the previous flow; delivered with the content and files Marketing submitted',
+          ip: getClientIp(request)
+        });
+        await notifyRequesterCompleted(r, r.technical_reviewed_by || '');
+      }
+    }
+
     return NextResponse.json(records);
   } catch (error) {
     return apiErrorResponse(error);
@@ -72,15 +101,18 @@ export async function POST(request: NextRequest) {
   const ownerUsername = marketingTeam.length > 1 ? '' : appConfig.marketingOwnerUsername || '';
   const ownerId = ownerUsername ? appConfig.marketingOwnerId || '' : '';
 
+  // Technical verifier defaults to the category's department manager.
+  const autoTech = await resolveCategoryDepartmentManager(productCategory);
+
   const record: MarketingRequestRecord = {
     id: `${Date.now()}`,
     created_at: new Date().toISOString(),
     created_by: viewer.username,
     assigned_to: ownerUsername,
     assigned_to_id: ownerId,
-    technical_member_id: '',
-    technical_member_username: '',
-    technical_member_name: '',
+    technical_member_id: autoTech?.id || '',
+    technical_member_username: autoTech?.username || '',
+    technical_member_name: autoTech?.name || autoTech?.username || '',
     updated_at: new Date().toISOString(),
     project_id: typeof body.projectId === 'string' ? body.projectId.trim() : '',
     title,
@@ -103,6 +135,7 @@ export async function POST(request: NextRequest) {
     final_submission_notes: '',
     final_submission_files: [],
     timeline: null,
+    deadline_proposal: null,
     rejection_reason: '',
     completion_notes: '',
     delivered_files: [],

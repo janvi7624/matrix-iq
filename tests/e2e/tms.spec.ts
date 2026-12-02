@@ -22,7 +22,8 @@ test('TMS Tasks page loads for an engineer with zero console errors', async ({ p
   await loginAsFixture(page, engineer);
   await page.goto('/tms/tasks', { waitUntil: 'domcontentloaded' });
   await page.waitForTimeout(1500);
-  await expect(page.locator('text=My Tasks').first()).toBeVisible();
+  // The personal tab was renamed My Tasks -> My Work in the Dec 2026 redesign.
+  await expect(page.locator('text=My Work').first()).toBeVisible();
   expect(errors).toEqual([]);
 });
 

@@ -1,3 +1,34 @@
 /* components/CustomModuleView.tsx — was inline style={{}} objects. */
 
 .saveActionsRow { display: flex; gap: 10px; margin-top: 12px; }
+
+/* Responsive: these rows hold controls or a title + actions. They wrap
+   onto a second line when the screen is too narrow for them, instead of
+   overflowing or crushing their neighbours. No effect when they fit. */
+.saveActionsRow {
+    flex-wrap: wrap;
+    row-gap: 8px;
+}
+
+/* ---- Redesign: tiles, fit table, modal form ---- */
+.statRow { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
+.grow { flex: 1 1 auto; }
+
+.fitTable.fitTable { table-layout: fixed; width: 100%; }
+.fitTable td, .fitTable th { overflow: hidden; vertical-align: middle; }
+.cStatus { width: 150px; }
+.cBy { width: 150px; }
+.cActions { width: 190px; }
+.clip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.first { font-weight: 700; color: var(--mx-ink); }
+.muted { color: var(--mx-ink-faint); }
+.twoLine { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.sub { font-size: 12px; color: var(--mx-ink-muted); }
+
+.pill { display: inline-flex; padding: 3px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 700; white-space: nowrap; }
+.st_active, .st_approved { color: var(--mx-success); background: var(--mx-success-subtle); }
+.st_pending_approval { color: var(--mx-warning); background: var(--mx-warning-subtle); }
+.st_rejected { color: var(--mx-danger); background: var(--mx-danger-subtle); }
+.rowPending td:first-child { box-shadow: inset 3px 0 0 var(--mx-warning); }
+
+.formGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 4px 16px; }

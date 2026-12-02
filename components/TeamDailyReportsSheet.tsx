@@ -3,9 +3,18 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { TeamMatrixCell, TeamMatrixEmployee, TeamMatrixResponse } from '@/lib/dailyReportTypes';
 import { formatIstDayShort, formatIstWeekday } from '@/lib/dailyReportTime';
+import CommonButton from './ui/CommonButton';
+import SearchInput from './ui/SearchInput';
+import Dropdown from './ui/Dropdown';
+import { setListParam } from '@/lib/listParam';
+import StatTile from './ui/StatTile';
+import SegmentedToggle from './ui/SegmentedToggle';
+import FilterBar from './ui/FilterBar';
+import { Download } from 'lucide-react';
+import { SkeletonStatCards, SkeletonTable } from './ui/Skeleton';
 import historyStyles from './quotationHistory.module.css';
-import calcStyles from './calculator.module.css';
 import styles from './teamSheet.module.css';
+import { RefreshButton } from './ui/ListControls';
 
 // Team Daily Reports, as a workbook.
 //
@@ -121,10 +130,17 @@ function download(name: string, rows: string[][]) {
   URL.revokeObjectURL(url);
 }
 
+function initialsOf(name: string): string {
+  const parts = (name || '').trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return '?';
+  return ((parts[0][0] || '') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase();
+}
+
 export default function TeamDailyReportsSheet({ onOpenDay }: { onOpenDay?: (employeeId: string, date: string) => void }) {
   const [preset, setPreset] = useState<Preset>('fortnight');
   const [range, setRange] = useState(() => rangeFor('fortnight'));
-  const [departmentId, setDepartmentId] = useState('');
+  // Multi-select: an empty list means every department in the viewer's scope.
+  const [departmentId, setDepartmentId] = useState<string[]>([]);
   const [search, setSearch] = useState('');
   /** '' is the All-employees grid; otherwise the open person's sheet. */
   const [active, setActive] = useState('');
@@ -137,7 +153,7 @@ export default function TeamDailyReportsSheet({ onOpenDay }: { onOpenDay?: (empl
     (async () => {
       try {
         const params = new URLSearchParams({ from: range.from, to: range.to });
-        if (departmentId) params.set('departmentId', departmentId);
+        setListParam(params, 'departmentId', departmentId);
         if (search.trim()) params.set('search', search.trim());
         if (active) params.set('expand', active);
         const response = await fetch(`/api/daily-reports/team/matrix?${params.toString()}`);
@@ -231,62 +247,60 @@ export default function TeamDailyReportsSheet({ onOpenDay }: { onOpenDay?: (empl
   return (
     <div>
       {/* --- controls --- */}
-      <div className={historyStyles.toolbar}>
-        <div className={styles.presetGroup} role="group" aria-label="Date range">
-          {(
-            [
-              ['week', 'Last 7 days'],
-              ['fortnight', 'Last 3 weeks'],
-              ['month', 'This month']
-            ] as [Preset, string][]
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              className={`${styles.preset} ${preset === key ? styles.presetActive : ''}`}
-              onClick={() => choosePreset(key)}
-            >
-              {label}
-            </button>
-          ))}
+      <FilterBar>
+        <SegmentedToggle<Preset>
+          value={preset}
+          onChange={choosePreset}
+          options={[
+            { value: 'week', label: 'Last 7 days' },
+            { value: 'fortnight', label: 'Last 3 weeks' },
+            { value: 'month', label: 'This month' }
+          ]}
+        />
+        <div className={styles.dateBox}>
+          <span className={styles.dateCaption}>Dates</span>
+          <input
+            type="date"
+            className={styles.dateInput}
+            value={range.from}
+            max={range.to}
+            onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))}
+            aria-label="From date"
+          />
+          <span className={styles.dateSep}>to</span>
+          <input
+            type="date"
+            className={styles.dateInput}
+            value={range.to}
+            min={range.from}
+            onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))}
+            aria-label="To date"
+          />
         </div>
 
-        <input
-          type="date"
-          className={calcStyles.formControl}
-          value={range.from}
-          max={range.to}
-          onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))}
-        />
-        <span className={calcStyles.small}>to</span>
-        <input
-          type="date"
-          className={calcStyles.formControl}
-          value={range.to}
-          min={range.from}
-          onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))}
-        />
-
         {data && data.departments.length > 1 && (
-          <select className={calcStyles.formControl} value={departmentId} onChange={(e) => setDepartmentId(e.target.value)}>
-            <option value="">All my departments</option>
-            {data.departments.map((d) => (
-              <option key={d.id} value={d.id}>{d.name}</option>
-            ))}
-          </select>
+          <Dropdown
+            multiselect
+            value={departmentId}
+            onChange={(v) => setDepartmentId(v)}
+            placeholder="All my departments"
+            label="Department"
+            options={data.departments.map((d) => ({ value: String(d.id), label: d.name }))}
+          />
         )}
 
-        <input type="text" placeholder="Search a person…" value={search} onChange={(e) => setSearch(e.target.value)} />
-        <button type="button" className={historyStyles.button} onClick={() => setReloadKey((k) => k + 1)}>Refresh</button>
-        <button
-          type="button"
-          className={historyStyles.button}
+        <SearchInput inline debounceMs={300} placeholder="Search a person…" value={search} onChange={(v) => setSearch(v)} />
+        <span className={styles.grow} />
+        <RefreshButton onRefresh={() => setReloadKey((k) => k + 1)} label="Refresh sheet" />
+        <CommonButton
+          variant="secondary"
+          leadingIcon={<Download />}
           onClick={active ? exportActive : exportOverview}
           disabled={!data?.employees.length}
         >
           Export CSV
-        </button>
-      </div>
+        </CommonButton>
+      </FilterBar>
 
       {/* --- the workbook's tabs: All employees, then one per person --- */}
       {data && data.employees.length > 0 && (
@@ -311,6 +325,7 @@ export default function TeamDailyReportsSheet({ onOpenDay }: { onOpenDay?: (empl
               onClick={() => setActive(e.employee_id)}
               title={`${e.employee_name} — ${e.department_name}`}
             >
+              <span className={styles.tabAvatar} aria-hidden="true">{initialsOf(e.employee_name)}</span>
               {e.employee_name.split(' ')[0]}
               <span className={styles.tabCount}>{e.totals.entries}</span>
             </button>
@@ -318,18 +333,25 @@ export default function TeamDailyReportsSheet({ onOpenDay }: { onOpenDay?: (empl
         </div>
       )}
 
-      {status && <div className={historyStyles.status}>{status}</div>}
+      {!data && status === 'Loading…' ? (
+        <div style={{ margin: '12px 0' }}>
+          <SkeletonStatCards count={6} minWidth={130} withIcon={false} />
+          <div style={{ marginTop: 12 }}><SkeletonTable columns={8} rows={6} /></div>
+        </div>
+      ) : (
+        status && <div className={historyStyles.status}>{status}</div>
+      )}
 
       {/* --- All employees: the at-a-glance grid --- */}
       {data && !active && data.employees.length > 0 && (
         <>
-          <div className={styles.kpiRow}>
-            <div className={styles.kpi}><span className={styles.kpiLabel}>People</span><span className={styles.kpiValue}>{data.totals.employees}</span></div>
-            <div className={styles.kpi}><span className={styles.kpiLabel}>Working days</span><span className={styles.kpiValue}>{data.dates.length}</span></div>
-            <div className={styles.kpi}><span className={styles.kpiLabel}>Submitted</span><span className={styles.kpiValue}>{data.totals.submitted}<span className={styles.kpiOf}>/{data.totals.owed}</span></span></div>
-            <div className={styles.kpi}><span className={styles.kpiLabel}>Late</span><span className={`${styles.kpiValue} ${styles.kpiWarn}`}>{data.totals.submitted_late}</span></div>
-            <div className={styles.kpi}><span className={styles.kpiLabel}>Missing</span><span className={`${styles.kpiValue} ${data.totals.missing ? styles.kpiBad : ''}`}>{data.totals.missing}</span></div>
-            <div className={styles.kpi}><span className={styles.kpiLabel}>Compliance</span><span className={styles.kpiValue}>{compliance}%</span></div>
+          <div className={styles.statRow}>
+            <StatTile value={data.totals.employees} label="People" tone="brand" />
+            <StatTile value={data.dates.length} label="Working days" />
+            <StatTile value={<>{data.totals.submitted}<span className={styles.kpiOf}>/{data.totals.owed}</span></>} label="Submitted" tone="success" />
+            <StatTile value={data.totals.submitted_late} label="Late" tone={data.totals.submitted_late ? 'warning' : 'default'} />
+            <StatTile value={data.totals.missing} label="Missing" tone={data.totals.missing ? 'danger' : 'default'} />
+            <StatTile value={`${compliance}%`} label="Compliance" tone={compliance >= 90 ? 'success' : compliance >= 60 ? 'warning' : 'danger'} />
           </div>
 
           <div className={styles.legend}>
@@ -364,8 +386,8 @@ export default function TeamDailyReportsSheet({ onOpenDay }: { onOpenDay?: (empl
                   <tr key={employee.employee_id}>
                     <th className={styles.stickyCell}>
                       <button type="button" className={styles.nameBtn} onClick={() => setActive(employee.employee_id)}>
-                        <span className={styles.chevron}>▸</span>
-                        <span>
+                        <span className={styles.rowAvatar} aria-hidden="true">{initialsOf(employee.employee_name)}</span>
+                        <span className={styles.nameText}>
                           <span className={styles.name}>{employee.employee_name}</span>
                           <span className={styles.dept}>{employee.department_name}</span>
                         </span>
@@ -401,9 +423,12 @@ export default function TeamDailyReportsSheet({ onOpenDay }: { onOpenDay?: (empl
       {data?.expansion && activeEmployee && (
         <section className={styles.sheet}>
           <header className={styles.sheetBanner}>
-            <h3 className={styles.sheetTitle}>Daily Task Sheet — {data.expansion.employee_name}</h3>
-            <span className={styles.sheetSub}>
-              {activeEmployee.department_name} · {data.from} to {data.to}
+            <span className={styles.bannerAvatar} aria-hidden="true">{initialsOf(data.expansion.employee_name)}</span>
+            <span className={styles.bannerText}>
+              <h3 className={styles.sheetTitle}>Daily Task Sheet — {data.expansion.employee_name}</h3>
+              <span className={styles.sheetSub}>
+                {activeEmployee.department_name} · {data.from} to {data.to}
+              </span>
             </span>
           </header>
 

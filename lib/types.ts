@@ -823,6 +823,15 @@ export interface MarketingRequestTimeline {
   remarks: string;
 }
 
+/** Marketing's proposed new deadline, waiting for the requester's answer. */
+export interface MarketingDeadlineProposal {
+  date: string; // 'YYYY-MM-DD'
+  reason: string;
+  by: string; // username
+  byName: string;
+  at: string; // ISO
+}
+
 export interface MarketingRequestComment {
   id: string;
   at: string;
@@ -885,6 +894,7 @@ export interface MarketingRequestRecord {
   final_submission_files: string[];
   // Legacy / metadata fields
   timeline: MarketingRequestTimeline | null;
+  deadline_proposal: MarketingDeadlineProposal | null;
   rejection_reason: string;
   completion_notes: string;
   delivered_files: string[];

@@ -1,0 +1,280 @@
+/* Shared look for every AI screen (Settings, Scoring Rules, Run Log,
+   Knowledge) — the app's current card / field language on --mx-* tokens. */
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* ---------- section card ---------- */
+.section {
+  border: 1px solid var(--mx-border, #e5e7eb);
+  border-radius: 14px;
+  background: var(--mx-surface, #fff);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+  overflow: hidden;
+}
+.sectionHead {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--mx-border, #e5e7eb);
+}
+.sectionIcon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--mx-brand-subtle, rgba(220, 38, 38, 0.08));
+  color: var(--mx-brand, #dc2626);
+}
+.sectionTitle {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--mx-ink, #111827);
+}
+.sectionDesc {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--mx-ink-muted, #6b7280);
+}
+.sectionAside {
+  margin-left: auto;
+  flex: none;
+}
+.sectionBody {
+  padding: 4px 20px;
+}
+.sectionBodyPad {
+  padding: 16px 20px;
+}
+
+/* ---------- setting row: label + help on the left, control on the right ---------- */
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 14px 0;
+}
+.row + .row {
+  border-top: 1px solid var(--mx-border, #eef0f2);
+}
+.rowText {
+  min-width: 0;
+  flex: 1;
+}
+.rowLabel {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--mx-ink, #111827);
+}
+.rowHelp {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--mx-ink-muted, #6b7280);
+}
+.rowControl {
+  flex: none;
+  width: min(280px, 45%);
+  display: flex;
+  justify-content: flex-end;
+}
+.rowControlAuto {
+  flex: none;
+}
+
+/* ---------- switch ---------- */
+.switch {
+  position: relative;
+  flex: none;
+  width: 42px;
+  height: 24px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--mx-border-strong, #d1d5db);
+  cursor: pointer;
+  transition: background 0.18s;
+  padding: 0;
+}
+.switch::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  transition: transform 0.18s;
+}
+.switchOn {
+  background: var(--mx-brand, #dc2626);
+}
+.switchOn::after {
+  transform: translateX(18px);
+}
+.switch:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.switch:focus-visible {
+  outline: 2px solid var(--mx-brand, #dc2626);
+  outline-offset: 2px;
+}
+
+/* ---------- chips grid ---------- */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 4px 0 14px;
+}
+
+/* ---------- notices ---------- */
+.notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.noticeWarn {
+  background: #fff7ed;
+  color: #9a3412;
+  border: 1px solid #fed7aa;
+}
+.noticeError {
+  background: #fef2f2;
+  color: #991b1b;
+  border: 1px solid #fecaca;
+}
+.noticeInfo {
+  background: #eff6ff;
+  color: #1e3a8a;
+  border: 1px solid #bfdbfe;
+}
+.noticeOk {
+  background: #f0fdf4;
+  color: #166534;
+  border: 1px solid #bbf7d0;
+}
+
+/* ---------- status pill ---------- */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.pillOn {
+  background: #dcfce7;
+  color: #166534;
+}
+.pillOff {
+  background: var(--mx-surface-sunken, #f3f4f6);
+  color: var(--mx-ink-muted, #6b7280);
+}
+.pillWarn {
+  background: #fef3c7;
+  color: #92400e;
+}
+.pillBad {
+  background: #fee2e2;
+  color: #991b1b;
+}
+.dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* ---------- table ---------- */
+.tableWrap {
+  overflow-x: auto;
+}
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.table th {
+  text-align: left;
+  padding: 10px 14px;
+  background: var(--mx-surface-sunken, #f8fafc);
+  color: var(--mx-ink-muted, #6b7280);
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  border-bottom: 1px solid var(--mx-border, #e5e7eb);
+  white-space: nowrap;
+}
+.table td {
+  padding: 11px 14px;
+  border-bottom: 1px solid var(--mx-border, #eef0f2);
+  color: var(--mx-ink, #111827);
+  vertical-align: top;
+}
+.table tr:last-child td {
+  border-bottom: 0;
+}
+.table tbody tr:hover td {
+  background: var(--mx-surface-sunken, #fafafa);
+}
+.num {
+  text-align: right !important;
+  font-variant-numeric: tabular-nums;
+}
+.muted {
+  color: var(--mx-ink-muted, #6b7280);
+  font-size: 12px;
+}
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+}
+
+/* ---------- toolbar ---------- */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.toolbarRight {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  .row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .rowControl {
+    width: 100%;
+    justify-content: flex-start;
+  }
+  .sectionHead {
+    flex-wrap: wrap;
+  }
+}

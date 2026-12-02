@@ -1,14 +1,14 @@
-import { redirect } from 'next/navigation';
+import { Suspense } from 'react';
+import QuotationRequestsView from '@/components/QuotationRequestsView';
 
-// Merged into /quotation as its third tab (see components/QuotationsView.tsx)
-// — kept as a redirect so the sidebar entry, notification links and any
-// bookmark still land on the right tab with ?highlight= intact. Same
-// arrangement as /my-quotations.
-export default async function QuotationRequestsPage({
-  searchParams
-}: {
-  searchParams: Promise<{ highlight?: string }>;
-}) {
-  const { highlight } = await searchParams;
-  redirect(`/quotation?tab=partner-requests${highlight ? `&highlight=${encodeURIComponent(highlight)}` : ''}`);
+// Partner Quotation Requests — its own page again (it was briefly a tab on
+// /quotation). The sidebar entry, notification links (?highlight=) and any
+// bookmark land here directly. Access is the same as before: the API
+// (/api/quotation-requests) decides what each viewer may see.
+export default function QuotationRequestsPage() {
+  return (
+    <Suspense fallback={null}>
+      <QuotationRequestsView />
+    </Suspense>
+  );
 }

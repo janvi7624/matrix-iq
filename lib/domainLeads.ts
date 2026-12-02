@@ -7,11 +7,12 @@ import { DOMAIN_DISPLAY_NAME } from './domainLabels';
 // Maps a quotation/demo DomainKey to the real Department name that holds
 // its manager(s) — si/visitiq have no technical domain manager concept,
 // same as before this became real data.
-const DOMAIN_DEPARTMENT: Partial<Record<DomainKey, string>> = {
-  av: 'AV',
-  robotics: 'Robotics',
-  ai: 'AI'
-};
+//
+// Moved to lib/domainDepartments.ts so server code (the AI pilot gate, which
+// needs a lead's department) can read it without importing this 'use client'
+// module. Re-exported here rather than duplicated: two copies would disagree
+// the first time a domain was added.
+import { DOMAIN_DEPARTMENT } from './domainDepartments';
 
 type ManagersByDepartment = Record<string, { id: string; username: string; name: string }[]>;
 

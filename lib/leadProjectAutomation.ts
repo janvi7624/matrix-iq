@@ -32,6 +32,10 @@ export interface CreateProjectFromLeadOptions {
   // on-assignment path, where there is nobody to ask and the assignee must
   // pick one before the project counts as complete.
   departments?: ProjectDepartment[];
+  // Project Name / Brief — required on the manual paths (To Project, call
+  // marked Suitable); validated by the caller with projectNameBriefError.
+  projectName?: string;
+  projectBrief?: string;
 }
 
 export interface CreateProjectFromLeadResult {
@@ -71,14 +75,14 @@ export async function createProjectFromLead(lead: LeadRecord, opts: CreateProjec
   const project: ProjectRecord = {
     // None of the intake detail is known when a lead converts automatically.
     ...emptyProjectIntake(),
+    project_name: opts.projectName?.trim() || '',
     id: `${Date.now()}`,
     created_at: now,
     created_by: opts.attributeToUsername,
     client_name: lead.name,
     company: lead.company,
-    // Not known from a lead — the sales person who completes this project
-    // writes it before Won (lib/salesStageRules.ts's STATUS_GATES).
-    project_brief: '',
+    // Collected by the To Project / Suitable-call form.
+    project_brief: opts.projectBrief?.trim() || '',
     contact_person: lead.name,
     alt_contact_phone: '',
     phone: lead.mobile,

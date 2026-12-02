@@ -43,6 +43,7 @@ export async function POST(request: NextRequest) {
       viewer.partnerId,
       {
         project_name: str(body.project_name),
+        project_brief: str(body.project_brief),
         client_name: str(body.client_name),
         company: str(body.company),
         contact_person: str(body.contact_person),

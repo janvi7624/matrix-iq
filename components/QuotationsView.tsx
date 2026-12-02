@@ -1,16 +1,21 @@
 'use client';
 
+import { useEffect } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import AppShell from './AppShell';
-import historyStyles from './quotationHistory.module.css';
-import QuotationCalculator, { CurrentUser } from './QuotationCalculator';
+import QuotationCalculator, { CurrentUser, ROLE_LABELS, ROLE_PILL_CLASS } from './QuotationCalculator';
+import CommonButton from './ui/CommonButton';
+import { Download, FileSpreadsheet, History } from 'lucide-react';
+import calcStyles from './calculator.module.css';
 import MyQuotationsView from './MyQuotationsView';
-import QuotationRequestsView from './QuotationRequestsView';
+import QuotationsOverview from './QuotationsOverview';
+import SegmentedToggle from './ui/SegmentedToggle';
+import mq from './myQuotations.module.css';
 
 const TABS = [
-  { key: 'new' as const, label: 'New Quotation' },
+  { key: 'overview' as const, label: 'Overview' },
   { key: 'existing' as const, label: 'Existing Quotations' },
-  { key: 'partner-requests' as const, label: 'Partner Requests' }
+  { key: 'new' as const, label: 'New Quotation' }
 ];
 
 type QuotationTab = (typeof TABS)[number]['key'];
@@ -45,37 +50,66 @@ export default function QuotationsView({ currentUser, canEditPricing, isPrivileg
   // Revising always means the builder, whatever ?tab says — the link that
   // starts a revision carries no tab of its own.
   const requestedTab = searchParams.get('tab');
-  const tab: QuotationTab = searchParams.get('reviseId')
-    ? 'new'
-    : requestedTab === 'existing' || requestedTab === 'partner-requests'
-      ? requestedTab
-      : 'new';
+  // Revise / a project's "+ Add quotation" (?projectId=) open the builder;
+  // ?highlight= (a link to one quotation) opens the list; else Overview.
+  const tab: QuotationTab =
+    searchParams.get('reviseId') || searchParams.get('projectId') || requestedTab === 'new'
+      ? 'new'
+      : requestedTab === 'existing' || searchParams.get('highlight')
+        ? 'existing'
+        : 'overview';
+
+  // Partner Requests is its own page now (/quotation-requests). An old
+  // ?tab=partner-requests link — a bookmark or an already-sent notification —
+  // is forwarded there, keeping ?highlight=.
+  useEffect(() => {
+    if (requestedTab !== 'partner-requests') return;
+    const highlight = searchParams.get('highlight');
+    router.replace(`/quotation-requests${highlight ? `?highlight=${encodeURIComponent(highlight)}` : ''}`);
+  }, [requestedTab, searchParams, router]);
 
   function selectTab(next: QuotationTab) {
     // replace, not push: flipping a tab shouldn't fill the back button with
     // history. scroll:false keeps the viewport where it was.
-    router.replace(next === 'new' ? '/quotation' : `/quotation?tab=${next}`, { scroll: false });
+    router.replace(next === 'overview' ? '/quotation' : `/quotation?tab=${next}`, { scroll: false });
   }
 
   return (
-    <AppShell title="Quotations" subtitle="Build a new quotation, or search and follow up on quotations you've already created.">
-      <div className={historyStyles.tabBar}>
-        {TABS.map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            className={`${historyStyles.tabBtn} ${tab === t.key ? historyStyles.tabBtnActive : ''}`}
-            onClick={() => selectTab(t.key)}
-          >
-            {t.label}
-          </button>
-        ))}
+    <AppShell fillPage={tab === 'existing'} title="Quotations" subtitle="Build a new quotation, or search and follow up on quotations you've already created.">
+      <div className={mq.pageTabs}>
+        <SegmentedToggle<QuotationTab>
+          value={tab}
+          onChange={selectTab}
+          options={TABS.map((t) => ({ value: t.key, label: t.label }))}
+        />
+        {/* Right corner: who you are, then the way into the full history.
+            Same tab, so browser Back returns here. */}
+        <div className={mq.pageTabsRight}>
+          <span className={`${calcStyles.rolePill} ${ROLE_PILL_CLASS[currentUser.role] || calcStyles.rolePillUser}`}>
+            {ROLE_LABELS[currentUser.role] || currentUser.role}
+          </span>
+          {isPrivileged && (
+            <CommonButton variant="secondary" leadingIcon={<History />} href="/quotation-history">
+              Quotation History
+            </CommonButton>
+          )}
+          {isPrivileged && (
+            <>
+              <CommonButton native variant="secondary" leadingIcon={<Download />} href="/api/admin/quotations/export.csv">
+                Export CSV
+              </CommonButton>
+              <CommonButton native variant="secondary" leadingIcon={<FileSpreadsheet />} href="/api/admin/quotations/export.xlsx">
+                Export XLSX
+              </CommonButton>
+            </>
+          )}
+        </div>
       </div>
       {tab === 'new' && (
         <QuotationCalculator currentUser={currentUser} canEditPricing={canEditPricing} isPrivileged={isPrivileged} embedded />
       )}
+      {tab === 'overview' && <QuotationsOverview />}
       {tab === 'existing' && <MyQuotationsView embedded />}
-      {tab === 'partner-requests' && <QuotationRequestsView embedded />}
     </AppShell>
   );
 }

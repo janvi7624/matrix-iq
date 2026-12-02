@@ -219,3 +219,85 @@
 .bulkRowErrorText { font-size: 12px; color: var(--mx-danger); font-weight: 600; }
 .bulkFooterRow { display: flex; align-items: center; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
 .bulkTotalText { margin-left: auto; font-size: 13px; color: var(--mx-ink-muted); }
+
+/* Responsive: these rows hold controls or a title + actions. They wrap
+   onto a second line when the screen is too narrow for them, instead of
+   overflowing or crushing their neighbours. No effect when they fit. */
+.mainTabBar,
+.decisionActionsRow,
+.attachmentRow,
+.formSubmitRow,
+.amountDisplayRow,
+.sheetDetailActions {
+    flex-wrap: wrap;
+    row-gap: 8px;
+}
+
+/* Shared vertical spacing between stacked blocks (app/globals.css → "Stack spacing"). */
+.companyPaidWrap { composes: mx-block from global; }
+
+.companyPaidHeader { composes: mx-block from global; }
+
+/* Approved tab — table list */
+.approvedStats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
+.apPerson { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.apAvatar { width: 32px; height: 32px; flex-shrink: 0; border-radius: var(--mx-radius-full); display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; color: var(--mx-brand); background: var(--mx-brand-subtle); }
+.apPersonText { display: flex; flex-direction: column; min-width: 0; }
+.apName { font-weight: 700; color: var(--mx-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.apSub { font-size: 12px; color: var(--mx-ink-muted); }
+.apStatus { display: inline-flex; align-items: center; font-size: 11.5px; font-weight: 700; padding: 3px 10px; border-radius: var(--mx-radius-full); white-space: nowrap; }
+
+@media (max-width: 900px) {
+  .approvedStats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.apRowStale td:first-child { box-shadow: inset 3px 0 0 var(--mx-brand); }
+.apRowStale .staleBadge { margin-left: 6px; }
+
+/* ---------- Opened sheet (Pending review / Approved view) ---------- */
+.sdTopBar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+
+.sdCard { display: flex; flex-direction: column; gap: 16px; padding: 20px 22px; margin-bottom: 18px; border-radius: var(--mx-radius-md); background: var(--mx-surface); box-shadow: var(--mx-shadow-xs); border: 1px solid var(--mx-border); }
+
+.sdHead { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.sdAvatar { width: 48px; height: 48px; flex-shrink: 0; border-radius: var(--mx-radius-full); display: inline-flex; align-items: center; justify-content: center; font-size: 16px; font-weight: 700; color: var(--mx-brand); background: var(--mx-brand-subtle); }
+.sdIdentity { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 220px; }
+.sdName { font-size: 18px; font-weight: 800; color: var(--mx-ink); }
+.sdMeta { font-size: 12.5px; color: var(--mx-ink-muted); }
+.sdStatus { display: inline-flex; align-items: center; font-size: 12.5px; font-weight: 700; padding: 5px 12px; border-radius: var(--mx-radius-full); border: 1px solid transparent; white-space: nowrap; }
+
+.sdStats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); gap: 10px; }
+.sdStat { padding: 12px 14px; border-radius: var(--mx-radius-md); background: var(--mx-surface-sunken); min-width: 0; }
+.sdStatPrimary { background: var(--mx-brand-subtle); }
+.sdStatLabel { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: var(--mx-tracking-caps, 0.04em); color: var(--mx-ink-faint); }
+.sdStatValue { font-size: 20px; font-weight: 800; color: var(--mx-ink); margin-top: 4px; font-variant-numeric: tabular-nums; }
+.sdStatPrimary .sdStatValue { color: var(--mx-brand); }
+.sdStatBlue { color: var(--mx-blue-600); }
+.sdStatHint { font-size: 11.5px; color: var(--mx-ink-muted); margin-top: 2px; line-height: 1.4; }
+
+.sdSteps { padding: 4px 0 0; border-top: 1px solid var(--mx-border); }
+.sdSteps > * { margin-top: 12px; }
+
+.sdTrail { display: flex; flex-direction: column; gap: 0; border-top: 1px solid var(--mx-border); padding-top: 12px; }
+.sdTrailItem { position: relative; display: flex; gap: 12px; padding: 6px 0 10px; }
+.sdTrailItem:not(:last-child)::after { content: ''; position: absolute; left: 4px; top: 20px; bottom: -2px; width: 2px; background: var(--mx-border); }
+.sdTrailDot { width: 10px; height: 10px; flex-shrink: 0; margin-top: 5px; border-radius: 50%; background: var(--mx-green-600); box-shadow: 0 0 0 3px var(--mx-green-50); }
+.sdTrailBody { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.sdTrailTop { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.sdTrailWho { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; color: var(--mx-ink-faint); min-width: 64px; }
+.sdTrailName { font-size: 13.5px; font-weight: 700; color: var(--mx-ink); }
+.sdTrailDate { font-size: 12px; color: var(--mx-ink-muted); }
+.sdTrailNote { font-size: 12.5px; color: var(--mx-ink-muted); padding-left: 72px; overflow-wrap: anywhere; }
+
+/* Decision panels sit inside the card, separated from the header. */
+.sdCard .decisionPanel,
+.sdCard .dangerPanel,
+.sdCard .changeRequestNote { margin-top: 0; }
+
+.sdSectionTitle { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 700; color: var(--mx-ink); margin: 4px 0 10px; }
+.sdSectionCount { font-size: 12px; font-weight: 700; padding: 1px 9px; border-radius: var(--mx-radius-full); background: var(--mx-surface-sunken); color: var(--mx-ink-muted); }
+
+@media (max-width: 640px) {
+  .sdCard { padding: 16px; }
+  .sdTrailNote { padding-left: 0; }
+}

@@ -1,20 +1,54 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { PackageSearch } from 'lucide-react';
 import AppShell from './AppShell';
-import { SkeletonRows } from './ui/Skeleton';
-import historyStyles from './quotationHistory.module.css';
+import { SkeletonStatCards, SkeletonTable } from './ui/Skeleton';
+import Table, { TableColumn } from './ui/Table';
+import TablePager, { usePagination } from './ui/TablePager';
+import FilterBar from './ui/FilterBar';
+import SearchInput from './ui/SearchInput';
+import Select from './ui/Select';
+import StatTile from './ui/StatTile';
+import EmptyState from './ui/EmptyState';
+import ErrorState from './ui/ErrorState';
 import { ProductManagerRollup } from '@/lib/types';
+import p from './adminProductManagers.module.css';
 
 function money(n: number): string {
-  return n.toLocaleString('en-IN', { maximumFractionDigits: 0 });
+  return `₹${n.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
 }
+
+function initials(name: string): string {
+  return name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? '').join('') || '?';
+}
+
+/** Won share of closed (won + lost) value; null when nothing has closed yet. */
+function winRate(r: ProductManagerRollup): number | null {
+  const closed = r.won_value + r.lost_value;
+  return closed > 0 ? Math.round((r.won_value / closed) * 100) : null;
+}
+
+type SortKey = 'name' | 'products' | 'pending' | 'won' | 'lost' | 'winrate';
+
+const SORTS: { key: SortKey; label: string }[] = [
+  { key: 'won', label: 'Won value (high → low)' },
+  { key: 'pending', label: 'Pending value (high → low)' },
+  { key: 'lost', label: 'Lost value (high → low)' },
+  { key: 'products', label: 'Products (most first)' },
+  { key: 'winrate', label: 'Win rate (high → low)' },
+  { key: 'name', label: 'Name (A → Z)' }
+];
 
 export default function AdminProductManagersView() {
   const [rows, setRows] = useState<ProductManagerRollup[] | null>(null);
   const [loadError, setLoadError] = useState('');
+  const [search, setSearch] = useState('');
+  const [sort, setSort] = useState<SortKey>('won');
 
-  useEffect(() => {
+  const load = useCallback(() => {
+    setLoadError('');
+    setRows(null);
     fetch('/api/admin/product-managers')
       .then((r) => {
         if (!r.ok) throw new Error(String(r.status));
@@ -24,33 +58,142 @@ export default function AdminProductManagersView() {
       .catch(() => setLoadError('Could not load Product Managers.'));
   }, []);
 
-  const content = !rows ? (
-    loadError ? <div className={historyStyles.loginError}>{loadError}</div> : <SkeletonRows rows={4} />
-  ) : (
-    <div className={historyStyles.tableWrap}>
-      <table className={historyStyles.table}>
-        <thead>
-          <tr><th>Product Manager</th><th>Products</th><th>Pending</th><th>Won</th><th>Lost</th></tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.pm_id}>
-              <td>{r.pm_name}</td>
-              <td className={historyStyles.num}>{r.product_count}</td>
-              <td className={historyStyles.amount}>₹{money(r.pending_value)}</td>
-              <td className={historyStyles.amount}>₹{money(r.won_value)}</td>
-              <td className={historyStyles.amount}>₹{money(r.lost_value)}</td>
-            </tr>
-          ))}
-          {rows.length === 0 && <tr><td colSpan={5}>No one has created a product yet.</td></tr>}
-        </tbody>
-      </table>
-    </div>
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const filtered = useMemo(() => {
+    if (!rows) return [];
+    const q = search.trim().toLowerCase();
+    const list = q ? rows.filter((r) => `${r.pm_name} ${r.pm_username}`.toLowerCase().includes(q)) : [...rows];
+    list.sort((a, b) => {
+      switch (sort) {
+        case 'name': return a.pm_name.localeCompare(b.pm_name);
+        case 'products': return b.product_count - a.product_count;
+        case 'pending': return b.pending_value - a.pending_value;
+        case 'lost': return b.lost_value - a.lost_value;
+        case 'winrate': return (winRate(b) ?? -1) - (winRate(a) ?? -1);
+        default: return b.won_value - a.won_value;
+      }
+    });
+    return list;
+  }, [rows, search, sort]);
+
+  const pager = usePagination(filtered, 25);
+
+  const totals = useMemo(
+    () =>
+      (rows ?? []).reduce(
+        (acc, r) => ({
+          products: acc.products + r.product_count,
+          pending: acc.pending + r.pending_value,
+          won: acc.won + r.won_value,
+          lost: acc.lost + r.lost_value
+        }),
+        { products: 0, pending: 0, won: 0, lost: 0 }
+      ),
+    [rows]
   );
 
+  const columns: TableColumn<ProductManagerRollup>[] = [
+    {
+      key: 'pm',
+      header: 'Product Manager',
+      render: (r) => (
+        <div className={p.pmCell}>
+          <span className={p.avatar} aria-hidden="true">{initials(r.pm_name || r.pm_username)}</span>
+          <span className={p.pmText}>
+            <span className={p.pmName}>{r.pm_name || r.pm_username}</span>
+            {r.pm_username && <span className={p.pmUser}>@{r.pm_username}</span>}
+          </span>
+        </div>
+      )
+    },
+    { key: 'products', header: 'Products', headerClassName: p.num, cellClassName: p.num, render: (r) => r.product_count },
+    {
+      key: 'pending',
+      header: 'Pending',
+      headerClassName: p.num,
+      cellClassName: p.num,
+      render: (r) => <span className={r.pending_value ? p.pending : p.zero}>{money(r.pending_value)}</span>
+    },
+    {
+      key: 'won',
+      header: 'Won',
+      headerClassName: p.num,
+      cellClassName: p.num,
+      render: (r) => <span className={r.won_value ? p.won : p.zero}>{money(r.won_value)}</span>
+    },
+    {
+      key: 'lost',
+      header: 'Lost',
+      headerClassName: p.num,
+      cellClassName: p.num,
+      render: (r) => <span className={r.lost_value ? p.lost : p.zero}>{money(r.lost_value)}</span>
+    },
+    {
+      key: 'winrate',
+      header: 'Win rate',
+      render: (r) => {
+        const rate = winRate(r);
+        return rate === null ? (
+          <span className={p.zero}>No closed deals</span>
+        ) : (
+          <div className={p.winRate} title={`${rate}% of closed value won`}>
+            <div className={p.winTrack}>
+              <div className={p.winFill} style={{ width: `${rate}%` }} />
+            </div>
+            <span className={p.winText}>{rate}%</span>
+          </div>
+        );
+      }
+    }
+  ];
+
   return (
-    <AppShell title="Product Managers" subtitle="Administration › every Product Manager's Pending/Won/Lost rollup">
-      {content}
+    <AppShell fillPage title="Product Managers" subtitle="Administration › every Product Manager's Pending/Won/Lost rollup">
+      {loadError ? (
+        <ErrorState message={loadError} onRetry={load} />
+      ) : !rows ? (
+        <>
+          <SkeletonStatCards count={5} withIcon={false} />
+          <SkeletonTable rows={6} columns={6} />
+        </>
+      ) : (
+        <>
+          <div className={p.statRow}>
+            <StatTile value={rows.length} label="Product Managers" tone="brand" />
+            <StatTile value={totals.products} label="Products" />
+            <StatTile value={money(totals.pending)} label="Pending value" tone="warning" />
+            <StatTile value={money(totals.won)} label="Won value" tone="success" />
+            <StatTile value={money(totals.lost)} label="Lost value" tone="danger" />
+          </div>
+
+          <FilterBar>
+            <SearchInput value={search} onChange={(v) => setSearch(v)} placeholder="Search by name or username…" />
+            <Select auto className={p.sortSelect} value={sort} onChange={(e) => setSort(e.target.value as SortKey)} aria-label="Sort by">
+              {SORTS.map((o) => (
+                <option key={o.key} value={o.key}>Sort: {o.label}</option>
+              ))}
+            </Select>
+          </FilterBar>
+
+          <Table
+            columns={columns}
+            rows={pager.rows}
+            rowKey={(r) => r.pm_id}
+            empty={
+              <EmptyState
+                icon={PackageSearch}
+                title={rows.length === 0 ? 'No Product Managers yet' : 'No one matches your search'}
+                message={rows.length === 0 ? 'No one has created a product yet.' : 'Try a different name or username.'}
+              />
+            }
+          />
+
+          <TablePager {...pager.props} noun="product managers" />
+        </>
+      )}
     </AppShell>
   );
 }

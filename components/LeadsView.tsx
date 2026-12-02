@@ -7,26 +7,31 @@ import { LEAD_ORIGIN_OPTIONS, LEAD_ORIGIN_UNSET_LABEL, leadOriginLabel } from '@
 import { LEAD_REFERENCE_OPTIONS, LeadReference } from '@/lib/leadReferenceOptions';
 import { LEAD_DOMAIN_TILES, LEAD_SUB_INTERESTS, LEAD_FOLLOW_UP_ACTIONS, LEAD_BUDGET_OPTIONS, LEAD_PRIORITY_META } from '@/lib/leadInterestOptions';
 import { FILTER_UNASSIGNED, FILTER_MINE, FILTER_UNSET } from '@/lib/leadFilters';
+import { setListParam } from '@/lib/listParam';
 import { todayDateInputValue } from '@/lib/dateHelpers';
-import { AlertTriangle, Ban, CalendarClock, CheckCircle2, Flame, Contact, Phone, PhoneCall, Share2, UserPlus, UserCheck, Pencil, Eye } from 'lucide-react';
+import { AlertTriangle, Ban, CalendarClock, CheckCircle2, Flame, Contact, Phone, PhoneCall, Share2, UserPlus, UserCheck, Pencil, Eye, Download, Printer, SlidersHorizontal } from 'lucide-react';
 import AppShell from './AppShell';
 import LeadCaptureWizard from './LeadCaptureWizard';
 import LeadBulkImportWizard from './LeadBulkImportWizard';
 import PhoneInput from './ui/PhoneInput';
+import CommonButton from './ui/CommonButton';
+import CommonChip from './ui/CommonChip';
 import leadStyles from './leadsView.module.css';
 import historyStyles from './quotationHistory.module.css';
 import { useToast } from './ui/ToastProvider';
 import { useConfirm } from './ui/ConfirmDialog';
-import { SkeletonRows } from './ui/Skeleton';
+import { SkeletonStatCards, SkeletonTable } from './ui/Skeleton';
 import EmptyState from './ui/EmptyState';
 import ErrorState from './ui/ErrorState';
 import StatTile from './ui/StatTile';
-import SegmentedToggle, { SegmentedButton, SegmentedOption } from './ui/SegmentedToggle';
+import SegmentedToggle, { SegmentedOption } from './ui/SegmentedToggle';
 import FilterBar from './ui/FilterBar';
+import SearchInput from './ui/SearchInput';
+import Dropdown from './ui/Dropdown';
 import Select from './ui/Select';
 import ToolbarButton, { ToolbarLink, DeleteButton } from './ui/ToolbarButton';
-import Table, { TableColumn, TableWrap } from './ui/Table';
-import Pagination from './ui/Pagination';
+import Table, { TableColumn } from './ui/Table';
+import TablePager from './ui/TablePager';
 import Modal, { ModalCancelButton, ModalOkButton } from './ui/Modal';
 import { Field, FieldRow } from './ui/Field';
 import ProjectLeadField from './ui/ProjectLeadField';
@@ -41,6 +46,8 @@ import PriorityBadge from './ui/PriorityBadge';
 import StatusBadge, { StatusTone } from './ui/StatusBadge';
 import { useAutoRefresh } from '@/lib/useAutoRefresh';
 import { fetchCached } from '@/lib/fetchCached';
+import RowActions from './ui/RowActions';
+import { RefreshButton } from './ui/ListControls';
 
 interface LeadsViewProps {
   currentUser: { username: string; role: UserRole; isPrivileged: boolean };
@@ -55,12 +62,15 @@ interface Assignee {
 }
 
 const PAGE_SIZE = 20;
+// Rows-per-page choices — the API clamps pageSize to 200 (lib/leadStore.ts).
+const PAGE_SIZE_CHOICES = [10, 20, 50, 100] as const;
 
-type Mode = 'capture' | 'list' | 'bulk';
+type Mode = 'overview' | 'list' | 'bulk' | 'capture';
 const MODE_OPTIONS: SegmentedOption<Mode>[] = [
-  { value: 'capture', label: '+ Add Inquiry' },
+  { value: 'overview', label: 'Overview' },
+  { value: 'list', label: 'All Leads' },
   { value: 'bulk', label: 'Import Leads / Inquiries' },
-  { value: 'list', label: 'All Leads' }
+  { value: 'capture', label: '+ Add Lead' }
 ];
 
 function formatDateTime(iso: string): string {
@@ -97,7 +107,13 @@ const CALL_OUTCOME_META: Record<LoggedCallOutcome, { label: string; hint: string
 
 const CALL_OUTCOMES = LEAD_CALL_OUTCOMES.filter((o): o is LoggedCallOutcome => o !== '');
 
-type CallFilter = '' | 'to-call' | 'suitable' | 'not_suitable' | 'completed' | 'callback-due';
+type CallFilter = 'to-call' | 'suitable' | 'not_suitable' | 'completed' | 'callback-due';
+
+// A stat tile over a multi-select filter: active while its value is selected;
+// tapping it then removes that value, otherwise narrows the filter to it.
+function toggleTileValue<T extends string>(selected: T[], value: T): T[] {
+  return selected.includes(value) ? selected.filter((v) => v !== value) : [value];
+}
 
 // The rep's queue: handed to somebody, nobody has called yet, and it isn't
 // already a project. Identical to what lib/leadCall.ts's computeLeadCallStats
@@ -190,7 +206,8 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
   // "3 leads with no call logged" used to land on a list of forty-seven. The
   // link now carries the scope its count was calculated with.
   const startMine = searchParams.get('assignee') === 'me';
-  const [mode, setMode] = useState<Mode>(startUnattended || startAssignedToMe || startToCall ? 'list' : 'capture');
+  // Deep links to a filtered list (Dashboard counts) land on All Leads; otherwise Overview.
+  const [mode, setMode] = useState<Mode>(startUnattended || startAssignedToMe || startToCall ? 'list' : 'overview');
   const [leads, setLeads] = useState<LeadRecord[]>([]);
   const [status, setStatus] = useState('Loading...');
   const [loading, setLoading] = useState(true);
@@ -200,6 +217,8 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
   const [convertLeadPick, setConvertLeadPick] = useState('');
   const [convertType, setConvertType] = useState<OpportunityType | ''>('');
   const [convertDepartments, setConvertDepartments] = useState<ProjectDepartment[]>([]);
+  const [convertName, setConvertName] = useState('');
+  const [convertBrief, setConvertBrief] = useState('');
   const [convertLeadTouched, setConvertLeadTouched] = useState(false);
   const [converting, setConverting] = useState(false);
   const projectLeads = useProjectLeads();
@@ -213,22 +232,24 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
     const t = setTimeout(() => setDebouncedQ(q), 300);
     return () => clearTimeout(t);
   }, [q]);
-  const [priorityFilter, setPriorityFilter] = useState<LeadPriority | ''>('');
-  const [interestFilter, setInterestFilter] = useState<DomainKey | ''>('');
-  const [sourceFilter, setSourceFilter] = useState<LeadSource | ''>('');
+  // Multi-select: an empty list means "no filter", several values are OR-ed.
+  const [priorityFilter, setPriorityFilter] = useState<LeadPriority[]>([]);
+  const [interestFilter, setInterestFilter] = useState<DomainKey[]>([]);
+  const [sourceFilter, setSourceFilter] = useState<LeadSource[]>([]);
   // Meta Lead Ads attribution. Both only ever narrow Meta leads, so they are
-  // offered and applied only while the capture-method filter is on Meta —
-  // see changeSourceFilter below.
-  const [metaFormFilter, setMetaFormFilter] = useState('');
-  const [metaCampaignFilter, setMetaCampaignFilter] = useState('');
+  // offered and applied only while the capture-method filter is on Meta (and
+  // only Meta) — see changeSourceFilter below.
+  const [metaFormFilter, setMetaFormFilter] = useState<string[]>([]);
+  const [metaCampaignFilter, setMetaCampaignFilter] = useState<string[]>([]);
   // Where leads came from — the category row above the table. FILTER_UNSET
   // selects the leads captured before the field existed, which is a real
   // queue to clean up rather than a blank to ignore.
   const [originFilter, setOriginFilter] = useState<string>('');
   const [unattendedOnly, setUnattendedOnly] = useState(startUnattended);
-  const [callFilter, setCallFilter] = useState<CallFilter>(startToCall ? 'to-call' : '');
+  const [callFilter, setCallFilter] = useState<CallFilter[]>(startToCall ? ['to-call'] : []);
   const [sortBy, setSortBy] = useState<'newest' | 'oldest' | 'name'>('newest');
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(PAGE_SIZE);
   const [total, setTotal] = useState(0);
   const [stats, setStats] = useState<{
     total: number; today: number; hot: number; unattended: number; metaTotal: number; metaToday: number; unassigned: number; assignedToMe: number;
@@ -243,6 +264,7 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
   // Captured By) plus the actions that used to clutter every row
   // regardless of state (View Project / To Project / Delete) now live here.
   const [viewLead, setViewLead] = useState<LeadRecord | null>(null);
+  const [showMoreFilters, setShowMoreFilters] = useState(false);
   const [editingLead, setEditingLead] = useState<LeadRecord | null>(null);
   const [editForm, setEditForm] = useState({
     name: '', company: '', designation: '', mobile: '', alt_mobile: '', email: '', city: '', company_address: '', reference: '' as LeadReference, budget: '', priority: '' as LeadPriority, notes: '',
@@ -252,7 +274,7 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
 
   // ── Qualification call ──────────────────────────────────────────────────
   const [callLead, setCallLead] = useState<LeadRecord | null>(null);
-  const [callForm, setCallForm] = useState<{ outcome: LeadCallOutcome; remark: string; callbackAt: string; opportunityType: OpportunityType | ''; projectLeadId: string; departments: ProjectDepartment[] }>({ outcome: '', remark: '', callbackAt: '', opportunityType: '', projectLeadId: '', departments: [] });
+  const [callForm, setCallForm] = useState<{ outcome: LeadCallOutcome; remark: string; callbackAt: string; opportunityType: OpportunityType | ''; projectLeadId: string; departments: ProjectDepartment[]; projectName: string; projectBrief: string }>({ outcome: '', remark: '', callbackAt: '', opportunityType: '', projectLeadId: '', departments: [], projectName: '', projectBrief: '' });
   // Once a lead is picked by hand, changing the Opportunity Type stops moving it.
   const [callLeadTouched, setCallLeadTouched] = useState(false);
   const [callError, setCallError] = useState('');
@@ -268,12 +290,15 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
   // /api/leads/assignees 403s for anyone who can't, so one fetch decides both
   // whether to render the assignment controls and what to put in them.
   const [assignees, setAssignees] = useState<Assignee[] | null>(null);
-  const [assigneeFilter, setAssigneeFilter] = useState<string>(startAssignedToMe || startMine ? FILTER_MINE : '');
+  const [assigneeFilter, setAssigneeFilter] = useState<string[]>(startAssignedToMe || startMine ? [FILTER_MINE] : []);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [bulkAssigneeId, setBulkAssigneeId] = useState('');
   const [assigningId, setAssigningId] = useState<string | null>(null);
   const [bulkBusy, setBulkBusy] = useState(false);
   const canAssign = !!assignees;
+  // The Meta-only slice: Form/Campaign filters and columns apply only while
+  // Meta Lead Ads is the one capture method selected.
+  const metaOnly = sourceFilter.length === 1 && sourceFilter[0] === 'meta_lead_ads';
 
   // Builds the query string from every filter dimension plus the current
   // page — the backend does the actual WHERE/LIMIT now (lib/leadStore.ts's
@@ -282,20 +307,20 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
   function buildLeadsQuery(forPage: number): string {
     const params = new URLSearchParams();
     params.set('page', String(forPage));
-    params.set('pageSize', String(PAGE_SIZE));
+    params.set('pageSize', String(pageSize));
     params.set('sort', sortBy);
     if (debouncedQ.trim()) params.set('search', debouncedQ.trim());
-    if (priorityFilter) params.set('priority', priorityFilter);
-    if (interestFilter) params.set('interest', interestFilter);
-    if (sourceFilter) params.set('source', sourceFilter);
-    if (sourceFilter === 'meta_lead_ads') {
-      if (metaFormFilter) params.set('metaForm', metaFormFilter);
-      if (metaCampaignFilter) params.set('metaCampaign', metaCampaignFilter);
+    setListParam(params, 'priority', priorityFilter);
+    setListParam(params, 'interest', interestFilter);
+    setListParam(params, 'source', sourceFilter);
+    if (metaOnly) {
+      setListParam(params, 'metaForm', metaFormFilter);
+      setListParam(params, 'metaCampaign', metaCampaignFilter);
     }
     if (originFilter) params.set('origin', originFilter);
-    if (callFilter) params.set('callOutcome', callFilter);
+    setListParam(params, 'callOutcome', callFilter);
     if (unattendedOnly) params.set('unattended', '1');
-    if (assigneeFilter) params.set('assignee', assigneeFilter);
+    setListParam(params, 'assignee', assigneeFilter);
     return params.toString();
   }
 
@@ -381,7 +406,7 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
   useEffect(() => {
     loadLeads();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, debouncedQ, priorityFilter, interestFilter, sourceFilter, metaFormFilter, metaCampaignFilter, originFilter, callFilter, unattendedOnly, sortBy, assigneeFilter, canAssign]);
+  }, [page, pageSize, debouncedQ, priorityFilter, interestFilter, sourceFilter, metaFormFilter, metaCampaignFilter, originFilter, callFilter, unattendedOnly, sortBy, assigneeFilter, canAssign]);
 
   // Sends both the per-row change and the bulk action through the one
   // endpoint, so authorisation and audit logging can't diverge between them.
@@ -488,11 +513,11 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
   // Meta never starts with a stale Form/Campaign already narrowing the list.
   // Done in a handler rather than an effect, and both entry points (this
   // bar's select and the "Meta Leads" tile) route through it.
-  function changeSourceFilter(next: LeadSource | '') {
+  function changeSourceFilter(next: LeadSource[]) {
     setSourceFilter(next);
-    if (next !== 'meta_lead_ads') {
-      setMetaFormFilter('');
-      setMetaCampaignFilter('');
+    if (!(next.length === 1 && next[0] === 'meta_lead_ads')) {
+      setMetaFormFilter([]);
+      setMetaCampaignFilter([]);
     }
   }
 
@@ -501,7 +526,7 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
   // 1,262+ lead table no longer round-trips through the browser just to
   // decide what ten of them to show. `leads` IS the current page.
   const pageRows = leads;
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const currentPage = Math.min(page, totalPages);
 
   // The post-expo funnel and the origin chip row — both now come straight
@@ -602,16 +627,16 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
   function showAllLeads() {
     setMode('list');
     setUnattendedOnly(false);
-    setCallFilter('');
+    setCallFilter([]);
     // Every filter, not just the two this used to clear: arriving from a
     // notification also sets the assignee filter ("assigned to me"), and a
     // search or priority left over from earlier is just as capable of hiding
     // most of the list behind a control the user has scrolled past.
-    setAssigneeFilter('');
+    setAssigneeFilter([]);
     setQ('');
-    setPriorityFilter('');
-    setInterestFilter('');
-    setSourceFilter('');
+    setPriorityFilter([]);
+    setInterestFilter([]);
+    changeSourceFilter([]);
     clearFilterParam();
     loadLeads();
   }
@@ -625,6 +650,8 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
       setConvertLeadPick('');
       setConvertType('');
       setConvertDepartments([]);
+      setConvertName(leads.find((l) => l.id === leadId)?.company || '');
+      setConvertBrief('');
       setConvertLeadTouched(false);
       setConvertPicker({ leadId, resolve });
     });
@@ -636,13 +663,13 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
   }
 
   async function submitConvert() {
-    if (!convertPicker || !convertLeadPick || !convertType || !convertDepartments.length) return;
+    if (!convertPicker || !convertLeadPick || !convertType || !convertDepartments.length || !convertName.trim() || !convertBrief.trim()) return;
     setConverting(true);
     try {
       const response = await fetch(`/api/leads/${convertPicker.leadId}/convert-to-project`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ projectLeadId: convertLeadPick, opportunityType: convertType, departments: convertDepartments })
+        body: JSON.stringify({ projectLeadId: convertLeadPick, opportunityType: convertType, departments: convertDepartments, projectName: convertName.trim(), projectBrief: convertBrief.trim() })
       });
       if (!response.ok) {
         const body = await response.json().catch(() => null);
@@ -665,13 +692,15 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
 
   // Funnel tiles behave like the Meta tile: tapping the one already applied
   // clears it, so the list is never stuck behind a filter the tile turned on.
+  // A tile is "applied" when its value is among the selected ones; tapping one
+  // that isn't narrows the filter to just that value, as it always did.
   function toggleCallFilter(value: CallFilter) {
     setMode('list');
-    setCallFilter((v) => (v === value ? '' : value));
+    setCallFilter((v) => toggleTileValue(v, value));
   }
 
   function openCallLead(lead: LeadRecord) {
-    setCallForm({ outcome: lead.call_outcome || '', remark: lead.call_remark || '', callbackAt: lead.callback_at || '', opportunityType: '', projectLeadId: '', departments: [] });
+    setCallForm({ outcome: lead.call_outcome || '', remark: lead.call_remark || '', callbackAt: lead.callback_at || '', opportunityType: '', projectLeadId: '', departments: [], projectName: lead.company || '', projectBrief: '' });
     setCallLeadTouched(false);
     setCallError('');
     setCallLead(lead);
@@ -711,6 +740,10 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
       setCallError('Pick the Project Lead / Mentor for the new project.');
       return;
     }
+    if (createsProject && (!callForm.projectName.trim() || !callForm.projectBrief.trim())) {
+      setCallError(!callForm.projectName.trim() ? 'Project Name is required for the new project.' : 'Project Brief is required — a line or two on what the client needs.');
+      return;
+    }
     setSavingCall(true);
     setCallError('');
     try {
@@ -719,7 +752,7 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           outcome, remark, callbackAt: callForm.callbackAt,
-          ...(createsProject ? { opportunityType: callForm.opportunityType, projectLeadId: callForm.projectLeadId, departments: callForm.departments } : {})
+          ...(createsProject ? { opportunityType: callForm.opportunityType, projectLeadId: callForm.projectLeadId, departments: callForm.departments, projectName: callForm.projectName.trim(), projectBrief: callForm.projectBrief.trim() } : {})
         })
       });
       const body: { error?: string; lead?: LeadRecord; projectCreated?: boolean } | null = await response.json().catch(() => null);
@@ -895,38 +928,38 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
     // lib/metaLeadIngest.ts), so those two columns are dead weight once the
     // table is filtered down to Meta leads only. Form/Campaign are the
     // attribution that's actually populated for that slice.
-    ...(sourceFilter === 'meta_lead_ads'
+    ...(metaOnly
       ? [
-          { key: 'metaForm', header: 'Form', render: (l: LeadRecord) => l.meta_form_name || '-' },
-          { key: 'metaCampaign', header: 'Campaign', render: (l: LeadRecord) => l.meta_campaign_name || '-' }
-        ]
+        { key: 'metaForm', header: 'Form', render: (l: LeadRecord) => l.meta_form_name || '-' },
+        { key: 'metaCampaign', header: 'Campaign', render: (l: LeadRecord) => l.meta_campaign_name || '-' }
+      ]
       : [
-          {
-            key: 'interests',
-            header: 'Interests',
-            render: (l: LeadRecord) =>
-              l.interests.length > 0 ? (
-                <div className={leadStyles.interestIcons}>
-                  {l.interests.map((d) => {
-                    const tile = LEAD_DOMAIN_TILES.find((t) => t.key === d);
-                    const Icon = tile?.icon;
-                    return Icon ? <Icon key={d} size={14} /> : <span key={d}>{d}</span>;
-                  })}
-                </div>
-              ) : (
-                '-'
-              )
-          },
-          {
-            key: 'priority',
-            header: 'Priority',
-            render: (l: LeadRecord) => {
-              if (!l.priority) return <span className={leadStyles.emptyCell}>-</span>;
-              const Icon = LEAD_PRIORITY_META[l.priority].icon;
-              return <PriorityBadge tone={l.priority} icon={<Icon size={12} />} label={l.priority.toUpperCase()} />;
-            }
+        {
+          key: 'interests',
+          header: 'Interests',
+          render: (l: LeadRecord) =>
+            l.interests.length > 0 ? (
+              <div className={leadStyles.interestIcons}>
+                {l.interests.map((d) => {
+                  const tile = LEAD_DOMAIN_TILES.find((t) => t.key === d);
+                  const Icon = tile?.icon;
+                  return Icon ? <Icon key={d} size={14} /> : <span key={d}>{d}</span>;
+                })}
+              </div>
+            ) : (
+              '-'
+            )
+        },
+        {
+          key: 'priority',
+          header: 'Priority',
+          render: (l: LeadRecord) => {
+            if (!l.priority) return <span className={leadStyles.emptyCell}>-</span>;
+            const Icon = LEAD_PRIORITY_META[l.priority].icon;
+            return <PriorityBadge tone={l.priority} icon={<Icon size={12} />} label={l.priority.toUpperCase()} />;
           }
-        ]),
+        }
+      ]),
     // Origin/campaign (lead_source) dropped from the list itself — it's
     // still filterable via the Source dropdown above, and the badge below
     // plus Edit cover it per-row; keeping both here was the Leads
@@ -939,7 +972,9 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
       cellClassName: leadStyles.assigneeCell,
       render: (l) =>
         canAssign ? (
-          <select
+          <Select
+            dropdownSize="sm"
+            auto
             className={`${leadStyles.rowSelect} ${!l.assigned_to_id ? leadStyles.rowSelectUnassigned : ''}`}
             value={l.assigned_to_id || ''}
             disabled={assigningId === l.id}
@@ -955,7 +990,7 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
             {l.assigned_to_id && !(assignees || []).some((a) => a.id === l.assigned_to_id) && (
               <option value={l.assigned_to_id}>{l.assigned_to_name || l.assigned_to} (inactive)</option>
             )}
-          </select>
+          </Select>
         ) : l.assigned_to ? (
           <>
             <span className={leadStyles.assigneeName}>
@@ -968,15 +1003,15 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
           // Nobody holds this lead, so it is in no call queue at all. Anyone
           // who can see it can take it — the server re-checks that it really
           // is unassigned and really is theirs to work.
-          <button
-            type="button"
-            className={leadStyles.claimBtn}
+          <CommonButton
+            variant="outlined"
+            size="sm"
             disabled={assigningId === l.id}
             onClick={() => handleClaim(l.id)}
             aria-label={`Assign lead ${l.name || l.company || l.id} to me`}
           >
             {assigningId === l.id ? 'Taking…' : 'Unassigned — take it'}
-          </button>
+          </CommonButton>
         )
     },
     { key: 'call', header: 'Call', render: (l) => <CallCell lead={l} todayKey={todayKey} /> },
@@ -989,729 +1024,797 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
       // full-sentence title tooltip instead of spelling everything out in
       // the button itself, which is what made three actions too wide for
       // the row in the first place.
-      cellClassName: historyStyles.rowActionsInline,
       render: (l) => (
-        <>
-          {/* The call is the way through now — nothing reaches the pipeline
-              until somebody has rung the contact and said it's worth it, so
-              it leads for a lead that's been handed over and not yet called. */}
-          {canLogCall(l, currentUser.username, canAssign) && (
-            <button
-              type="button"
-              className={`${historyStyles.rowAction} ${leadNeedsCall(l) ? historyStyles.rowActionPrimary : ''}`}
-              onClick={() => openCallLead(l)}
-              title={`Log a call for ${l.name || l.company || 'this lead'}`}
-            >
-              <Phone size={12} /> Call
-            </button>
-          )}
-          {/* Everything else a row used to show inline (View Project / To
-              Project / Delete) now lives inside this panel instead, so the
-              row keeps exactly three actions regardless of a lead's state. */}
-          <button
-            type="button"
-            className={historyStyles.rowAction}
-            onClick={() => setViewLead(l)}
-            title={`View full details for ${l.name || l.company || 'this lead'}`}
-          >
-            <Eye size={12} /> Details
-          </button>
-          <button
-            type="button"
-            className={historyStyles.rowAction}
-            onClick={() => openEditLead(l)}
-            title={`Edit details for ${l.name || l.company || 'this lead'}`}
-          >
-            <Pencil size={12} /> Edit
-          </button>
-        </>
+        // The call leads for a lead that has been handed over and not yet called —
+        // nothing reaches the pipeline until somebody has rung the contact. Up to
+        // two actions show as buttons; three collapse into the ⋮ menu.
+        <RowActions
+          label={`Actions for ${l.name || l.company || 'this lead'}`}
+          actions={[
+            {
+              key: 'call',
+              label: 'Call',
+              icon: <Phone size={12} />,
+              variant: leadNeedsCall(l) ? 'primary' : 'secondary',
+              hidden: !canLogCall(l, currentUser.username, canAssign),
+              title: `Log a call for ${l.name || l.company || 'this lead'}`,
+              onClick: () => openCallLead(l)
+            },
+            { key: 'details', label: 'Details', icon: <Eye size={12} />, title: `View full details for ${l.name || l.company || 'this lead'}`, onClick: () => setViewLead(l) },
+            { key: 'edit', label: 'Edit', icon: <Pencil size={12} />, title: `Edit details for ${l.name || l.company || 'this lead'}`, onClick: () => openEditLead(l) }
+          ]}
+        />
       )
     }
   );
 
+  // How many of the filters behind "More filters" are set — shown on the button.
+  const moreFilterCount = sourceFilter.length + metaFormFilter.length + metaCampaignFilter.length + (unattendedOnly ? 1 : 0);
+
   return (
-    <AppShell title="Lead Capture / Inquiry" subtitle="Scan a business card, bulk-import from CSV or photos, qualify the lead, and follow up — all in one flow.">
-        {(stats || leads.length > 0) && (
-          <div className={leadStyles.statsRow}>
-            {stats && (
-              <>
-                <StatTile value={stats.total} label="Total Leads" />
-                <StatTile value={stats.today} label="Captured Today" tone="success" />
-              </>
-            )}
-            {/* The funnel an expo actually needs: what's still to ring, and
-                what the calls came to. A project count would be useless here
-                — it used to be one project per business card. */}
-            <StatTile
-              value={callStats.toCall}
-              label="To Call"
-              tone="warning"
-              icon={<PhoneCall size={18} />}
-              onClick={() => toggleCallFilter('to-call')}
-              active={callFilter === 'to-call'}
-              ariaPressed={callFilter === 'to-call'}
-            />
-            <StatTile
-              value={callStats.suitable}
-              label="Suitable"
-              tone="success"
-              icon={<CheckCircle2 size={18} />}
-              onClick={() => toggleCallFilter('suitable')}
-              active={callFilter === 'suitable'}
-              ariaPressed={callFilter === 'suitable'}
-            />
-            <StatTile
-              value={callStats.notSuitable}
-              label="Not Suitable"
-              icon={<Ban size={18} />}
-              onClick={() => toggleCallFilter('not_suitable')}
-              active={callFilter === 'not_suitable'}
-              ariaPressed={callFilter === 'not_suitable'}
-            />
-            <StatTile
-              value={callStats.completed}
-              label="Not Interested"
-              tone="success"
-              icon={<CheckCircle2 size={18} />}
-              onClick={() => toggleCallFilter('completed')}
-              active={callFilter === 'completed'}
-              ariaPressed={callFilter === 'completed'}
-            />
-            <StatTile
-              value={callStats.callbackDue}
-              label="Call-back Due"
-              tone="danger"
-              icon={<CalendarClock size={18} />}
-              onClick={() => toggleCallFilter('callback-due')}
-              active={callFilter === 'callback-due'}
-              ariaPressed={callFilter === 'callback-due'}
-            />
-            {stats && (
-              <>
-                <StatTile
-                  value={stats.hot}
-                  label="Hot Leads"
-                  tone="danger"
-                  icon={<Flame size={20} />}
-                  iconPosition="after"
-                  onClick={() => { setMode('list'); setPriorityFilter((v) => (v === 'hot' ? '' : 'hot')); }}
-                  active={priorityFilter === 'hot'}
-                  ariaPressed={priorityFilter === 'hot'}
-                />
-                {/* A sales manager's actual queue: what has come in and still
-                    needs routing to a rep. One tap filters the list to it. */}
-                <StatTile
-                  value={stats.metaTotal}
-                  label="Meta Leads"
-                  tone="accent"
-                  icon={<Share2 size={18} />}
-                  onClick={() => { setMode('list'); changeSourceFilter(sourceFilter === 'meta_lead_ads' ? '' : 'meta_lead_ads'); }}
-                  active={sourceFilter === 'meta_lead_ads'}
-                />
-                {/* Toggles, like every other tile here — it only ever switched
-                    the filter on, so a second tap on the tile you'd just used
-                    did nothing and left no way back out of it. */}
-                <StatTile
-                  value={stats.unattended}
-                  label="Unattended"
-                  tone="danger"
-                  icon={<AlertTriangle size={20} />}
-                  onClick={() => { setMode('list'); setUnattendedOnly((v) => !v); }}
-                  active={unattendedOnly}
-                  ariaPressed={unattendedOnly}
-                />
-                {canAssign && (
-                  <StatTile
-                    value={stats.unassigned}
-                    label="To Assign"
-                    tone="warning"
-                    icon={<UserPlus size={20} />}
-                    onClick={() => { setMode('list'); setAssigneeFilter(FILTER_UNASSIGNED); }}
-                    active={assigneeFilter === FILTER_UNASSIGNED}
-                    ariaPressed={assigneeFilter === FILTER_UNASSIGNED}
-                  />
-                )}
-                {/* Reps get the mirror image — what has been routed to them. */}
-                {stats.assignedToMe > 0 && (
-                  <StatTile
-                    value={stats.assignedToMe}
-                    label="Assigned To Me"
-                    tone="info"
-                    icon={<UserCheck size={20} />}
-                    onClick={() => { setMode('list'); setAssigneeFilter(FILTER_MINE); }}
-                    active={assigneeFilter === FILTER_MINE}
-                    ariaPressed={assigneeFilter === FILTER_MINE}
-                  />
-                )}
-              </>
-            )}
+    <AppShell fillPage={mode === 'list'} title="Lead Capture / Inquiry" subtitle="Scan a business card, bulk-import from CSV or photos, qualify the lead, and follow up — all in one flow.">
+      {/* Mode switch on the left, page-level actions on the right. */}
+      <div className={leadStyles.topBar}>
+        <SegmentedToggle options={MODE_OPTIONS} value={mode} onChange={(v) => (v === 'list' ? showAllLeads() : setMode(v))} />
+        {mode === 'list' && (
+          <div className={leadStyles.topActions}>
+            <CommonButton variant="secondary" leadingIcon={<Download size={15} />} href="/api/leads/export.csv" native>
+              Export CSV
+            </CommonButton>
+            <CommonButton variant="secondary" leadingIcon={<Printer size={15} />} onClick={() => window.print()}>
+              Print
+            </CommonButton>
+            <RefreshButton onRefresh={() => loadLeads()} loading={loading} label="Refresh leads" />
           </div>
         )}
+      </div>
 
-        <SegmentedToggle options={MODE_OPTIONS} value={mode} onChange={(v) => (v === 'list' ? showAllLeads() : setMode(v))} />
-
-        {mode === 'capture' && (
-          <LeadCaptureWizard creating={creating} onSubmit={handleSubmitLead} onViewAllLeads={showAllLeads} />
-        )}
-
-        {mode === 'bulk' && (
-          <LeadBulkImportWizard
-            onImportComplete={() => {
-              loadStats();
-            }}
-            onCancel={showAllLeads}
+      {mode === 'overview' && !stats && leads.length === 0 && loading && <SkeletonStatCards count={8} minWidth={150} />}
+      {mode === 'overview' && (stats || leads.length > 0) && (
+        <div className={leadStyles.statsRow}>
+          {stats && (
+            <>
+              <StatTile value={stats.total} label="Total Leads" onClick={showAllLeads} />
+              <StatTile value={stats.today} label="Captured Today" tone="success" />
+            </>
+          )}
+          {/* The funnel an expo actually needs: what's still to ring, and
+                what the calls came to. A project count would be useless here
+                — it used to be one project per business card. */}
+          <StatTile
+            value={callStats.toCall}
+            label="To Call"
+            tone="warning"
+            icon={<PhoneCall size={18} />}
+            onClick={() => toggleCallFilter('to-call')}
+            active={callFilter.includes('to-call')}
+            ariaPressed={callFilter.includes('to-call')}
           />
-        )}
-
-        {mode === 'list' && (
-          <>
-            {/* Category row rather than seven more stat tiles: the page already
-                carries eleven, and sources are a taxonomy you pick ONE of, not
-                eleven numbers to read at once. One compact scrollable strip
-                keeps every category visible with its count and still leaves
-                room when the next event is added. */}
-            <div className={leadStyles.originRow} role="group" aria-label="Filter by source">
-              <button
-                type="button"
-                className={`${leadStyles.originChip} ${!originFilter ? leadStyles.originChipActive : ''}`}
-                aria-pressed={!originFilter}
-                onClick={() => setOriginFilter('')}
-              >
-                All <span className={leadStyles.originCount}>{stats?.total ?? 0}</span>
-              </button>
-              {LEAD_ORIGIN_OPTIONS.map((o) => {
-                const n = originCounts.get(o.value) || 0;
-                return (
-                  <button
-                    key={o.value}
-                    type="button"
-                    className={`${leadStyles.originChip} ${originFilter === o.value ? leadStyles.originChipActive : ''} ${n === 0 ? leadStyles.originChipEmpty : ''}`}
-                    aria-pressed={originFilter === o.value}
-                    onClick={() => setOriginFilter((v) => (v === o.value ? '' : o.value))}
-                  >
-                    {o.label} <span className={leadStyles.originCount}>{n}</span>
-                  </button>
-                );
-              })}
-              {(originCounts.get(FILTER_UNSET) || 0) > 0 && (
-                <button
-                  type="button"
-                  className={`${leadStyles.originChip} ${originFilter === FILTER_UNSET ? leadStyles.originChipActive : ''}`}
-                  aria-pressed={originFilter === FILTER_UNSET}
-                  onClick={() => setOriginFilter((v) => (v === FILTER_UNSET ? '' : FILTER_UNSET))}
-                  title="Captured before a source was recorded — worth cleaning up"
-                >
-                  {LEAD_ORIGIN_UNSET_LABEL} <span className={leadStyles.originCount}>{originCounts.get(FILTER_UNSET)}</span>
-                </button>
+          <StatTile
+            value={callStats.suitable}
+            label="Suitable"
+            tone="success"
+            icon={<CheckCircle2 size={18} />}
+            onClick={() => toggleCallFilter('suitable')}
+            active={callFilter.includes('suitable')}
+            ariaPressed={callFilter.includes('suitable')}
+          />
+          <StatTile
+            value={callStats.notSuitable}
+            label="Not Suitable"
+            icon={<Ban size={18} />}
+            onClick={() => toggleCallFilter('not_suitable')}
+            active={callFilter.includes('not_suitable')}
+            ariaPressed={callFilter.includes('not_suitable')}
+          />
+          <StatTile
+            value={callStats.completed}
+            label="Not Interested"
+            tone="success"
+            icon={<CheckCircle2 size={18} />}
+            onClick={() => toggleCallFilter('completed')}
+            active={callFilter.includes('completed')}
+            ariaPressed={callFilter.includes('completed')}
+          />
+          <StatTile
+            value={callStats.callbackDue}
+            label="Call-back Due"
+            tone="danger"
+            icon={<CalendarClock size={18} />}
+            onClick={() => toggleCallFilter('callback-due')}
+            active={callFilter.includes('callback-due')}
+            ariaPressed={callFilter.includes('callback-due')}
+          />
+          {stats && (
+            <>
+              <StatTile
+                value={stats.hot}
+                label="Hot Leads"
+                tone="danger"
+                icon={<Flame size={20} />}
+                iconPosition="after"
+                onClick={() => { setMode('list'); setPriorityFilter((v) => toggleTileValue(v, 'hot')); }}
+                active={priorityFilter.includes('hot')}
+                ariaPressed={priorityFilter.includes('hot')}
+              />
+              {/* A sales manager's actual queue: what has come in and still
+                    needs routing to a rep. One tap filters the list to it. */}
+              <StatTile
+                value={stats.metaTotal}
+                label="Meta Leads"
+                tone="accent"
+                icon={<Share2 size={18} />}
+                onClick={() => { setMode('list'); changeSourceFilter(toggleTileValue(sourceFilter, 'meta_lead_ads')); }}
+                active={sourceFilter.includes('meta_lead_ads')}
+              />
+              {/* Toggles, like every other tile here — it only ever switched
+                    the filter on, so a second tap on the tile you'd just used
+                    did nothing and left no way back out of it. */}
+              <StatTile
+                value={stats.unattended}
+                label="Unattended"
+                tone="danger"
+                icon={<AlertTriangle size={20} />}
+                onClick={() => { setMode('list'); setUnattendedOnly((v) => !v); }}
+                active={unattendedOnly}
+                ariaPressed={unattendedOnly}
+              />
+              {canAssign && (
+                <StatTile
+                  value={stats.unassigned}
+                  label="To Assign"
+                  tone="warning"
+                  icon={<UserPlus size={20} />}
+                  onClick={() => { setMode('list'); setAssigneeFilter([FILTER_UNASSIGNED]); }}
+                  active={assigneeFilter.includes(FILTER_UNASSIGNED)}
+                  ariaPressed={assigneeFilter.includes(FILTER_UNASSIGNED)}
+                />
               )}
-            </div>
+              {/* Reps get the mirror image — what has been routed to them. */}
+              {stats.assignedToMe > 0 && (
+                <StatTile
+                  value={stats.assignedToMe}
+                  label="Assigned To Me"
+                  tone="info"
+                  icon={<UserCheck size={20} />}
+                  onClick={() => { setMode('list'); setAssigneeFilter([FILTER_MINE]); }}
+                  active={assigneeFilter.includes(FILTER_MINE)}
+                  ariaPressed={assigneeFilter.includes(FILTER_MINE)}
+                />
+              )}
+            </>
+          )}
+        </div>
+      )}
 
-            <FilterBar>
-              <input type="text" placeholder="Search name, company, city, email, mobile..." value={q} onChange={(e) => setQ(e.target.value)} />
-              <Select auto value={priorityFilter} onChange={(e) => setPriorityFilter(e.target.value as LeadPriority | '')}>
-                <option value="">All priorities</option>
-                <option value="hot">Hot</option>
-                <option value="warm">Warm</option>
-                <option value="cool">Cold</option>
-              </Select>
-              <Select auto value={interestFilter} onChange={(e) => setInterestFilter(e.target.value as DomainKey | '')}>
-                <option value="">All interests</option>
-                {LEAD_DOMAIN_TILES.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
-              </Select>
-              <Select auto value={sourceFilter} onChange={(e) => changeSourceFilter(e.target.value as LeadSource | '')}>
-                <option value="">All capture methods</option>
-                <option value="meta_lead_ads">Meta Lead Ads</option>
-                <option value="manual">Manual</option>
-                <option value="business_card">Business Card</option>
-                <option value="csv_import">CSV Import</option>
-              </Select>
+      {mode === 'overview' && stats && (
+        <section className={leadStyles.ovPanel}>
+          <div className={leadStyles.ovHead}>
+            <h3 className={leadStyles.ovTitle}>Leads by source</h3>
+            <CommonButton variant="link" size="sm" onClick={showAllLeads}>Open all leads</CommonButton>
+          </div>
+          <div className={leadStyles.ovBars}>
+            {[...LEAD_ORIGIN_OPTIONS.map((o) => ({ value: o.value, label: o.label })), { value: FILTER_UNSET, label: LEAD_ORIGIN_UNSET_LABEL }]
+              .map((o) => ({ ...o, n: originCounts.get(o.value) || 0 }))
+              .filter((o) => o.n > 0)
+              .sort((x, y) => y.n - x.n)
+              .map((o, _i, all) => (
+                <button
+                  key={o.value}
+                  type="button"
+                  className={leadStyles.ovBarRow}
+                  onClick={() => { showAllLeads(); setOriginFilter(o.value); }}
+                  title={`Show ${o.label} leads`}
+                >
+                  <span className={leadStyles.ovBarLabel}>{o.label}</span>
+                  <span className={leadStyles.ovBarTrack} aria-hidden="true">
+                    <span className={leadStyles.ovBarFill} style={{ width: `${(o.n / Math.max(1, all[0].n)) * 100}%` }} />
+                  </span>
+                  <span className={leadStyles.ovBarCount}>{o.n}</span>
+                </button>
+              ))}
+          </div>
+        </section>
+      )}
+
+      {mode === 'capture' && (
+        <LeadCaptureWizard creating={creating} onSubmit={handleSubmitLead} onViewAllLeads={showAllLeads} />
+      )}
+
+      {mode === 'bulk' && (
+        <LeadBulkImportWizard
+          onImportComplete={() => {
+            loadStats();
+          }}
+          onCancel={showAllLeads}
+        />
+      )}
+
+      {mode === 'list' && (
+        <>
+          <FilterBar>
+            <SearchInput value={q} onChange={(v) => setQ(v)} placeholder="Search name, company, city, email, mobile..." />
+            {/* Source (expo / event) — was a row of chips; a dropdown with the
+                  same counts keeps the table's height. */}
+            <Dropdown
+              value={originFilter}
+              onChange={(v) => setOriginFilter(v || '')}
+              placeholder={`All sources (${stats?.total ?? 0})`}
+              label="Source"
+              ariaLabel="Filter by source"
+              options={[
+                ...LEAD_ORIGIN_OPTIONS.map((o) => ({ value: o.value, label: `${o.label} (${originCounts.get(o.value) || 0})` })),
+                ...((originCounts.get(FILTER_UNSET) || 0) > 0
+                  ? [{ value: FILTER_UNSET, label: `${LEAD_ORIGIN_UNSET_LABEL} (${originCounts.get(FILTER_UNSET)})` }]
+                  : [])
+              ]}
+            />
+            <Dropdown
+              multiselect
+              value={priorityFilter}
+              onChange={(v) => setPriorityFilter(v as LeadPriority[])}
+              placeholder="All priorities"
+              label="Priority"
+              options={[
+                { value: 'hot', label: 'Hot' },
+                { value: 'warm', label: 'Warm' },
+                { value: 'cool', label: 'Cold' },
+              ]}
+            />
+            <Dropdown
+              multiselect
+              value={interestFilter}
+              onChange={(v) => setInterestFilter(v as DomainKey[])}
+              placeholder="All interests"
+              label="Interest"
+              options={LEAD_DOMAIN_TILES.map((t) => ({ value: t.key, label: t.label }))}
+            />
+            <Dropdown
+              multiselect
+              value={assigneeFilter}
+              onChange={(v) => setAssigneeFilter(v)}
+              placeholder="All assignees"
+              label="Assignee"
+              ariaLabel="Filter by assignee"
+              options={[
+                { value: FILTER_UNASSIGNED, label: 'Unassigned' },
+                { value: FILTER_MINE, label: 'Assigned to me' },
+                ...(assignees || []).map((a) => ({ value: a.id, label: a.name })),
+              ]}
+            />
+            <Dropdown
+              value={sortBy}
+              onChange={(v) => setSortBy(v as 'newest' | 'oldest' | 'name')}
+              clearable={false}
+              label="Sort"
+              ariaLabel="Sort leads"
+              options={[
+                { value: 'newest', label: 'Newest first' },
+                { value: 'oldest', label: 'Oldest first' },
+                { value: 'name', label: 'Name (A-Z)' },
+              ]}
+            />
+            <CommonButton
+              variant="secondary"
+              leadingIcon={<SlidersHorizontal size={15} />}
+              selected={showMoreFilters || moreFilterCount > 0}
+              onClick={() => setShowMoreFilters((v) => !v)}
+              aria-expanded={showMoreFilters}
+            >
+              More filters{moreFilterCount ? ` (${moreFilterCount})` : ''}
+            </CommonButton>
+          </FilterBar>
+
+          {showMoreFilters && (
+            <div className={leadStyles.moreFilters}>
+              <Dropdown
+                multiselect
+                value={sourceFilter}
+                onChange={(v) => changeSourceFilter(v as LeadSource[])}
+                placeholder="All capture methods"
+                label="Captured via"
+                options={[
+                  { value: 'meta_lead_ads', label: 'Meta Lead Ads' },
+                  { value: 'manual', label: 'Manual' },
+                  { value: 'business_card', label: 'Business Card' },
+                  { value: 'csv_import', label: 'CSV Import' },
+                ]}
+              />
+              <Dropdown
+                multiselect
+                value={callFilter}
+                onChange={(v) => setCallFilter(v as CallFilter[])}
+                placeholder="All call outcomes"
+                label="Call"
+                ariaLabel="Filter by call outcome"
+                options={[
+                  { value: 'to-call', label: 'To call' },
+                  { value: 'suitable', label: 'Suitable' },
+                  { value: 'not_suitable', label: 'Not suitable' },
+                  { value: 'callback-due', label: 'Call back due' },
+                ]}
+              />
               {/* Form and Campaign are the attribution that is actually
-                  populated on a Meta lead, and they are the two columns the
-                  table swaps in for this slice — so they are filterable from
-                  here, and only here, where they mean something. */}
-              {sourceFilter === 'meta_lead_ads' && (
+                    populated on a Meta lead, and they are the two columns the
+                    table swaps in for this slice — so they are filterable from
+                    here, and only here, where they mean something. */}
+              {metaOnly && (
                 <>
-                  <Select
-                    auto
+                  <Dropdown
+                    multiselect
                     className={leadStyles.metaFilterSelect}
                     value={metaFormFilter}
-                    onChange={(e) => setMetaFormFilter(e.target.value)}
-                    aria-label="Filter by Meta form"
-                  >
-                    <option value="">All forms</option>
-                    {metaFormOptions.map((f) => <option key={f} value={f}>{f}</option>)}
-                  </Select>
-                  <Select
-                    auto
+                    onChange={(v) => setMetaFormFilter(v)}
+                    placeholder="All forms"
+                    label="Form"
+                    ariaLabel="Filter by Meta form"
+                    options={metaFormOptions.map((f) => ({ value: f, label: f }))}
+                  />
+                  <Dropdown
+                    multiselect
                     className={leadStyles.metaFilterSelect}
                     value={metaCampaignFilter}
-                    onChange={(e) => setMetaCampaignFilter(e.target.value)}
-                    aria-label="Filter by Meta campaign"
-                  >
-                    <option value="">All campaigns</option>
-                    {metaCampaignOptions.map((c) => <option key={c} value={c}>{c}</option>)}
-                  </Select>
+                    onChange={(v) => setMetaCampaignFilter(v)}
+                    placeholder="All campaigns"
+                    label="Campaign"
+                    ariaLabel="Filter by Meta campaign"
+                    options={metaCampaignOptions.map((c) => ({ value: c, label: c }))}
+                  />
                 </>
               )}
-              <Select auto value={assigneeFilter} onChange={(e) => setAssigneeFilter(e.target.value)} aria-label="Filter by assignee">
-                <option value="">All assignees</option>
-                <option value={FILTER_UNASSIGNED}>Unassigned</option>
-                <option value={FILTER_MINE}>Assigned to me</option>
-                {(assignees || []).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-              </Select>
-              <Select auto value={callFilter} onChange={(e) => setCallFilter(e.target.value as CallFilter)} aria-label="Filter by call outcome">
-                <option value="">All call outcomes</option>
-                <option value="to-call">To call</option>
-                <option value="suitable">Suitable</option>
-                <option value="not_suitable">Not suitable</option>
-                <option value="callback-due">Call back due</option>
-              </Select>
-              <Select auto value={sortBy} onChange={(e) => setSortBy(e.target.value as 'newest' | 'oldest' | 'name')}>
-                <option value="newest">Newest first</option>
-                <option value="oldest">Oldest first</option>
-                <option value="name">Name (A-Z)</option>
-              </Select>
-              <SegmentedButton
-                active={unattendedOnly}
-                className={unattendedOnly ? leadStyles.unattendedActive : undefined}
-                onClick={() => setUnattendedOnly((v) => !v)}
-              >
+              {/* A filter, so it looks like one: a toggle chip, not a button. */}
+              <CommonChip selected={unattendedOnly} onSelectedChange={setUnattendedOnly}>
                 Unattended only
-              </SegmentedButton>
-              <ToolbarButton onClick={() => loadLeads()}>Refresh</ToolbarButton>
-              <ToolbarLink href="/api/leads/export.csv">Export CSV</ToolbarLink>
-              <ToolbarButton onClick={() => window.print()}>Print</ToolbarButton>
-            </FilterBar>
-            {!loading && !loadFailed && <div className={leadStyles.status}>{status}</div>}
+              </CommonChip>
+            </div>
+          )}
 
-            {canAssign && selectedVisibleIds.length > 0 && (
-              <div className={leadStyles.bulkBar}>
-                <span className={leadStyles.bulkCount}>
-                  {selectedVisibleIds.length} lead{selectedVisibleIds.length === 1 ? '' : 's'} selected
-                </span>
-                <select
-                  className={leadStyles.bulkSelect}
-                  value={bulkAssigneeId}
-                  onChange={(e) => setBulkAssigneeId(e.target.value)}
-                  aria-label="Assign selected leads to"
-                >
-                  <option value="">— Unassign —</option>
-                  {(assignees || []).map((a) => (
-                    <option key={a.id} value={a.id}>{a.name}{a.designation ? ` · ${a.designation}` : ''}</option>
-                  ))}
-                </select>
-                <ToolbarButton primary onClick={handleBulkAssign} disabled={bulkBusy}>
-                  {bulkBusy ? 'Assigning…' : bulkAssigneeId ? 'Assign' : 'Unassign'}
-                </ToolbarButton>
-                <button type="button" className={leadStyles.linkBtn} onClick={() => setSelectedIds(new Set())}>
-                  Clear selection
-                </button>
-              </div>
-            )}
+          {canAssign && selectedVisibleIds.length > 0 && (
+            <div className={leadStyles.bulkBar}>
+              <span className={leadStyles.bulkCount}>
+                {selectedVisibleIds.length} lead{selectedVisibleIds.length === 1 ? '' : 's'} selected
+              </span>
+              <Select
+                auto
+                className={leadStyles.bulkSelect}
+                value={bulkAssigneeId}
+                onChange={(e) => setBulkAssigneeId(e.target.value)}
+                aria-label="Assign selected leads to"
+              >
+                <option value="">— Unassign —</option>
+                {(assignees || []).map((a) => (
+                  <option key={a.id} value={a.id}>{a.name}{a.designation ? ` · ${a.designation}` : ''}</option>
+                ))}
+              </Select>
+              <ToolbarButton primary onClick={handleBulkAssign} disabled={bulkBusy}>
+                {bulkBusy ? 'Assigning…' : bulkAssigneeId ? 'Assign' : 'Unassign'}
+              </ToolbarButton>
+              <CommonButton variant="link" size="sm" onClick={() => setSelectedIds(new Set())}>
+                Clear selection
+              </CommonButton>
+            </div>
+          )}
 
-            {loading ? (
-              <TableWrap><SkeletonRows rows={8} columns={columns.length} /></TableWrap>
-            ) : loadFailed ? (
-              <ErrorState message="Could not load leads — check your connection and try again." onRetry={() => loadLeads()} />
-            ) : (
-              // No capped-height/internal-scroll wrapper here (unlike Projects'
-              // .tableViewport) — with Email/Designation/Source/Captured-By
-              // gone and a per-page row count that fits a normal screen, the
-              // page itself is meant to be the only thing that ever scrolls.
-              <Table
-                columns={columns}
-                rows={pageRows}
-                rowKey={(l) => l.id}
-                rowClassName={(l) => (selectedIds.has(l.id) ? leadStyles.rowSelected : undefined)}
-                empty={
-                  <EmptyState
-                    icon={Contact}
-                    title={stats?.total === 0 ? 'No leads captured yet' : 'No leads match your filters'}
-                    message={stats?.total === 0 ? 'Scan a business card to capture your first lead.' : 'Try clearing a filter or search term.'}
-                    action={stats?.total === 0 ? <button type="button" className={leadStyles.primaryBtn} onClick={() => setMode('capture')}>Capture a Lead</button> : undefined}
-                  />
-                }
-              />
-            )}
+          {loading ? (
+            <SkeletonTable rows={8} columns={columns.length} />
+          ) : loadFailed ? (
+            <ErrorState message="Could not load leads — check your connection and try again." onRetry={() => loadLeads()} />
+          ) : (
+            // The list tab is a fill-the-screen page (AppShell fillPage): the
+            // table takes the remaining height and its rows scroll inside it,
+            // with the pager directly underneath.
+            <Table
+              columns={columns}
+              rows={pageRows}
+              rowKey={(l) => l.id}
+              rowClassName={(l) => (selectedIds.has(l.id) ? leadStyles.rowSelected : undefined)}
+              empty={
+                <EmptyState
+                  icon={Contact}
+                  title={stats?.total === 0 ? 'No leads captured yet' : 'No leads match your filters'}
+                  message={stats?.total === 0 ? 'Scan a business card to capture your first lead.' : 'Try clearing a filter or search term.'}
+                  action={stats?.total === 0 ? <CommonButton variant="primary" size="md" onClick={() => setMode('capture')}>Capture a Lead</CommonButton> : undefined}
+                />
+              }
+            />
+          )}
 
-            <Pagination page={currentPage} totalPages={totalPages} onChange={setPage} />
-          </>
-        )}
+          <TablePager
+            page={currentPage}
+            pageSize={pageSize}
+            total={total}
+            noun="leads"
+            sizes={PAGE_SIZE_CHOICES}
+            allowAll={false}
+            onPageChange={setPage}
+            onPageSizeChange={(size) => {
+              setPageSize(size);
+              setPage(1);
+            }}
+          />
+        </>
+      )}
 
-        {convertPicker && (
-          <Modal
-            title="Convert to Project"
-            ariaLabel="Convert lead to project"
-            onClose={cancelConvert}
-            dismissible={!converting}
-            footer={
-              <>
-                <ModalCancelButton disabled={converting} onClick={cancelConvert}>Cancel</ModalCancelButton>
-                <ModalOkButton disabled={converting || !convertLeadPick || !convertType || !convertDepartments.length} onClick={submitConvert}>{converting ? 'Creating…' : 'Create Project'}</ModalOkButton>
-              </>
-            }
-          >
-            <Field label="Opportunity Type *">
-              <OpportunityTypeField
-                required
-                disabled={converting || !projectLeads}
-                value={convertType}
-                onChange={(type) => {
-                  setConvertLeadPick((current) => nextLeadOnTypeChange(current, convertLeadTouched, type, projectLeads ?? []));
-                  setConvertType(type);
-                }}
-              />
-            </Field>
-            <Field label="Project Lead / Mentor *">
-              <ProjectLeadField required value={convertLeadPick} onChange={(v) => { setConvertLeadTouched(true); setConvertLeadPick(v); }} disabled={converting} />
-            </Field>
-            <Field label="Department *">
-              <ProjectDepartmentField
-                departments={convertDepartments}
-                amounts={{}}
-                onChange={(departments) => setConvertDepartments(departments)}
-                disabled={converting}
-              />
-            </Field>
-          </Modal>
-        )}
+      {convertPicker && (
+        <Modal
+          title="Convert to Project"
+          ariaLabel="Convert lead to project"
+          onClose={cancelConvert}
+          dismissible={!converting}
+          footer={
+            <>
+              <ModalCancelButton disabled={converting} onClick={cancelConvert}>Cancel</ModalCancelButton>
+              <ModalOkButton disabled={converting || !convertLeadPick || !convertType || !convertDepartments.length || !convertName.trim() || !convertBrief.trim()} onClick={submitConvert}>{converting ? 'Creating…' : 'Create Project'}</ModalOkButton>
+            </>
+          }
+        >
+          <Field label="Project Name *">
+            <Input value={convertName} maxLength={255} disabled={converting} placeholder="e.g. MeetIQ - Adani" onChange={(e) => setConvertName(e.target.value)} />
+          </Field>
+          <Field label="Project Brief *">
+            <Textarea rows={3} value={convertBrief} maxLength={4000} disabled={converting} placeholder="A line or two on what the client needs" onChange={(e) => setConvertBrief(e.target.value)} />
+          </Field>
+          <Field label="Opportunity Type *">
+            <OpportunityTypeField
+              required
+              disabled={converting || !projectLeads}
+              value={convertType}
+              onChange={(type) => {
+                setConvertLeadPick((current) => nextLeadOnTypeChange(current, convertLeadTouched, type, projectLeads ?? []));
+                setConvertType(type);
+              }}
+            />
+          </Field>
+          <Field label="Project Lead / Mentor *">
+            <ProjectLeadField required value={convertLeadPick} onChange={(v) => { setConvertLeadTouched(true); setConvertLeadPick(v); }} disabled={converting} />
+          </Field>
+          <Field label="Department *">
+            <ProjectDepartmentField
+              departments={convertDepartments}
+              amounts={{}}
+              onChange={(departments) => setConvertDepartments(departments)}
+              disabled={converting}
+            />
+          </Field>
+        </Modal>
+      )}
 
-        {viewLead && (
-          <Modal
-            title={viewLead.name || viewLead.company || 'Lead Details'}
-            ariaLabel="Lead Details"
-            size="wide"
-            onClose={() => setViewLead(null)}
-            footer={
-              <>
-                {/* Styled the same as the "To Project" button right below it
+      {viewLead && (
+        <Modal
+          title={viewLead.name || viewLead.company || 'Lead Details'}
+          ariaLabel="Lead Details"
+          size="wide"
+          onClose={() => setViewLead(null)}
+          footer={
+            <>
+              {/* Styled the same as the "To Project" button right below it
                     (ToolbarLink shares ToolbarButton's .button class) — this
                     used to be .mutedLink, a tiny unstyled grey table-cell
                     link, which looked broken sitting next to the real
                     Close/Delete pill buttons in a modal footer. */}
-                {viewLead.project_id ? (
-                  <ToolbarLink href={`/projects/${viewLead.project_id}`}>View Project</ToolbarLink>
-                ) : viewLead.call_outcome === 'suitable' ? (
-                  <ToolbarButton onClick={() => handleConvertToProject(viewLead.id)}>To Project</ToolbarButton>
-                ) : null}
-                {isPrivileged && <DeleteButton onClick={() => { setViewLead(null); handleDelete(viewLead); }}>Delete</DeleteButton>}
-                <ModalOkButton onClick={() => setViewLead(null)}>Close</ModalOkButton>
-              </>
-            }
-          >
-            <div className={leadStyles.metaGrid}>
-              <span className={leadStyles.metaLabel}>Company</span><span>{viewLead.company || '—'}</span>
-              <span className={leadStyles.metaLabel}>Designation</span><span>{viewLead.designation || '—'}</span>
-              <span className={leadStyles.metaLabel}>Mobile</span><span>{viewLead.mobile || '—'}</span>
-              <span className={leadStyles.metaLabel}>Alt. Mobile</span><span>{viewLead.alt_mobile || '—'}</span>
-              <span className={leadStyles.metaLabel}>Email</span><span>{viewLead.email || '—'}</span>
-              <span className={leadStyles.metaLabel}>City</span><span>{viewLead.city || '—'}</span>
-              <span className={leadStyles.metaLabel}>Company Address</span><span>{viewLead.company_address || '—'}</span>
-              <span className={leadStyles.metaLabel}>Reference</span><span>{viewLead.reference || '—'}</span>
-              <span className={leadStyles.metaLabel}>Interests</span>
-              <span>{viewLead.interests.length ? viewLead.interests.join(', ') : '—'}</span>
-              <span className={leadStyles.metaLabel}>Sub-interests</span>
-              <span>{viewLead.sub_interests.length ? viewLead.sub_interests.join(', ') : '—'}</span>
-              <span className={leadStyles.metaLabel}>Priority</span><span>{viewLead.priority ? viewLead.priority.toUpperCase() : '—'}</span>
-              <span className={leadStyles.metaLabel}>Budget</span><span>{viewLead.budget || '—'}</span>
-              <span className={leadStyles.metaLabel}>Lead Source</span>
-              <span>{viewLead.lead_source ? leadOriginLabel(viewLead.lead_source) : LEAD_ORIGIN_UNSET_LABEL}</span>
-              <span className={leadStyles.metaLabel}>Captured via</span><span><SourceBadge lead={viewLead} /></span>
-              <span className={leadStyles.metaLabel}>Captured By</span><span>{viewLead.created_by || '—'}</span>
-              <span className={leadStyles.metaLabel}>Captured On</span><span>{formatDateTime(viewLead.created_at)}</span>
-              <span className={leadStyles.metaLabel}>Assigned To</span>
-              <span>{viewLead.assigned_to_name || viewLead.assigned_to || '—'}{viewLead.assigned_by ? ` (by ${viewLead.assigned_by})` : ''}</span>
-              <span className={leadStyles.metaLabel}>Call Outcome</span>
-              <span>{viewLead.call_outcome ? CALL_OUTCOME_META[viewLead.call_outcome].label : '—'}</span>
-              <span className={leadStyles.metaLabel}>Call Remark</span><span>{viewLead.call_remark || '—'}</span>
-              <span className={leadStyles.metaLabel}>Callback Due</span><span>{viewLead.callback_at || '—'}</span>
-              <span className={leadStyles.metaLabel}>Notes</span><span>{viewLead.notes || '—'}</span>
-              {viewLead.source === 'meta_lead_ads' && (
-                <>
-                  <span className={leadStyles.metaLabel}>Meta Platform</span><span>{metaPlatformLabel(viewLead.meta_platform)}</span>
-                  <span className={leadStyles.metaLabel}>Meta Campaign</span><span>{viewLead.meta_campaign_name || '—'}</span>
-                  <span className={leadStyles.metaLabel}>Meta Form</span><span>{viewLead.meta_form_name || '—'}</span>
-                </>
-              )}
-            </div>
-          </Modal>
-        )}
-
-        {metaInfoLead && (
-          <Modal
-            title="Meta Information"
-            ariaLabel="Meta Information"
-            size="wide"
-            onClose={() => setMetaInfoLead(null)}
-            footer={<ModalOkButton onClick={() => setMetaInfoLead(null)}>Close</ModalOkButton>}
-          >
-            <div className={leadStyles.metaGrid}>
-              <span className={leadStyles.metaLabel}>Platform</span><span>{metaPlatformLabel(metaInfoLead.meta_platform)}</span>
-              <span className={leadStyles.metaLabel}>Campaign</span><span>{metaInfoLead.meta_campaign_name || '—'}</span>
-              <span className={leadStyles.metaLabel}>Ad Set</span><span>{metaInfoLead.meta_adset_name || '—'}</span>
-              <span className={leadStyles.metaLabel}>Ad</span><span>{metaInfoLead.meta_ad_name || '—'}</span>
-              <span className={leadStyles.metaLabel}>Form</span><span>{metaInfoLead.meta_form_name || '—'}</span>
-              <span className={leadStyles.metaLabel}>Meta Lead ID</span><span className={leadStyles.metaMono}>{metaInfoLead.meta_lead_id || '—'}</span>
-              <span className={leadStyles.metaLabel}>Received</span><span>{formatDateTime(metaInfoLead.meta_created_at)}</span>
-            </div>
-          </Modal>
-        )}
-
-        {callLead && (
-          <Modal
-            title={`Log Call — ${callLead.name || callLead.company || 'Lead'}`}
-            ariaLabel="Log a qualification call"
-            dismissible={!savingCall}
-            onClose={() => setCallLead(null)}
-            // A real form, not a confirm: picking "Suitable" adds the project
-            // lead, opportunity type and department fields, and at the default
-            // 420px the four outcome options wrapped onto two rows on top of
-            // that. The wide card gives it one row of options and far less
-            // height, which is what made Save Call unreachable on a small
-            // laptop in the first place.
-            size="wide"
-            footer={
+              {viewLead.project_id ? (
+                <ToolbarLink href={`/projects/${viewLead.project_id}`}>View Project</ToolbarLink>
+              ) : viewLead.call_outcome === 'suitable' ? (
+                <ToolbarButton onClick={() => handleConvertToProject(viewLead.id)}>To Project</ToolbarButton>
+              ) : null}
+              {isPrivileged && <DeleteButton onClick={() => { setViewLead(null); handleDelete(viewLead); }}>Delete</DeleteButton>}
+              <ModalOkButton onClick={() => setViewLead(null)}>Close</ModalOkButton>
+            </>
+          }
+        >
+          <div className={leadStyles.metaGrid}>
+            <span className={leadStyles.metaLabel}>Company</span><span>{viewLead.company || '—'}</span>
+            <span className={leadStyles.metaLabel}>Designation</span><span>{viewLead.designation || '—'}</span>
+            <span className={leadStyles.metaLabel}>Mobile</span><span>{viewLead.mobile || '—'}</span>
+            <span className={leadStyles.metaLabel}>Alt. Mobile</span><span>{viewLead.alt_mobile || '—'}</span>
+            <span className={leadStyles.metaLabel}>Email</span><span>{viewLead.email || '—'}</span>
+            <span className={leadStyles.metaLabel}>City</span><span>{viewLead.city || '—'}</span>
+            <span className={leadStyles.metaLabel}>Company Address</span><span>{viewLead.company_address || '—'}</span>
+            <span className={leadStyles.metaLabel}>Reference</span><span>{viewLead.reference || '—'}</span>
+            <span className={leadStyles.metaLabel}>Interests</span>
+            <span>{viewLead.interests.length ? viewLead.interests.join(', ') : '—'}</span>
+            <span className={leadStyles.metaLabel}>Sub-interests</span>
+            <span>{viewLead.sub_interests.length ? viewLead.sub_interests.join(', ') : '—'}</span>
+            <span className={leadStyles.metaLabel}>Priority</span><span>{viewLead.priority ? viewLead.priority.toUpperCase() : '—'}</span>
+            <span className={leadStyles.metaLabel}>Budget</span><span>{viewLead.budget || '—'}</span>
+            <span className={leadStyles.metaLabel}>Lead Source</span>
+            <span>{viewLead.lead_source ? leadOriginLabel(viewLead.lead_source) : LEAD_ORIGIN_UNSET_LABEL}</span>
+            <span className={leadStyles.metaLabel}>Captured via</span><span><SourceBadge lead={viewLead} /></span>
+            <span className={leadStyles.metaLabel}>Captured By</span><span>{viewLead.created_by || '—'}</span>
+            <span className={leadStyles.metaLabel}>Captured On</span><span>{formatDateTime(viewLead.created_at)}</span>
+            <span className={leadStyles.metaLabel}>Assigned To</span>
+            <span>{viewLead.assigned_to_name || viewLead.assigned_to || '—'}{viewLead.assigned_by ? ` (by ${viewLead.assigned_by})` : ''}</span>
+            <span className={leadStyles.metaLabel}>Call Outcome</span>
+            <span>{viewLead.call_outcome ? CALL_OUTCOME_META[viewLead.call_outcome].label : '—'}</span>
+            <span className={leadStyles.metaLabel}>Call Remark</span><span>{viewLead.call_remark || '—'}</span>
+            <span className={leadStyles.metaLabel}>Callback Due</span><span>{viewLead.callback_at || '—'}</span>
+            <span className={leadStyles.metaLabel}>Notes</span><span>{viewLead.notes || '—'}</span>
+            {viewLead.source === 'meta_lead_ads' && (
               <>
-                <ModalCancelButton disabled={savingCall} onClick={() => setCallLead(null)}>Cancel</ModalCancelButton>
-                <ModalOkButton disabled={savingCall} onClick={handleLogCall}>{savingCall ? 'Saving…' : 'Save Call'}</ModalOkButton>
-              </>
-            }
-          >
-            <p className={leadStyles.callIntro}>
-              Only “Suitable” creates a Sales project. The other two keep this contact in Leads and out of the pipeline.
-            </p>
-            <div className={leadStyles.callOptions} role="radiogroup" aria-label="What came of the call">
-              {CALL_OUTCOMES.map((value) => {
-                const meta = CALL_OUTCOME_META[value];
-                const active = callForm.outcome === value;
-                return (
-                  <label key={value} className={`${leadStyles.callOption} ${active ? leadStyles.callOptionActive : ''}`}>
-                    <input
-                      type="radio"
-                      name="lead-call-outcome"
-                      className={leadStyles.hiddenRadio}
-                      value={value}
-                      checked={active}
-                      disabled={savingCall}
-                      onChange={() => setCallForm((f) => ({ ...f, outcome: value }))}
-                    />
-                    <span className={leadStyles.callOptionLabel}>{meta.label}</span>
-                    <span className={leadStyles.callOptionHint}>{meta.hint}</span>
-                  </label>
-                );
-              })}
-            </div>
-            <Field label={callForm.outcome === 'not_suitable' ? 'Why not suitable? (required)' : 'Remark'} htmlFor="lead-call-remark">
-              <Textarea
-                id="lead-call-remark"
-                rows={3}
-                value={callForm.remark}
-                disabled={savingCall}
-                placeholder={callForm.outcome === 'not_suitable' ? 'Why this contact is not worth a project — this is the only record of it.' : 'What was said on the call (optional).'}
-                onChange={(e) => setCallForm((f) => ({ ...f, remark: e.target.value }))}
-              />
-            </Field>
-            <Field label={callForm.outcome === 'callback' ? 'Call back on (required)' : 'Next follow-up date (required)'} htmlFor="lead-callback-at">
-              <Input
-                id="lead-callback-at"
-                type="date"
-                min={todayDateInputValue()}
-                value={callForm.callbackAt}
-                disabled={savingCall}
-                onChange={(e) => setCallForm((f) => ({ ...f, callbackAt: e.target.value }))}
-              />
-            </Field>
-            {callForm.outcome === 'suitable' && !callLead.project_id && (
-              <>
-                <Field label="Opportunity Type *">
-                  <OpportunityTypeField
-                    required
-                    disabled={savingCall || !projectLeads}
-                    value={callForm.opportunityType}
-                    onChange={(type) => setCallForm((f) => ({ ...f, opportunityType: type, projectLeadId: nextLeadOnTypeChange(f.projectLeadId, callLeadTouched, type, projectLeads ?? []) }))}
-                  />
-                </Field>
-                <Field label="Project Lead / Mentor *">
-                  <ProjectLeadField
-                    required
-                    disabled={savingCall}
-                    value={callForm.projectLeadId}
-                    onChange={(v) => { setCallLeadTouched(true); setCallForm((f) => ({ ...f, projectLeadId: v })); }}
-                  />
-                </Field>
-                <Field label="Department *">
-                  <ProjectDepartmentField
-                    disabled={savingCall}
-                    departments={callForm.departments}
-                    amounts={{}}
-                    onChange={(departments) => setCallForm((f) => ({ ...f, departments }))}
-                  />
-                </Field>
+                <span className={leadStyles.metaLabel}>Meta Platform</span><span>{metaPlatformLabel(viewLead.meta_platform)}</span>
+                <span className={leadStyles.metaLabel}>Meta Campaign</span><span>{viewLead.meta_campaign_name || '—'}</span>
+                <span className={leadStyles.metaLabel}>Meta Form</span><span>{viewLead.meta_form_name || '—'}</span>
               </>
             )}
-            {callError && <div className={leadStyles.callError} role="alert">{callError}</div>}
-          </Modal>
-        )}
+          </div>
+        </Modal>
+      )}
 
-        {editingLead && (
-          <Modal
-            title="Edit Lead"
-            ariaLabel="Edit Lead"
-            size="wide"
-            dismissible={!savingEdit}
-            onClose={() => setEditingLead(null)}
-            footer={
-              <>
-                <ModalCancelButton disabled={savingEdit} onClick={() => setEditingLead(null)}>Cancel</ModalCancelButton>
-                <ModalOkButton disabled={savingEdit} onClick={handleSaveEdit}>{savingEdit ? 'Saving…' : 'Save Changes'}</ModalOkButton>
-              </>
-            }
-          >
-            <FieldRow className={leadStyles.firstRow}>
-              <Field label="Name">
-                <Input value={editForm.name} onChange={(e) => setEditForm((f) => ({ ...f, name: e.target.value }))} />
+      {metaInfoLead && (
+        <Modal
+          title="Meta Information"
+          ariaLabel="Meta Information"
+          size="wide"
+          onClose={() => setMetaInfoLead(null)}
+          footer={<ModalOkButton onClick={() => setMetaInfoLead(null)}>Close</ModalOkButton>}
+        >
+          <div className={leadStyles.metaGrid}>
+            <span className={leadStyles.metaLabel}>Platform</span><span>{metaPlatformLabel(metaInfoLead.meta_platform)}</span>
+            <span className={leadStyles.metaLabel}>Campaign</span><span>{metaInfoLead.meta_campaign_name || '—'}</span>
+            <span className={leadStyles.metaLabel}>Ad Set</span><span>{metaInfoLead.meta_adset_name || '—'}</span>
+            <span className={leadStyles.metaLabel}>Ad</span><span>{metaInfoLead.meta_ad_name || '—'}</span>
+            <span className={leadStyles.metaLabel}>Form</span><span>{metaInfoLead.meta_form_name || '—'}</span>
+            <span className={leadStyles.metaLabel}>Meta Lead ID</span><span className={leadStyles.metaMono}>{metaInfoLead.meta_lead_id || '—'}</span>
+            <span className={leadStyles.metaLabel}>Received</span><span>{formatDateTime(metaInfoLead.meta_created_at)}</span>
+          </div>
+        </Modal>
+      )}
+
+      {callLead && (
+        <Modal
+          title={`Log Call — ${callLead.name || callLead.company || 'Lead'}`}
+          ariaLabel="Log a qualification call"
+          dismissible={!savingCall}
+          onClose={() => setCallLead(null)}
+          // A real form, not a confirm: picking "Suitable" adds the project
+          // lead, opportunity type and department fields, and at the default
+          // 420px the four outcome options wrapped onto two rows on top of
+          // that. The wide card gives it one row of options and far less
+          // height, which is what made Save Call unreachable on a small
+          // laptop in the first place.
+          size="wide"
+          footer={
+            <>
+              <ModalCancelButton disabled={savingCall} onClick={() => setCallLead(null)}>Cancel</ModalCancelButton>
+              <ModalOkButton disabled={savingCall} onClick={handleLogCall}>{savingCall ? 'Saving…' : 'Save Call'}</ModalOkButton>
+            </>
+          }
+        >
+          <p className={leadStyles.callIntro}>
+            Only “Suitable” creates a Sales project. The other two keep this contact in Leads and out of the pipeline.
+          </p>
+          <div className={leadStyles.callOptions} role="radiogroup" aria-label="What came of the call">
+            {CALL_OUTCOMES.map((value) => {
+              const meta = CALL_OUTCOME_META[value];
+              const active = callForm.outcome === value;
+              return (
+                <label key={value} className={`${leadStyles.callOption} ${active ? leadStyles.callOptionActive : ''}`}>
+                  <input
+                    type="radio"
+                    name="lead-call-outcome"
+                    className={leadStyles.hiddenRadio}
+                    value={value}
+                    checked={active}
+                    disabled={savingCall}
+                    onChange={() => setCallForm((f) => ({ ...f, outcome: value }))}
+                  />
+                  <span className={leadStyles.callOptionLabel}>{meta.label}</span>
+                  <span className={leadStyles.callOptionHint}>{meta.hint}</span>
+                </label>
+              );
+            })}
+          </div>
+          <Field label={callForm.outcome === 'not_suitable' ? 'Why not suitable? (required)' : 'Remark'} htmlFor="lead-call-remark">
+            <Textarea
+              id="lead-call-remark"
+              rows={3}
+              value={callForm.remark}
+              disabled={savingCall}
+              placeholder={callForm.outcome === 'not_suitable' ? 'Why this contact is not worth a project — this is the only record of it.' : 'What was said on the call (optional).'}
+              onChange={(e) => setCallForm((f) => ({ ...f, remark: e.target.value }))}
+            />
+          </Field>
+          <Field label={callForm.outcome === 'callback' ? 'Call back on (required)' : 'Next follow-up date (required)'} htmlFor="lead-callback-at">
+            <Input
+              id="lead-callback-at"
+              type="date"
+              min={todayDateInputValue()}
+              value={callForm.callbackAt}
+              disabled={savingCall}
+              onChange={(e) => setCallForm((f) => ({ ...f, callbackAt: e.target.value }))}
+            />
+          </Field>
+          {callForm.outcome === 'suitable' && !callLead.project_id && (
+            <>
+              <Field label="Project Name *">
+                <Input value={callForm.projectName} maxLength={255} disabled={savingCall} placeholder="e.g. MeetIQ - Adani" onChange={(e) => setCallForm((f) => ({ ...f, projectName: e.target.value }))} />
               </Field>
-              <Field label="Company">
-                <Input value={editForm.company} onChange={(e) => setEditForm((f) => ({ ...f, company: e.target.value }))} />
+              <Field label="Project Brief *">
+                <Textarea rows={3} value={callForm.projectBrief} maxLength={4000} disabled={savingCall} placeholder="A line or two on what the client needs" onChange={(e) => setCallForm((f) => ({ ...f, projectBrief: e.target.value }))} />
               </Field>
-              <Field label="Designation">
-                <Input value={editForm.designation} onChange={(e) => setEditForm((f) => ({ ...f, designation: e.target.value }))} />
+              <Field label="Opportunity Type *">
+                <OpportunityTypeField
+                  required
+                  disabled={savingCall || !projectLeads}
+                  value={callForm.opportunityType}
+                  onChange={(type) => setCallForm((f) => ({ ...f, opportunityType: type, projectLeadId: nextLeadOnTypeChange(f.projectLeadId, callLeadTouched, type, projectLeads ?? []) }))}
+                />
               </Field>
-            </FieldRow>
-            <FieldRow>
-              <Field label="Mobile">
-                <PhoneInput value={editForm.mobile} onChange={(v) => setEditForm((f) => ({ ...f, mobile: v }))} />
+              <Field label="Project Lead / Mentor *">
+                <ProjectLeadField
+                  required
+                  disabled={savingCall}
+                  value={callForm.projectLeadId}
+                  onChange={(v) => { setCallLeadTouched(true); setCallForm((f) => ({ ...f, projectLeadId: v })); }}
+                />
               </Field>
-              <Field label="Alternate Mobile (optional)">
-                <PhoneInput value={editForm.alt_mobile} onChange={(v) => setEditForm((f) => ({ ...f, alt_mobile: v }))} />
+              <Field label="Department *">
+                <ProjectDepartmentField
+                  disabled={savingCall}
+                  departments={callForm.departments}
+                  amounts={{}}
+                  onChange={(departments) => setCallForm((f) => ({ ...f, departments }))}
+                />
               </Field>
-              <Field label="Email">
-                <Input type="email" value={editForm.email} onChange={(e) => setEditForm((f) => ({ ...f, email: e.target.value }))} />
-              </Field>
-              <Field label="City">
-                <Input value={editForm.city} onChange={(e) => setEditForm((f) => ({ ...f, city: e.target.value }))} />
-              </Field>
-            </FieldRow>
-            <FieldRow>
-              <Field label="Company Full Address (optional)">
-                <Input value={editForm.company_address} onChange={(e) => setEditForm((f) => ({ ...f, company_address: e.target.value }))} placeholder="Building, street, city, state, PIN" />
-              </Field>
-              <Field label="Reference (optional)">
-                <Select value={editForm.reference} onChange={(e) => setEditForm((f) => ({ ...f, reference: e.target.value as LeadReference }))}>
-                  <option value="">— None —</option>
-                  {LEAD_REFERENCE_OPTIONS.map((name) => (
-                    <option key={name} value={name}>{name}</option>
-                  ))}
-                </Select>
-              </Field>
-            </FieldRow>
-            <FieldRow>
-              <Field label="Source">
-                {/* Where the lead CAME FROM (InfoComm, Google Leads, ...) — the "Source"
+            </>
+          )}
+          {callError && <div className={leadStyles.callError} role="alert">{callError}</div>}
+        </Modal>
+      )}
+
+      {editingLead && (
+        <Modal
+          title="Edit Lead"
+          ariaLabel="Edit Lead"
+          size="wide"
+          dismissible={!savingEdit}
+          onClose={() => setEditingLead(null)}
+          footer={
+            <>
+              <ModalCancelButton disabled={savingEdit} onClick={() => setEditingLead(null)}>Cancel</ModalCancelButton>
+              <ModalOkButton disabled={savingEdit} onClick={handleSaveEdit}>{savingEdit ? 'Saving…' : 'Save Changes'}</ModalOkButton>
+            </>
+          }
+        >
+          <FieldRow className={leadStyles.firstRow}>
+            <Field label="Name">
+              <Input value={editForm.name} onChange={(e) => setEditForm((f) => ({ ...f, name: e.target.value }))} />
+            </Field>
+            <Field label="Company">
+              <Input value={editForm.company} onChange={(e) => setEditForm((f) => ({ ...f, company: e.target.value }))} />
+            </Field>
+            <Field label="Designation">
+              <Input value={editForm.designation} onChange={(e) => setEditForm((f) => ({ ...f, designation: e.target.value }))} />
+            </Field>
+          </FieldRow>
+          <FieldRow>
+            <Field label="Mobile">
+              <PhoneInput value={editForm.mobile} onChange={(v) => setEditForm((f) => ({ ...f, mobile: v }))} />
+            </Field>
+            <Field label="Alternate Mobile (optional)">
+              <PhoneInput value={editForm.alt_mobile} onChange={(v) => setEditForm((f) => ({ ...f, alt_mobile: v }))} />
+            </Field>
+            <Field label="Email">
+              <Input type="email" value={editForm.email} onChange={(e) => setEditForm((f) => ({ ...f, email: e.target.value }))} />
+            </Field>
+            <Field label="City">
+              <Input value={editForm.city} onChange={(e) => setEditForm((f) => ({ ...f, city: e.target.value }))} />
+            </Field>
+          </FieldRow>
+          <FieldRow>
+            <Field label="Company Full Address (optional)">
+              <Input value={editForm.company_address} onChange={(e) => setEditForm((f) => ({ ...f, company_address: e.target.value }))} placeholder="Building, street, city, state, PIN" />
+            </Field>
+            <Field label="Reference (optional)">
+              <Select value={editForm.reference} onChange={(e) => setEditForm((f) => ({ ...f, reference: e.target.value as LeadReference }))}>
+                <option value="">— None —</option>
+                {LEAD_REFERENCE_OPTIONS.map((name) => (
+                  <option key={name} value={name}>{name}</option>
+                ))}
+              </Select>
+            </Field>
+          </FieldRow>
+          <FieldRow>
+            <Field label="Source">
+              {/* Where the lead CAME FROM (InfoComm, Google Leads, ...) — the "Source"
                     column in the list. A lead captured before this existed can still be
                     "Not set" until someone picks one; a picked source can be changed but
                     not cleared (the server ignores a blank). */}
-                <Select value={editForm.leadSource} onChange={(e) => setEditForm((f) => ({ ...f, leadSource: e.target.value as LeadOrigin }))}>
-                  {!editingLead.lead_source && <option value="">{LEAD_ORIGIN_UNSET_LABEL}</option>}
-                  {LEAD_ORIGIN_OPTIONS.map((o) => (
-                    <option key={o.value} value={o.value}>{o.label}</option>
-                  ))}
-                </Select>
-              </Field>
-              <Field label="Captured via">
-                <Select value={editForm.source} onChange={(e) => setEditForm((f) => ({ ...f, source: e.target.value as LeadSource }))}>
-                  {/* Meta Lead Ads is only offered on a lead that already came from
+              <Select value={editForm.leadSource} onChange={(e) => setEditForm((f) => ({ ...f, leadSource: e.target.value as LeadOrigin }))}>
+                {!editingLead.lead_source && <option value="">{LEAD_ORIGIN_UNSET_LABEL}</option>}
+                {LEAD_ORIGIN_OPTIONS.map((o) => (
+                  <option key={o.value} value={o.value}>{o.label}</option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="Captured via">
+              <Select value={editForm.source} onChange={(e) => setEditForm((f) => ({ ...f, source: e.target.value as LeadSource }))}>
+                {/* Meta Lead Ads is only offered on a lead that already came from
                       Meta — it's attribution set by the integration, and the server
                       refuses to stamp it onto any other lead. */}
-                  {(['manual', 'business_card', 'csv_import'] as LeadSource[]).concat(editingLead.source === 'meta_lead_ads' ? ['meta_lead_ads'] : []).map((s) => (
-                    <option key={s} value={s}>{SOURCE_LABEL[s]}</option>
+                {(['manual', 'business_card', 'csv_import'] as LeadSource[]).concat(editingLead.source === 'meta_lead_ads' ? ['meta_lead_ads'] : []).map((s) => (
+                  <option key={s} value={s}>{SOURCE_LABEL[s]}</option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="Priority">
+              <Select value={editForm.priority} onChange={(e) => setEditForm((f) => ({ ...f, priority: e.target.value as LeadPriority }))}>
+                <option value="">Unrated</option>
+                <option value="hot">{LEAD_PRIORITY_META.hot.label}</option>
+                <option value="warm">{LEAD_PRIORITY_META.warm.label}</option>
+                <option value="cool">{LEAD_PRIORITY_META.cool.label}</option>
+              </Select>
+            </Field>
+          </FieldRow>
+          <Field label="Area of interest">
+            <div className={historyStyles.pillWrap}>
+              {LEAD_DOMAIN_TILES.map((t) => (
+                <CommonChip
+                  key={t.key}
+                  selected={editForm.interests.includes(t.key)}
+                  leadingIcon={<t.icon size={13} />}
+                  onClick={() => toggleEditInterest(t.key)}
+                >
+                  {t.label}
+                </CommonChip>
+              ))}
+            </div>
+          </Field>
+          {editForm.interests.map((domain) => {
+            const options = LEAD_SUB_INTERESTS[domain];
+            const tile = LEAD_DOMAIN_TILES.find((t) => t.key === domain);
+            if (!options || !tile) return null;
+            return (
+              <Field key={domain} label={`Which ${tile.label.toLowerCase()}?`}>
+                <div className={historyStyles.pillWrap}>
+                  {options.map((opt) => (
+                    <CommonChip
+                      key={opt}
+                      selected={editForm.subInterests.includes(opt)}
+                      onClick={() => toggleEditSubInterest(opt)}
+                    >
+                      {opt}
+                    </CommonChip>
                   ))}
-                </Select>
+                </div>
               </Field>
-              <Field label="Priority">
-                <Select value={editForm.priority} onChange={(e) => setEditForm((f) => ({ ...f, priority: e.target.value as LeadPriority }))}>
-                  <option value="">Unrated</option>
-                  <option value="hot">{LEAD_PRIORITY_META.hot.label}</option>
-                  <option value="warm">{LEAD_PRIORITY_META.warm.label}</option>
-                  <option value="cool">{LEAD_PRIORITY_META.cool.label}</option>
-                </Select>
-              </Field>
-            </FieldRow>
-            <Field label="Area of interest">
-              <div className={historyStyles.pillWrap}>
-                {LEAD_DOMAIN_TILES.map((t) => (
-                  <button
-                    key={t.key}
-                    type="button"
-                    aria-pressed={editForm.interests.includes(t.key)}
-                    className={`${historyStyles.pillBtn} ${editForm.interests.includes(t.key) ? historyStyles.pillBtnActive : ''}`}
-                    onClick={() => toggleEditInterest(t.key)}
-                  >
-                    <t.icon size={13} className={leadStyles.editIcon} />{t.label}
-                  </button>
-                ))}
-              </div>
-            </Field>
-            {editForm.interests.map((domain) => {
-              const options = LEAD_SUB_INTERESTS[domain];
-              const tile = LEAD_DOMAIN_TILES.find((t) => t.key === domain);
-              if (!options || !tile) return null;
-              return (
-                <Field key={domain} label={`Which ${tile.label.toLowerCase()}?`}>
-                  <div className={historyStyles.pillWrap}>
-                    {options.map((opt) => (
-                      <button
-                        key={opt}
-                        type="button"
-                        aria-pressed={editForm.subInterests.includes(opt)}
-                        className={`${historyStyles.pillBtn} ${editForm.subInterests.includes(opt) ? historyStyles.pillBtnActive : ''}`}
-                        onClick={() => toggleEditSubInterest(opt)}
-                      >
-                        {opt}
-                      </button>
-                    ))}
-                  </div>
-                </Field>
-              );
-            })}
-            <Field label="Follow-up action">
-              <div className={historyStyles.pillWrap}>
-                {LEAD_FOLLOW_UP_ACTIONS.map((a) => (
-                  <button
-                    key={a.tag}
-                    type="button"
-                    aria-pressed={editForm.followUpActions.includes(a.tag)}
-                    className={`${historyStyles.pillBtn} ${editForm.followUpActions.includes(a.tag) ? historyStyles.pillBtnActive : ''}`}
-                    onClick={() => toggleEditFollowUp(a.tag)}
-                  >
-                    <a.icon size={13} className={leadStyles.editIcon} />{a.tag}
-                  </button>
-                ))}
-              </div>
-            </Field>
-            <Field label="Budget range">
-              {/* Free text stays editable (imported/Meta leads carry their own wording);
+            );
+          })}
+          <Field label="Follow-up action">
+            <div className={historyStyles.pillWrap}>
+              {LEAD_FOLLOW_UP_ACTIONS.map((a) => (
+                <CommonChip
+                  key={a.tag}
+                  selected={editForm.followUpActions.includes(a.tag)}
+                  leadingIcon={<a.icon size={13} />}
+                  onClick={() => toggleEditFollowUp(a.tag)}
+                >
+                  {a.tag}
+                </CommonChip>
+              ))}
+            </div>
+          </Field>
+          <Field label="Budget range">
+            {/* Free text stays editable (imported/Meta leads carry their own wording);
                   the capture wizard's presets are one tap away. */}
-              <div className={historyStyles.pillWrap}>
-                {LEAD_BUDGET_OPTIONS.map((b) => (
-                  <button
-                    key={b}
-                    type="button"
-                    aria-pressed={editForm.budget === b}
-                    className={`${historyStyles.pillBtn} ${editForm.budget === b ? historyStyles.pillBtnActive : ''}`}
-                    onClick={() => setEditForm((f) => ({ ...f, budget: f.budget === b ? '' : b }))}
-                  >
-                    {b}
-                  </button>
-                ))}
-              </div>
-              <Input value={editForm.budget} placeholder="Or type a budget" onChange={(e) => setEditForm((f) => ({ ...f, budget: e.target.value }))} />
-            </Field>
-            <Field label="Notes">
-              <Textarea rows={3} value={editForm.notes} onChange={(e) => setEditForm((f) => ({ ...f, notes: e.target.value }))} />
-            </Field>
-          </Modal>
-        )}
+            <div className={historyStyles.pillWrap}>
+              {LEAD_BUDGET_OPTIONS.map((b) => (
+                <CommonChip
+                  key={b}
+                  selected={editForm.budget === b}
+                  onClick={() => setEditForm((f) => ({ ...f, budget: f.budget === b ? '' : b }))}
+                >
+                  {b}
+                </CommonChip>
+              ))}
+            </div>
+            <Input value={editForm.budget} placeholder="Or type a budget" onChange={(e) => setEditForm((f) => ({ ...f, budget: e.target.value }))} />
+          </Field>
+          <Field label="Notes">
+            <Textarea rows={3} value={editForm.notes} onChange={(e) => setEditForm((f) => ({ ...f, notes: e.target.value }))} />
+          </Field>
+        </Modal>
+      )}
     </AppShell>
   );
 }

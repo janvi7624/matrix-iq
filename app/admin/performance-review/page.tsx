@@ -5,10 +5,17 @@ import { useSearchParams } from 'next/navigation';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { PublicUser } from '@/lib/types';
 import AppShell from '@/components/AppShell';
+import CommonButton from '@/components/ui/CommonButton';
+import PageBackButton from '@/components/ui/PageBackButton';
 import historyStyles from '@/components/quotationHistory.module.css';
-import calcStyles from '@/components/calculator.module.css';
-import pageStyles from './performanceReviewPage.module.css';
+import p from './performanceReviewPage.module.css';
+import { SkeletonDetail, SkeletonStatCards } from '@/components/ui/Skeleton';
 import { reviewScopeNote, reviewSectionsFor } from '@/lib/performanceReviewScope';
+import Dropdown from '@/components/ui/Dropdown';
+import SegmentedToggle from '@/components/ui/SegmentedToggle';
+import EmptyState from '@/components/ui/EmptyState';
+import ErrorState from '@/components/ui/ErrorState';
+import { Download, FileText, FolderKanban, Info, ListChecks, LucideIcon, MapPin, Megaphone, MessageSquare, PhoneCall, Presentation, Printer, Target, Truck, UserSearch, Wrench } from 'lucide-react';
 
 interface PerformanceReview {
   user: { username: string; name: string; department: string; designation: string; employeeId: string; joiningDate: string; role: string };
@@ -45,42 +52,56 @@ function formatDate(iso: string): string {
   }
 }
 
-function MetricGroup({ title, items }: { title: string; items: { label: string; value: number }[] }) {
+type MetricItem = { label: string; value: number; tone?: 'good' | 'bad' | 'warn' };
+
+/** One metric group as a card: a big total, then each figure with a share-of-total bar. */
+function MetricCard({ title, icon: Icon, total, items }: { title: string; icon: LucideIcon; total?: number; items: MetricItem[] }) {
+  const base = total ?? Math.max(1, ...items.map((i) => i.value));
   return (
-    <>
-      <div className={historyStyles.navGroupLabel}>{title}</div>
-      <div className={historyStyles.summaryCardGrid}>
+    <section className={p.metricCard}>
+      <header className={p.metricHead}>
+        <span className={p.metricIcon} aria-hidden="true"><Icon size={16} /></span>
+        <h3 className={p.metricTitle}>{title}</h3>
+        {total !== undefined && <span className={p.metricTotal}>{total}</span>}
+      </header>
+      <div className={p.metricRows}>
         {items.map((item) => (
-          <div key={item.label} className={historyStyles.summaryCard}>
-            <div className={historyStyles.summaryCardLabel}>{item.label}</div>
-            <div className={`${historyStyles.summaryCardValue} ${pageStyles.metricValueLg}`}>{item.value}</div>
+          <div key={item.label} className={p.metricRow}>
+            <span className={p.metricLabel}>{item.label}</span>
+            <span className={p.metricBar} aria-hidden="true">
+              <span
+                className={`${p.metricFill} ${item.tone === 'good' ? p.fillGood : item.tone === 'bad' ? p.fillBad : item.tone === 'warn' ? p.fillWarn : ''}`}
+                style={{ width: `${base > 0 ? Math.min(100, (item.value / base) * 100) : 0}%` }}
+              />
+            </span>
+            <span className={p.metricValue}>{item.value}</span>
           </div>
         ))}
       </div>
-    </>
+    </section>
   );
 }
 
-function TrendChart({ title, data }: { title: string; data: { bucket: string; count: number }[] }) {
+function TrendChart({ data }: { data: { bucket: string; count: number }[] }) {
+  if (data.length === 0) return <div className={p.chartEmpty}>No activity recorded yet.</div>;
   return (
-    <div className={`${calcStyles.sectionPanel} ${pageStyles.chartPanel}`}>
-      <div className={pageStyles.chartTitle}>{title}</div>
-      {data.length === 0 ? (
-        <div className={calcStyles.small}>No activity recorded yet.</div>
-      ) : (
-        <ResponsiveContainer width="100%" height={180}>
-          <BarChart data={data}>
-            <CartesianGrid strokeDasharray="3 3" stroke="#eef0f2" />
-            <XAxis dataKey="bucket" tick={{ fontSize: 10 }} />
-            <YAxis allowDecimals={false} tick={{ fontSize: 10 }} />
-            <Tooltip />
-            <Bar dataKey="count" fill="#dc2626" radius={[4, 4, 0, 0]} />
-          </BarChart>
-        </ResponsiveContainer>
-      )}
-    </div>
+    <ResponsiveContainer width="100%" height={240}>
+      <BarChart data={data} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
+        <CartesianGrid strokeDasharray="3 3" stroke="var(--mx-border)" vertical={false} />
+        <XAxis dataKey="bucket" tick={{ fontSize: 11 }} tickLine={false} axisLine={false} />
+        <YAxis allowDecimals={false} tick={{ fontSize: 11 }} tickLine={false} axisLine={false} />
+        <Tooltip cursor={{ fill: 'var(--mx-surface-sunken)' }} />
+        <Bar dataKey="count" name="Activities" fill="var(--mx-brand)" radius={[6, 6, 0, 0]} maxBarSize={40} />
+      </BarChart>
+    </ResponsiveContainer>
   );
 }
+
+function initials(name: string): string {
+  return (name || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? '').join('') || '?';
+}
+
+const TIMELINE_STEP = 15;
 
 async function exportReviewPdf(review: PerformanceReview) {
   // Scoped identically to the page. A PDF listing a sales block the screen
@@ -219,151 +240,202 @@ function PerformanceReviewPageContent() {
       .catch(() => setStatus('Could not reach the server.'));
   }, [selected]);
 
+  const [chartRange, setChartRange] = useState<'weekly' | 'monthly' | 'yearly'>('monthly');
+  const [timelineShown, setTimelineShown] = useState(TIMELINE_STEP);
+
+  const employeeOptions = users.map((u) => ({
+    value: u.username,
+    label: u.name || u.username,
+    description: `${u.username} · ${u.designation || u.role}${u.department ? ` · ${u.department}` : ''}`
+  }));
+
   return (
     <AppShell title="Performance Review" subtitle="Administration › a full performance dashboard for one employee at a time.">
-        <div className={historyStyles.toolbar}>
-          <select className={`${calcStyles.formControl} ${pageStyles.employeeSelect}`} value={selected} onChange={(e) => setSelected(e.target.value)}>
-            <option value="">-- Select employee --</option>
-            {users.map((u) => (
-              <option key={u.id} value={u.username}>{u.name} ({u.username}) — {u.designation || u.role}</option>
-            ))}
-          </select>
-          {review && (
-            <>
-              <button type="button" className={historyStyles.button} onClick={() => exportReviewPdf(review)}>Export Review (PDF)</button>
-              <button type="button" className={historyStyles.button} onClick={() => window.print()}>Print Review</button>
-            </>
-          )}
-        </div>
-        {status && <div className={historyStyles.status}>{status}</div>}
-
+      <div className={p.topBar}>
+        <PageBackButton fallbackRoute="/admin/users" />
+        <Dropdown
+          searchable
+          value={selected}
+          onChange={(v) => { setSelected(v); setTimelineShown(TIMELINE_STEP); }}
+          options={employeeOptions}
+          placeholder="Select an employee…"
+          label="Employee"
+          className={p.employeePicker}
+        />
         {review && (
-          <>
-            <div className={`${historyStyles.detailPanel} ${calcStyles.mt14}`}>
-              <div className={`${historyStyles.navGroupLabel} ${calcStyles.h2Flush}`}>General Information</div>
-              <div className={`${calcStyles.row} ${calcStyles.columns}`}>
-                <div className={calcStyles.field}><label className={calcStyles.label}>Employee Name</label><div className={calcStyles.small}>{review.user.name}</div></div>
-                <div className={calcStyles.field}><label className={calcStyles.label}>Department</label><div className={calcStyles.small}>{review.user.department || '-'}</div></div>
-                <div className={calcStyles.field}><label className={calcStyles.label}>Designation</label><div className={calcStyles.small}>{review.user.designation || '-'}</div></div>
-              </div>
-              <div className={`${calcStyles.row} ${calcStyles.columns}`}>
-                <div className={calcStyles.field}><label className={calcStyles.label}>Reporting Manager</label><div className={calcStyles.small}>Not tracked yet</div></div>
-                <div className={calcStyles.field}><label className={calcStyles.label}>Joining Date</label><div className={calcStyles.small}>{formatDate(review.user.joiningDate)}</div></div>
-                <div className={calcStyles.field}><label className={calcStyles.label}>Employee ID</label><div className={calcStyles.small}>{review.user.employeeId || '-'}</div></div>
+          <div className={p.topActions}>
+            <CommonButton variant="secondary" leadingIcon={<Download />} onClick={() => exportReviewPdf(review)}>Export PDF</CommonButton>
+            <CommonButton variant="secondary" leadingIcon={<Printer />} onClick={() => window.print()}>Print</CommonButton>
+          </div>
+        )}
+      </div>
+
+      {!selected ? (
+        <EmptyState icon={UserSearch} title="Pick an employee to review" message="Choose someone above to see their leads, quotations, tasks, activity trend and timeline in one place." />
+      ) : status === 'Loading review…' ? (
+        <div className={p.stack}>
+          <SkeletonDetail panels={1} pairs={6} withTopRow={false} />
+          <SkeletonStatCards count={4} withIcon={false} />
+        </div>
+      ) : status ? (
+        <ErrorState message={status} />
+      ) : review ? (
+        <div className={p.stack}>
+          {/* Who this is. */}
+          <section className={p.profile}>
+            <span className={p.avatar} aria-hidden="true">{initials(review.user.name)}</span>
+            <div className={p.profileText}>
+              <h2 className={p.profileName}>{review.user.name}</h2>
+              <div className={p.profileMeta}>
+                {[review.user.designation, review.user.department].filter(Boolean).join(' · ') || '—'}
               </div>
             </div>
+            <dl className={p.facts}>
+              <div className={p.fact}><dt>Employee ID</dt><dd>{review.user.employeeId || '—'}</dd></div>
+              <div className={p.fact}><dt>Joined</dt><dd>{formatDate(review.user.joiningDate)}</dd></div>
+              <div className={p.fact}><dt>Role</dt><dd className={p.cap}>{review.user.role || '—'}</dd></div>
+              <div className={p.fact}><dt>Reporting manager</dt><dd className={p.muted}>Not tracked yet</dd></div>
+            </dl>
+          </section>
 
-            {/* Which measures apply to this person — an engineer reviewed on
-                "Quotations Created: 0" reads as underperformance rather than
-                as a metric that was never theirs. See
-                lib/performanceReviewScope.ts. */}
-            {scopeNote && <div className={historyStyles.status}>{scopeNote}</div>}
+          {/* Which measures apply to this person — an engineer reviewed on
+              "Quotations Created: 0" reads as underperformance rather than
+              as a metric that was never theirs. See
+              lib/performanceReviewScope.ts. */}
+          {scopeNote && (
+            <div className={p.scopeNote}>
+              <Info size={15} aria-hidden="true" />
+              <span>{scopeNote}</span>
+            </div>
+          )}
 
+          <div className={p.metricGrid}>
             {shows('crm') && (
-              <MetricGroup title="CRM Metrics" items={[
-                { label: 'Total Leads', value: review.crm.totalLeads },
-                { label: 'Qualified Leads', value: review.crm.qualifiedLeads },
-                { label: 'Lost Leads', value: review.crm.lostLeads },
-                { label: 'Won Leads', value: review.crm.wonLeads },
-                { label: 'Unattended Leads', value: review.crm.unattendedLeads }
+              <MetricCard title="CRM" icon={Target} total={review.crm.totalLeads} items={[
+                { label: 'Qualified', value: review.crm.qualifiedLeads },
+                { label: 'Won', value: review.crm.wonLeads, tone: 'good' },
+                { label: 'Lost', value: review.crm.lostLeads, tone: 'bad' },
+                { label: 'Unattended', value: review.crm.unattendedLeads, tone: 'warn' }
               ]} />
             )}
             {shows('sales') && (
-              <MetricGroup title="Sales Metrics" items={[
-                { label: 'Quotations Created', value: review.sales.quotationsCreated },
-                { label: 'Quotations Revised', value: review.sales.quotationsRevised },
-                { label: 'Quotations Converted', value: review.sales.quotationsConverted }
+              <MetricCard title="Sales" icon={FileText} total={review.sales.quotationsCreated} items={[
+                { label: 'Revised', value: review.sales.quotationsRevised },
+                { label: 'Converted', value: review.sales.quotationsConverted, tone: 'good' }
               ]} />
             )}
             {shows('projects') && (
-              <MetricGroup title="Projects" items={[
-                { label: 'Active Projects', value: review.projects.activeProjects },
-                { label: 'Completed Projects', value: review.projects.completedProjects }
+              <MetricCard title="Projects" icon={FolderKanban} total={review.projects.activeProjects + review.projects.completedProjects} items={[
+                { label: 'Active', value: review.projects.activeProjects },
+                { label: 'Completed', value: review.projects.completedProjects, tone: 'good' }
               ]} />
             )}
-
             {/* TMS tasks were assembled by the API but never rendered here,
                 which left a technical person's review with nothing of their
                 actual work on it. */}
             {shows('tms') && (
-              <MetricGroup title="TMS Tasks" items={[
-                { label: 'Total Assigned', value: review.tasks.total },
-                { label: 'Completed', value: review.tasks.completed },
-                { label: 'Open', value: review.tasks.pending }
+              <MetricCard title="TMS tasks" icon={Wrench} total={review.tasks.total} items={[
+                { label: 'Completed', value: review.tasks.completed, tone: 'good' },
+                { label: 'Open', value: review.tasks.pending, tone: 'warn' }
               ]} />
             )}
             {shows('marketing') && (
-              <MetricGroup title="Marketing Requests" items={[
+              <MetricCard title="Marketing requests" icon={Megaphone} items={[
                 { label: 'Raised', value: review.marketing.raised },
                 { label: 'Assigned', value: review.marketing.assigned },
-                { label: 'Completed', value: review.marketing.completed },
-                { label: 'Open', value: review.marketing.open },
-                { label: 'Overdue', value: review.marketing.overdue }
+                { label: 'Completed', value: review.marketing.completed, tone: 'good' },
+                { label: 'Open', value: review.marketing.open, tone: 'warn' },
+                { label: 'Overdue', value: review.marketing.overdue, tone: 'bad' }
               ]} />
             )}
             {shows('tasks') && (
-              <MetricGroup title="Planner Tasks" items={[
-                { label: 'Total Assigned', value: review.generalTasks.total },
-                { label: 'Completed', value: review.generalTasks.completed },
-                { label: 'Open', value: review.generalTasks.pending },
-                { label: 'Declined', value: review.generalTasks.declined },
-                { label: 'Rework Required', value: review.generalTasks.reworkRequired }
+              <MetricCard title="Planner tasks" icon={ListChecks} total={review.generalTasks.total} items={[
+                { label: 'Completed', value: review.generalTasks.completed, tone: 'good' },
+                { label: 'Open', value: review.generalTasks.pending, tone: 'warn' },
+                { label: 'Declined', value: review.generalTasks.declined, tone: 'bad' },
+                { label: 'Rework required', value: review.generalTasks.reworkRequired, tone: 'bad' }
               ]} />
             )}
             {shows('siteVisits') && (
-              <MetricGroup title="Site Visits" items={[{ label: 'Total Site Visits', value: review.siteVisits.total }]} />
+              <MetricCard title="Site visits" icon={MapPin} total={review.siteVisits.total} items={[]} />
             )}
             {shows('demo') && (
-              <MetricGroup title="Demo" items={[
-                { label: 'Scheduled', value: review.demo.scheduled },
-                { label: 'Completed', value: review.demo.completed },
-                { label: 'Cancelled', value: review.demo.cancelled }
+              <MetricCard title="Demos" icon={Presentation} total={review.demo.scheduled} items={[
+                { label: 'Completed', value: review.demo.completed, tone: 'good' },
+                { label: 'Cancelled', value: review.demo.cancelled, tone: 'bad' }
               ]} />
             )}
             {shows('followUps') && (
-              <MetricGroup title="Follow-ups" items={[
-                { label: 'Pending', value: review.followUps.pending },
-                { label: 'Completed', value: review.followUps.completed },
-                { label: 'Overdue', value: review.followUps.overdue }
+              <MetricCard title="Follow-ups" icon={PhoneCall} total={review.followUps.pending + review.followUps.completed} items={[
+                { label: 'Completed', value: review.followUps.completed, tone: 'good' },
+                { label: 'Pending', value: review.followUps.pending, tone: 'warn' },
+                { label: 'Overdue', value: review.followUps.overdue, tone: 'bad' }
               ]} />
             )}
             {shows('dc') && (
-              <MetricGroup title="DC Activities" items={[
-                { label: 'Pending', value: review.dc.pending },
-                { label: 'Closed', value: review.dc.closed }
+              <MetricCard title="DC activities" icon={Truck} total={review.dc.pending + review.dc.closed} items={[
+                { label: 'Pending', value: review.dc.pending, tone: 'warn' },
+                { label: 'Closed', value: review.dc.closed, tone: 'good' }
               ]} />
             )}
             {shows('customerResponse') && (
-              <MetricGroup title="Customer Response" items={[
-                { label: 'Positive', value: review.customerResponse.positive },
-                { label: 'Negative', value: review.customerResponse.negative },
-                { label: 'Pending', value: review.customerResponse.pending }
+              <MetricCard title="Customer response" icon={MessageSquare} total={review.customerResponse.positive + review.customerResponse.negative + review.customerResponse.pending} items={[
+                { label: 'Positive', value: review.customerResponse.positive, tone: 'good' },
+                { label: 'Negative', value: review.customerResponse.negative, tone: 'bad' },
+                { label: 'Pending', value: review.customerResponse.pending, tone: 'warn' }
               ]} />
             )}
+          </div>
 
-            <div className={historyStyles.navGroupLabel}>Performance Charts</div>
-            <div className={pageStyles.chartsRow}>
-              <TrendChart title="Weekly Performance (activities logged)" data={review.charts.weekly} />
-              <TrendChart title="Monthly Performance" data={review.charts.monthly} />
-              <TrendChart title="Yearly Performance" data={review.charts.yearly} />
-            </div>
+          <div className={p.lowerGrid}>
+            <section className={p.panel}>
+              <header className={p.panelHead}>
+                <h3 className={p.panelTitle}>Activity trend</h3>
+                <SegmentedToggle<'weekly' | 'monthly' | 'yearly'>
+                  value={chartRange}
+                  onChange={setChartRange}
+                  options={[
+                    { value: 'weekly', label: 'Weekly' },
+                    { value: 'monthly', label: 'Monthly' },
+                    { value: 'yearly', label: 'Yearly' }
+                  ]}
+                />
+              </header>
+              <TrendChart data={review.charts[chartRange]} />
+            </section>
 
-            <div className={historyStyles.navGroupLabel}>Activity Timeline</div>
-            <div className={historyStyles.timeline}>
+            <section className={p.panel}>
+              <header className={p.panelHead}>
+                <h3 className={p.panelTitle}>Activity timeline</h3>
+                <span className={p.panelCount}>{review.timeline.length}</span>
+              </header>
               {review.timeline.length === 0 ? (
-                <div className={calcStyles.small}>No activity recorded yet.</div>
+                <div className={p.chartEmpty}>No activity recorded yet.</div>
               ) : (
-                review.timeline.map((t, idx) => (
-                  <div key={idx} className={historyStyles.timelineEntry}>
-                    <div className={historyStyles.timelineMeta}>{formatDateTime(t.at)}</div>
-                    <div>{t.action}</div>
-                    {t.remarks && <div className={calcStyles.small}>{t.remarks}</div>}
-                  </div>
-                ))
+                <>
+                  <ol className={p.timeline}>
+                    {review.timeline.slice(0, timelineShown).map((t, idx) => (
+                      <li key={idx} className={p.timelineItem}>
+                        <span className={p.timelineDot} aria-hidden="true" />
+                        <div className={p.timelineBody}>
+                          <div className={p.timelineAction}>{t.action}</div>
+                          {t.remarks && <div className={p.timelineRemarks}>{t.remarks}</div>}
+                          <div className={p.timelineWhen}>{formatDateTime(t.at)}</div>
+                        </div>
+                      </li>
+                    ))}
+                  </ol>
+                  {review.timeline.length > timelineShown && (
+                    <CommonButton variant="ghost" size="sm" onClick={() => setTimelineShown((n) => n + TIMELINE_STEP)}>
+                      Show more ({review.timeline.length - timelineShown} left)
+                    </CommonButton>
+                  )}
+                </>
               )}
-            </div>
-          </>
-        )}
+            </section>
+          </div>
+        </div>
+      ) : null}
     </AppShell>
   );
 }

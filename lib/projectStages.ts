@@ -105,6 +105,36 @@ export function stageProgressPercent(stage: ProjectStage): number {
   return Math.round(((idx + 1) / FORWARD_STAGES.length) * 100);
 }
 
+/**
+ * A PROJECT's progress, for the Progress bar on the Sales Projects list and
+ * the project page. Unlike stageProgressPercent (pure stepper position), this
+ * only says 100% when the deal is actually WON:
+ *
+ *  - Winning is the last step, so an open deal tops out at Commit = 5 of 6
+ *    steps (83%), never 100%.
+ *  - A retired "past the pipeline" stage (po_received / installation /
+ *    completed) on a deal that is not Won counts as Commit — it used to read
+ *    100% "done" on a deal still open.
+ *  - No quotation recorded (quote_value is filled from the newest linked
+ *    quotation, or typed when the quote went out from outside the app) means
+ *    the Quotation step is not done, however far the stage was moved: the
+ *    bar stops before Quotation.
+ *
+ * Lost is the caller's to show (it prints "Closed Lost").
+ */
+export function projectProgressPercent(p: { stage: ProjectStage; status: string; quote_value?: number | '' | null }): number {
+  if (p.status === 'won') return 100;
+  if (p.stage === 'closed_lost') return 0;
+  const lastStep = FORWARD_STAGES.length - 1;
+  let idx = Math.min(stageIndex(p.stage), lastStep);
+  if (idx < 0) return 0;
+  const quotationIdx = FORWARD_STAGES.indexOf('quotation');
+  const hasQuote = typeof p.quote_value === 'number' && p.quote_value > 0;
+  if (!hasQuote && idx >= quotationIdx) idx = quotationIdx - 1;
+  // Steps reached (idx + 1) out of the forward steps plus the final "Won".
+  return Math.round(((idx + 1) / (FORWARD_STAGES.length + 1)) * 100);
+}
+
 // A sales person's own "Closing Probability %" (ProjectRecord.
 // closing_probability_percent) read as a 5-step traffic-light gradient
 // (low confidence -> red, high confidence -> the brightest green) rather

@@ -1,9 +1,26 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Award, Plus } from 'lucide-react';
 import AppShell from './AppShell';
+import CommonButton from './ui/CommonButton';
+import { SkeletonTable } from './ui/Skeleton';
+import t from './hrAppreciationList.module.css';
+import Table, { TableColumn } from './ui/Table';
+import TablePager, { usePagination } from './ui/TablePager';
+import StatTile from './ui/StatTile';
+import FilterBar from './ui/FilterBar';
+import SearchInput from './ui/SearchInput';
+import Dropdown from './ui/Dropdown';
+import SegmentedToggle from './ui/SegmentedToggle';
+import Drawer from './ui/Drawer';
+import Modal from './ui/Modal';
+import EmptyState from './ui/EmptyState';
+import ErrorState from './ui/ErrorState';
+import { RefreshButton } from './ui/ListControls';
 import { useToast } from './ui/ToastProvider';
 import styles from './hrAppreciation.module.css';
+import Select from './ui/Select';
 
 interface Savings {
   costSavingsPerMonth: string;
@@ -85,6 +102,12 @@ function savingsSummary(s: Savings | undefined | null): string {
   return parts.join(' · ');
 }
 
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+function initials(name: string): string {
+  return (name || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? '').join('') || '?';
+}
+
 export default function HrAppreciationView() {
   const toast = useToast();
   const [rows, setRows] = useState<Row[]>([]);
@@ -93,7 +116,7 @@ export default function HrAppreciationView() {
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
-  const [tab, setTab] = useState<'pending' | 'approved' | 'rejected' | 'all'>('pending');
+  const [tab, setTab] = useState<'pending' | 'approved' | 'rejected' | 'all'>('all');
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
@@ -137,7 +160,27 @@ export default function HrAppreciationView() {
     }),
     [rows]
   );
-  const visible = tab === 'all' ? rows : rows.filter((r) => r.status === tab);
+  const [search, setSearch] = useState('');
+  const [monthFilter, setMonthFilter] = useState<string[]>([]);
+  const [openId, setOpenId] = useState<string | null>(null);
+
+  // Month of nomination, newest first.
+  const monthOptions = useMemo(() => {
+    const keys = [...new Set(rows.map((r) => (r.created_at || '').slice(0, 7)).filter(Boolean))].sort().reverse();
+    return keys.map((k) => ({ value: k, label: `${MONTH_NAMES[Number(k.slice(5, 7)) - 1]} ${k.slice(0, 4)}` }));
+  }, [rows]);
+
+  const visible = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return rows
+      .filter((r) => tab === 'all' || r.status === tab)
+      .filter((r) => !monthFilter.length || monthFilter.includes((r.created_at || '').slice(0, 7)))
+      .filter((r) => !q || [r.employee_name, r.employee_department, r.nominated_by_name, r.description].some((v) => (v || '').toLowerCase().includes(q)))
+      .sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
+  }, [rows, tab, monthFilter, search]);
+
+  const pager = usePagination(visible, 25);
+  const rewardedCount = useMemo(() => rows.filter((r) => r.status === 'approved' && r.reward_type !== 'none').length, [rows]);
 
   async function uploadAttachment(file: File) {
     setUploading(true);
@@ -177,6 +220,7 @@ export default function HrAppreciationView() {
       setShowForm(false);
       setEditingId(null);
       setTab('pending');
+      setOpenId(null);
       load();
     } finally {
       setSaving(false);
@@ -213,6 +257,7 @@ export default function HrAppreciationView() {
         return;
       }
       toast.success('Deleted');
+      setOpenId(null);
       load();
     } finally {
       setDeletingId(null);
@@ -248,42 +293,252 @@ export default function HrAppreciationView() {
     setForm((f) => ({ ...f, savings: { ...f.savings, ...patch } }));
   }
 
+  const columns: TableColumn<Row>[] = [
+    {
+      key: 'employee',
+      header: 'Employee',
+      render: (r) => (
+        <div className={t.person}>
+          <span className={t.avatar} aria-hidden="true">{initials(r.employee_name)}</span>
+          <span className={t.personText}>
+            <span className={t.name}>{r.employee_name}</span>
+            <span className={t.sub}>{r.employee_department || '—'}</span>
+          </span>
+        </div>
+      )
+    },
+    {
+      key: 'achievement',
+      header: 'Achievement',
+      render: (r) => (
+        <div className={t.personText}>
+          <span className={t.desc} title={r.description}>{r.description}</span>
+          {savingsSummary(r.savings) && <span className={t.sub} title={savingsSummary(r.savings)}>{savingsSummary(r.savings)}</span>}
+        </div>
+      )
+    },
+    {
+      key: 'task',
+      header: 'Task',
+      render: (r) => (
+        <div className={t.personText}>
+          <span className={t.strong}>Done {fmtDate(r.task_completion_date)}</span>
+          <span className={t.sub}>
+            {fmtDate(r.task_given_date)} → {fmtDate(r.task_deadline_date)}
+          </span>
+        </div>
+      )
+    },
+    {
+      key: 'nominated',
+      header: 'Nominated by',
+      render: (r) => (
+        <div className={t.personText}>
+          <span className={t.strong}>{r.nominated_by_name}</span>
+          <span className={t.sub}>{fmtDate(r.created_at)}</span>
+        </div>
+      )
+    },
+    { key: 'reward', header: 'Reward', render: (r) => (r.reward_type === 'none' ? <span className={t.muted}>—</span> : <span className={t.reward}>{fmtReward(r)}</span>) },
+    {
+      key: 'status',
+      header: 'Status',
+      render: (r) => <span className={`${t.pill} ${t[`pill_${r.status}`]}`}>{STATUS_LABEL[r.status]}</span>
+    },
+    {
+      key: 'open',
+      header: '',
+      render: (r) => (
+        <CommonButton variant="link" size="sm" onClick={(e) => { e.stopPropagation(); setOpenId(r.id); }}>
+          {isDecider && r.status === 'pending' ? 'Review' : 'View'}
+        </CommonButton>
+      )
+    }
+  ];
+
+  const open = openId ? rows.find((r) => r.id === openId) ?? null : null;
+
   return (
     <AppShell
+      fillPage
       title="Employee Appreciation"
       subtitle={isDecider ? 'Review appreciations submitted by managers. Approved ones are announced on the dashboard.' : 'Recognise great work in your team. HR reviews every appreciation before it is announced.'}
     >
-      <div className={styles.toolbar}>
-        <div className={styles.tabs} role="tablist">
-          {(['pending', 'approved', 'rejected', 'all'] as const).map((t) => (
-            <button key={t} type="button" role="tab" aria-selected={tab === t} className={`${styles.tab} ${tab === t ? styles.tabActive : ''}`} onClick={() => setTab(t)}>
-              {t === 'all' ? 'All' : STATUS_LABEL[t]} <span className={styles.count}>{counts[t]}</span>
-            </button>
-          ))}
-        </div>
-        {canSubmit && !showForm && (
-          <button
-            type="button"
-            className={styles.primary}
+      <div className={t.tabRow}>
+        <SegmentedToggle<typeof tab>
+          value={tab}
+          onChange={setTab}
+          options={(['all', 'pending', 'approved', 'rejected'] as const).map((k) => ({
+            value: k,
+            label: `${k === 'all' ? 'All' : STATUS_LABEL[k]} (${counts[k]})`
+          }))}
+        />
+      </div>
+
+      <div className={t.statRow}>
+        <StatTile value={counts.all} label="Appreciations" tone="brand" />
+        <StatTile value={counts.pending} label="Pending HR" tone={counts.pending ? 'warning' : 'default'} />
+        <StatTile value={counts.approved} label="Approved" tone="success" />
+        <StatTile value={rewardedCount} label="Rewarded" tone="info" />
+      </div>
+
+      <FilterBar>
+        <SearchInput value={search} onChange={(v) => setSearch(v)} placeholder="Search employee, department, nominator, description…" />
+        <Dropdown multiselect value={monthFilter} onChange={setMonthFilter} options={monthOptions} placeholder="All months" label="Month" />
+        <RefreshButton onRefresh={load} pushRight />
+        {canSubmit && (
+          <CommonButton
+            variant="primary"
+            leadingIcon={<Plus />}
             onClick={() => {
               setEditingId(null);
               setForm({ ...EMPTY_FORM, taskGivenDate: today(), taskCompletionDate: today() });
               setShowForm(true);
             }}
           >
-            + Appreciate an employee
-          </button>
+            Appreciate an employee
+          </CommonButton>
         )}
-      </div>
+      </FilterBar>
+
+      {loading && rows.length === 0 ? (
+        <SkeletonTable columns={7} rows={6} />
+      ) : loadError ? (
+        <ErrorState message={loadError} onRetry={load} />
+      ) : (
+        <>
+          <Table
+            columns={columns}
+            rows={pager.rows}
+            rowKey={(r) => r.id}
+            onRowClick={(r) => setOpenId(r.id)}
+            empty={
+              <EmptyState
+                icon={Award}
+                title={rows.length === 0 ? 'No appreciations yet' : tab === 'pending' ? 'Nothing waiting for review' : 'No appreciations match'}
+                message={rows.length === 0 ? 'Appreciations submitted by managers appear here.' : 'Try a different tab, month or search.'}
+              />
+            }
+          />
+          <TablePager {...pager.props} noun="appreciations" />
+        </>
+      )}
+
+      {open && (
+        <Drawer title="Appreciation" ariaLabel={`Appreciation for ${open.employee_name}`} onClose={() => setOpenId(null)}>
+          <div className={t.drawerBody}>
+            <div className={t.drawerHead}>
+              <span className={`${t.avatar} ${t.avatarLg}`} aria-hidden="true">{initials(open.employee_name)}</span>
+              <div className={t.personText}>
+                <span className={t.name}>{open.employee_name}</span>
+                <span className={t.sub}>{open.employee_department || '—'}</span>
+              </div>
+              <span className={`${t.pill} ${t[`pill_${open.status}`]} ${t.pushRight}`}>{STATUS_LABEL[open.status]}</span>
+            </div>
+
+            <div className={t.block}>
+              <div className={t.blockLabel}>What they did</div>
+              <div className={t.blockText}>{open.description}</div>
+            </div>
+
+            <div className={t.factGrid}>
+              <div className={t.fact}><span className={t.blockLabel}>Task given</span><span className={t.strong}>{fmtDate(open.task_given_date)}</span></div>
+              <div className={t.fact}><span className={t.blockLabel}>Deadline</span><span className={t.strong}>{fmtDate(open.task_deadline_date)}</span></div>
+              <div className={t.fact}><span className={t.blockLabel}>Completed</span><span className={t.strong}>{fmtDate(open.task_completion_date)}</span></div>
+              <div className={t.fact}><span className={t.blockLabel}>Reward</span><span className={t.strong}>{fmtReward(open)}</span></div>
+            </div>
+
+            {savingsSummary(open.savings) && (
+              <div className={t.block}>
+                <div className={t.blockLabel}>Savings</div>
+                <div className={t.blockText}>{savingsSummary(open.savings)}</div>
+              </div>
+            )}
+
+            <div className={t.block}>
+              <div className={t.blockLabel}>Nomination</div>
+              <div className={t.blockText}>
+                By {open.nominated_by_name} on {fmtDate(open.created_at)}
+                {open.attachment_url && (
+                  <>
+                    {' · '}
+                    <a href={open.attachment_url} target="_blank" rel="noreferrer" className={t.link}>
+                      View attachment
+                    </a>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {open.status !== 'pending' && (
+              <div className={t.block}>
+                <div className={t.blockLabel}>HR decision</div>
+                <div className={t.blockText}>
+                  {STATUS_LABEL[open.status]} by {open.hr_reviewer_name || 'HR'} on {fmtDate(open.decided_at)}
+                  {open.hr_remarks ? ` — “${open.hr_remarks}”` : ''}
+                </div>
+              </div>
+            )}
+
+            {open.can_edit && (
+              <div className={t.actions}>
+                <CommonButton variant="secondary" size="sm" onClick={() => { setOpenId(null); startEdit(open); }} disabled={deletingId === open.id}>
+                  Edit
+                </CommonButton>
+                <CommonButton variant="destructive" size="sm" loading={deletingId === open.id} loadingLabel="Deleting…" onClick={() => handleDelete(open)}>
+                  Delete
+                </CommonButton>
+              </div>
+            )}
+
+            {isDecider && open.status === 'pending' && (
+              <div className={t.block}>
+                <div className={t.blockLabel}>Your decision</div>
+                <textarea
+                  className={t.remark}
+                  rows={3}
+                  placeholder="Remarks (required to reject)"
+                  value={remarks[open.id] || ''}
+                  onChange={(e) => setRemarks({ ...remarks, [open.id]: e.target.value })}
+                />
+                <div className={t.actions}>
+                  <CommonButton variant="destructive" size="sm" disabled={deciding === open.id} onClick={() => decide(open, 'rejected')}>
+                    Reject
+                  </CommonButton>
+                  <CommonButton variant="success" size="sm" disabled={deciding === open.id} onClick={() => decide(open, 'approved')}>
+                    Approve
+                  </CommonButton>
+                </div>
+              </div>
+            )}
+          </div>
+        </Drawer>
+      )}
 
       {showForm && (
-        <form className={styles.card} onSubmit={submit}>
-          <h3 className={styles.cardTitle}>{editingId ? 'Edit appreciation' : 'New appreciation'}</h3>
+        <Modal
+          title={editingId ? 'Edit appreciation' : 'Appreciate an employee'}
+          ariaLabel={editingId ? 'Edit appreciation' : 'New appreciation'}
+          size="wide"
+          onClose={cancelForm}
+          dismissible={!saving}
+          footer={
+            <>
+              <CommonButton variant="secondary" onClick={cancelForm} disabled={saving}>
+                Cancel
+              </CommonButton>
+              <CommonButton type="submit" form="appreciation-form" variant="primary" disabled={saving || uploading}>
+                {saving ? 'Saving…' : editingId ? 'Save Changes' : 'Submit to HR'}
+              </CommonButton>
+            </>
+          }
+        >
+          <form id="appreciation-form" onSubmit={submit}>
           <div className={styles.grid}>
             {!editingId && (
               <label className={styles.field}>
                 <span>Employee *</span>
-                <select value={form.employeeId} onChange={(e) => setForm({ ...form, employeeId: e.target.value })} required>
+                <Select value={form.employeeId} onChange={(e) => setForm({ ...form, employeeId: e.target.value })} required>
                   <option value="">Select employee…</option>
                   {employees.map((emp) => (
                     <option key={emp.id} value={emp.id}>
@@ -291,7 +546,7 @@ export default function HrAppreciationView() {
                       {emp.department ? ` — ${emp.department}` : ''}
                     </option>
                   ))}
-                </select>
+                </Select>
               </label>
             )}
             <label className={styles.field}>
@@ -409,89 +664,8 @@ export default function HrAppreciationView() {
             <span>What did they do? *</span>
             <textarea rows={4} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="Describe the achievement and its impact…" required minLength={10} />
           </label>
-          <div className={styles.formActions}>
-            <button type="button" className={styles.secondary} onClick={cancelForm} disabled={saving}>
-              Cancel
-            </button>
-            <button type="submit" className={styles.primary} disabled={saving || uploading}>
-              {saving ? 'Saving…' : editingId ? 'Save Changes' : 'Submit to HR'}
-            </button>
-          </div>
-        </form>
-      )}
-
-      {loading ? (
-        <div className={styles.empty}>Loading…</div>
-      ) : loadError ? (
-        <div className={styles.empty}>
-          {loadError}{' '}
-          <button type="button" className={styles.linkBtn} onClick={load}>
-            Retry
-          </button>
-        </div>
-      ) : visible.length === 0 ? (
-        <div className={styles.empty}>{tab === 'pending' ? 'Nothing waiting for review.' : 'No appreciations here yet.'}</div>
-      ) : (
-        <div className={styles.list}>
-          {visible.map((r) => (
-            <article key={r.id} className={styles.card}>
-              <div className={styles.rowHead}>
-                <div>
-                  <div className={styles.name}>{r.employee_name}</div>
-                  <div className={styles.meta}>
-                    {r.employee_department || '—'} · Task: {fmtDate(r.task_given_date)} → {fmtDate(r.task_deadline_date)} · Completed {fmtDate(r.task_completion_date)}
-                  </div>
-                </div>
-                <span className={`${styles.badge} ${styles[`badge_${r.status}`]}`}>{STATUS_LABEL[r.status]}</span>
-              </div>
-              <p className={styles.desc}>{r.description}</p>
-              {savingsSummary(r.savings) && <div className={styles.meta}>Savings: {savingsSummary(r.savings)}</div>}
-              <div className={styles.meta}>
-                Nominated by {r.nominated_by_name} on {fmtDate(r.created_at)} · Reward: {fmtReward(r)}
-                {r.attachment_url && (
-                  <>
-                    {' · '}
-                    <a href={r.attachment_url} target="_blank" rel="noreferrer">
-                      Attachment
-                    </a>
-                  </>
-                )}
-              </div>
-              {r.status !== 'pending' && (
-                <div className={styles.meta}>
-                  {STATUS_LABEL[r.status]} by {r.hr_reviewer_name || 'HR'} on {fmtDate(r.decided_at)}
-                  {r.hr_remarks ? ` — “${r.hr_remarks}”` : ''}
-                </div>
-              )}
-              {r.can_edit && (
-                <div className={styles.decide}>
-                  <button type="button" className={styles.secondary} onClick={() => startEdit(r)} disabled={deletingId === r.id}>
-                    Edit
-                  </button>
-                  <button type="button" className={styles.reject} disabled={deletingId === r.id} onClick={() => handleDelete(r)}>
-                    {deletingId === r.id ? 'Deleting…' : 'Delete'}
-                  </button>
-                </div>
-              )}
-              {isDecider && r.status === 'pending' && (
-                <div className={styles.decide}>
-                  <input
-                    className={styles.remark}
-                    placeholder="Remarks (required to reject)"
-                    value={remarks[r.id] || ''}
-                    onChange={(e) => setRemarks({ ...remarks, [r.id]: e.target.value })}
-                  />
-                  <button type="button" className={styles.reject} disabled={deciding === r.id} onClick={() => decide(r, 'rejected')}>
-                    Reject
-                  </button>
-                  <button type="button" className={styles.approve} disabled={deciding === r.id} onClick={() => decide(r, 'approved')}>
-                    Approve
-                  </button>
-                </div>
-              )}
-            </article>
-          ))}
-        </div>
+          </form>
+        </Modal>
       )}
     </AppShell>
   );

@@ -27,7 +27,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         callbackAt: typeof body.callbackAt === 'string' ? body.callbackAt : '',
         projectLeadId: typeof body.projectLeadId === 'string' ? body.projectLeadId : '',
         opportunityType: typeof body.opportunityType === 'string' ? body.opportunityType : '',
-        departments: body.departments
+        departments: body.departments,
+        projectName: typeof body.projectName === 'string' ? body.projectName : '',
+        projectBrief: typeof body.projectBrief === 'string' ? body.projectBrief : ''
       },
       getClientIp(request)
     );

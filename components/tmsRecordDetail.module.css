@@ -1,0 +1,66 @@
+/* Shared layout for TMS record detail pages (BOM request, procurement):
+   top bar, summary facts card, main + side columns, file lists. */
+
+.topBar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+.grow { flex: 1 1 auto; }
+.pendingPill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 11px; border-radius: 999px; font-size: 12px; font-weight: 700; color: var(--mx-warning); background: var(--mx-warning-subtle); }
+.tagDanger, .tagWarn, .tagOk { display: inline-flex; width: fit-content; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+.tagDanger { color: var(--mx-danger); background: var(--mx-danger-subtle); }
+.tagWarn { color: var(--mx-warning); background: var(--mx-warning-subtle); }
+.tagOk { color: var(--mx-success); background: var(--mx-success-subtle); }
+
+/* ---- Summary ---- */
+.summary { display: flex; flex-direction: column; gap: 14px; padding: 16px 20px; margin-bottom: 16px; border-radius: var(--mx-radius-lg, 14px); background: var(--mx-surface); border: 1px solid var(--mx-border); box-shadow: var(--mx-shadow-xs); }
+.summaryHead { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.code { font-family: var(--mx-font-mono, monospace); font-size: 12.5px; font-weight: 800; color: var(--mx-brand); padding: 3px 9px; border-radius: 8px; background: var(--mx-brand-subtle); }
+.summaryTitle { margin: 0; font-size: 18px; font-weight: 800; color: var(--mx-ink); }
+.bigNumbers { display: flex; gap: 10px; margin-left: auto; flex-wrap: wrap; }
+.bigNumber { display: flex; flex-direction: column; align-items: flex-end; padding: 6px 12px; border-radius: 10px; background: var(--mx-surface-sunken); }
+.bigNumber span { font-size: 10.5px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--mx-ink-muted); }
+.bigNumber strong { font-size: 17px; font-weight: 800; color: var(--mx-ink); font-variant-numeric: tabular-nums; }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 14px 20px; margin: 0; padding-top: 14px; border-top: 1px solid var(--mx-border); }
+.fact { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.fact dt { font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--mx-ink-muted); }
+.fact dd { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 14px; font-weight: 600; color: var(--mx-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.link { color: var(--mx-brand); font-weight: 700; text-decoration: none; }
+.link:hover { text-decoration: underline; }
+
+/* ---- Banners ---- */
+.banner { display: flex; gap: 12px; align-items: flex-start; padding: 12px 16px; margin-bottom: 16px; border-radius: 12px; border: 1px solid; }
+.bannerDanger { border-color: var(--mx-danger); background: var(--mx-danger-subtle); color: var(--mx-danger); }
+.bannerText { display: flex; flex-direction: column; gap: 2px; color: var(--mx-ink); font-size: 13.5px; }
+.bannerText strong { color: var(--mx-danger); }
+
+/* ---- Body ---- */
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); gap: 16px; align-items: start; }
+.main, .side { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.panel { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 16px 18px; border-radius: var(--mx-radius-lg, 14px); background: var(--mx-surface); border: 1px solid var(--mx-border); box-shadow: var(--mx-shadow-xs); }
+.panelAction { border-left: 3px solid var(--mx-brand); }
+.panelTitle { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; font-weight: 700; color: var(--mx-ink); }
+.count { padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; color: var(--mx-ink-muted); background: var(--mx-surface-sunken); }
+.hint { margin: 0; font-size: 12.5px; color: var(--mx-ink-muted); }
+
+.textBlocks { display: flex; flex-direction: column; gap: 14px; }
+.textBlock { display: flex; flex-direction: column; gap: 4px; }
+.textLabel { font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--mx-ink-muted); }
+.text { margin: 0; font-size: 13.5px; line-height: 1.6; color: var(--mx-ink); white-space: pre-wrap; word-break: break-word; }
+.muted { margin: 0; font-size: 13px; color: var(--mx-ink-faint); }
+
+/* ---- Files ---- */
+.drop { position: relative; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 14px; border: 1.5px dashed var(--mx-border-strong, var(--mx-border)); border-radius: 12px; background: var(--mx-surface-sunken); font-size: 13px; font-weight: 700; color: var(--mx-ink-muted); cursor: pointer; transition: border-color 0.12s ease, color 0.12s ease, background 0.12s ease; }
+.drop:hover { border-color: var(--mx-brand); color: var(--mx-brand); background: var(--mx-brand-subtle); }
+.drop input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.dropBusy { opacity: 0.6; pointer-events: none; }
+.files { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.file { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--mx-border); border-radius: 10px; background: var(--mx-surface); text-decoration: none; color: var(--mx-ink); min-width: 0; }
+.file:hover { border-color: var(--mx-brand); }
+.fileIcon { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 30px; height: 30px; border-radius: 8px; color: var(--mx-brand); background: var(--mx-brand-subtle); }
+.fileName { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fileOpen { flex-shrink: 0; color: var(--mx-ink-faint); }
+
+@media (max-width: 1000px) {
+  .layout { grid-template-columns: 1fr; }
+}
+@media (max-width: 640px) {
+  .bigNumbers { margin-left: 0; }
+}

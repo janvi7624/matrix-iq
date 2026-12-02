@@ -1,0 +1,39 @@
+/* components/HrFestivalsView.tsx + components/FestivalCampaignsView.tsx */
+
+.tabRow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.statRow { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.grow { flex: 1 1 auto; }
+
+.nameCell { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.name { font-weight: 700; color: var(--mx-ink); white-space: nowrap; }
+.sub { font-size: 12px; color: var(--mx-ink-muted); white-space: nowrap; }
+.mono { font-family: var(--mx-font-mono, monospace); font-size: 11.5px; color: var(--mx-ink-faint); }
+.greeting { display: block; max-width: 420px; color: var(--mx-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.muted { color: var(--mx-ink-faint); font-size: 12.5px; }
+
+.pill { display: inline-flex; align-items: center; width: fit-content; font-size: 11.5px; font-weight: 700; padding: 3px 10px; border-radius: var(--mx-radius-full); white-space: nowrap; }
+.pillOk { color: var(--mx-success); background: var(--mx-success-subtle); }
+.pillWarn { color: var(--mx-warning); background: var(--mx-warning-subtle); }
+.pillBad { color: var(--mx-danger); background: var(--mx-danger-subtle); }
+.pillInfo { color: var(--mx-info); background: var(--mx-info-subtle); }
+.pillMuted { color: var(--mx-ink-muted); background: var(--mx-surface-sunken); }
+.pillRow { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.rowToday td:first-child { box-shadow: inset 3px 0 0 var(--mx-success); }
+.rowPast td { opacity: 0.65; }
+
+.checkLabel { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; color: var(--mx-ink); line-height: 1.45; cursor: pointer; }
+.checkLabel input { margin-top: 3px; accent-color: var(--mx-brand); }
+.formError { color: var(--mx-danger); font-size: 13px; font-weight: 600; margin: 8px 0 0; }
+.formStack { display: flex; flex-direction: column; gap: 12px; }
+
+/* Client emails summary bar */
+.liveBar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 14px; border-radius: var(--mx-radius-md); background: var(--mx-surface); box-shadow: var(--mx-shadow-xs); font-size: 13px; color: var(--mx-ink-muted); }
+.liveBar strong { color: var(--mx-ink); }
+.notice { font-size: 13px; font-weight: 600; margin: 0; }
+.noticeOk { color: var(--mx-success); }
+.noticeError { color: var(--mx-danger); }
+
+@media (max-width: 900px) {
+  .statRow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

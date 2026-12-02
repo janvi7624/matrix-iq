@@ -49,6 +49,9 @@ module.exports = (sequelize, DataTypes) => {
     final_submission_files: { type: DataTypes.JSONB, allowNull: false, defaultValue: [] },
     // Legacy fields kept for compatibility
     timeline: { type: DataTypes.JSONB },
+    // Marketing's pending "new deadline" proposal — see
+    // 20261202120000-marketing-request-deadline-proposal migration.
+    deadline_proposal: { type: DataTypes.JSONB },
     rejection_reason: { type: DataTypes.TEXT },
     completion_notes: { type: DataTypes.TEXT },
     delivered_files: { type: DataTypes.JSONB, allowNull: false, defaultValue: [] }

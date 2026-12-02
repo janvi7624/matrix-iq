@@ -1,11 +1,13 @@
 'use client';
 
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, ReactNode, useEffect, useMemo, useState } from 'react';
 import { ModuleConfigRecord, ModulePermissionAction, RoleRecord, UserRole } from '@/lib/types';
 import { TMS_ROLE_LABEL } from '@/lib/tmsLabels';
 import AppShell from './AppShell';
 import historyStyles from './quotationHistory.module.css';
+import tu from './tmsUsers.module.css';
 import { useToast } from './ui/ToastProvider';
+import { SkeletonTable } from './ui/Skeleton';
 
 const PERMISSION_ACTIONS: { key: ModulePermissionAction; label: string }[] = [
   { key: 'view', label: 'View' },
@@ -21,14 +23,19 @@ interface TmsTabAccessViewProps {
   /** Renders without its own AppShell/Sidebar — for hosting inside a tabbed
       parent page (see components/TmsTeamView.tsx) instead of as its own route. */
   embedded?: boolean;
+  /** Tab switcher from the parent page. */
+  tabs?: ReactNode;
 }
 
-export default function TmsTabAccessView({ currentUser, embedded }: TmsTabAccessViewProps) {
+export default function TmsTabAccessView({ currentUser, embedded, tabs }: TmsTabAccessViewProps) {
   void currentUser;
   const toast = useToast();
   const [roles, setRoles] = useState<RoleRecord[]>([]);
   const [modules, setModules] = useState<ModuleConfigRecord[]>([]);
   const [status, setStatus] = useState('Loading...');
+
+  // First load only: the reload after each toggle keeps the grid on screen.
+  const firstLoad = status === 'Loading...' && roles.length === 0;
 
   async function load() {
     setStatus('Loading...');
@@ -71,9 +78,14 @@ export default function TmsTabAccessView({ currentUser, embedded }: TmsTabAccess
 
   const content = (
     <>
+      {tabs && <div className={tu.tabRow}>{tabs}</div>}
+      {firstLoad ? (
+        <SkeletonTable columns={6} rows={8} />
+      ) : (
+        <>
       <div className={historyStyles.status}>{status}</div>
 
-      <div className={historyStyles.permTableScroll}>
+      <div className={`${historyStyles.permTableScroll} mx-rtable-wrap`}>
         <table className={historyStyles.permTable}>
           <thead>
             <tr>
@@ -111,12 +123,14 @@ export default function TmsTabAccessView({ currentUser, embedded }: TmsTabAccess
           </tbody>
         </table>
       </div>
+        </>
+      )}
     </>
   );
 
   if (embedded) return content;
   return (
-    <AppShell title="TMS Tab Access" subtitle="Configure which TMS roles can view, create, edit, delete, approve, or manage each tab.">
+    <AppShell fillPage title="TMS Tab Access" subtitle="Configure which TMS roles can view, create, edit, delete, approve, or manage each tab.">
       {content}
     </AppShell>
   );

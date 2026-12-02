@@ -1,12 +1,24 @@
 'use client';
 
-import { Fragment, FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import AppShell from './AppShell';
 import AdminFeedbackView from './AdminFeedbackView';
-import { SkeletonRows } from './ui/Skeleton';
+import { SkeletonStatCards, SkeletonTable } from './ui/Skeleton';
+import { Check, Copy, Lock, MessageSquare, Package, Plus, Sparkles, StickyNote, Trash2, Unlock } from 'lucide-react';
+import CommonButton from './ui/CommonButton';
 import calcStyles from './calculator.module.css';
-import historyStyles from './quotationHistory.module.css';
+import pm from './productManager.module.css';
 import { ProductFeedbackFormRecord, ProductFeedbackQuestion, ProductFeedbackQuestionType, ProductFeedbackResponseRecord, ProductManagerNoteRecord, ProductManagerNoteType, ProductManagerRollup, ProductRecord } from '@/lib/types';
+import RowActions from './ui/RowActions';
+import Table, { TableColumn } from './ui/Table';
+import StatTile from './ui/StatTile';
+import SegmentedToggle from './ui/SegmentedToggle';
+import FilterBar from './ui/FilterBar';
+import SearchInput from './ui/SearchInput';
+import Modal from './ui/Modal';
+import EmptyState from './ui/EmptyState';
+import ErrorState from './ui/ErrorState';
+import Select from './ui/Select';
 
 interface MyData {
   rollup: ProductManagerRollup | null;
@@ -14,6 +26,8 @@ interface MyData {
   notes: ProductManagerNoteRecord[];
   managesMatrixIq?: boolean;
 }
+
+type Tab = 'overview' | 'log' | 'forms' | 'staff';
 
 const NOTE_LABEL: Record<ProductManagerNoteType, string> = { feedback: 'Feedback received', action: 'Action taken', plan: 'Next plan' };
 
@@ -29,6 +43,11 @@ function money(n: number): string {
 
 export default function ProductManagerView() {
   const [data, setData] = useState<MyData | null>(null);
+  const [tab, setTab] = useState<Tab>('overview');
+  const [showNote, setShowNote] = useState(false);
+  const [noteFilter, setNoteFilter] = useState<'all' | ProductManagerNoteType>('all');
+  const [productSearch, setProductSearch] = useState('');
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const [loadError, setLoadError] = useState('');
   const [noteType, setNoteType] = useState<ProductManagerNoteType>('feedback');
   const [noteText, setNoteText] = useState('');
@@ -51,6 +70,7 @@ export default function ProductManagerView() {
       const response = await fetch('/api/product-manager');
       if (!response.ok) throw new Error(String(response.status));
       setData(await response.json());
+      setLoadError('');
     } catch {
       setLoadError('Could not load your products.');
     }
@@ -159,6 +179,16 @@ export default function ProductManagerView() {
     setOpenResponsesFor(form.id);
   }
 
+  async function copyLink(id: string) {
+    try {
+      await navigator.clipboard.writeText(formLink(id));
+      setCopiedId(id);
+      setTimeout(() => setCopiedId((c) => (c === id ? null : c)), 1500);
+    } catch {
+      // Clipboard blocked — the field is still selectable.
+    }
+  }
+
   function formLink(id: string): string {
     return typeof window !== 'undefined' ? `${window.location.origin}/feedback-forms/${id}` : `/feedback-forms/${id}`;
   }
@@ -175,6 +205,7 @@ export default function ProductManagerView() {
       });
       if (response.ok) {
         setNoteText('');
+        setShowNote(false);
         await load();
       }
     } finally {
@@ -182,206 +213,342 @@ export default function ProductManagerView() {
     }
   }
 
+  const products = data?.products ?? [];
+  const notes = data?.notes ?? [];
+  const pending = data?.rollup?.pending_value || 0;
+  const won = data?.rollup?.won_value || 0;
+  const lost = data?.rollup?.lost_value || 0;
+  const winRate = won + lost ? Math.round((won / (won + lost)) * 100) : 0;
+  const openForms = forms.filter((f) => f.status === 'open').length;
+  const totalResponses = forms.reduce((s, f) => s + (f.response_count || 0), 0);
+
+  const visibleProducts = products.filter((p) => {
+    const needle = productSearch.trim().toLowerCase();
+    return !needle || [p.name, p.sku, p.category, p.type].some((v) => (v || '').toLowerCase().includes(needle));
+  });
+  const visibleNotes = noteFilter === 'all' ? notes : notes.filter((n) => n.type === noteFilter);
+
+  const tabs = [
+    { value: 'overview' as Tab, label: <>Overview</> },
+    { value: 'log' as Tab, label: <>Feedback &amp; Plan{notes.length ? <span className={pm.tabCount}>{notes.length}</span> : null}</> },
+    { value: 'forms' as Tab, label: <>Feedback Forms{forms.length ? <span className={pm.tabCount}>{forms.length}</span> : null}</> },
+    ...(data?.managesMatrixIq ? [{ value: 'staff' as Tab, label: <>MatrixIQ Staff Feedback</> }] : [])
+  ];
+
+  const productColumns: TableColumn<ProductRecord>[] = [
+    {
+      key: 'name',
+      header: 'Product',
+      render: (p) => (
+        <div className={pm.twoLine}>
+          <span className={pm.title} title={p.name}>{p.name}</span>
+          {p.sku && <span className={pm.mono}>{p.sku}</span>}
+        </div>
+      )
+    },
+    { key: 'category', header: 'Category', headerClassName: pm.cCategory, cellClassName: pm.clip, render: (p) => p.category || <span className={pm.muted}>—</span> },
+    { key: 'type', header: 'Type', headerClassName: pm.cType, render: (p) => <span className={pm.chip}>{p.type || '—'}</span> },
+    {
+      key: 'status',
+      header: 'Status',
+      headerClassName: pm.cStatus,
+      render: (p) => <span className={`${pm.pill} ${String(p.status).toLowerCase() === 'active' ? pm.pillOn : pm.pillOff}`}>{p.status}</span>
+    }
+  ];
+
+  const noteColumns: TableColumn<ProductManagerNoteRecord>[] = [
+    { key: 'type', header: 'Type', headerClassName: pm.cNoteType, render: (n) => <span className={`${pm.noteType} ${pm[`note_${n.type}`]}`}>{NOTE_LABEL[n.type]}</span> },
+    { key: 'text', header: 'Note', render: (n) => <span className={pm.clamp2} title={n.text}>{n.text}</span> },
+    { key: 'by', header: 'By', headerClassName: pm.cBy, cellClassName: pm.clip, render: (n) => n.created_by || <span className={pm.muted}>—</span> },
+    { key: 'date', header: 'Date', headerClassName: pm.cDate, render: (n) => (n.created_at ? new Date(n.created_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—') }
+  ];
+
+  const formColumns: TableColumn<ProductFeedbackFormRecord>[] = [
+    {
+      key: 'title',
+      header: 'Form',
+      render: (f) => (
+        <div className={pm.twoLine}>
+          <span className={pm.title} title={f.title}>{f.title}</span>
+          <span className={pm.sub}>{f.questions.length} question{f.questions.length === 1 ? '' : 's'}{f.description ? ` · ${f.description}` : ''}</span>
+        </div>
+      )
+    },
+    { key: 'status', header: 'Status', headerClassName: pm.cStatus, render: (f) => <span className={`${pm.pill} ${f.status === 'open' ? pm.pillOn : pm.pillOff}`}>{f.status === 'open' ? 'Open' : 'Closed'}</span> },
+    { key: 'responses', header: 'Responses', headerClassName: pm.cNum, render: (f) => <strong className={pm.num}>{f.response_count}</strong> },
+    {
+      key: 'link',
+      header: 'Share link',
+      headerClassName: pm.cLink,
+      render: (f) => (
+        <span className={pm.linkCell}>
+          <input className={pm.linkInput} readOnly value={formLink(f.id)} onFocus={(e) => e.target.select()} aria-label={`Share link for ${f.title}`} />
+          <CommonButton variant="ghost" size="sm" iconOnly aria-label="Copy link" title="Copy link" onClick={() => copyLink(f.id)}>
+            {copiedId === f.id ? <Check /> : <Copy />}
+          </CommonButton>
+        </span>
+      )
+    },
+    {
+      key: 'actions',
+      header: '',
+      headerClassName: pm.cActions,
+      render: (f) => (
+        <RowActions
+          label={`Actions for ${f.title}`}
+          actions={[
+            { key: 'responses', label: 'View responses', icon: <MessageSquare />, onClick: () => viewResponses(f) },
+            { key: 'status', label: f.status === 'open' ? 'Close form' : 'Reopen form', icon: f.status === 'open' ? <Lock /> : <Unlock />, onClick: () => toggleFormStatus(f) },
+            { key: 'delete', label: 'Delete', icon: <Trash2 />, destructive: true, onClick: () => deleteForm(f) }
+          ]}
+        />
+      )
+    }
+  ];
+
+  const openResponsesForm = forms.find((f) => f.id === openResponsesFor) || null;
+
   const content = !data ? (
-    loadError ? <div className={historyStyles.loginError}>{loadError}</div> : <SkeletonRows rows={4} />
+    loadError ? <ErrorState message={loadError} onRetry={load} /> : (
+      <>
+        <SkeletonStatCards count={4} withIcon={false} />
+        <SkeletonTable rows={4} columns={4} />
+      </>
+    )
   ) : (
     <>
-      <h2 className={`${calcStyles.h2} ${calcStyles.h2Flush}`}>My Products</h2>
-      {data.products.length === 0 ? (
-        <div className={historyStyles.status}>You haven&apos;t created any products yet — products are added from the Product Master screen (Admin), and whoever creates one becomes its Product Manager.</div>
-      ) : (
+      <div className={pm.tabRow}>
+        <SegmentedToggle<Tab> value={tab} onChange={setTab} options={tabs} />
+        <span className={pm.grow} />
+        {tab === 'log' && (
+          <CommonButton variant="primary" leadingIcon={<Plus />} onClick={() => setShowNote(true)}>Add Entry</CommonButton>
+        )}
+        {tab === 'forms' && (
+          <CommonButton variant="primary" leadingIcon={<Plus />} onClick={() => setShowBuilder(true)}>Create Feedback Form</CommonButton>
+        )}
+      </div>
+
+      {/* ================= Overview ================= */}
+      {tab === 'overview' && (
         <>
-          <div className={`${calcStyles.row} ${calcStyles.columns}`}>
-            <div className={calcStyles.sectionPanel}><strong>Pending</strong><div>₹{money(data.rollup?.pending_value || 0)}</div></div>
-            <div className={calcStyles.sectionPanel}><strong>Won</strong><div>₹{money(data.rollup?.won_value || 0)}</div></div>
-            <div className={calcStyles.sectionPanel}><strong>Lost</strong><div>₹{money(data.rollup?.lost_value || 0)}</div></div>
+          <div className={pm.statRow}>
+            <StatTile label="My products" value={products.length} tone="brand" />
+            <StatTile label="Pending value" value={<span title={`₹${money(pending)}`}>₹{money(pending)}</span>} tone="warning" />
+            <StatTile label="Won value" value={<span title={`₹${money(won)}`}>₹{money(won)}</span>} tone="success" />
+            <StatTile label="Lost value" value={<span title={`₹${money(lost)}`}>₹{money(lost)}</span>} tone={lost ? 'danger' : 'default'} />
+            <StatTile label="Win rate" value={`${winRate}%`} tone={winRate >= 50 ? 'success' : 'default'} />
+            <StatTile label="Open forms" value={openForms} tone="info" onClick={() => setTab('forms')} />
+            <StatTile label="Form responses" value={totalResponses} onClick={() => setTab('forms')} />
           </div>
-          <div className={historyStyles.tableWrap}>
-            <table className={historyStyles.table}>
-              <thead>
-                <tr><th>Name</th><th>SKU</th><th>Category</th><th>Type</th><th>Status</th></tr>
-              </thead>
-              <tbody>
-                {data.products.map((p) => (
-                  <tr key={p.id}>
-                    <td>{p.name}</td>
-                    <td className={historyStyles.num}>{p.sku || '-'}</td>
-                    <td>{p.category || '-'}</td>
-                    <td>{p.type}</td>
-                    <td>{p.status}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+
+          {/* Pending / Won / Lost as one split bar */}
+          {pending + won + lost > 0 && (
+            <section className={pm.splitPanel}>
+              <div className={pm.splitBar} role="img" aria-label={`Pending ₹${money(pending)}, won ₹${money(won)}, lost ₹${money(lost)}`}>
+                <span className={pm.splitPending} style={{ flexGrow: pending }} />
+                <span className={pm.splitWon} style={{ flexGrow: won }} />
+                <span className={pm.splitLost} style={{ flexGrow: lost }} />
+              </div>
+              <div className={pm.splitLegend}>
+                <span><i className={pm.splitPending} /> Pending {Math.round((pending / (pending + won + lost)) * 100)}%</span>
+                <span><i className={pm.splitWon} /> Won {Math.round((won / (pending + won + lost)) * 100)}%</span>
+                <span><i className={pm.splitLost} /> Lost {Math.round((lost / (pending + won + lost)) * 100)}%</span>
+              </div>
+            </section>
+          )}
+
+          <FilterBar>
+            <SearchInput placeholder="Search product, SKU, category…" value={productSearch} onChange={(v) => setProductSearch(v)} />
+          </FilterBar>
+          <Table
+            columns={productColumns}
+            rows={visibleProducts}
+            rowKey={(p) => p.id}
+            tableClassName={pm.fitTable}
+            empty={
+              <EmptyState
+                icon={Package}
+                title={products.length === 0 ? 'No products yet' : 'No products match'}
+                message={products.length === 0 ? 'Products are added from the Product Master screen (Admin) — whoever creates one becomes its Product Manager.' : 'Try another search.'}
+              />
+            }
+          />
         </>
       )}
 
-      <h2 className={calcStyles.h2}>Feedback &amp; Plan</h2>
-      <form className={calcStyles.sectionPanel} onSubmit={handleAddNote}>
-        <div className={`${calcStyles.row} ${calcStyles.columns}`}>
-          <div className={calcStyles.field}>
-            <label className={calcStyles.label}>Type</label>
-            <select className={calcStyles.formControl} value={noteType} onChange={(e) => setNoteType(e.target.value as ProductManagerNoteType)}>
-              <option value="feedback">Feedback received</option>
-              <option value="action">Action taken</option>
-              <option value="plan">Next plan</option>
-            </select>
+      {/* ================= Feedback & Plan log ================= */}
+      {tab === 'log' && (
+        <>
+          <div className={pm.statRow}>
+            <StatTile label="All entries" value={notes.length} onClick={() => setNoteFilter('all')} active={noteFilter === 'all'} />
+            <StatTile label={NOTE_LABEL.feedback} value={notes.filter((n) => n.type === 'feedback').length} tone="info" onClick={() => setNoteFilter((c) => (c === 'feedback' ? 'all' : 'feedback'))} active={noteFilter === 'feedback'} />
+            <StatTile label={NOTE_LABEL.action} value={notes.filter((n) => n.type === 'action').length} tone="success" onClick={() => setNoteFilter((c) => (c === 'action' ? 'all' : 'action'))} active={noteFilter === 'action'} />
+            <StatTile label={NOTE_LABEL.plan} value={notes.filter((n) => n.type === 'plan').length} tone="brand" onClick={() => setNoteFilter((c) => (c === 'plan' ? 'all' : 'plan'))} active={noteFilter === 'plan'} />
           </div>
-        </div>
-        <div className={calcStyles.field}>
-          <label className={calcStyles.label}>Notes</label>
-          <textarea className={calcStyles.formControl} value={noteText} onChange={(e) => setNoteText(e.target.value)} rows={3} required />
-        </div>
-        <button type="submit" className={calcStyles.btn} disabled={saving}>{saving ? 'Saving...' : '+ Add Entry'}</button>
-      </form>
+          <Table
+            columns={noteColumns}
+            rows={visibleNotes}
+            rowKey={(n) => n.id}
+            tableClassName={pm.fitTable}
+            empty={<EmptyState icon={StickyNote} title="No entries yet" message="Log feedback you heard, actions you took, and your next plan." />}
+          />
+        </>
+      )}
 
-      <div className={historyStyles.tableWrap}>
-        <table className={historyStyles.table}>
-          <thead><tr><th>Type</th><th>Note</th><th>By</th><th>Date</th></tr></thead>
-          <tbody>
-            {data.notes.map((n) => (
-              <tr key={n.id}>
-                <td>{NOTE_LABEL[n.type]}</td>
-                <td>{n.text}</td>
-                <td>{n.created_by || '-'}</td>
-                <td>{n.created_at ? new Date(n.created_at).toLocaleDateString() : '-'}</td>
-              </tr>
-            ))}
-            {data.notes.length === 0 && <tr><td colSpan={4}>No entries yet.</td></tr>}
-          </tbody>
-        </table>
-      </div>
+      {/* ================= Feedback forms ================= */}
+      {tab === 'forms' && (
+        <>
+          <p className={pm.intro}>Ask the internal team for feedback on your product — build a quick form, share the link, and see every answer collected here.</p>
+          <Table
+            columns={formColumns}
+            rows={forms}
+            rowKey={(f) => f.id}
+            tableClassName={pm.fitTable}
+            empty={<EmptyState icon={MessageSquare} title="No feedback forms yet" message="Create a form and share its link with the team." />}
+          />
+        </>
+      )}
 
-      <h2 className={calcStyles.h2}>Feedback Forms</h2>
-      <div className={historyStyles.status}>Ask the internal team for feedback on your product — build a quick form, share the link, and see every answer collected here.</div>
-      <div className={calcStyles.sectionPanel}>
-        <button type="button" className={calcStyles.btn} onClick={() => setShowBuilder((v) => !v)}>
-          {showBuilder ? 'Cancel' : '+ Create Feedback Form'}
-        </button>
+      {/* ================= MatrixIQ staff feedback ================= */}
+      {tab === 'staff' && data.managesMatrixIq && (
+        <>
+          <p className={pm.intro}>Every response from the staff feedback drive on MatrixIQ, with names — you see it as the MatrixIQ product&apos;s manager.</p>
+          <AdminFeedbackView endpoint="/api/product-manager/matrixiq-feedback" embedded />
+        </>
+      )}
 
-        {showBuilder && (
-          <form className={calcStyles.sectionPanel} onSubmit={handleCreateForm}>
+      {/* ---- Add log entry ---- */}
+      {showNote && (
+        <Modal
+          title="Add entry"
+          ariaLabel="Add a feedback or plan entry"
+          onClose={() => !saving && setShowNote(false)}
+          dismissible={!saving}
+          footer={
+            <>
+              <CommonButton variant="secondary" onClick={() => setShowNote(false)} disabled={saving}>Cancel</CommonButton>
+              <CommonButton type="submit" form="pm-note-form" variant="primary" leadingIcon={<Plus />} loading={saving} loadingLabel="Saving…">Add Entry</CommonButton>
+            </>
+          }
+        >
+          <form id="pm-note-form" className={pm.modalForm} onSubmit={handleAddNote}>
+            <div className={pm.typePicker} role="radiogroup" aria-label="Entry type">
+              {(Object.keys(NOTE_LABEL) as ProductManagerNoteType[]).map((t) => (
+                <button key={t} type="button" role="radio" aria-checked={noteType === t} className={`${pm.typeOption} ${pm[`note_${t}`]} ${noteType === t ? pm.typeOptionOn : ''}`} onClick={() => setNoteType(t)}>
+                  {NOTE_LABEL[t]}
+                </button>
+              ))}
+            </div>
             <div className={calcStyles.field}>
-              <label className={calcStyles.label}>Form title</label>
-              <input className={calcStyles.formControl} value={formTitle} onChange={(e) => setFormTitle(e.target.value)} placeholder="e.g. LED Display — feedback from sales team" required />
+              <label className={calcStyles.label} htmlFor="pm-note-text">Notes</label>
+              <textarea id="pm-note-text" className={calcStyles.formControl} value={noteText} onChange={(e) => setNoteText(e.target.value)} rows={4} required autoFocus />
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {/* ---- Form builder ---- */}
+      {showBuilder && (
+        <Modal
+          title="Create feedback form"
+          ariaLabel="Create a feedback form"
+          size="wide"
+          onClose={() => !creatingForm && setShowBuilder(false)}
+          dismissible={!creatingForm}
+          footer={
+            <>
+              <CommonButton variant="secondary" onClick={() => setShowBuilder(false)} disabled={creatingForm}>Cancel</CommonButton>
+              <CommonButton type="submit" form="pm-form-builder" variant="primary" leadingIcon={<Plus />} loading={creatingForm} loadingLabel="Creating…">Create Form</CommonButton>
+            </>
+          }
+        >
+          <form id="pm-form-builder" className={pm.modalForm} onSubmit={handleCreateForm}>
+            <div className={calcStyles.field}>
+              <label className={calcStyles.label}>Form title *</label>
+              <input className={calcStyles.formControl} value={formTitle} onChange={(e) => setFormTitle(e.target.value)} placeholder="e.g. LED Display — feedback from sales team" required autoFocus />
             </div>
             <div className={calcStyles.field}>
               <label className={calcStyles.label}>Description (optional)</label>
               <input className={calcStyles.formControl} value={formDescription} onChange={(e) => setFormDescription(e.target.value)} />
             </div>
 
-            <div className={`${calcStyles.row} ${calcStyles.columns}`}>
-              <div className={calcStyles.field}>
-                <label className={calcStyles.label}>Suggest questions for which product?</label>
-                <select className={calcStyles.formControl} value={suggestFor} onChange={(e) => setSuggestFor(e.target.value)}>
-                  <option value="">Select a product...</option>
-                  {(data?.products || []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                </select>
+            <div className={pm.suggestBox}>
+              <div className={pm.suggestRow}>
+                <Select value={suggestFor} onChange={(e) => setSuggestFor(e.target.value)} aria-label="Suggest questions for which product">
+                  <option value="">Suggest questions for a product…</option>
+                  {products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </Select>
+                <CommonButton variant="secondary" leadingIcon={suggesting ? undefined : <Sparkles />} disabled={!suggestFor || suggesting} onClick={applySuggestions}>
+                  {suggesting ? 'Thinking…' : 'Suggest Questions'}
+                </CommonButton>
               </div>
-              <button type="button" className={historyStyles.button} disabled={!suggestFor || suggesting} onClick={applySuggestions}>
-                {suggesting ? 'Thinking...' : '✨ Suggest Questions'}
-              </button>
+              {suggestSource && (
+                <span className={pm.sub}>
+                  {suggestSource === 'ai' ? 'Suggested by AI based on this product and its usage data.' : 'Suggested from the built-in question bank (AI suggestions unavailable right now).'}
+                </span>
+              )}
             </div>
-            {suggestSource && (
-              <div className={historyStyles.status}>
-                {suggestSource === 'ai' ? 'Suggested by AI based on this product and its usage data.' : 'Suggested from the built-in question bank (AI suggestions unavailable right now).'}
-              </div>
-            )}
 
-            {questions.map((q, i) => (
-              <div key={q.id} className={`${calcStyles.row} ${calcStyles.columns}`}>
-                <div className={calcStyles.field}>
-                  <label className={calcStyles.label}>Question {i + 1}</label>
-                  <input className={calcStyles.formControl} value={q.label} onChange={(e) => updateQuestion(q.id, { label: e.target.value })} placeholder="e.g. Is the pricing competitive?" />
-                </div>
-                <div className={calcStyles.field}>
-                  <label className={calcStyles.label}>Answer type</label>
-                  <select className={calcStyles.formControl} value={q.type} onChange={(e) => updateQuestion(q.id, { type: e.target.value as ProductFeedbackQuestionType })}>
-                    <option value="text">Text</option>
-                    <option value="rating">Rating (1-5)</option>
-                    <option value="choice">Multiple choice</option>
-                  </select>
-                </div>
-                {q.type === 'choice' && (
-                  <div className={calcStyles.field}>
-                    <label className={calcStyles.label}>Options (comma separated)</label>
-                    <input
-                      className={calcStyles.formControl}
-                      value={(q.options || []).join(', ')}
-                      onChange={(e) => updateQuestion(q.id, { options: e.target.value.split(',').map((o) => o.trim()).filter(Boolean) })}
-                    />
-                  </div>
-                )}
-                <button type="button" className={historyStyles.deleteBtn} onClick={() => removeQuestion(q.id)}>Remove</button>
-              </div>
-            ))}
-            <button type="button" className={historyStyles.button} onClick={() => setQuestions((qs) => [...qs, BLANK_QUESTION()])}>+ Add Question</button>
-            <div>
-              <button type="submit" className={calcStyles.btn} disabled={creatingForm}>{creatingForm ? 'Creating...' : 'Create Form'}</button>
-            </div>
-          </form>
-        )}
-      </div>
-
-      <div className={historyStyles.tableWrap}>
-        <table className={historyStyles.table}>
-          <thead><tr><th>Title</th><th>Status</th><th>Responses</th><th>Link to share</th><th></th></tr></thead>
-          <tbody>
-            {forms.map((f) => (
-              <Fragment key={f.id}>
-                <tr>
-                  <td>{f.title}</td>
-                  <td>{f.status === 'open' ? 'Open' : 'Closed'}</td>
-                  <td>{f.response_count}</td>
-                  <td><input className={calcStyles.formControl} readOnly value={formLink(f.id)} onFocus={(e) => e.target.select()} /></td>
-                  <td>
-                    <div className={historyStyles.rowActionsInline}>
-                      <button type="button" className={historyStyles.button} onClick={() => viewResponses(f)}>{openResponsesFor === f.id ? 'Hide' : 'View'} responses</button>
-                      <button type="button" className={historyStyles.button} onClick={() => toggleFormStatus(f)}>{f.status === 'open' ? 'Close' : 'Reopen'}</button>
-                      <button type="button" className={historyStyles.deleteBtn} onClick={() => deleteForm(f)}>Delete</button>
-                    </div>
-                  </td>
-                </tr>
-                {openResponsesFor === f.id && (
-                  <tr>
-                    <td colSpan={5}>
-                      {responses.length === 0 ? (
-                        <div className={historyStyles.status}>No responses yet.</div>
-                      ) : (
-                        <table className={historyStyles.table}>
-                          <thead><tr><th>From</th><th>Answers</th><th>Submitted</th></tr></thead>
-                          <tbody>
-                            {responses.map((r) => (
-                              <tr key={r.id}>
-                                <td>{r.respondent_name || 'Unknown'}</td>
-                                <td>
-                                  {f.questions.map((q) => (
-                                    <div key={q.id}><strong>{q.label}:</strong> {r.answers[q.id] ?? '-'}</div>
-                                  ))}
-                                </td>
-                                <td>{new Date(r.submitted_at).toLocaleString()}</td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
+            <ol className={pm.questions}>
+              {questions.map((q, i) => (
+                <li key={q.id} className={pm.question}>
+                  <span className={pm.qIndex}>{i + 1}</span>
+                  <div className={pm.qBody}>
+                    <input className={calcStyles.formControl} value={q.label} onChange={(e) => updateQuestion(q.id, { label: e.target.value })} placeholder="e.g. Is the pricing competitive?" aria-label={`Question ${i + 1}`} />
+                    <div className={pm.qMeta}>
+                      <Select value={q.type} onChange={(e) => updateQuestion(q.id, { type: e.target.value as ProductFeedbackQuestionType })} aria-label="Answer type">
+                        <option value="text">Text answer</option>
+                        <option value="rating">Rating (1-5)</option>
+                        <option value="choice">Multiple choice</option>
+                      </Select>
+                      {q.type === 'choice' && (
+                        <input
+                          className={calcStyles.formControl}
+                          value={(q.options || []).join(', ')}
+                          onChange={(e) => updateQuestion(q.id, { options: e.target.value.split(',').map((o) => o.trim()).filter(Boolean) })}
+                          placeholder="Options, comma separated"
+                          aria-label="Options"
+                        />
                       )}
-                    </td>
-                  </tr>
-                )}
-              </Fragment>
-            ))}
-            {forms.length === 0 && <tr><td colSpan={5}>No feedback forms yet.</td></tr>}
-          </tbody>
-        </table>
-      </div>
+                    </div>
+                  </div>
+                  <CommonButton variant="ghost" size="sm" iconOnly aria-label={`Remove question ${i + 1}`} title="Remove question" onClick={() => removeQuestion(q.id)}>
+                    <Trash2 />
+                  </CommonButton>
+                </li>
+              ))}
+            </ol>
+            <CommonButton variant="secondary" leadingIcon={<Plus />} onClick={() => setQuestions((qs) => [...qs, BLANK_QUESTION()])}>Add Question</CommonButton>
+          </form>
+        </Modal>
+      )}
 
-      {data?.managesMatrixIq && (
-        <>
-          <h2 className={calcStyles.h2}>MatrixIQ staff feedback</h2>
-          <div className={historyStyles.status}>Every response from the staff feedback drive on MatrixIQ, with names — you see it as the MatrixIQ product's manager.</div>
-          <AdminFeedbackView endpoint="/api/product-manager/matrixiq-feedback" embedded />
-        </>
+      {/* ---- Responses ---- */}
+      {openResponsesForm && (
+        <Modal title={`Responses — ${openResponsesForm.title}`} ariaLabel="Form responses" size="wide" onClose={() => setOpenResponsesFor(null)}>
+          {responses.length === 0 ? (
+            <p className={pm.muted}>No responses yet.</p>
+          ) : (
+            <ul className={pm.responses}>
+              {responses.map((r) => (
+                <li key={r.id} className={pm.response}>
+                  <div className={pm.responseHead}>
+                    <strong>{r.respondent_name || 'Unknown'}</strong>
+                    <span className={pm.sub}>{new Date(r.submitted_at).toLocaleString('en-IN')}</span>
+                  </div>
+                  <dl className={pm.answers}>
+                    {openResponsesForm.questions.map((q) => (
+                      <div key={q.id}>
+                        <dt>{q.label}</dt>
+                        <dd>{r.answers[q.id] ?? '—'}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Modal>
       )}
     </>
   );

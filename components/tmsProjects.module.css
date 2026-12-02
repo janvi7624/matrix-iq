@@ -1,0 +1,12 @@
+/* components/TmsProjectsView.tsx — tiles and the filter-row actions. */
+
+.statRow { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.grow { flex: 1 1 auto; }
+
+/* Highlighted "How TMS works" — opens the TMS guide. */
+.guideBtn { display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 14px; border-radius: var(--mx-radius-full); border: 1px solid var(--mx-info); background: var(--mx-info-subtle); color: var(--mx-info); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; white-space: nowrap; transition: box-shadow var(--mx-duration-fast) var(--mx-ease), background var(--mx-duration-fast) var(--mx-ease); }
+.guideBtn:hover { box-shadow: 0 0 0 3px var(--mx-info-subtle); background: var(--mx-surface); }
+.guideBtn:focus-visible { outline: var(--mx-focus-ring-width) solid var(--mx-focus-ring-color); outline-offset: 2px; }
+
+/* Top row: guide + New Project, right-aligned above the tiles. */
+.topBar { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }

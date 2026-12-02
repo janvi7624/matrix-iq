@@ -8,16 +8,22 @@ import QuotationTable from './QuotationTable';
 import AppShell from './AppShell';
 import historyStyles from './quotationHistory.module.css';
 import { useToast } from './ui/ToastProvider';
-import { SkeletonRows } from './ui/Skeleton';
+import { SkeletonTable } from './ui/Skeleton';
 import ErrorState from './ui/ErrorState';
-import { TableWrap } from './ui/Table';
 import FilterBar from './ui/FilterBar';
-import Select from './ui/Select';
+import Dropdown from './ui/Dropdown';
+import SearchInput from './ui/SearchInput';
 import Input from './ui/Input';
-import ToolbarButton, { ToolbarLink } from './ui/ToolbarButton';
+import CommonButton from './ui/CommonButton';
+import Drawer from './ui/Drawer';
+import TablePager, { usePagination } from './ui/TablePager';
+import { SlidersHorizontal, Users } from 'lucide-react';
+import { RefreshButton } from './ui/ListControls';
+import mq from './myQuotations.module.css';
 import Table from './ui/Table';
 import { formatMoney } from '@/lib/format';
 import { computeEffectiveStatusClient } from '@/lib/quotationStatus';
+import { setListParam } from '@/lib/listParam';
 
 const STATUS_OPTIONS: { value: QuotationEffectiveStatus; label: string }[] = [
   { value: 'draft', label: 'Draft' },
@@ -66,12 +72,15 @@ export default function MyQuotationsView({ embedded }: MyQuotationsViewProps = {
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const [searchValue, setSearchValue] = useState('');
-  const [fSalesPerson, setFSalesPerson] = useState('');
-  const [fStatus, setFStatus] = useState<QuotationEffectiveStatus | ''>('');
+  const [fSalesPerson, setFSalesPerson] = useState<string[]>([]);
+  const [fStatus, setFStatus] = useState<QuotationEffectiveStatus[]>([]);
+  // Every sales person seen in any load so far. The option list used to come
+  // from the current results alone, so once one person was picked the list
+  // shrank to just them and a second could never be added.
+  const [seenSalesPeople, setSeenSalesPeople] = useState<string[]>([]);
   const [fProjectId, setFProjectId] = useState('');
   const [fFrom, setFFrom] = useState('');
   const [fTo, setFTo] = useState('');
-  const [followUpOnly, setFollowUpOnly] = useState(false);
   const toast = useToast();
 
   useEffect(() => {
@@ -100,8 +109,8 @@ export default function MyQuotationsView({ embedded }: MyQuotationsViewProps = {
     try {
       const params = new URLSearchParams();
       if (searchValue.trim()) params.set('q', searchValue.trim());
-      if (fSalesPerson.trim()) params.set('salesPerson', fSalesPerson.trim());
-      if (fStatus) params.set('status', fStatus);
+      setListParam(params, 'salesPerson', fSalesPerson);
+      setListParam(params, 'status', fStatus);
       if (fProjectId.trim()) params.set('projectId', fProjectId.trim());
       if (fFrom) params.set('dateFrom', fFrom);
       if (fTo) params.set('dateTo', fTo);
@@ -110,6 +119,14 @@ export default function MyQuotationsView({ embedded }: MyQuotationsViewProps = {
       if (!response.ok) throw new Error(String(response.status));
       const data: QuotationRecord[] = await response.json();
       setRows(data);
+      setSeenSalesPeople((prev) => {
+        const next = new Set(prev);
+        for (const r of data) {
+          if (r.prepared_by) next.add(r.prepared_by);
+          else if (r.created_by) next.add(r.created_by);
+        }
+        return next.size === prev.length ? prev : Array.from(next).sort();
+      });
       setStatus(data.length ? `${data.length} quotation${data.length === 1 ? '' : 's'} found.` : '');
       setLoaded(true);
     } catch {
@@ -124,7 +141,7 @@ export default function MyQuotationsView({ embedded }: MyQuotationsViewProps = {
     load();
   }, [load]);
 
-  const visibleRows = useMemo(() => (followUpOnly ? rows.filter((r) => needsFollowUp(r)) : rows), [rows, followUpOnly]);
+  const visibleRows = rows;
 
   // Per-person roll-up for Sales leadership. Built from `rows` — what the
   // search actually returned — not `visibleRows`, so switching the
@@ -208,13 +225,11 @@ export default function MyQuotationsView({ embedded }: MyQuotationsViewProps = {
     // typed a quotation in on their behalf. The filter itself already
     // matches prepared_by on the server (searchQuotationsFiltered), so
     // these display names work as filter values without any extra lookup.
-    const set = new Set<string>();
-    for (const r of rows) {
-      if (r.prepared_by) set.add(r.prepared_by);
-      else if (r.created_by) set.add(r.created_by);
-    }
+    // Collected across every load (seenSalesPeople) plus whatever is picked,
+    // so narrowing to one person never removes the others from the list.
+    const set = new Set<string>([...seenSalesPeople, ...fSalesPerson]);
     return Array.from(set).sort();
-  }, [rows]);
+  }, [seenSalesPeople, fSalesPerson]);
 
   async function handleDelete(id: string) {
     try {
@@ -267,23 +282,124 @@ export default function MyQuotationsView({ embedded }: MyQuotationsViewProps = {
       ? 'Quotations across your department — with versions, status, and follow-ups.'
       : "Quotations you've created — with versions, status, and follow-ups.";
 
+  const [showMoreFilters, setShowMoreFilters] = useState(false);
+  const [showTeam, setShowTeam] = useState(false);
+  const moreFilterCount = (fProjectId.trim() ? 1 : 0) + (fFrom ? 1 : 0) + (fTo ? 1 : 0);
+
+  // Paged on the client — every matching quotation is already loaded.
+  const pager = usePagination(visibleRows, 25);
+  // A "view this quotation" link lands on whichever page holds that row.
+  const { pageSize: pagerSize, onPageChange: goToPage } = pager.props;
+  useEffect(() => {
+    if (!highlightId || pagerSize === 0) return;
+    const index = visibleRows.findIndex((r) => r.id === highlightId);
+    if (index >= 0) goToPage(Math.floor(index / pagerSize) + 1);
+  }, [highlightId, visibleRows, pagerSize, goToPage]);
+
   const content = (
     <>
-      {/* Sales leadership only — a rep looking at their own quotations has
-          no use for a one-row table of themselves. */}
-      {isPrivileged && teamSummary.length > 0 && (
-        <div className={historyStyles.teamSummaryCard}>
-          <div className={historyStyles.teamSummaryHead}>
-            <h3 className={historyStyles.teamSummaryTitle}>Sales Team Summary</h3>
-            <span className={historyStyles.teamSummaryMeta}>
-              {peopleCount} {peopleCount === 1 ? 'person' : 'people'} · {rows.length} quotation{rows.length === 1 ? '' : 's'}
-            </span>
-          </div>
+      <FilterBar>
+        <SearchInput
+          placeholder="Search quotation no., client, company, prepared by…"
+          value={searchValue}
+          onChange={(v) => setSearchValue(v)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') load();
+          }}
+        />
+        {isPrivileged && (
+          <Dropdown
+            multiselect
+            value={fSalesPerson}
+            onChange={setFSalesPerson}
+            placeholder="All sales people"
+            label="Sales person"
+            options={salesPeople.map((s) => ({ value: s, label: s }))}
+          />
+        )}
+        <Dropdown
+          multiselect
+          value={fStatus}
+          onChange={(v) => setFStatus(v as QuotationEffectiveStatus[])}
+          placeholder="All statuses"
+          label="Status"
+          options={STATUS_OPTIONS}
+        />
+        <CommonButton
+          variant="secondary"
+          leadingIcon={<SlidersHorizontal />}
+          selected={showMoreFilters || moreFilterCount > 0}
+          onClick={() => setShowMoreFilters((v) => !v)}
+          aria-expanded={showMoreFilters}
+        >
+          Filters{moreFilterCount ? ` (${moreFilterCount})` : ''}
+        </CommonButton>
+        <span className={mq.grow} />
+        {isPrivileged && teamSummary.length > 0 && (
+          <CommonButton variant="secondary" leadingIcon={<Users />} onClick={() => setShowTeam(true)}>
+            Team summary
+          </CommonButton>
+        )}
+        <RefreshButton onRefresh={load} loading={loading} label="Refresh quotations" />
+      </FilterBar>
+
+      {showMoreFilters && (
+        <div className={mq.moreFilters}>
+          <label className={mq.moreField}>
+            <span>Project ID</span>
+            <input type="text" placeholder="e.g. PRJ-0123" value={fProjectId} onChange={(e) => setFProjectId(e.target.value)} className={historyStyles.projectIdInput} />
+          </label>
+          <label className={mq.moreField}>
+            <span>Created from</span>
+            <Input auto type="date" value={fFrom} onChange={(e) => setFFrom(e.target.value)} />
+          </label>
+          <label className={mq.moreField}>
+            <span>to</span>
+            <Input auto type="date" value={fTo} onChange={(e) => setFTo(e.target.value)} />
+          </label>
+          {moreFilterCount > 0 && (
+            <CommonButton variant="ghost" size="sm" onClick={() => { setFProjectId(''); setFFrom(''); setFTo(''); }}>
+              Clear
+            </CommonButton>
+          )}
+        </div>
+      )}
+
+      {loading ? (
+        <SkeletonTable rows={8} columns={10} />
+      ) : loadFailed ? (
+        <ErrorState message="Could not load quotations — check your connection and try again." onRetry={load} />
+      ) : (
+        loaded && (
+          <>
+            <QuotationTable
+              rows={pager.rows}
+              // Always shown here (not just isPrivileged) — this is the
+              // viewer's OWN quotations, so seeing who actually created one
+              // (e.g. Khushi/Maulik creating it on their behalf) is never a
+              // privacy concern the way it would be on an org-wide view.
+              showSalesPerson
+              onDelete={canDelete ? handleDelete : undefined}
+              onLogFollowUp={handleLogFollowUp}
+              onChangeStatus={handleChangeStatus}
+              highlightId={highlightId}
+              onRefresh={load}
+            />
+            <TablePager {...pager.props} noun="quotations" />
+          </>
+        )
+      )}
+
+      {/* Sales leadership only — a side panel, so it never pushes the list down. */}
+      {showTeam && (
+        <Drawer title="Sales Team Summary" ariaLabel="Sales team quotation summary" onClose={() => setShowTeam(false)}>
+          <p className={mq.drawerMeta}>
+            {peopleCount} {peopleCount === 1 ? 'person' : 'people'} · {rows.length} quotation{rows.length === 1 ? '' : 's'} in the current search
+          </p>
           <Table
             rows={teamSummary}
             rowKey={(row) => row.name}
             tableClassName={historyStyles.teamSummaryTable}
-            wrapClassName={historyStyles.teamSummaryViewport}
             rowClassName={(row) => (row.isTotal ? historyStyles.teamSummaryTotalRow : undefined)}
             columns={[
               { key: 'name', header: 'Sales Team', render: (row) => row.name },
@@ -295,7 +411,7 @@ export default function MyQuotationsView({ embedded }: MyQuotationsViewProps = {
                 render: (row) => formatMoney(row.value)
               },
               ...([
-                { key: 'total', header: 'Total Quotes', pick: (row: QuotationSummaryRow) => row.total },
+                { key: 'total', header: 'Total', pick: (row: QuotationSummaryRow) => row.total },
                 { key: 'draft', header: 'Draft', pick: (row: QuotationSummaryRow) => row.draft },
                 { key: 'sent', header: 'Sent', pick: (row: QuotationSummaryRow) => row.sent },
                 { key: 'approved', header: 'Approved', pick: (row: QuotationSummaryRow) => row.approved }
@@ -304,117 +420,29 @@ export default function MyQuotationsView({ embedded }: MyQuotationsViewProps = {
                 header: c.header,
                 headerClassName: historyStyles.teamSummaryNum,
                 cellClassName: historyStyles.teamSummaryNum,
-                // A zero is greyed rather than printed at full strength, so
-                // the eye lands on the columns that actually have something.
                 render: (row: QuotationSummaryRow) => (
                   <span className={c.pick(row) === 0 ? historyStyles.teamSummaryZero : undefined}>{c.pick(row)}</span>
                 )
               }))),
               {
                 key: 'followUps',
-                header: 'Follow-ups Due',
+                header: 'Follow-ups',
                 headerClassName: historyStyles.teamSummaryNum,
                 cellClassName: historyStyles.teamSummaryNum,
-                // The one actionable number in the table — called out in the
-                // danger colour when there is anything outstanding.
                 render: (row) => (
-                  <span className={row.followUps > 0 ? historyStyles.teamSummaryFlag : historyStyles.teamSummaryZero}>
-                    {row.followUps}
-                  </span>
+                  <span className={row.followUps > 0 ? historyStyles.teamSummaryFlag : historyStyles.teamSummaryZero}>{row.followUps}</span>
                 )
               }
             ]}
           />
-        </div>
-      )}
-      <FilterBar>
-        <input
-          type="text"
-          placeholder="Search by quotation number, client, company, prepared by..."
-          value={searchValue}
-          onChange={(e) => setSearchValue(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') load();
-          }}
-        />
-        {isPrivileged && (
-          <Select auto value={fSalesPerson} onChange={(e) => setFSalesPerson(e.target.value)}>
-            <option value="">All sales people</option>
-            {salesPeople.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </Select>
-        )}
-        <Select auto value={fStatus} onChange={(e) => setFStatus(e.target.value as QuotationEffectiveStatus | '')}>
-          <option value="">All statuses</option>
-          {STATUS_OPTIONS.map((s) => (
-            <option key={s.value} value={s.value}>
-              {s.label}
-            </option>
-          ))}
-        </Select>
-        <input
-          type="text"
-          placeholder="Project ID"
-          value={fProjectId}
-          onChange={(e) => setFProjectId(e.target.value)}
-          className={historyStyles.projectIdInput}
-        />
-        <Input auto type="date" value={fFrom} onChange={(e) => setFFrom(e.target.value)} />
-        <Input auto type="date" value={fTo} onChange={(e) => setFTo(e.target.value)} />
-        <ToolbarButton primary onClick={() => load()}>
-          Search
-        </ToolbarButton>
-        <ToolbarButton onClick={() => load()}>
-          Refresh
-        </ToolbarButton>
-        {isPrivileged && (
-          <>
-            <label className={historyStyles.followUpCheckboxLabel}>
-              <input type="checkbox" checked={followUpOnly} onChange={(e) => setFollowUpOnly(e.target.checked)} />
-              Needs follow-up only
-            </label>
-            <ToolbarLink href="/api/admin/quotations/export.csv">
-              Export CSV
-            </ToolbarLink>
-            <ToolbarLink href="/api/admin/quotations/export.xlsx">
-              Export XLSX
-            </ToolbarLink>
-          </>
-        )}
-      </FilterBar>
-      {!loading && !loadFailed && <div className={historyStyles.status}>{status}</div>}
-      {loading ? (
-        <TableWrap>
-          <SkeletonRows rows={8} columns={10} />
-        </TableWrap>
-      ) : loadFailed ? (
-        <ErrorState message="Could not load quotations — check your connection and try again." onRetry={load} />
-      ) : (
-        loaded && (
-          <QuotationTable
-            rows={visibleRows}
-            // Always shown here (not just isPrivileged) — this is the
-            // viewer's OWN quotations, so seeing who actually created one
-            // (e.g. Khushi/Maulik creating it on their behalf) is never a
-            // privacy concern the way it would be on an org-wide view.
-            showSalesPerson
-            onDelete={canDelete ? handleDelete : undefined}
-            onLogFollowUp={handleLogFollowUp}
-            onChangeStatus={handleChangeStatus}
-            highlightId={highlightId}
-            onRefresh={load}
-          />
-        )
+        </Drawer>
       )}
     </>
   );
 
   if (embedded) return content;
   return (
-    <AppShell title="Existing Quotations" subtitle={subtitle}>
+    <AppShell fillPage title="Existing Quotations" subtitle={subtitle}>
       {content}
     </AppShell>
   );

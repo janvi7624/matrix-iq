@@ -114,7 +114,130 @@
 .drawerActions { display: flex; gap: 8px; }
 
 @media (max-width: 768px) {
-  .desktopOnly { display: none; }
+  /* !important: on the fill-the-screen page (641-768px) app/globals.css
+     turns a box holding the table wrapper into a flex column, which would
+     otherwise show the table next to the cards. */
+  .desktopOnly { display: none !important; }
   .cardList { display: flex; }
   .statRow { grid-template-columns: repeat(2, 1fr); }
 }
+
+/* Responsive: these rows hold controls or a title + actions. They wrap
+   onto a second line when the screen is too narrow for them, instead of
+   overflowing or crushing their neighbours. No effect when they fit. */
+.ownershipRow,
+.cardMetaRow,
+.drawerActions {
+    flex-wrap: wrap;
+    row-gap: 8px;
+}
+
+/* ---------- Tabs: Overview / List ---------- */
+.topBar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.topActions { display: flex; align-items: center; gap: 8px; margin-left: auto; flex-wrap: wrap; }
+.columnsWrap { position: relative; display: inline-flex; }
+
+.overview { display: flex; flex-direction: column; gap: 14px; margin-top: 14px; }
+.overview .statRow { margin-bottom: 0; }
+.ovPanel { display: flex; flex-direction: column; gap: 12px; padding: 16px 18px; border-radius: var(--mx-radius-lg); background: var(--mx-surface); border: 1px solid var(--mx-border); box-shadow: var(--mx-shadow-xs); }
+.ovHead { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.ovTitle { margin: 0; font-size: 14px; font-weight: 700; color: var(--mx-ink); }
+.ovBars { display: flex; flex-direction: column; gap: 4px; }
+.ovBarRow { display: grid; grid-template-columns: minmax(120px, 220px) minmax(0, 1fr) 48px; align-items: center; gap: 12px; padding: 6px 8px; border: none; border-radius: var(--mx-radius-sm); background: none; font: inherit; text-align: left; cursor: pointer; }
+.ovBarRow:hover { background: var(--mx-surface-sunken); }
+.ovBarLabel { font-size: 13px; color: var(--mx-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ovBarTrack { height: 8px; border-radius: var(--mx-radius-full); background: var(--mx-surface-sunken); overflow: hidden; }
+.ovBarFill { display: block; height: 100%; border-radius: inherit; background: var(--mx-brand); }
+.ovBarCount { font-size: 13px; font-weight: 700; color: var(--mx-ink); text-align: right; font-variant-numeric: tabular-nums; }
+
+/* Created-date box in the List filter bar. */
+.dateGroup { position: relative; display: inline-flex; align-items: center; padding: 6px 10px; border: 1px solid var(--mx-border); border-radius: var(--mx-radius-md); background: var(--mx-surface); }
+.dateGroupTitle { position: absolute; top: -8px; left: 10px; padding: 0 5px; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: var(--mx-tracking-caps, 0.04em); color: var(--mx-ink-muted); background: var(--mx-surface); border-radius: 4px; line-height: 1.4; }
+.dateRange { display: inline-flex; align-items: center; gap: 6px; }
+.dateSep { font-size: 12.5px; color: var(--mx-ink-muted); }
+.dateClear { width: 22px; height: 22px; border: none; border-radius: 50%; background: var(--mx-surface-sunken); color: var(--mx-ink-muted); font-size: 14px; line-height: 1; cursor: pointer; }
+.dateClear:hover { background: var(--mx-danger-subtle); color: var(--mx-danger); }
+
+/* ---------- Columns menu ---------- */
+.columnMenu.columnMenu { min-width: 240px; padding: 0; gap: 0; border-radius: var(--mx-radius-md); border: 1px solid var(--mx-border); overflow: hidden; }
+.columnMenuHead { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--mx-border); background: var(--mx-surface-sunken); }
+.columnMenuTitle { font-size: 13px; font-weight: 800; color: var(--mx-ink); }
+.columnMenuCount { font-size: 11.5px; font-weight: 700; color: var(--mx-ink-muted); }
+.columnMenuList { display: flex; flex-direction: column; padding: 6px; max-height: 320px; overflow-y: auto; }
+.columnMenuItem.columnMenuItem { gap: 10px; padding: 7px 10px; border-radius: var(--mx-radius-sm); font-size: 13px; color: var(--mx-ink-muted); transition: background var(--mx-duration-fast) var(--mx-ease); }
+.columnMenuItem:hover { background: var(--mx-surface-sunken); color: var(--mx-ink); }
+.columnMenuItemOn.columnMenuItemOn { color: var(--mx-ink); font-weight: 600; }
+.columnMenuFoot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--mx-border); }
+
+/* ---------- List table: fits the screen ---------- */
+/* Fixed layout with a width per column (they add up to ~100% when all
+   eleven are shown; hiding some lets the rest grow). */
+.fitTable { width: 100%; }
+.cSr { width: 44px; }
+.cType { width: 11%; }
+.cName { width: 12%; }
+.cCompany { width: 13%; }
+.cMobile { width: 10%; }
+.cEmail { width: 13%; }
+.cNew { width: 112px; text-align: center !important; white-space: nowrap; }
+.cProjects { width: 8%; }
+.cOwner { width: 9%; }
+.cRemarks { width: 9%; }
+.cDefault { width: 9%; }
+
+.cellClip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cellNowrap { white-space: nowrap; }
+.cellCenter { text-align: center; }
+.cellMuted { color: var(--mx-ink-faint); font-variant-numeric: tabular-nums; }
+
+/* New project: a round + that turns brand on hover. */
+.newProjectBtn.newProjectBtn { transition: background var(--mx-duration-fast) var(--mx-ease), box-shadow var(--mx-duration-fast) var(--mx-ease), color var(--mx-duration-fast) var(--mx-ease); width: 30px; height: 30px; min-width: 30px; padding: 0; border-radius: var(--mx-radius-full); color: var(--mx-brand); background: var(--mx-brand-subtle); border-color: transparent; }
+/* Hover stays light: a deeper tint, a soft ring, no lift or colour flip.
+   Tripled class so it beats the shared button's own hover/active styles. */
+.newProjectBtn.newProjectBtn.newProjectBtn:hover,
+.newProjectBtn.newProjectBtn.newProjectBtn:focus-visible {
+  color: var(--mx-brand-hover, var(--mx-brand));
+  background: var(--mx-red-50, var(--mx-brand-subtle));
+  border-color: var(--mx-red-200, transparent);
+  box-shadow: 0 0 0 3px var(--mx-brand-subtle);
+  transform: none;
+  filter: none;
+}
+.newProjectBtn.newProjectBtn.newProjectBtn:active { transform: none; box-shadow: 0 0 0 2px var(--mx-brand-subtle); }
+.newProjectBtn svg { width: 15px; height: 15px; }
+
+/* "New Project" hover pop-up above the + button. */
+.tipWrap { position: relative; display: inline-flex; }
+.tipWrap::after,
+.tipWrap::before { position: absolute; left: 50%; pointer-events: none; opacity: 0; transition: opacity var(--mx-duration-fast) var(--mx-ease), transform var(--mx-duration-fast) var(--mx-ease); z-index: 30; }
+.tipWrap::after {
+  content: attr(data-tip);
+  bottom: calc(100% + 9px);
+  transform: translate(-50%, 4px);
+  padding: 5px 10px;
+  border-radius: var(--mx-radius-sm);
+  background: var(--mx-ink, #0f172a);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: var(--mx-shadow-md);
+}
+.tipWrap::before {
+  content: '';
+  bottom: calc(100% + 3px);
+  transform: translate(-50%, 4px);
+  border: 6px solid transparent;
+  border-bottom-width: 0;
+  border-top-color: var(--mx-ink, #0f172a);
+}
+.tipWrap:hover::after,
+.tipWrap:hover::before,
+.tipWrap:focus-within::after,
+.tipWrap:focus-within::before { opacity: 1; transform: translate(-50%, 0); }
+@media (prefers-reduced-motion: reduce) {
+  .tipWrap::after, .tipWrap::before { transition: none; }
+}
+
+/* "+ New" pill (overrides the earlier round icon-only sizing). */
+.newProjectBtn.newProjectBtn.newProjectBtn { width: auto; min-width: 0; height: 28px; padding: 0 12px 0 9px; gap: 4px; font-size: 12.5px; font-weight: 700; white-space: nowrap; }

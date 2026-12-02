@@ -1,31 +1,37 @@
 'use client';
 
 import { FormEvent, useEffect, useMemo, useState } from 'react';
-import Link from 'next/link';
-import { ShoppingCart } from 'lucide-react';
+import Link from '@/components/ui/AppLink';
+import { Plus, ShoppingCart } from 'lucide-react';
 import { TmsProcurementRecord, TmsProjectRecord, TmsPurchaseStatus, UserRole } from '@/lib/types';
-import { TMS_PURCHASE_STATUS_LABEL, TMS_PURCHASE_STATUS_TONE } from '@/lib/tmsLabels';
+import { TMS_DELIVERY_STATUS_LABEL, TMS_PURCHASE_STATUS_LABEL, TMS_PURCHASE_STATUS_TONE } from '@/lib/tmsLabels';
 import AppShell from './AppShell';
-import dashboardStyles from './dashboard.module.css';
-import tmsDashboardStyles from './tmsDashboard.module.css';
-import historyStyles from './quotationHistory.module.css';
-import calcStyles from './calculator.module.css';
+import CommonButton from './ui/CommonButton';
+import StatTile from './ui/StatTile';
+import TablePager, { usePagination } from './ui/TablePager';
+import pc from './tmsProcurement.module.css';
 import StatusBadge from './ui/StatusBadge';
 import Modal from './ui/Modal';
 import { useToast } from './ui/ToastProvider';
-import { SkeletonRows } from './ui/Skeleton';
+import { SkeletonTable } from './ui/Skeleton';
 import EmptyState from './ui/EmptyState';
 import ErrorState from './ui/ErrorState';
 import { Field, FieldRow } from './ui/Field';
 import Input from './ui/Input';
 import Select from './ui/Select';
+import Dropdown, { inSelection } from './ui/Dropdown';
+import SearchInput from './ui/SearchInput';
 import Textarea from './ui/Textarea';
-import SubmitButton from './ui/SubmitButton';
 import FilterBar from './ui/FilterBar';
-import ToolbarButton from './ui/ToolbarButton';
 import Table, { TableColumn } from './ui/Table';
+import { ClearFiltersButton, RefreshButton } from './ui/ListControls';
 
 const EMPTY_FORM = { projectId: '', itemName: '', partNumber: '', quantity: '1', vendor: '', estimatedCost: '', requiredDate: '', remarks: '' };
+
+type Bucket = 'all' | 'pending' | 'approval' | 'ordered' | 'delivery' | 'received';
+
+const fmtDate = (iso: string) =>
+  iso ? new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
 
 interface TmsProcurementViewProps {
   currentUser: { username: string; role: UserRole };
@@ -54,9 +60,10 @@ export default function TmsProcurementView({ currentUser }: TmsProcurementViewPr
   });
   const [creating, setCreating] = useState(false);
 
-  const [fProject, setFProject] = useState('');
-  const [fStatus, setFStatus] = useState<TmsPurchaseStatus | ''>('');
+  const [fProject, setFProject] = useState<string[]>([]);
+  const [fStatus, setFStatus] = useState<TmsPurchaseStatus[]>([]);
   const [fSearch, setFSearch] = useState('');
+  const [bucket, setBucket] = useState<Bucket>('all');
 
   async function load() {
     setStatus('Loading...');
@@ -84,8 +91,8 @@ export default function TmsProcurementView({ currentUser }: TmsProcurementViewPr
   const filtered = useMemo(() => {
     const q = fSearch.trim().toLowerCase();
     return records.filter((r) => {
-      if (fProject && r.project_id !== fProject) return false;
-      if (fStatus && r.purchase_status !== fStatus) return false;
+      if (!inSelection(r.project_id, fProject)) return false;
+      if (!inSelection(r.purchase_status, fStatus)) return false;
       if (q && ![r.procurement_code, r.item_name, r.vendor].some((v) => (v || '').toLowerCase().includes(q))) return false;
       return true;
     });
@@ -119,168 +126,201 @@ export default function TmsProcurementView({ currentUser }: TmsProcurementViewPr
     }
   }
 
-  // Moved here from the old TMS Dashboard (now merged into /tms/projects) —
-  // same bucket logic, now computed over this page's own already-loaded
-  // `records` instead of a dashboard-wide fetch. See
-  // ABSORBED_INTO_MERGED_PAGE in lib/moduleConfigStore.ts.
-  const procurementStats = useMemo(() => {
-    const pending = records.filter((p) => ['requested', 'quotation_required', 'quotation_received'].includes(p.purchase_status));
-    const approvalPending = records.filter((p) => p.purchase_status === 'approval_pending');
-    const ordered = records.filter((p) => p.purchase_status === 'ordered' || p.purchase_status === 'po_created');
-    const awaitingDelivery = records.filter((p) => p.delivery_status === 'pending' || p.delivery_status === 'partially_received');
-    return {
-      pending: pending.length, pendingItems: pending,
-      approvalPending: approvalPending.length, approvalPendingItems: approvalPending,
-      ordered: ordered.length, orderedItems: ordered,
-      awaitingDelivery: awaitingDelivery.length, awaitingDeliveryItems: awaitingDelivery
-    };
-  }, [records]);
+  // Tile buckets — each one filters the table.
+  const inBucket = (r: TmsProcurementRecord, b: Bucket): boolean => {
+    switch (b) {
+      case 'pending': return ['requested', 'quotation_required', 'quotation_received'].includes(r.purchase_status);
+      case 'approval': return r.purchase_status === 'approval_pending';
+      case 'ordered': return r.purchase_status === 'approved' || r.purchase_status === 'po_created' || r.purchase_status === 'ordered';
+      case 'delivery': return r.purchase_status !== 'cancelled' && (r.delivery_status === 'pending' || r.delivery_status === 'partially_received') && (r.purchase_status === 'ordered' || r.purchase_status === 'po_created');
+      case 'received': return r.delivery_status === 'received';
+      default: return true;
+    }
+  };
+  const count = (b: Bucket) => records.filter((r) => inBucket(r, b)).length;
+  const visible = bucket === 'all' ? filtered : filtered.filter((r) => inBucket(r, bucket));
+  const pager = usePagination(visible, 25);
+  const pick = (b: Bucket) => setBucket((cur) => (cur === b && b !== 'all' ? 'all' : b));
+  const firstLoad = loading && records.length === 0;
+  const v = (n: number) => (firstLoad ? '…' : n);
+  const filtersActive = !!(fSearch || fProject.length || fStatus.length || bucket !== 'all');
+  const today = new Date().toISOString().slice(0, 10);
 
-  interface DrilldownItem { id: string; label: string; sublabel: string; href: string }
-  const [drilldown, setDrilldown] = useState<{ title: string; items: DrilldownItem[] } | null>(null);
-  function showProcurement(title: string, items: TmsProcurementRecord[]) {
-    setDrilldown({ title, items: items.map((p) => ({ id: p.id, label: `${p.procurement_code} — ${p.item_name}`, sublabel: TMS_PURCHASE_STATUS_LABEL[p.purchase_status] || p.purchase_status, href: `/tms/procurement/${p.id}` })) });
+  function closeForm() {
+    if (creating) return;
+    setShowForm(false);
   }
 
   const columns: TableColumn<TmsProcurementRecord>[] = [
-    { key: 'procurement', header: 'Procurement', cellClassName: historyStyles.num, render: (r) => r.procurement_code },
-    { key: 'project', header: 'Project', render: (r) => r.project_name },
-    { key: 'item', header: 'Item', render: (r) => r.item_name },
-    { key: 'vendor', header: 'Vendor', render: (r) => r.vendor || '-' },
-    { key: 'bomRequest', header: 'BOM Request', render: (r) => r.bom_request_code || '-' },
-    { key: 'purchaseStatus', header: 'Purchase Status', render: (r) => <StatusBadge tone={TMS_PURCHASE_STATUS_TONE[r.purchase_status]} label={TMS_PURCHASE_STATUS_LABEL[r.purchase_status]} /> },
-    { key: 'actions', header: '', render: (r) => <Link className={historyStyles.button} href={`/tms/procurement/${r.id}`}>View</Link> }
+    {
+      key: 'procurement',
+      header: 'Procurement',
+      headerClassName: pc.cCode,
+      render: (r) => (
+        <div className={pc.twoLine}>
+          <Link href={`/tms/procurement/${r.id}`} className={pc.code}>{r.procurement_code}</Link>
+          <span className={pc.sub}>{fmtDate(r.created_at)}</span>
+        </div>
+      )
+    },
+    {
+      key: 'item',
+      header: 'Item',
+      headerClassName: pc.cItem,
+      render: (r) => (
+        <div className={pc.twoLine}>
+          <span className={pc.title} title={r.item_name}>{r.item_name}</span>
+          <span className={pc.sub} title={r.project_name}>{r.project_name}</span>
+        </div>
+      )
+    },
+    { key: 'qty', header: 'Qty', headerClassName: pc.cQty, cellClassName: pc.num, render: (r) => r.quantity },
+    { key: 'vendor', header: 'Vendor', headerClassName: pc.cVendor, cellClassName: pc.clip, render: (r) => (r.vendor ? <span title={r.vendor}>{r.vendor}</span> : <span className={pc.muted}>—</span>) },
+    {
+      key: 'bomRequest',
+      header: 'From BOM',
+      headerClassName: pc.cBom,
+      render: (r) => (r.bom_request_id ? <Link href={`/tms/bom-requests/${r.bom_request_id}`} className={pc.code}>{r.bom_request_code || 'View BOM'}</Link> : <span className={pc.muted}>Direct</span>)
+    },
+    {
+      key: 'needed',
+      header: 'Needed by',
+      headerClassName: pc.cDate,
+      render: (r) => {
+        const late = !!r.required_date && r.required_date < today && r.delivery_status !== 'received' && r.purchase_status !== 'cancelled';
+        return r.required_date ? (
+          <div className={pc.twoLine}>
+            <span className={late ? pc.danger : undefined}>{fmtDate(r.required_date)}</span>
+            {late && <span className={pc.tagDanger}>Late</span>}
+          </div>
+        ) : <span className={pc.muted}>—</span>;
+      }
+    },
+    {
+      key: 'purchaseStatus',
+      header: 'Status',
+      headerClassName: pc.cStatus,
+      render: (r) => (
+        <div className={pc.twoLine}>
+          <StatusBadge tone={TMS_PURCHASE_STATUS_TONE[r.purchase_status]} label={TMS_PURCHASE_STATUS_LABEL[r.purchase_status]} />
+          {r.delivery_status && r.delivery_status !== 'pending' && (
+            <span className={pc.sub}>Delivery: {TMS_DELIVERY_STATUS_LABEL[r.delivery_status]}</span>
+          )}
+        </div>
+      )
+    },
+    { key: 'actions', header: '', headerClassName: pc.cAction, render: (r) => <CommonButton variant="link" size="sm" href={`/tms/procurement/${r.id}`}>View</CommonButton> }
   ];
 
   return (
-    <AppShell title="Procurement" subtitle="Purchase and delivery tracking from approved BOM requests.">
-      <div className={dashboardStyles.kpiGrid}>
-        <div className={dashboardStyles.kpiCard}>
-          <div className={dashboardStyles.kpiValue}>{procurementStats.pending}</div>
-          <div className={dashboardStyles.kpiLabel}>Pending Procurement</div>
-        </div>
-        <button type="button" className={`${dashboardStyles.kpiCard} ${dashboardStyles.kpiCardAlert} ${dashboardStyles.kpiCardButton}`} onClick={() => showProcurement('Approval Pending', procurementStats.approvalPendingItems)}>
-          <div className={dashboardStyles.kpiValue}>{procurementStats.approvalPending}</div>
-          <div className={dashboardStyles.kpiLabel}>Approval Pending</div>
-        </button>
-        <button type="button" className={`${dashboardStyles.kpiCard} ${dashboardStyles.kpiCardButton}`} onClick={() => showProcurement('Ordered', procurementStats.orderedItems)}>
-          <div className={dashboardStyles.kpiValue}>{procurementStats.ordered}</div>
-          <div className={dashboardStyles.kpiLabel}>Ordered</div>
-        </button>
-        <button type="button" className={`${dashboardStyles.kpiCard} ${dashboardStyles.kpiCardButton}`} onClick={() => showProcurement('Awaiting Delivery', procurementStats.awaitingDeliveryItems)}>
-          <div className={dashboardStyles.kpiValue}>{procurementStats.awaitingDelivery}</div>
-          <div className={dashboardStyles.kpiLabel}>Awaiting Delivery</div>
-        </button>
+    <AppShell fillPage={!loadFailed} title="Procurement" subtitle="Purchase and delivery tracking from approved BOM requests.">
+      <div className={pc.statRow}>
+        <StatTile label="All records" value={v(records.length)} onClick={() => pick('all')} active={bucket === 'all'} />
+        <StatTile label="Pending" value={v(count('pending'))} tone="brand" onClick={() => pick('pending')} active={bucket === 'pending'} />
+        <StatTile label="Approval pending" value={v(count('approval'))} tone={count('approval') ? 'warning' : 'default'} onClick={() => pick('approval')} active={bucket === 'approval'} />
+        <StatTile label="Approved / ordered" value={v(count('ordered'))} tone="info" onClick={() => pick('ordered')} active={bucket === 'ordered'} />
+        <StatTile label="Awaiting delivery" value={v(count('delivery'))} tone={count('delivery') ? 'danger' : 'default'} onClick={() => pick('delivery')} active={bucket === 'delivery'} />
+        <StatTile label="Received" value={v(count('received'))} tone="success" onClick={() => pick('received')} active={bucket === 'received'} />
       </div>
-
-      <div className={historyStyles.actionRow}>
-        {/* Hidden whenever the table is showing its empty state, because that
-            state carries the New button itself — two of the same button on
-            one screen is worse than none. Keyed on the FILTERED rows, not the
-            full list: a bucket or filter that matches nothing still renders
-            the empty state, so the header button has to stand down then too.
-            Still shown once the form is open, because this same button is the
-            form's Cancel and hiding it would leave no way out. */}
-        {(loading || filtered.length > 0 || showForm) && (
-          <button type="button" className={calcStyles.btn} onClick={() => setShowForm((v) => !v)}>
-            {showForm ? 'Cancel' : '+ New Procurement Entry'}
-          </button>
-        )}
-        <ToolbarButton onClick={load}>Refresh</ToolbarButton>
-      </div>
-
-      {showForm && (
-        <form className={`${calcStyles.sectionPanel} ${calcStyles.sectionPanelSpaced}`} onSubmit={handleCreate}>
-          <FieldRow>
-            <Field label="Project">
-              <Select value={form.projectId} onChange={(e) => setForm((f) => ({ ...f, projectId: e.target.value }))} required>
-                <option value="">Select project</option>
-                {projects.map((p) => (
-                  <option key={p.id} value={p.id}>{p.project_code} — {p.name}</option>
-                ))}
-              </Select>
-            </Field>
-            <Field label="Item name">
-              <Input value={form.itemName} onChange={(e) => setForm((f) => ({ ...f, itemName: e.target.value }))} required />
-            </Field>
-            <Field label="Part number / Model">
-              <Input value={form.partNumber} onChange={(e) => setForm((f) => ({ ...f, partNumber: e.target.value }))} />
-            </Field>
-          </FieldRow>
-          <FieldRow>
-            <Field label="Quantity">
-              <Input type="number" min="1" value={form.quantity} onChange={(e) => setForm((f) => ({ ...f, quantity: e.target.value }))} />
-            </Field>
-            <Field label="Vendor / OEM">
-              <Input value={form.vendor} onChange={(e) => setForm((f) => ({ ...f, vendor: e.target.value }))} />
-            </Field>
-            <Field label="Estimated cost">
-              <Input type="number" min="0" value={form.estimatedCost} onChange={(e) => setForm((f) => ({ ...f, estimatedCost: e.target.value }))} />
-            </Field>
-            <Field label="Required date">
-              <Input type="date" value={form.requiredDate} onChange={(e) => setForm((f) => ({ ...f, requiredDate: e.target.value }))} />
-            </Field>
-          </FieldRow>
-          <Field label="Remarks">
-            <Textarea rows={2} value={form.remarks} onChange={(e) => setForm((f) => ({ ...f, remarks: e.target.value }))} />
-          </Field>
-          <SubmitButton disabled={creating}>{creating ? 'Creating…' : 'Create record'}</SubmitButton>
-        </form>
-      )}
 
       <FilterBar>
-        <input type="text" placeholder="Search procurement code, item, vendor…" value={fSearch} onChange={(e) => setFSearch(e.target.value)} />
-        <Select auto value={fProject} onChange={(e) => setFProject(e.target.value)}>
-          <option value="">All projects</option>
-          {projects.map((p) => (
-            <option key={p.id} value={p.id}>{p.name}</option>
-          ))}
-        </Select>
-        <Select auto value={fStatus} onChange={(e) => setFStatus(e.target.value as TmsPurchaseStatus | '')}>
-          <option value="">All purchase statuses</option>
-          {(Object.keys(TMS_PURCHASE_STATUS_LABEL) as TmsPurchaseStatus[]).map((s) => (
-            <option key={s} value={s}>{TMS_PURCHASE_STATUS_LABEL[s]}</option>
-          ))}
-        </Select>
+        <SearchInput placeholder="Search procurement code, item, vendor…" value={fSearch} onChange={(val) => setFSearch(val)} />
+        <Dropdown
+          multiple
+          value={fProject}
+          onChange={setFProject}
+          placeholder="All projects"
+          label="Project"
+          options={projects.map((p) => ({ value: p.id, label: p.name }))}
+        />
+        <Dropdown<TmsPurchaseStatus>
+          multiple
+          value={fStatus}
+          onChange={setFStatus}
+          placeholder="All purchase statuses"
+          label="Status"
+          options={(Object.keys(TMS_PURCHASE_STATUS_LABEL) as TmsPurchaseStatus[]).map((s) => ({ value: s, label: TMS_PURCHASE_STATUS_LABEL[s] }))}
+        />
+        <ClearFiltersButton visible={filtersActive} onClear={() => { setFSearch(''); setFProject([]); setFStatus([]); setBucket('all'); }} />
+        <span className={pc.grow} />
+        <RefreshButton onRefresh={load} loading={loading} label="Refresh procurement" />
+        <CommonButton variant="primary" leadingIcon={<Plus />} onClick={() => setShowForm(true)}>New Procurement Entry</CommonButton>
       </FilterBar>
-      {!loading && !loadFailed && <div className={historyStyles.status}>{status}</div>}
 
-      {loading ? (
-        <div className={historyStyles.tableWrap}><SkeletonRows rows={8} columns={7} /></div>
+      {firstLoad ? (
+        <SkeletonTable rows={8} columns={columns.length} />
       ) : loadFailed ? (
         <ErrorState message="Could not load procurement records — check your connection and try again." onRetry={load} />
       ) : (
-        <Table
-          columns={columns}
-          rows={filtered}
-          rowKey={(r) => r.id}
-          empty={
-            <EmptyState
-              icon={ShoppingCart}
-              title={records.length === 0 ? 'No procurement records yet' : 'No records match your filters'}
-              message={records.length === 0 ? 'Approved BOM requests sent to procurement will appear here, or add one manually.' : 'Try clearing a filter or search term.'}
-              action={<button type="button" className={calcStyles.btn} onClick={() => setShowForm(true)}>+ New Procurement Entry</button>}
-            />
-          }
-        />
+        <>
+          <Table
+            columns={columns}
+            rows={pager.rows}
+            rowKey={(r) => r.id}
+            tableClassName={pc.fitTable}
+            empty={
+              <EmptyState
+                icon={ShoppingCart}
+                title={records.length === 0 ? 'No procurement records yet' : 'No records match'}
+                message={records.length === 0 ? 'Approved BOM requests sent to procurement will appear here, or add one manually.' : 'Try another tile or clear the filters.'}
+              />
+            }
+          />
+          <TablePager {...pager.props} noun="records" />
+        </>
       )}
 
-      {drilldown && (
-        <Modal title={drilldown.title} ariaLabel={drilldown.title} onClose={() => setDrilldown(null)}>
-          {drilldown.items.length === 0 ? (
-            <p className={calcStyles.small}>Nothing in this bucket.</p>
-          ) : (
-            <ul className={tmsDashboardStyles.drilldownList}>
-              {drilldown.items.map((item) => (
-                <li key={item.id}>
-                  <Link href={item.href} className={tmsDashboardStyles.drilldownRow} onClick={() => setDrilldown(null)}>
-                    <span className={tmsDashboardStyles.drilldownLabel}>{item.label}</span>
-                    <span className={tmsDashboardStyles.drilldownSublabel}>{item.sublabel}</span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
+      {showForm && (
+        <Modal
+          title="New procurement entry"
+          ariaLabel="Create a procurement entry"
+          size="wide"
+          onClose={closeForm}
+          dismissible={!creating}
+          footer={
+            <>
+              <CommonButton variant="secondary" onClick={closeForm} disabled={creating}>Cancel</CommonButton>
+              <CommonButton type="submit" form="procurement-form" variant="primary" leadingIcon={<Plus />} loading={creating} loadingLabel="Creating…">Create record</CommonButton>
+            </>
+          }
+        >
+          <form id="procurement-form" onSubmit={handleCreate}>
+            <FieldRow>
+              <Field label="Project *">
+                <Select value={form.projectId} onChange={(e) => setForm((f) => ({ ...f, projectId: e.target.value }))} required>
+                  <option value="">Select project</option>
+                  {projects.map((p) => (
+                    <option key={p.id} value={p.id}>{p.project_code} — {p.name}</option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label="Item name *">
+                <Input value={form.itemName} onChange={(e) => setForm((f) => ({ ...f, itemName: e.target.value }))} required autoFocus />
+              </Field>
+            </FieldRow>
+            <FieldRow>
+              <Field label="Part number / Model">
+                <Input value={form.partNumber} onChange={(e) => setForm((f) => ({ ...f, partNumber: e.target.value }))} />
+              </Field>
+              <Field label="Vendor / OEM">
+                <Input value={form.vendor} onChange={(e) => setForm((f) => ({ ...f, vendor: e.target.value }))} />
+              </Field>
+            </FieldRow>
+            <FieldRow>
+              <Field label="Quantity">
+                <Input type="number" min="1" value={form.quantity} onChange={(e) => setForm((f) => ({ ...f, quantity: e.target.value }))} />
+              </Field>
+              <Field label="Estimated cost (₹)">
+                <Input type="number" min="0" value={form.estimatedCost} onChange={(e) => setForm((f) => ({ ...f, estimatedCost: e.target.value }))} />
+              </Field>
+              <Field label="Required date">
+                <Input type="date" value={form.requiredDate} onChange={(e) => setForm((f) => ({ ...f, requiredDate: e.target.value }))} />
+              </Field>
+            </FieldRow>
+            <Field label="Remarks">
+              <Textarea rows={2} value={form.remarks} onChange={(e) => setForm((f) => ({ ...f, remarks: e.target.value }))} />
+            </Field>
+          </form>
         </Modal>
       )}
     </AppShell>

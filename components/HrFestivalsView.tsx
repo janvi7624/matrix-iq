@@ -1,10 +1,24 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
-import { Trash2, Pencil, Plus, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { CalendarHeart, Pencil, Plus, Trash2 } from 'lucide-react';
 import AppShell from './AppShell';
-import historyStyles from './quotationHistory.module.css';
+import CommonButton from './ui/CommonButton';
+import { SkeletonTable } from './ui/Skeleton';
 import calcStyles from './calculator.module.css';
+import RowActions from './ui/RowActions';
+import Table, { TableColumn } from './ui/Table';
+import TablePager, { usePagination } from './ui/TablePager';
+import StatTile from './ui/StatTile';
+import FilterBar from './ui/FilterBar';
+import SearchInput from './ui/SearchInput';
+import Dropdown from './ui/Dropdown';
+import SegmentedToggle from './ui/SegmentedToggle';
+import Modal from './ui/Modal';
+import EmptyState from './ui/EmptyState';
+import ErrorState from './ui/ErrorState';
+import FestivalCampaignsView from './FestivalCampaignsView';
+import f from './festivals.module.css';
 
 interface FestivalRecord {
   id: string;
@@ -14,6 +28,9 @@ interface FestivalRecord {
   greeting: string;
   provisional: boolean;
 }
+
+type Tab = 'calendar' | 'emails';
+type When = 'upcoming' | 'past' | 'all';
 
 const EMPTY_FORM = { key: '', name: '', date: '', greeting: '', provisional: false };
 
@@ -31,11 +48,19 @@ function formatDate(value: string): string {
   return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', weekday: 'short' });
 }
 
+function daysAway(date: string): number {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  return Math.round((new Date(date + 'T00:00:00').getTime() - today.getTime()) / 86_400_000);
+}
+
 // HR's own management screen for the company-wide Indian festival greeting
 // calendar (see lib/festivalStore.ts) — add next year's confirmed dates,
 // fix a wrong one, or remove a festival the company doesn't want to
-// greet for, without needing a code change or a deploy.
+// greet for, without needing a code change or a deploy. The second tab is
+// the client festival email review (components/FestivalCampaignsView.tsx).
 export default function HrFestivalsView() {
+  const [tab, setTab] = useState<Tab>('calendar');
   const [festivals, setFestivals] = useState<FestivalRecord[]>([]);
   const [status, setStatus] = useState('Loading…');
   const [showForm, setShowForm] = useState(false);
@@ -43,6 +68,9 @@ export default function HrFestivalsView() {
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [search, setSearch] = useState('');
+  const [when, setWhen] = useState<When>('upcoming');
+  const [yearFilter, setYearFilter] = useState<string[]>([]);
 
   const load = useCallback(async () => {
     try {
@@ -54,7 +82,7 @@ export default function HrFestivalsView() {
       }
       const data: FestivalRecord[] = await response.json();
       setFestivals(data);
-      setStatus(data.length ? '' : 'No festivals configured yet.');
+      setStatus('');
     } catch {
       setStatus('Could not reach the server.');
     }
@@ -71,9 +99,9 @@ export default function HrFestivalsView() {
     setShowForm(true);
   }
 
-  function startEdit(f: FestivalRecord) {
-    setEditId(f.id);
-    setForm({ key: f.key, name: f.name, date: f.date, greeting: f.greeting, provisional: f.provisional });
+  function startEdit(fest: FestivalRecord) {
+    setEditId(fest.id);
+    setForm({ key: fest.key, name: fest.name, date: fest.date, greeting: fest.greeting, provisional: fest.provisional });
     setError('');
     setShowForm(true);
   }
@@ -110,140 +138,236 @@ export default function HrFestivalsView() {
 
   const today = new Date().toISOString().slice(0, 10);
 
+  const yearOptions = useMemo(
+    () => [...new Set(festivals.map((x) => (x.date || '').slice(0, 4)).filter(Boolean))].sort().map((y) => ({ value: y, label: y })),
+    [festivals]
+  );
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const list = festivals.filter((x) => {
+      if (when === 'upcoming' && x.date < today) return false;
+      if (when === 'past' && x.date >= today) return false;
+      if (yearFilter.length && !yearFilter.includes(x.date.slice(0, 4))) return false;
+      return !q || `${x.name} ${x.key} ${x.greeting}`.toLowerCase().includes(q);
+    });
+    // Upcoming reads soonest first; past reads most recent first.
+    return list.sort((a, b) => (when === 'past' ? b.date.localeCompare(a.date) : a.date.localeCompare(b.date)));
+  }, [festivals, search, when, yearFilter, today]);
+
+  const pager = usePagination(filtered, 25);
+
+  const stats = useMemo(() => {
+    const upcoming = festivals.filter((x) => x.date >= today);
+    const next = [...upcoming].sort((a, b) => a.date.localeCompare(b.date))[0];
+    return {
+      total: festivals.length,
+      upcoming: upcoming.length,
+      provisional: upcoming.filter((x) => x.provisional).length,
+      next
+    };
+  }, [festivals, today]);
+
+  const columns: TableColumn<FestivalRecord>[] = [
+    {
+      key: 'festival',
+      header: 'Festival',
+      render: (x) => (
+        <div className={f.nameCell}>
+          <span className={f.name}>{x.name}</span>
+          <span className={f.mono}>{x.key}</span>
+        </div>
+      )
+    },
+    {
+      key: 'date',
+      header: 'Date',
+      render: (x) => {
+        const away = daysAway(x.date);
+        return (
+          <div className={f.nameCell}>
+            <span className={f.name}>{formatDate(x.date)}</span>
+            <span className={f.sub}>{away === 0 ? 'Today' : away > 0 ? `in ${away} day${away === 1 ? '' : 's'}` : `${-away} day${away === -1 ? '' : 's'} ago`}</span>
+          </div>
+        );
+      }
+    },
+    { key: 'greeting', header: 'Greeting', render: (x) => <span className={f.greeting} title={x.greeting}>{x.greeting}</span> },
+    {
+      key: 'status',
+      header: 'Status',
+      render: (x) => (
+        <div className={f.pillRow}>
+          {x.date === today && <span className={`${f.pill} ${f.pillOk}`}>Today</span>}
+          {x.provisional && <span className={`${f.pill} ${f.pillWarn}`}>Provisional — confirm date</span>}
+          {x.date !== today && !x.provisional && <span className={`${f.pill} ${x.date < today ? f.pillMuted : f.pillInfo}`}>{x.date < today ? 'Past' : 'Confirmed'}</span>}
+        </div>
+      )
+    },
+    {
+      key: 'actions',
+      header: '',
+      render: (x) => (
+        <RowActions
+          label={`Actions for ${x.name}`}
+          actions={[
+            { key: 'edit', label: 'Edit', icon: <Pencil />, onClick: () => startEdit(x) },
+            { key: 'delete', label: 'Delete', icon: <Trash2 />, destructive: true, onClick: () => handleDelete(x.id, x.name) }
+          ]}
+        />
+      )
+    }
+  ];
+
   return (
-    <AppShell title="Festival Greetings" subtitle="HR › Indian festival calendar for company-wide greetings">
-      <div className={historyStyles.toolbar}>
-        <button type="button" className={`${historyStyles.button} ${historyStyles.primary}`} onClick={startAdd}>
-          <Plus size={16} /> Add Festival
-        </button>
-        <a href="/festival-campaigns" className={historyStyles.button} style={{ marginLeft: 8 }}>
-          Client festival emails →
-        </a>
+    <AppShell fillPage title="Festival Greetings" subtitle="HR › Indian festival calendar and client festival emails">
+      <div className={f.tabRow}>
+        <SegmentedToggle<Tab>
+          value={tab}
+          onChange={setTab}
+          options={[
+            { value: 'calendar', label: 'Festival calendar' },
+            { value: 'emails', label: 'Client festival emails' }
+          ]}
+        />
       </div>
 
-      {showForm && (
-        <form onSubmit={handleSubmit} className={calcStyles.sectionPanel} style={{ marginBottom: 16 }}>
-          <div className={`${calcStyles.row} ${calcStyles.columns}`}>
-            <div className={calcStyles.field}>
-              <label className={calcStyles.label} htmlFor="festival-name">Name *</label>
-              <input
-                id="festival-name"
-                type="text"
-                className={calcStyles.formControl}
-                required
-                value={form.name}
-                onChange={(e) => {
-                  const name = e.target.value;
-                  setForm((f) => ({ ...f, name, key: editId ? f.key : slugify(name) }));
-                }}
-                placeholder="e.g. Diwali"
-              />
-            </div>
-            <div className={calcStyles.field}>
-              <label className={calcStyles.label} htmlFor="festival-date">Date *</label>
-              <input
-                id="festival-date"
-                type="date"
-                className={calcStyles.formControl}
-                required
-                value={form.date}
-                onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))}
-              />
-            </div>
-            <div className={calcStyles.field}>
-              <label className={calcStyles.label} htmlFor="festival-key">Key *</label>
-              <input
-                id="festival-key"
-                type="text"
-                className={calcStyles.formControl}
-                required
-                pattern="[a-z0-9-]+"
-                title="Lowercase letters, numbers, and hyphens only"
-                value={form.key}
-                onChange={(e) => setForm((f) => ({ ...f, key: e.target.value }))}
-                placeholder="e.g. diwali-2028"
-              />
-            </div>
+      {tab === 'emails' ? (
+        <FestivalCampaignsView embedded />
+      ) : (
+        <>
+          <div className={f.statRow}>
+            <StatTile value={stats.total} label="Festivals in calendar" tone="brand" />
+            <StatTile value={stats.upcoming} label="Upcoming" tone="info" />
+            <StatTile value={stats.next ? `${stats.next.name}` : '—'} label={stats.next ? `Next · ${formatDate(stats.next.date)}` : 'Next festival'} />
+            <StatTile value={stats.provisional} label="Provisional dates to confirm" tone={stats.provisional ? 'warning' : 'default'} />
           </div>
-          <div className={calcStyles.field} style={{ marginTop: 8 }}>
-            <label className={calcStyles.label} htmlFor="festival-greeting">Greeting message *</label>
-            <textarea
-              id="festival-greeting"
-              className={calcStyles.formControl}
-              required
-              rows={3}
-              value={form.greeting}
-              onChange={(e) => setForm((f) => ({ ...f, greeting: e.target.value }))}
-              placeholder="e.g. Happy Diwali! May this festival of lights bring prosperity, joy, and brightness to you and your family."
+
+          <FilterBar>
+            <SearchInput value={search} onChange={(v) => setSearch(v)} placeholder="Search festival or greeting…" />
+            <Dropdown
+              value={when}
+              onChange={(v) => setWhen((v as When) || 'upcoming')}
+              clearable={false}
+              ariaLabel="Which festivals"
+              options={[
+                { value: 'upcoming', label: 'Upcoming' },
+                { value: 'past', label: 'Past' },
+                { value: 'all', label: 'All dates' }
+              ]}
             />
-          </div>
-          <div className={`${calcStyles.field} ${calcStyles.mt8}`}>
-            <label className={calcStyles.inlineFlexGap8}>
-              <input
-                type="checkbox"
-                checked={form.provisional}
-                onChange={(e) => setForm((f) => ({ ...f, provisional: e.target.checked }))}
+            <Dropdown multiselect value={yearFilter} onChange={setYearFilter} options={yearOptions} placeholder="All years" label="Year" />
+            <span className={f.grow} />
+            <CommonButton variant="primary" leadingIcon={<Plus />} onClick={startAdd}>
+              Add Festival
+            </CommonButton>
+          </FilterBar>
+
+          {status === 'Loading…' ? (
+            <SkeletonTable columns={5} rows={6} />
+          ) : status ? (
+            <ErrorState message={status} onRetry={load} />
+          ) : (
+            <>
+              <Table
+                columns={columns}
+                rows={pager.rows}
+                rowKey={(x) => x.id}
+                rowClassName={(x) => (x.date === today ? f.rowToday : x.date < today ? f.rowPast : undefined)}
+                empty={
+                  <EmptyState
+                    icon={CalendarHeart}
+                    title={festivals.length === 0 ? 'No festivals configured yet' : 'No festivals match'}
+                    message={festivals.length === 0 ? 'Add a festival to greet the company on its date.' : 'Try a different period, year or search.'}
+                  />
+                }
               />
-              Provisional (lunar-calendar date not yet officially confirmed — e.g. Eid, which is confirmed only by moon sighting a day or two ahead)
-            </label>
-          </div>
-          {error && <p style={{ color: 'var(--mx-danger)', marginTop: 8 }}>{error}</p>}
-          <div className={`${calcStyles.inlineFlexGap8} ${calcStyles.mt8}`}>
-            <button type="submit" className={`${historyStyles.button} ${historyStyles.primary}`} disabled={saving}>
-              {saving ? 'Saving…' : editId ? 'Save Changes' : 'Add Festival'}
-            </button>
-            <button type="button" className={historyStyles.button} onClick={() => setShowForm(false)}>
-              <X size={14} /> Cancel
-            </button>
-          </div>
-        </form>
+              <TablePager {...pager.props} noun="festivals" />
+            </>
+          )}
+        </>
       )}
 
-      {status && <p className={calcStyles.small}>{status}</p>}
-
-      {festivals.length > 0 && (
-        <table className={historyStyles.table}>
-          <thead>
-            <tr>
-              <th>Date</th>
-              <th>Name</th>
-              <th>Greeting</th>
-              <th>Status</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            {festivals.map((f) => (
-              <tr key={f.id} style={f.date === today ? { fontWeight: 600 } : undefined}>
-                <td>{formatDate(f.date)}</td>
-                <td>{f.name}</td>
-                <td style={{ maxWidth: 360 }}>{f.greeting}</td>
-                <td>
-                  {f.date === today && <span style={{ color: 'var(--mx-success)' }}>Today</span>}
-                  {f.provisional && <span style={{ color: 'var(--mx-warning)', marginLeft: 6 }}>Provisional — confirm date</span>}
-                </td>
-                <td>
-                  <button
-                    type="button"
-                    className={`${historyStyles.actionBtn} ${historyStyles.actionBtnSecondary}`}
-                    onClick={() => startEdit(f)}
-                    aria-label={`Edit ${f.name}`}
-                  >
-                    <Pencil size={14} />
-                  </button>
-                  <button
-                    type="button"
-                    className={`${historyStyles.actionBtn} ${historyStyles.actionBtnDanger}`}
-                    onClick={() => handleDelete(f.id, f.name)}
-                    aria-label={`Delete ${f.name}`}
-                  >
-                    <Trash2 size={14} />
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      {showForm && (
+        <Modal
+          title={editId ? 'Edit festival' : 'Add festival'}
+          ariaLabel={editId ? 'Edit festival' : 'Add festival'}
+          size="wide"
+          onClose={() => setShowForm(false)}
+          dismissible={!saving}
+          footer={
+            <>
+              <CommonButton variant="secondary" onClick={() => setShowForm(false)} disabled={saving}>
+                Cancel
+              </CommonButton>
+              <CommonButton type="submit" form="festival-form" variant="primary" loading={saving} loadingLabel="Saving…">
+                {editId ? 'Save Changes' : 'Add Festival'}
+              </CommonButton>
+            </>
+          }
+        >
+          <form id="festival-form" onSubmit={handleSubmit} className={f.formStack}>
+            <div className={`${calcStyles.row} ${calcStyles.columns}`}>
+              <div className={calcStyles.field}>
+                <label className={calcStyles.label} htmlFor="festival-name">Name *</label>
+                <input
+                  id="festival-name"
+                  type="text"
+                  className={calcStyles.formControl}
+                  required
+                  value={form.name}
+                  onChange={(e) => {
+                    const name = e.target.value;
+                    setForm((prev) => ({ ...prev, name, key: editId ? prev.key : slugify(name) }));
+                  }}
+                  placeholder="e.g. Diwali"
+                />
+              </div>
+              <div className={calcStyles.field}>
+                <label className={calcStyles.label} htmlFor="festival-date">Date *</label>
+                <input
+                  id="festival-date"
+                  type="date"
+                  className={calcStyles.formControl}
+                  required
+                  value={form.date}
+                  onChange={(e) => setForm((prev) => ({ ...prev, date: e.target.value }))}
+                />
+              </div>
+              <div className={calcStyles.field}>
+                <label className={calcStyles.label} htmlFor="festival-key">Key *</label>
+                <input
+                  id="festival-key"
+                  type="text"
+                  className={calcStyles.formControl}
+                  required
+                  pattern="[a-z0-9-]+"
+                  title="Lowercase letters, numbers, and hyphens only"
+                  value={form.key}
+                  onChange={(e) => setForm((prev) => ({ ...prev, key: e.target.value }))}
+                  placeholder="e.g. diwali-2028"
+                />
+              </div>
+            </div>
+            <div className={calcStyles.field}>
+              <label className={calcStyles.label} htmlFor="festival-greeting">Greeting message *</label>
+              <textarea
+                id="festival-greeting"
+                className={calcStyles.formControl}
+                required
+                rows={3}
+                value={form.greeting}
+                onChange={(e) => setForm((prev) => ({ ...prev, greeting: e.target.value }))}
+                placeholder="e.g. Happy Diwali! May this festival of lights bring prosperity, joy, and brightness to you and your family."
+              />
+            </div>
+            <label className={f.checkLabel}>
+              <input type="checkbox" checked={form.provisional} onChange={(e) => setForm((prev) => ({ ...prev, provisional: e.target.checked }))} />
+              Provisional (lunar-calendar date not yet officially confirmed — e.g. Eid, which is confirmed only by moon sighting a day or two ahead)
+            </label>
+            {error && <p className={f.formError}>{error}</p>}
+          </form>
+        </Modal>
       )}
     </AppShell>
   );

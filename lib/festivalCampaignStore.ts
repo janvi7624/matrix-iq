@@ -283,6 +283,7 @@ export async function raiseCampaign(festival: FestivalRow, now: Date = new Date(
     final_submission_notes: '',
     final_submission_files: [],
     timeline: null,
+    deadline_proposal: null,
     rejection_reason: '',
     completion_notes: '',
     delivered_files: [],

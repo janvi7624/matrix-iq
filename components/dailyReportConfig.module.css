@@ -1,0 +1,61 @@
+/* components/DailyReportConfigView.tsx — page-specific bits on top of the
+   shared Application Settings layout (app/admin/settings/settingsPage.module.css). */
+
+/* Status badge next to a nav item (e.g. "Live", "Dry run"). */
+.navBadge { margin-left: auto; flex-shrink: 0; font-size: 10.5px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; padding: 2px 7px; border-radius: var(--mx-radius-full); background: var(--mx-surface-sunken); color: var(--mx-ink-muted); }
+.navBadgeLive { background: var(--mx-success-subtle); color: var(--mx-success); }
+.navBadgeWarn { background: var(--mx-warning-subtle); color: var(--mx-warning); }
+.navBadgeOff { background: var(--mx-danger-subtle); color: var(--mx-danger); }
+
+/* Overview */
+.kpiGrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.checkList { display: flex; flex-direction: column; }
+.checkItem { display: flex; align-items: flex-start; gap: 10px; padding: 14px 0; border-bottom: 1px solid var(--mx-border); font-size: 13.5px; color: var(--mx-ink); }
+.checkItem:last-child { border-bottom: none; }
+.checkItem svg { width: 18px; height: 18px; flex-shrink: 0; margin-top: 1px; }
+.checkOk svg { color: var(--mx-success); }
+.checkBad svg { color: var(--mx-danger); }
+.checkText { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.checkTitle { font-weight: 700; }
+.checkDetail { font-size: 12.5px; color: var(--mx-ink-muted); line-height: 1.5; overflow-wrap: anywhere; }
+
+/* Chip rows */
+.chipRow { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* On/off switch */
+.switch { position: relative; display: inline-flex; align-items: center; gap: 10px; cursor: pointer; font-size: 13px; font-weight: 600; color: var(--mx-ink-muted); width: fit-content; }
+.switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.switchTrack { position: relative; width: 40px; height: 22px; flex-shrink: 0; border-radius: var(--mx-radius-full); background: var(--mx-border-strong); transition: background var(--mx-duration-base) var(--mx-ease); }
+.switchTrack::after { content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: var(--mx-shadow-xs); transition: transform var(--mx-duration-base) var(--mx-ease); }
+.switch input:checked + .switchTrack { background: var(--mx-brand); }
+.switch input:checked + .switchTrack::after { transform: translateX(18px); }
+.switch input:focus-visible + .switchTrack { outline: var(--mx-focus-ring-width) solid var(--mx-focus-ring-color); outline-offset: 2px; }
+.switchOn { color: var(--mx-ink); }
+
+/* Time input keeps a compact width */
+.timeInput { max-width: 180px; }
+.numberInput { max-width: 120px; }
+
+/* Tables inside the panel */
+.tableBlock { display: flex; flex-direction: column; gap: 10px; }
+.tableBlock > div { margin: 0; }
+
+/* Scheduler run actions */
+.runBar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.previewLine { font-size: 12.5px; color: var(--mx-ink-muted); line-height: 1.5; }
+.codeLine { display: block; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mx-font-mono, monospace); font-size: 12px; padding: 10px 12px; border-radius: var(--mx-radius-sm); background: var(--mx-surface-sunken); color: var(--mx-ink); }
+.errorText { font-size: 12.5px; color: var(--mx-danger); font-weight: 600; }
+
+/* Excused people summary */
+.excusedSummary { display: flex; flex-wrap: wrap; gap: 6px; }
+.personMeta { font-size: 12px; color: var(--mx-ink-muted); text-align: right; }
+
+@media (max-width: 960px) {
+  .navBadge { display: none; }
+}
+@media (max-width: 720px) {
+  .kpiGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .switchTrack, .switchTrack::after { transition: none; }
+}

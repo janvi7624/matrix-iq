@@ -1,12 +1,22 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import AppShell from './AppShell';
 import { useToast } from './ui/ToastProvider';
 import AdminExpenseBulkForm from './AdminExpenseBulkForm';
+import { Plus, Check, Pencil, Trash2, Wallet } from 'lucide-react';
+import CommonButton from './ui/CommonButton';
 import historyStyles from './quotationHistory.module.css';
 import styles from './adminExpenses.module.css';
+import { SkeletonTable } from './ui/Skeleton';
+import RowActions from './ui/RowActions';
+import TablePager, { usePagination } from './ui/TablePager';
+import StatTile from './ui/StatTile';
+import FilterBar from './ui/FilterBar';
+import SearchInput from './ui/SearchInput';
+import Dropdown from './ui/Dropdown';
+import EmptyState from './ui/EmptyState';
 
 export interface UserOption { id: string; username: string; name: string }
 
@@ -64,6 +74,20 @@ function formatDate(iso: string): string {
   try { return new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }); } catch { return iso; }
 }
 
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+/** Badge colour class for an expense type (custom 'Other' labels fall back to neutral). */
+function typeClass(description: string): string {
+  switch (description) {
+    case 'Hotel': return styles.typeHotel;
+    case 'Visa Expense': return styles.typeVisa;
+    case 'Flight Ticket': return styles.typeFlight;
+    case 'Train Ticket': return styles.typeTrain;
+    case 'Bus Ticket': return styles.typeBus;
+    default: return styles.typeOther;
+  }
+}
+
 function formatCurrency(n: number): string {
   return '₹' + n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
@@ -77,6 +101,51 @@ export default function AdminExpensesView({ currentUser }: { currentUser: { user
   const [deleting, setDeleting] = useState<string | null>(null);
   const [approving, setApproving] = useState<string | null>(null);
   const [bulkOpen, setBulkOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const [monthFilter, setMonthFilter] = useState<string[]>([]);
+  const [typeFilter, setTypeFilter] = useState<string[]>([]);
+  const [statusFilter, setStatusFilter] = useState<string[]>([]);
+
+  // Month of the expense itself (its date), newest first.
+  const monthOptions = useMemo(() => {
+    const keys = [...new Set(entries.map((e) => (e.date || '').slice(0, 7)).filter(Boolean))].sort().reverse();
+    return keys.map((k) => ({ value: k, label: `${MONTH_NAMES[Number(k.slice(5, 7)) - 1]} ${k.slice(0, 4)}` }));
+  }, [entries]);
+
+  // Fixed types, plus any custom "Other" label grouped under Other Expense.
+  const typeOptions = useMemo(() => {
+    const present = new Set(entries.map((e) => (KNOWN_TYPES.includes(e.description) ? e.description : 'Other Expense')));
+    return EXPENSE_TYPES.filter((t) => present.has(t)).map((t) => ({ value: t, label: t }));
+  }, [entries]);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    // Newest expense date first; same date → most recently added first.
+    const sorted = [...entries].sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.created_at || '').localeCompare(a.created_at || ''));
+    return sorted.filter((e) => {
+      if (monthFilter.length && !monthFilter.includes((e.date || '').slice(0, 7))) return false;
+      const type = KNOWN_TYPES.includes(e.description) ? e.description : 'Other Expense';
+      if (typeFilter.length && !typeFilter.includes(type)) return false;
+      if (statusFilter.length && !statusFilter.includes(e.approval_status)) return false;
+      if (!q) return true;
+      return [e.description, e.from_location, e.to_location, ...e.employees.map((x) => x.name)]
+        .some((v) => (v || '').toLowerCase().includes(q));
+    });
+  }, [entries, search, monthFilter, typeFilter, statusFilter]);
+
+  // Rows per page + page number for the table footer (components/ui/TablePager).
+  const pager = usePagination(filtered, 25);
+
+  // Tiles follow the filters, so picking a month shows that month's totals.
+  const stats = useMemo(() => {
+    const people = new Set<string>();
+    filtered.forEach((e) => e.employees.forEach((x) => people.add(x.id)));
+    return {
+      total: filtered.reduce((sum, e) => sum + (e.total_amount || 0), 0),
+      pending: filtered.filter((e) => e.approval_status === 'pending_approval').length,
+      people: people.size
+    };
+  }, [filtered]);
 
   const fetchEntries = useCallback(async () => {
     setLoading(true);
@@ -123,39 +192,59 @@ export default function AdminExpensesView({ currentUser }: { currentUser: { user
 
   return (
     <AppShell title="Admin Expenses" subtitle="Add hotel & ticket expenses split across employees">
-      <div className={styles.pageWrap}>
-        <div className={styles.headerRow}>
-          <h2 className={styles.headerTitle}>Admin Expenses</h2>
-          <div className={styles.headerActions}>
+      <div className={`${styles.pageWrap} ${bulkOpen ? '' : 'mx-fill-page'}`}>
+        <div className={styles.statRow}>
+          <StatTile value={filtered.length} label="Expense entries" tone="brand" />
+          <StatTile value={formatCurrency(stats.total)} label="Total amount" tone="info" />
+          <StatTile value={stats.pending} label="Pending approval" tone={stats.pending ? 'warning' : 'default'} />
+          <StatTile value={stats.people} label="Employees covered" />
+        </div>
+
+        <FilterBar>
+          <SearchInput value={search} onChange={(v) => setSearch(v)} placeholder="Search type, location, employee…" />
+          <Dropdown multiselect value={monthFilter} onChange={setMonthFilter} options={monthOptions} placeholder="All months" label="Month" />
+          <Dropdown multiselect value={typeFilter} onChange={setTypeFilter} options={typeOptions} placeholder="All types" label="Type" />
+          <Dropdown
+            multiselect
+            value={statusFilter}
+            onChange={setStatusFilter}
+            options={[
+              { value: 'pending_approval', label: 'Pending Approval' },
+              { value: 'approved', label: 'Approved' }
+            ]}
+            placeholder="All statuses"
+            label="Status"
+          />
+          <span className={styles.toolbarGrow} />
+          <div className={styles.toolbarActions}>
             {/* Same pair of entry points reimbursement and Office Operation
                 offer: one expense gets its own page, several are entered
                 inline here. */}
-            <button type="button" className={historyStyles.button} onClick={() => setBulkOpen((v) => !v)}>
-              {bulkOpen ? 'Cancel' : '+ Add Multiple'}
-            </button>
-            <button
-              type="button"
-              className={`${historyStyles.button} ${historyStyles.primary}`}
-              onClick={() => router.push('/admin-expenses/new')}
-            >
-              + Add Expense
-            </button>
+            <CommonButton variant="secondary" size="md" leadingIcon={bulkOpen ? undefined : <Plus />} onClick={() => setBulkOpen((v) => !v)}>
+              {bulkOpen ? 'Cancel' : 'Add Multiple'}
+            </CommonButton>
+            <CommonButton variant="primary" size="md" leadingIcon={<Plus />} onClick={() => router.push('/admin-expenses/new')}>
+              Add Expense
+            </CommonButton>
           </div>
-        </div>
+        </FilterBar>
 
         {bulkOpen && (
           <AdminExpenseBulkForm onClose={() => setBulkOpen(false)} onSaved={() => fetchEntries()} />
         )}
 
         {loading ? (
-          <div className={styles.centerMuted}>Loading…</div>
-        ) : entries.length === 0 ? (
-          <div className={styles.centerMutedSmall}>
-            No admin expenses added yet. Click &quot;+ Add Expense&quot; to get started.
-          </div>
+          <SkeletonTable columns={9} rows={6} />
+        ) : filtered.length === 0 ? (
+          <EmptyState
+            icon={Wallet}
+            title={entries.length === 0 ? 'No admin expenses yet' : 'No expenses match'}
+            message={entries.length === 0 ? 'Click “Add Expense” to record a hotel, ticket or other expense split across employees.' : 'Try a different month, type, status or search.'}
+          />
         ) : (
+          <>
           <div className={`${historyStyles.tableWrap} ${styles.actionsStickyWrap}`}>
-            <table className={`${historyStyles.table} ${historyStyles.tableFixed}`}>
+            <table className={historyStyles.table}>
               <thead>
                 <tr>
                   <th className={styles.colDate}>Date</th>
@@ -165,14 +254,14 @@ export default function AdminExpensesView({ currentUser }: { currentUser: { user
                   <th className={styles.colEmployees}>Employees</th>
                   <th className={styles.colPerPerson}>Per Person (₹)</th>
                   <th className={styles.colAdded}>Added</th>
-                  <th className={styles.colAdded}>Status</th>
+                  <th className={styles.colStatus}>Status</th>
                   <th className={styles.colActions}>Actions</th>
                 </tr>
               </thead>
               <tbody>
-                {entries.map((entry) => (
+                {pager.rows.map((entry) => (
                   <tr key={entry.batchId}>
-                    <td className={styles.nowrap}>
+                    <td className={styles.dateCell}>
                       {/* Any type can carry a check_out_date now (Hotel's
                           own check-out, or a return flight's return date) —
                           both get the same range + day-count treatment. */}
@@ -186,17 +275,19 @@ export default function AdminExpensesView({ currentUser }: { currentUser: { user
                       )}
                     </td>
                     <td>
-                      <span className={styles.typeBadge} style={{
-                        background: entry.description === 'Hotel' ? '#fef3c7' : entry.description === 'Visa Expense' ? '#ede9fe' : '#dbeafe',
-                        color: entry.description === 'Hotel' ? '#92400e' : entry.description === 'Visa Expense' ? '#5b21b6' : '#1e40af',
-                      }}>
+                      <span className={`${styles.typeBadge} ${typeClass(entry.description)}`}>
                         {entry.description}
                       </span>
                     </td>
                     <td>
-                      {entry.to_location ? `${entry.from_location} → ${entry.to_location}` : (entry.from_location || '—')}
+                      <div className={styles.routeCell}>
+                        <span className={styles.routeMain}>
+                          {entry.to_location ? `${entry.from_location} → ${entry.to_location}` : (entry.from_location || '—')}
+                        </span>
+                        {entry.split_count > 1 && <span className={styles.routeSub}>Split {entry.split_count} ways</span>}
+                      </div>
                     </td>
-                    <td className={styles.boldCell}>{formatCurrency(entry.total_amount)}</td>
+                    <td className={`${styles.boldCell} ${styles.nowrap}`}>{formatCurrency(entry.total_amount)}</td>
                     <td className={styles.colEmployees}>
                       {/* Collapsed by default (row stays single-line, no
                           horizontal scroll) — hovering the row swaps to the
@@ -220,55 +311,56 @@ export default function AdminExpensesView({ currentUser }: { currentUser: { user
                         ))}
                       </div>
                     </td>
-                    <td className={styles.perPersonCell}>{formatCurrency(entry.per_person)}</td>
+                    <td className={`${styles.perPersonCell} ${styles.nowrap}`}>{formatCurrency(entry.per_person)}</td>
                     <td className={styles.addedCell}>
                       {formatDate(entry.created_at)}
                     </td>
                     <td>
                       {entry.approval_status === 'pending_approval' ? (
-                        <span className={styles.typeBadge} style={{ background: '#fee2e2', color: '#991b1b' }}>Pending Approval</span>
+                        <span className={`${styles.typeBadge} ${styles.statusPending}`}>Pending Approval</span>
                       ) : (
-                        <span className={styles.typeBadge} style={{ background: '#dcfce7', color: '#166534' }} title={entry.approved_by_name ? `Approved by ${entry.approved_by_name}` : undefined}>
+                        <span className={`${styles.typeBadge} ${styles.statusApproved}`} title={entry.approved_by_name ? `Approved by ${entry.approved_by_name}` : undefined}>
                           Approved
                         </span>
                       )}
                     </td>
                     <td className={styles.colActions}>
-                      <div className={styles.rowActions}>
-                        {isApprover && entry.approval_status === 'pending_approval' && (
-                          <button
-                            type="button"
-                            onClick={() => handleApprove(entry.batchId)}
-                            disabled={approving === entry.batchId}
-                            className={styles.editRowBtn}
-                            style={{ opacity: approving === entry.batchId ? 0.5 : 1 }}
-                          >
-                            {approving === entry.batchId ? '…' : 'Approve'}
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => router.push(`/admin-expenses/${encodeURIComponent(entry.batchId)}/edit`)}
-                          className={styles.editRowBtn}
-                        >
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDelete(entry.batchId)}
-                          disabled={deleting === entry.batchId}
-                          className={styles.deleteRowBtn}
-                          style={{ opacity: deleting === entry.batchId ? 0.5 : 1 }}
-                        >
-                          {deleting === entry.batchId ? '…' : 'Delete'}
-                        </button>
-                      </div>
+                      <RowActions
+                        label={`Actions for ${entry.batchId}`}
+                        actions={[
+                          {
+                            key: 'approve', pinned: true,
+                            label: approving === entry.batchId ? 'Approving…' : 'Approve',
+                            icon: <Check />,
+                            hidden: !(isApprover && entry.approval_status === 'pending_approval'),
+                            disabled: approving === entry.batchId,
+                            variant: 'success',
+                            onClick: () => handleApprove(entry.batchId)
+                          },
+                          {
+                            key: 'edit',
+                            label: 'Edit',
+                            icon: <Pencil />,
+                            onClick: () => router.push(`/admin-expenses/${encodeURIComponent(entry.batchId)}/edit`)
+                          },
+                          {
+                            key: 'delete',
+                            label: deleting === entry.batchId ? 'Deleting…' : 'Delete',
+                            icon: <Trash2 />,
+                            destructive: true,
+                            disabled: deleting === entry.batchId,
+                            onClick: () => handleDelete(entry.batchId)
+                          }
+                        ]}
+                      />
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
+          <TablePager {...pager.props} noun="expenses" />
+          </>
         )}
       </div>
     </AppShell>

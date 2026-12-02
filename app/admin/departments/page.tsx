@@ -2,13 +2,19 @@
 
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { DepartmentRecord } from '@/lib/types';
+import { ArrowDown, ArrowUp, Plus, Pencil, Power, Trash2 } from 'lucide-react';
 import AppShell from '@/components/AppShell';
+import CommonButton from '@/components/ui/CommonButton';
 import historyStyles from '@/components/quotationHistory.module.css';
 import calcStyles from '@/components/calculator.module.css';
 import { useToast } from '@/components/ui/ToastProvider';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
 import pageStyles from './departmentsPage.module.css';
+import { SkeletonTable } from '@/components/ui/Skeleton';
 import { fetchCached, invalidatePeopleCaches } from '@/lib/fetchCached';
+import RowActions from '@/components/ui/RowActions';
+import SearchInput from '@/components/ui/SearchInput';
+import Modal from '@/components/ui/Modal';
 
 export default function DepartmentMasterPage() {
   const [departments, setDepartments] = useState<DepartmentRecord[]>([]);
@@ -24,6 +30,9 @@ export default function DepartmentMasterPage() {
   const [users, setUsers] = useState<{ id: string; username: string; name: string }[]>([]);
   const toast = useToast();
   const confirm = useConfirm();
+
+  // First load only: a reload after an edit keeps the current rows on screen.
+  const firstLoad = status === 'Loading...' && departments.length === 0;
 
   async function load() {
     // Same reasoning as User Management: every write here reloads the list,
@@ -55,6 +64,14 @@ export default function DepartmentMasterPage() {
     return departments.filter((d) => d.name.toLowerCase().includes(needle) || d.description.toLowerCase().includes(needle));
   }, [departments, q]);
 
+  const [showAdd, setShowAdd] = useState(false);
+  function closeAdd() {
+    setShowAdd(false);
+    setCreateError('');
+    setName('');
+    setDescription('');
+  }
+
   async function handleCreate(event: FormEvent) {
     event.preventDefault();
     setCreateError('');
@@ -72,6 +89,7 @@ export default function DepartmentMasterPage() {
       }
       setName('');
       setDescription('');
+      setShowAdd(false);
       await load();
     } catch {
       setCreateError('Could not reach the server.');
@@ -153,28 +171,46 @@ export default function DepartmentMasterPage() {
   }
 
   return (
-    <AppShell title="Department Master" subtitle="Administration › departments used across user profiles — no code change required.">
-        <h2 className={`${calcStyles.h2} ${calcStyles.h2Flush}`}>Add department</h2>
-        <form className={calcStyles.sectionPanel} onSubmit={handleCreate}>
-          {createError && <div className={historyStyles.loginError}>{createError}</div>}
-          <div className={`${calcStyles.row} ${calcStyles.columns}`}>
-            <div className={calcStyles.field}>
-              <label className={calcStyles.label} htmlFor="deptName">Department name</label>
-              <input id="deptName" className={calcStyles.formControl} type="text" value={name} onChange={(e) => setName(e.target.value)} required />
-            </div>
-            <div className={calcStyles.field}>
-              <label className={calcStyles.label} htmlFor="deptDesc">Description (optional)</label>
-              <input id="deptDesc" className={calcStyles.formControl} type="text" value={description} onChange={(e) => setDescription(e.target.value)} />
-            </div>
-          </div>
-          <button type="submit" className={calcStyles.btn} disabled={creating}>{creating ? 'Adding...' : '+ Add department'}</button>
-        </form>
-
-        <h2 className={calcStyles.h2}>Departments</h2>
-        <div className={historyStyles.toolbar}>
-          <input type="text" placeholder="Search departments..." value={q} onChange={(e) => setQ(e.target.value)} />
+    <AppShell fillPage title="Department Master" subtitle="Administration › departments used across user profiles — no code change required.">
+        <div className={pageStyles.topBar}>
+          <h2 className={`${calcStyles.h2} ${calcStyles.h2Flush}`}>Departments</h2>
+          <CommonButton variant="primary" size="md" leadingIcon={<Plus />} onClick={() => setShowAdd(true)}>Add department</CommonButton>
         </div>
-        <div className={historyStyles.status}>{status}</div>
+
+        {showAdd && (
+          <Modal
+            title="Add department"
+            ariaLabel="Add a department"
+            onClose={closeAdd}
+            dismissible={!creating}
+            footer={
+              <>
+                <CommonButton variant="secondary" onClick={closeAdd} disabled={creating}>Cancel</CommonButton>
+                <CommonButton type="submit" form="add-dept-form" variant="primary" leadingIcon={<Plus />} loading={creating} loadingLabel="Adding...">Add department</CommonButton>
+              </>
+            }
+          >
+            <form id="add-dept-form" className={pageStyles.modalForm} onSubmit={handleCreate}>
+              {createError && <div className={historyStyles.loginError}>{createError}</div>}
+              <div className={calcStyles.field}>
+                <label className={calcStyles.label} htmlFor="deptName">Department name</label>
+                <input id="deptName" className={calcStyles.formControl} type="text" value={name} onChange={(e) => setName(e.target.value)} required autoFocus />
+              </div>
+              <div className={calcStyles.field}>
+                <label className={calcStyles.label} htmlFor="deptDesc">Description (optional)</label>
+                <input id="deptDesc" className={calcStyles.formControl} type="text" value={description} onChange={(e) => setDescription(e.target.value)} />
+              </div>
+            </form>
+          </Modal>
+        )}
+
+        <div className={historyStyles.toolbar}>
+          <SearchInput placeholder="Search departments..." value={q} onChange={(v) => setQ(v)} />
+        </div>
+        {!firstLoad && <div className={historyStyles.status}>{status}</div>}
+        {firstLoad ? (
+          <SkeletonTable columns={6} rows={6} />
+        ) : (
         <div className={historyStyles.tableWrap}>
           <table className={historyStyles.table}>
             <thead>
@@ -194,8 +230,8 @@ export default function DepartmentMasterPage() {
                   <tr key={d.id}>
                     <td>
                       <div className={pageStyles.reorderRow}>
-                        <button type="button" className={historyStyles.toggleBtn} disabled={i === 0} onClick={() => move(d.id, -1)}>↑</button>
-                        <button type="button" className={historyStyles.toggleBtn} disabled={i === arr.length - 1} onClick={() => move(d.id, 1)}>↓</button>
+                        <CommonButton variant="outlined" size="sm" iconOnly leadingIcon={<ArrowUp />} aria-label="Move up" title="Move up" disabled={i === 0} onClick={() => move(d.id, -1)} />
+                        <CommonButton variant="outlined" size="sm" iconOnly leadingIcon={<ArrowDown />} aria-label="Move down" title="Move down" disabled={i === arr.length - 1} onClick={() => move(d.id, 1)} />
                       </div>
                     </td>
                     {isEditing && editState ? (
@@ -220,8 +256,8 @@ export default function DepartmentMasterPage() {
                         <td>{d.status === 'active' ? 'Active' : 'Inactive'}</td>
                         <td>
                           <div className={pageStyles.actionsRow6}>
-                            <button type="button" className={`${historyStyles.button} ${historyStyles.primary}`} onClick={() => saveEdit(d.id)}>Save</button>
-                            <button type="button" className={historyStyles.button} onClick={() => { setEditingId(null); setEditState(null); }}>Cancel</button>
+                            <CommonButton variant="primary" size="sm" onClick={() => saveEdit(d.id)}>Save</CommonButton>
+                            <CommonButton variant="secondary" size="sm" onClick={() => { setEditingId(null); setEditState(null); }}>Cancel</CommonButton>
                           </div>
                         </td>
                       </>
@@ -236,13 +272,14 @@ export default function DepartmentMasterPage() {
                           </span>
                         </td>
                         <td>
-                          <div className={historyStyles.rowActionsInline}>
-                            <button type="button" className={historyStyles.button} onClick={() => startEdit(d)}>Edit</button>
-                            <button type="button" className={historyStyles.button} onClick={() => toggleStatus(d)}>
-                              {d.status === 'active' ? 'Deactivate' : 'Activate'}
-                            </button>
-                            <button type="button" className={historyStyles.deleteBtn} onClick={() => handleDelete(d)}>Delete</button>
-                          </div>
+                          <RowActions
+                            label={`Actions for ${d.name}`}
+                            actions={[
+                              { key: 'edit', label: 'Edit', icon: <Pencil />, onClick: () => startEdit(d) },
+                              { key: 'status', label: d.status === 'active' ? 'Deactivate' : 'Activate', icon: <Power />, onClick: () => toggleStatus(d) },
+                              { key: 'delete', label: 'Delete', icon: <Trash2 />, destructive: true, onClick: () => handleDelete(d) }
+                            ]}
+                          />
                           {rowError[d.id] && <div className={historyStyles.loginError}>{rowError[d.id]}</div>}
                         </td>
                       </>
@@ -256,6 +293,7 @@ export default function DepartmentMasterPage() {
             </tbody>
           </table>
         </div>
+        )}
     </AppShell>
   );
 }

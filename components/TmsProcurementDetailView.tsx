@@ -1,13 +1,16 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import Link from 'next/link';
-import { Paperclip } from 'lucide-react';
+import { Clock, ExternalLink, FileText, Paperclip, RefreshCcw, Save, Upload } from 'lucide-react';
 import { TmsDeliveryStatus, TmsProcurementRecord, TmsPurchaseStatus, UserRole } from '@/lib/types';
 import { TMS_DELIVERY_STATUS_LABEL, TMS_DELIVERY_STATUS_TONE, TMS_PURCHASE_STATUS_LABEL, TMS_PURCHASE_STATUS_TONE } from '@/lib/tmsLabels';
 import AppShell from './AppShell';
+import CommonButton from './ui/CommonButton';
+import PageBackButton from './ui/PageBackButton';
 import historyStyles from './quotationHistory.module.css';
-import calcStyles from './calculator.module.css';
+import rd from './tmsRecordDetail.module.css';
+import pc from './tmsProcurementDetail.module.css';
+import Link from './ui/AppLink';
 import StatusBadge from './ui/StatusBadge';
 import { useToast } from './ui/ToastProvider';
 import EmptyState from './ui/EmptyState';
@@ -16,6 +19,7 @@ import Input from './ui/Input';
 import Select from './ui/Select';
 import Textarea from './ui/Textarea';
 import styles from './tmsDetail.module.css';
+import { SkeletonDetail } from './ui/Skeleton';
 
 function formatDate(iso: string): string {
   if (!iso) return '-';
@@ -143,92 +147,165 @@ export default function TmsProcurementDetailView({ procurementId, currentUser }:
 
   if (!record) {
     return (
-      <AppShell title="Procurement" subtitle="" showBackLink>
-        <div className={historyStyles.status}>{status || 'Loading...'}</div>
+      <AppShell title="Procurement" subtitle="">
+        <div className={styles.headerRow}>
+          <PageBackButton fallbackRoute="/tms/procurement" />
+        </div>
+        {!status || status === 'Loading...' ? (
+          <SkeletonDetail panels={2} pairs={6} withTopRow={false} />
+        ) : (
+          <div className={historyStyles.status}>{status}</div>
+        )}
       </AppShell>
     );
   }
 
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const delivered = record.delivery_status === 'received' || record.purchase_status === 'cancelled';
+  const late = !delivered && !!record.required_date && record.required_date < todayStr;
+  const deliveryLate = !delivered && !!record.expected_delivery_date && record.expected_delivery_date < todayStr;
+  const finalCost = record.final_cost || 0;
+  const diff = finalCost && record.estimated_cost ? finalCost - record.estimated_cost : 0;
+  const dirty =
+    form.vendor !== record.vendor ||
+    (Number(form.quotedCost) || 0) !== (record.quoted_cost || 0) ||
+    (Number(form.finalCost) || 0) !== (record.final_cost || 0) ||
+    form.expectedDeliveryDate !== record.expected_delivery_date ||
+    form.actualDeliveryDate !== record.actual_delivery_date ||
+    form.remarks !== record.remarks;
+  const fileName = (url: string) => decodeURIComponent(url.split('/').pop() || url);
+
   return (
-    <AppShell title={record.item_name} subtitle={`${record.procurement_code} · ${record.project_name}`} showBackLink>
-      <div className={styles.headerRow}>
+    <AppShell title={record.item_name} subtitle={`${record.procurement_code} · ${record.project_name}`}>
+      <div className={rd.topBar}>
+        <PageBackButton fallbackRoute="/tms/procurement" />
         <StatusBadge tone={TMS_PURCHASE_STATUS_TONE[record.purchase_status]} label={TMS_PURCHASE_STATUS_LABEL[record.purchase_status]} />
-        <StatusBadge tone={TMS_DELIVERY_STATUS_TONE[record.delivery_status]} label={TMS_DELIVERY_STATUS_LABEL[record.delivery_status]} />
-        <Link className={historyStyles.button} href="/tms/procurement">Back to Procurement</Link>
+        <StatusBadge tone={TMS_DELIVERY_STATUS_TONE[record.delivery_status]} label={`Delivery: ${TMS_DELIVERY_STATUS_LABEL[record.delivery_status]}`} />
+        {deliveryLate && <span className={rd.pendingPill}><Clock size={13} aria-hidden="true" /> Delivery overdue</span>}
       </div>
 
-      <div className={calcStyles.sectionPanel}>
-        <FieldRow>
-          <Field label="Purchase status">
-            <Select value={record.purchase_status} disabled={saving} onChange={(e) => handlePurchaseStatusChange(e.target.value as TmsPurchaseStatus)}>
-              {(Object.keys(TMS_PURCHASE_STATUS_LABEL) as TmsPurchaseStatus[]).map((s) => (
-                <option key={s} value={s}>{TMS_PURCHASE_STATUS_LABEL[s]}</option>
-              ))}
-            </Select>
-          </Field>
-          <Field label="Delivery status">
-            <Select value={record.delivery_status} disabled={saving} onChange={(e) => handleDeliveryStatusChange(e.target.value as TmsDeliveryStatus)}>
-              {(Object.keys(TMS_DELIVERY_STATUS_LABEL) as TmsDeliveryStatus[]).map((s) => (
-                <option key={s} value={s}>{TMS_DELIVERY_STATUS_LABEL[s]}</option>
-              ))}
-            </Select>
-          </Field>
-        </FieldRow>
-
-        <div className={`${calcStyles.row} ${calcStyles.columns}`}>
-          <div><strong>Project:</strong> {record.project_name}</div>
-          <div><strong>BOM Request:</strong> {record.bom_request_code || '-'}</div>
-          <div><strong>Part number:</strong> {record.part_number || '-'}</div>
-          <div><strong>Quantity:</strong> {record.quantity}</div>
+      {/* ---- Summary ---- */}
+      <section className={rd.summary}>
+        <div className={rd.summaryHead}>
+          <span className={rd.code}>{record.procurement_code}</span>
+          <h2 className={rd.summaryTitle}>{record.item_name}</h2>
+          <div className={rd.bigNumbers}>
+            <div className={rd.bigNumber}><span>Quantity</span><strong>{record.quantity}</strong></div>
+            <div className={rd.bigNumber}><span>Estimated</span><strong>{formatCurrency(record.estimated_cost)}</strong></div>
+            <div className={rd.bigNumber}>
+              <span>Final cost</span>
+              <strong className={diff > 0 ? pc.over : diff < 0 ? pc.under : undefined}>{formatCurrency(finalCost)}</strong>
+            </div>
+          </div>
         </div>
-        <div className={`${calcStyles.row} ${calcStyles.columns}`}>
-          <div><strong>Request date:</strong> {formatDate(record.request_date)}</div>
-          <div><strong>Required date:</strong> {formatDate(record.required_date)}</div>
-          <div><strong>Estimated cost:</strong> {formatCurrency(record.estimated_cost)}</div>
+        <dl className={rd.facts}>
+          <div className={rd.fact}><dt>Project</dt><dd><Link className={rd.link} href={`/tms/projects/${record.project_id}`}>{record.project_name}</Link></dd></div>
+          <div className={rd.fact}>
+            <dt>From BOM</dt>
+            <dd>{record.bom_request_id ? <Link className={rd.link} href={`/tms/bom-requests/${record.bom_request_id}`}>{record.bom_request_code || 'View BOM'}</Link> : 'Raised directly'}</dd>
+          </div>
+          <div className={rd.fact}><dt>Part number</dt><dd>{record.part_number || '—'}</dd></div>
+          <div className={rd.fact}><dt>Request date</dt><dd>{formatDate(record.request_date)}</dd></div>
+          <div className={rd.fact}><dt>Required by</dt><dd>{formatDate(record.required_date)}{late && <span className={rd.tagDanger}>Late</span>}</dd></div>
+          <div className={rd.fact}><dt>Expected delivery</dt><dd>{formatDate(record.expected_delivery_date)}{deliveryLate && <span className={rd.tagWarn}>Overdue</span>}</dd></div>
+          <div className={rd.fact}><dt>Delivered on</dt><dd>{record.actual_delivery_date ? <>{formatDate(record.actual_delivery_date)}<span className={rd.tagOk}>Received</span></> : '—'}</dd></div>
+        </dl>
+      </section>
+
+      <div className={rd.layout}>
+        <div className={rd.main}>
+          {/* ---- Status ---- */}
+          <section className={`${rd.panel} ${rd.panelAction}`}>
+            <h3 className={rd.panelTitle}><RefreshCcw size={16} aria-hidden="true" /> Update status</h3>
+            <div className={pc.statusGrid}>
+              <label className={pc.statusField}>
+                <span className={rd.textLabel}>Purchase status</span>
+                <Select value={record.purchase_status} disabled={saving} onChange={(e) => handlePurchaseStatusChange(e.target.value as TmsPurchaseStatus)}>
+                  {(Object.keys(TMS_PURCHASE_STATUS_LABEL) as TmsPurchaseStatus[]).map((s) => (
+                    <option key={s} value={s}>{TMS_PURCHASE_STATUS_LABEL[s]}</option>
+                  ))}
+                </Select>
+              </label>
+              <label className={pc.statusField}>
+                <span className={rd.textLabel}>Delivery status</span>
+                <Select value={record.delivery_status} disabled={saving} onChange={(e) => handleDeliveryStatusChange(e.target.value as TmsDeliveryStatus)}>
+                  {(Object.keys(TMS_DELIVERY_STATUS_LABEL) as TmsDeliveryStatus[]).map((s) => (
+                    <option key={s} value={s}>{TMS_DELIVERY_STATUS_LABEL[s]}</option>
+                  ))}
+                </Select>
+              </label>
+            </div>
+            <p className={rd.hint}>Each change saves straight away.</p>
+          </section>
+
+          {/* ---- Vendor, costs & delivery ---- */}
+          <section className={rd.panel}>
+            <h3 className={rd.panelTitle}>
+              Vendor, cost &amp; delivery
+              <span className={rd.grow} />
+              {dirty && <span className={pc.unsaved}>Unsaved changes</span>}
+            </h3>
+            <FieldRow>
+              <Field label="Vendor / OEM">
+                <Input value={form.vendor} onChange={(e) => setForm((f) => ({ ...f, vendor: e.target.value }))} />
+              </Field>
+              <Field label="Quoted cost (₹)">
+                <Input type="number" min="0" value={form.quotedCost} onChange={(e) => setForm((f) => ({ ...f, quotedCost: e.target.value }))} />
+              </Field>
+              <Field label="Final cost (₹)">
+                <Input type="number" min="0" value={form.finalCost} onChange={(e) => setForm((f) => ({ ...f, finalCost: e.target.value }))} />
+              </Field>
+            </FieldRow>
+            <FieldRow>
+              <Field label="Expected delivery date">
+                <Input type="date" value={form.expectedDeliveryDate} onChange={(e) => setForm((f) => ({ ...f, expectedDeliveryDate: e.target.value }))} />
+              </Field>
+              <Field label="Actual delivery date">
+                <Input type="date" value={form.actualDeliveryDate} onChange={(e) => setForm((f) => ({ ...f, actualDeliveryDate: e.target.value }))} />
+              </Field>
+            </FieldRow>
+            <Field label="Remarks">
+              <Textarea rows={2} value={form.remarks} onChange={(e) => setForm((f) => ({ ...f, remarks: e.target.value }))} />
+            </Field>
+            <div className={pc.formFoot}>
+              {diff !== 0 && (
+                <span className={diff > 0 ? pc.over : pc.under}>
+                  Final cost is {formatCurrency(Math.abs(diff))} {diff > 0 ? 'over' : 'under'} the estimate
+                </span>
+              )}
+              <span className={rd.grow} />
+              <CommonButton variant="primary" leadingIcon={<Save />} loading={saving} loadingLabel="Saving…" disabled={!dirty} onClick={handleSaveDetails}>
+                Save details
+              </CommonButton>
+            </div>
+          </section>
         </div>
 
-        <FieldRow className={styles.infoRow}>
-          <Field label="Vendor / OEM">
-            <Input value={form.vendor} onChange={(e) => setForm((f) => ({ ...f, vendor: e.target.value }))} />
-          </Field>
-          <Field label="Quoted cost">
-            <Input type="number" min="0" value={form.quotedCost} onChange={(e) => setForm((f) => ({ ...f, quotedCost: e.target.value }))} />
-          </Field>
-          <Field label="Final cost">
-            <Input type="number" min="0" value={form.finalCost} onChange={(e) => setForm((f) => ({ ...f, finalCost: e.target.value }))} />
-          </Field>
-        </FieldRow>
-        <FieldRow>
-          <Field label="Expected delivery date">
-            <Input type="date" value={form.expectedDeliveryDate} onChange={(e) => setForm((f) => ({ ...f, expectedDeliveryDate: e.target.value }))} />
-          </Field>
-          <Field label="Actual delivery date">
-            <Input type="date" value={form.actualDeliveryDate} onChange={(e) => setForm((f) => ({ ...f, actualDeliveryDate: e.target.value }))} />
-          </Field>
-        </FieldRow>
-        <Field label="Remarks">
-          <Textarea rows={2} value={form.remarks} onChange={(e) => setForm((f) => ({ ...f, remarks: e.target.value }))} />
-        </Field>
-        <button type="button" className={calcStyles.btn} disabled={saving} onClick={handleSaveDetails}>
-          {saving ? 'Saving…' : 'Save details'}
-        </button>
-      </div>
-
-      <div className={`${calcStyles.sectionPanel} ${styles.panelSpacedTop18}`}>
-        <div className={calcStyles.h2}>Documents / Quotation</div>
-        <input type="file" multiple disabled={uploading} onChange={(e) => handleUpload(e.target.files)} />
-        {uploading && <div className={historyStyles.status}>Uploading…</div>}
-        {record.documents.length === 0 ? (
-          <EmptyState icon={Paperclip} title="No documents yet" message="Upload a vendor quotation or PO document above." />
-        ) : (
-          <ul className={styles.attachmentList}>
-            {record.documents.map((url) => (
-              <li key={url}>
-                <a href={url} target="_blank" rel="noreferrer">{url.split('/').pop()}</a>
-              </li>
-            ))}
-          </ul>
-        )}
+        <aside className={rd.side}>
+          <section className={rd.panel}>
+            <h3 className={rd.panelTitle}>Documents / Quotation <span className={rd.count}>{record.documents.length}</span></h3>
+            <label className={`${rd.drop} ${uploading ? rd.dropBusy : ''}`}>
+              <Upload size={16} aria-hidden="true" />
+              {uploading ? 'Uploading…' : 'Upload a quotation or PO'}
+              <input type="file" multiple disabled={uploading} onChange={(e) => handleUpload(e.target.files)} />
+            </label>
+            {record.documents.length === 0 ? (
+              <EmptyState icon={Paperclip} title="No documents yet" message="Upload a vendor quotation or PO document." />
+            ) : (
+              <ul className={rd.files}>
+                {record.documents.map((url) => (
+                  <li key={url}>
+                    <a className={rd.file} href={url} target="_blank" rel="noreferrer" title={fileName(url)}>
+                      <span className={rd.fileIcon}><FileText size={15} /></span>
+                      <span className={rd.fileName}>{fileName(url)}</span>
+                      <ExternalLink size={14} className={rd.fileOpen} />
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </aside>
       </div>
     </AppShell>
   );

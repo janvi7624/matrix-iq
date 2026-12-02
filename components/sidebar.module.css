@@ -7,6 +7,44 @@
     align-items: stretch;
 }
 
+/* ---------- Fixed app frame ----------
+   The page is exactly one screen tall and never scrolls itself: the header
+   and the sidebar stay put, and only the content area (.shellScroll)
+   scrolls. Used by AppShell and PartnerShell on the outer wrapper. */
+div.shell {
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+div.shell > header,
+div.shell > :not(.layout) {
+    flex: 0 0 auto;
+}
+div.shell > .layout {
+    flex: 1 1 auto;
+    min-height: 0;
+}
+.shellScroll {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    display: flex;
+}
+@media (min-width: 769px) {
+    /* The sidebar is simply the full height of the frame's lower part —
+       nothing scrolls around it, so no sticky offsets are needed. */
+    div.shell .sidebar {
+        position: relative;
+        top: auto;
+        height: auto;
+    }
+}
+
 .shellMain {
     flex: 1;
     min-width: 0;
@@ -357,25 +395,12 @@
 
 /* ---------- Navigation List ---------- */
 .nav {
+    composes: mx-menu-scroll from global;
     flex: 1;
     overflow-y: auto;
     overflow-x: hidden;
     padding: 6px 10px 16px;
-    scrollbar-width: thin;
-    scrollbar-color: rgba(148, 163, 184, 0.4) transparent;
-}
-
-.nav::-webkit-scrollbar {
-    width: 4px;
-}
-
-.nav::-webkit-scrollbar-thumb {
-    background: rgba(148, 163, 184, 0.3);
-    border-radius: 999px;
-}
-
-.nav::-webkit-scrollbar-thumb:hover {
-    background: rgba(148, 163, 184, 0.6);
+    /* Scrollbar: the app-wide design (app/globals.css "Scrollbars"). */
 }
 
 /* Bottom fade shown only while the nav list has more content below the
@@ -502,7 +527,108 @@
 }
 
 .sectionBody {
-    margin-top: 2px;
+    position: relative;
+    margin: 4px 0 6px 19px;
+    padding-left: 10px;
+    border-left: 1.5px solid #e2e8f0;
+}
+
+/* ---------- Main menu vs sub menu ----------
+   Main menu (section headers) reads as a heading: larger icon tile, title
+   case, darker text, a card when open. Sub menu items sit indented under a
+   guide line with a smaller, flat icon and lighter text, so the two levels
+   never look alike. Dashboard and Pinned links keep the full style. */
+.sectionLabel {
+    padding: 8px 8px;
+}
+
+.sectionIcon {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    background: #f1f5f9;
+    color: #334155;
+}
+
+.sectionLabelText {
+    font-size: 13.5px;
+    font-weight: 700;
+    text-transform: none;
+    letter-spacing: 0;
+    color: #0f172a;
+}
+
+.sectionLabel[aria-expanded='true'] {
+    background: #ffffff;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 0 0 1px rgba(15, 23, 42, 0.05);
+}
+
+.sectionLabel[aria-expanded='true'] .sectionLabelText {
+    color: #0f172a;
+}
+
+.sectionBody .link {
+    gap: 8px;
+    padding: 8px 8px;
+    font-size: 13px;
+    font-weight: 500;
+    color: #475569;
+    margin-bottom: 1px;
+}
+
+.sectionBody .linkIcon {
+    width: 20px;
+    height: 20px;
+    border-radius: 5px;
+    background: transparent;
+    color: #94a3b8;
+}
+
+.sectionBody .linkIcon svg {
+    width: 14px;
+    height: 14px;
+}
+
+.sectionBody .link:hover {
+    background: #f9eef1;
+    transform: none;
+}
+
+.sectionBody .link:hover .linkIcon {
+    background: transparent;
+    color: var(--mx-brand);
+}
+
+.sectionBody .linkActive {
+    font-weight: 700;
+    color: var(--mx-brand);
+    background: rgba(220, 38, 38, 0.07);
+}
+
+.sectionBody .linkActive .linkIcon {
+    background: transparent;
+    color: var(--mx-brand);
+    box-shadow: none;
+}
+
+/* Active marker sits on the guide line instead of the sidebar edge. */
+.sectionBody .linkActive::before {
+    left: -11.5px;
+    width: 2.5px;
+    height: 18px;
+    border-radius: 2px;
+    box-shadow: none;
+}
+
+.sidebarCollapsed .sectionBody {
+    margin: 2px 0 0;
+    padding-left: 0;
+    border-left: none;
+}
+
+.sidebarCollapsed .sectionBody .linkIcon {
+    width: 28px;
+    height: 28px;
 }
 
 .sidebarCollapsed .sectionContainer {
@@ -748,6 +874,7 @@
 }
 
 .quickPickerList {
+    composes: mx-menu-scroll from global;
     max-height: 180px;
     overflow-y: auto;
     display: flex;

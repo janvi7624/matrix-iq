@@ -2,11 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getViewerContext } from '@/lib/viewerContext';
 import { listLastRemarks, projectStore, ProjectListQuery } from '@/lib/projectStore';
 import { apiErrorResponse } from '@/lib/apiError';
+import { getListParam } from '@/lib/listParam';
 import { ProjectPriority, ProjectRecord, ProjectStage, ProjectStatus, UserRecord } from '@/lib/types';
 import { requestTechnicalPerson } from '@/lib/projectTechnicalRequest';
 import { findSalesPersonCandidate, notifySalesPersonAssigned, SalesOwnerError } from '@/lib/projectSalesOwner';
 import { isTechnicalRole } from '@/lib/technicalRoles';
-import { parseProjectIntake, ProjectIntakeError } from '@/lib/projectIntake';
+import { parseProjectIntake, ProjectIntakeError, projectNameBriefError, PROJECT_BRIEF_MAX } from '@/lib/projectIntake';
 import { resolveProjectLead } from '@/lib/projectLeadStore';
 import { parseOpportunityType } from '@/lib/projectLeadOptions';
 import { parseDepartmentAmounts, parseProjectDepartments, sumDepartmentAmounts } from '@/lib/projectDepartmentOptions';
@@ -55,19 +56,19 @@ export async function GET(request: NextRequest) {
     if (params.has('page')) {
       const query: ProjectListQuery = {
         search: params.get('search') || undefined,
-        stage: (params.get('stage') as ProjectStage) || undefined,
-        status: (params.get('status') as ProjectStatus) || undefined,
-        priority: params.get('priority') || undefined,
-        salesPerson: params.get('salesPerson') || undefined,
-        source: params.get('source') || undefined,
-        department: params.get('department') || undefined,
-        type: params.get('type') || undefined,
-        lead: params.get('lead') || undefined,
+        stage: getListParam(params, 'stage') as ProjectStage[],
+        status: getListParam(params, 'status') as ProjectStatus[],
+        priority: getListParam(params, 'priority'),
+        salesPerson: getListParam(params, 'salesPerson'),
+        source: getListParam(params, 'source'),
+        department: getListParam(params, 'department'),
+        type: getListParam(params, 'type'),
+        lead: getListParam(params, 'lead'),
         from: params.get('from') || undefined,
         to: params.get('to') || undefined,
         closingFrom: params.get('closingFrom') || undefined,
         closingTo: params.get('closingTo') || undefined,
-        confirmation: params.get('confirmation') || undefined,
+        confirmation: getListParam(params, 'confirmation'),
         awaitingMine: params.get('awaitingMine') === '1',
         awaitingTeam: params.get('awaitingTeam') === '1',
         includeClosed: params.get('includeClosed') === '1',
@@ -208,6 +209,8 @@ export async function POST(request: NextRequest) {
   let intake;
   try {
     intake = parseProjectIntake(body, source);
+    const nameBriefError = projectNameBriefError(body.projectName, body.projectBrief);
+    if (nameBriefError) return NextResponse.json({ error: nameBriefError }, { status: 400 });
   } catch (error) {
     if (error instanceof ProjectIntakeError) return NextResponse.json({ error: error.message }, { status: 400 });
     return apiErrorResponse(error);
@@ -273,9 +276,8 @@ export async function POST(request: NextRequest) {
     expected_closing_date: typeof body.expectedClosingDate === 'string' ? body.expectedClosingDate : '',
     next_follow_up_date: typeof body.nextFollowUpDate === 'string' ? body.nextFollowUpDate : '',
     remarks: typeof body.remarks === 'string' ? body.remarks.trim() : '',
-    // Optional at creation, same as project_name — only enforced at Won (see
-    // lib/salesStageRules.ts's STATUS_GATES).
-    project_brief: typeof body.projectBrief === 'string' ? body.projectBrief.trim() : '',
+    // Required at creation, same as project_name (projectNameBriefError above).
+    project_brief: body.projectBrief.trim().slice(0, PROJECT_BRIEF_MAX),
     closing_probability_percent: '',
     // Closing % is derived on read from the stage, so these are the
     // starting state, not an estimate anybody typed.

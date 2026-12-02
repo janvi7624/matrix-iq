@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Building2, FileSignature, FolderKanban, BarChart3, Send, Monitor, FileText, LifeBuoy } from 'lucide-react';
 import notifyStyles from './ui/notify.module.css';
+import CommonButton from './ui/CommonButton';
 import calcStyles from './calculator.module.css';
 import styles from './partnerGuideModal.module.css';
 
@@ -161,7 +162,7 @@ export default function PartnerGuideModal({
         </label>
 
         <div className={`${notifyStyles.confirmActions} ${styles.actionsSpaced}`}>
-          <button type="button" className={notifyStyles.confirmOk} onClick={close}>Got it</button>
+          <CommonButton variant="primary" size="md" onClick={close}>Got it</CommonButton>
         </div>
       </div>
     </div>

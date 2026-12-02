@@ -1,11 +1,14 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import Link from 'next/link';
+import CommonButton from '@/components/ui/CommonButton';
+import CommonChip from '@/components/ui/CommonChip';
+import PageBackButton from '@/components/ui/PageBackButton';
 import { AuditLogEntry, ProjectRecord, TravelScheduleRecord, TravelScheduleStatus, UserRole } from '@/lib/types';
 import { TRAVEL_STATUS_LABEL, TRAVEL_STATUS_TONE, travelPendingLabel } from '@/lib/travelLabels';
 import AppShell from './AppShell';
 import StatusBadge from './ui/StatusBadge';
+import { SkeletonDetail } from './ui/Skeleton';
 import WorkflowStepper, { StepperStep } from './ui/WorkflowStepper';
 import { useToast } from './ui/ToastProvider';
 import { useConfirm } from './ui/ConfirmDialog';
@@ -15,6 +18,9 @@ import historyStyles from './quotationHistory.module.css';
 import calcStyles from './calculator.module.css';
 import styles from './travelDetail.module.css';
 import { fetchCached, OPTIONS_TTL_MS } from '@/lib/fetchCached';
+import rd from './tmsRecordDetail.module.css';
+import { ArrowRight, CalendarDays, Check, Clock, ExternalLink, FileText, Hotel, Pencil, PlaneTakeoff, Send, Trash2, Undo2, Users, Wallet, X } from 'lucide-react';
+import Select from './ui/Select';
 
 function formatDate(iso: string): string {
   if (!iso) return '-';
@@ -351,8 +357,15 @@ export default function TravelScheduleDetailView({ requestId, currentUser }: Tra
 
   if (!record) {
     return (
-      <AppShell title="Travel Request" subtitle="" showBackLink>
-        <div className={historyStyles.status}>{status || 'Loading...'}</div>
+      <AppShell title="Travel Request" subtitle="">
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}>
+          <PageBackButton fallbackRoute="/travel-schedule" />
+        </div>
+        {!status || status === 'Loading...' ? (
+          <SkeletonDetail panels={2} pairs={6} withTopRow={false} />
+        ) : (
+          <div className={historyStyles.status}>{status}</div>
+        )}
       </AppShell>
     );
   }
@@ -373,46 +386,49 @@ export default function TravelScheduleDetailView({ requestId, currentUser }: Tra
   const canDelete = isOverride;
 
   return (
-    <AppShell title={`Travel Request ${record.request_code}`} subtitle={`${record.origin} → ${record.destination}`} showBackLink>
-      <div className={styles.headerRow}>
+    <AppShell title={`Travel Request ${record.request_code}`} subtitle={`${record.origin} → ${record.destination}`}>
+      <div className={rd.topBar}>
+        <PageBackButton fallbackRoute="/travel-schedule" />
         <StatusBadge tone={TRAVEL_STATUS_TONE[record.status] || 'pending'} label={TRAVEL_STATUS_LABEL[record.status]} />
-        <Link className={historyStyles.button} href="/travel-schedule">Back to Travel Schedule</Link>
-
+        {record.status !== 'completed' && record.status !== 'changes_requested' && (
+          <span className={rd.pendingPill}><Clock size={13} aria-hidden="true" /> {travelPendingLabel(record.status)}</span>
+        )}
+        <span className={rd.grow} />
+        {canDelete && (
+          <CommonButton variant="ghost" leadingIcon={<Trash2 />} disabled={busy} onClick={handleDelete} className={styles.deleteBtn}>Delete</CommonButton>
+        )}
         {canEdit && !editing && (
-          <button type="button" className={historyStyles.button} onClick={startEditing}>Edit</button>
+          <CommonButton variant="secondary" leadingIcon={<Pencil />} onClick={startEditing}>Edit</CommonButton>
         )}
         {canSubmit && !editing && (
-          <button type="button" className={calcStyles.btn} disabled={busy} onClick={handleSubmit}>Submit for Approval</button>
+          <CommonButton variant="primary" leadingIcon={<Send />} disabled={busy} onClick={handleSubmit}>Submit for Approval</CommonButton>
         )}
         {canManagerDecide && (
           <>
-            <button type="button" className={`${historyStyles.button} ${historyStyles.primary}`} disabled={busy} onClick={() => openPanel('manager_approve')}>Manager Approve</button>
-            <button type="button" className={historyStyles.deleteBtn} disabled={busy} onClick={() => openPanel('manager_changes')}>Request Changes</button>
+            <CommonButton variant="destructive" leadingIcon={<Undo2 />} disabled={busy} onClick={() => openPanel('manager_changes')}>Request Changes</CommonButton>
+            <CommonButton variant="success" leadingIcon={<Check />} disabled={busy} onClick={() => openPanel('manager_approve')}>Manager Approve</CommonButton>
           </>
         )}
         {canHrReview && (
           <>
-            <button type="button" className={`${historyStyles.button} ${historyStyles.primary}`} disabled={busy} onClick={() => openPanel('hr_approve')}>HR Approve</button>
-            <button type="button" className={historyStyles.deleteBtn} disabled={busy} onClick={() => openPanel('hr_changes')}>Request Changes</button>
+            <CommonButton variant="destructive" leadingIcon={<Undo2 />} disabled={busy} onClick={() => openPanel('hr_changes')}>Request Changes</CommonButton>
+            <CommonButton variant="success" leadingIcon={<Check />} disabled={busy} onClick={() => openPanel('hr_approve')}>HR Approve</CommonButton>
           </>
         )}
         {canAdminDecide && (
           <>
-            <button type="button" className={`${historyStyles.button} ${historyStyles.primary}`} disabled={busy} onClick={() => openPanel('admin_approve')}>Admin Approve</button>
-            <button type="button" className={historyStyles.deleteBtn} disabled={busy} onClick={() => openPanel('admin_changes')}>Request Changes</button>
+            <CommonButton variant="destructive" leadingIcon={<Undo2 />} disabled={busy} onClick={() => openPanel('admin_changes')}>Request Changes</CommonButton>
+            <CommonButton variant="success" leadingIcon={<Check />} disabled={busy} onClick={() => openPanel('admin_approve')}>Admin Approve</CommonButton>
           </>
         )}
         {canCompleteBooking && (
-          <button type="button" className={`${historyStyles.button} ${historyStyles.primary}`} disabled={busy} onClick={() => openPanel('booking')}>Complete Booking</button>
+          <CommonButton variant="primary" leadingIcon={<PlaneTakeoff />} disabled={busy} onClick={() => openPanel('booking')}>Complete Booking</CommonButton>
         )}
         {canHrFinalVerify && (
           <>
-            <button type="button" className={`${historyStyles.button} ${historyStyles.primary}`} disabled={busy} onClick={() => openPanel('hr_final_approve')}>Verify & Confirm</button>
-            <button type="button" className={historyStyles.deleteBtn} disabled={busy} onClick={() => openPanel('hr_final_changes')}>Send Back</button>
+            <CommonButton variant="destructive" leadingIcon={<Undo2 />} disabled={busy} onClick={() => openPanel('hr_final_changes')}>Send Back</CommonButton>
+            <CommonButton variant="success" leadingIcon={<Check />} disabled={busy} onClick={() => openPanel('hr_final_approve')}>Verify &amp; Confirm</CommonButton>
           </>
-        )}
-        {canDelete && (
-          <button type="button" className={historyStyles.deleteBtn} disabled={busy} onClick={handleDelete}>Delete</button>
         )}
       </div>
 
@@ -431,7 +447,7 @@ export default function TravelScheduleDetailView({ requestId, currentUser }: Tra
               {activePanel === 'hr_final_approve' && 'Final Verification & Confirmation'}
               {activePanel === 'hr_final_changes' && 'Send Back for Corrections'}
             </h4>
-            <button type="button" className={`${historyStyles.button} ${styles.panelCancelBtn}`} onClick={() => setActivePanel(null)}>Cancel</button>
+            <CommonButton variant="ghost" size="sm" iconOnly aria-label="Close" onClick={() => setActivePanel(null)}><X /></CommonButton>
           </div>
 
           {/* Remarks field - shown for all panels */}
@@ -447,11 +463,11 @@ export default function TravelScheduleDetailView({ requestId, currentUser }: Tra
           {activePanel === 'admin_changes' && (
             <div className={`${calcStyles.field} ${calcStyles.mt8}`}>
               <label className={calcStyles.label}>Send back to *</label>
-              <select className={calcStyles.formControl} value={adminSendBackTo} onChange={(e) => setAdminSendBackTo(e.target.value)}>
+              <Select value={adminSendBackTo} onChange={(e) => setAdminSendBackTo(e.target.value)}>
                 <option value="employee">Employee (for corrections)</option>
                 <option value="manager">Department Manager (re-verify)</option>
                 <option value="hr">HR Department (re-verify)</option>
-              </select>
+              </Select>
             </div>
           )}
 
@@ -501,29 +517,61 @@ export default function TravelScheduleDetailView({ requestId, currentUser }: Tra
           )}
 
           <div className={styles.actionButtonsRow}>
-            {activePanel === 'manager_approve' && <button type="button" className={calcStyles.btn} disabled={busy} onClick={handleManagerApprove}>{busy ? 'Processing...' : 'Approve'}</button>}
-            {activePanel === 'manager_changes' && <button type="button" className={`${calcStyles.btn} ${styles.dangerActionBtn}`} disabled={busy} onClick={handleManagerRequestChanges}>{busy ? 'Processing...' : 'Request Changes'}</button>}
-            {activePanel === 'hr_approve' && <button type="button" className={calcStyles.btn} disabled={busy} onClick={handleHrApprove}>{busy ? 'Processing...' : 'Approve & Forward to Admin'}</button>}
-            {activePanel === 'hr_changes' && <button type="button" className={`${calcStyles.btn} ${styles.dangerActionBtn}`} disabled={busy} onClick={handleHrRequestChanges}>{busy ? 'Processing...' : 'Request Changes'}</button>}
-            {activePanel === 'admin_approve' && <button type="button" className={calcStyles.btn} disabled={busy} onClick={handleAdminApprove}>{busy ? 'Processing...' : 'Approve & Send to Accounts'}</button>}
-            {activePanel === 'admin_changes' && <button type="button" className={`${calcStyles.btn} ${styles.dangerActionBtn}`} disabled={busy} onClick={handleAdminRequestChanges}>{busy ? 'Processing...' : 'Request Changes'}</button>}
-            {activePanel === 'booking' && <button type="button" className={calcStyles.btn} disabled={busy} onClick={handleCompleteBooking}>{busy ? 'Processing...' : 'Complete Booking'}</button>}
-            {activePanel === 'hr_final_approve' && <button type="button" className={calcStyles.btn} disabled={busy} onClick={handleHrFinalApprove}>{busy ? 'Processing...' : 'Verify & Send to Employee'}</button>}
-            {activePanel === 'hr_final_changes' && <button type="button" className={`${calcStyles.btn} ${styles.dangerActionBtn}`} disabled={busy} onClick={handleHrFinalRequestChanges}>{busy ? 'Processing...' : 'Send Back'}</button>}
-            <button type="button" className={historyStyles.button} onClick={() => setActivePanel(null)}>Cancel</button>
+            {activePanel === 'manager_approve' && <CommonButton variant="primary" size="md" disabled={busy} onClick={handleManagerApprove}>{busy ? 'Processing...' : 'Approve'}</CommonButton>}
+            {activePanel === 'manager_changes' && <CommonButton variant="destructiveSolid" size="md" disabled={busy} onClick={handleManagerRequestChanges}>{busy ? 'Processing...' : 'Request Changes'}</CommonButton>}
+            {activePanel === 'hr_approve' && <CommonButton variant="primary" size="md" disabled={busy} onClick={handleHrApprove}>{busy ? 'Processing...' : 'Approve & Forward to Admin'}</CommonButton>}
+            {activePanel === 'hr_changes' && <CommonButton variant="destructiveSolid" size="md" disabled={busy} onClick={handleHrRequestChanges}>{busy ? 'Processing...' : 'Request Changes'}</CommonButton>}
+            {activePanel === 'admin_approve' && <CommonButton variant="primary" size="md" disabled={busy} onClick={handleAdminApprove}>{busy ? 'Processing...' : 'Approve & Send to Accounts'}</CommonButton>}
+            {activePanel === 'admin_changes' && <CommonButton variant="destructiveSolid" size="md" disabled={busy} onClick={handleAdminRequestChanges}>{busy ? 'Processing...' : 'Request Changes'}</CommonButton>}
+            {activePanel === 'booking' && <CommonButton variant="primary" size="md" disabled={busy} onClick={handleCompleteBooking}>{busy ? 'Processing...' : 'Complete Booking'}</CommonButton>}
+            {activePanel === 'hr_final_approve' && <CommonButton variant="primary" size="md" disabled={busy} onClick={handleHrFinalApprove}>{busy ? 'Processing...' : 'Verify & Send to Employee'}</CommonButton>}
+            {activePanel === 'hr_final_changes' && <CommonButton variant="destructiveSolid" size="md" disabled={busy} onClick={handleHrFinalRequestChanges}>{busy ? 'Processing...' : 'Send Back'}</CommonButton>}
+            <CommonButton variant="secondary" size="md" onClick={() => setActivePanel(null)}>Cancel</CommonButton>
           </div>
         </div>
       )}
 
       {record.status === 'changes_requested' && record.change_request_remarks && (
-        <div className={`${calcStyles.sectionPanel} ${styles.changesRequestedPanel}`}>
-          <strong>Changes Requested by {record.change_requested_by}:</strong>
-          <div className={calcStyles.mt4}>{record.change_request_remarks}</div>
+        <div className={`${rd.banner} ${rd.bannerDanger}`} role="alert">
+          <Undo2 size={18} aria-hidden="true" />
+          <div className={rd.bannerText}>
+            <strong>Changes requested by {record.change_requested_by}</strong>
+            <span>{record.change_request_remarks}</span>
+          </div>
         </div>
       )}
 
-      <div className={styles.layoutGrid}>
-        <div>
+      {!editing && (
+        <section className={styles.trip}>
+          <div className={styles.tripHead}>
+            <span className={rd.code}>{record.request_code}</span>
+            {record.mode_of_travel && <span className={styles.modePill}><PlaneTakeoff size={13} aria-hidden="true" /> {record.mode_of_travel}</span>}
+            <span className={rd.grow} />
+            {(record.estimated_cost > 0 || record.actual_cost > 0) && (
+              <div className={rd.bigNumbers}>
+                <div className={rd.bigNumber}><span>Estimated</span><strong>{formatCurrency(record.estimated_cost)}</strong></div>
+                <div className={rd.bigNumber}><span>Actual</span><strong>{formatCurrency(record.actual_cost)}</strong></div>
+              </div>
+            )}
+          </div>
+          <div className={styles.route}>
+            <div className={styles.routeEnd}>
+              <span className={styles.routeLabel}>From</span>
+              <strong className={styles.routeCity}>{record.origin || '—'}</strong>
+              <span className={styles.routeMeta}><CalendarDays size={13} aria-hidden="true" /> Reach by {formatDate(record.start_date)}{record.required_arrival_time ? ` · ${formatTime12h(record.required_arrival_time)}` : ''}</span>
+            </div>
+            <div className={styles.routeLine} aria-hidden="true"><span><ArrowRight size={16} /></span></div>
+            <div className={`${styles.routeEnd} ${styles.routeEndRight}`}>
+              <span className={styles.routeLabel}>To</span>
+              <strong className={styles.routeCity}>{record.destination || '—'}</strong>
+              <span className={styles.routeMeta}><CalendarDays size={13} aria-hidden="true" /> Leave {record.end_date ? formatDate(record.end_date) : '—'}{record.expected_departure_time ? ` · ${formatTime12h(record.expected_departure_time)}` : ''}</span>
+            </div>
+          </div>
+        </section>
+      )}
+
+      <div className={rd.layout}>
+        <div className={rd.main}>
           {editing ? (
             <div className={calcStyles.sectionPanel}>
               <h3 className={`${calcStyles.h2} ${calcStyles.h2Flush}`}>Edit Travel Request</h3>
@@ -567,10 +615,12 @@ export default function TravelScheduleDetailView({ requestId, currentUser }: Tra
                       {editForm.projectIds.map((id) => {
                         const project = allProjects.find((p) => p.id === id);
                         return (
-                          <span key={id} className={styles.pillEditable}>
-                            {project ? projectLabel(project) : id}
-                            <button type="button" onClick={() => setEditForm((f) => ({ ...f, projectIds: f.projectIds.filter((c) => c !== id) }))} className={styles.pillRemoveBtn}>&times;</button>
-                          </span>
+                          <CommonChip
+                            key={id}
+                            size="sm"
+                            label={project ? projectLabel(project) : id}
+                            onRemove={() => setEditForm((f) => ({ ...f, projectIds: f.projectIds.filter((c) => c !== id) }))}
+                          />
                         );
                       })}
                     </div>
@@ -605,151 +655,178 @@ export default function TravelScheduleDetailView({ requestId, currentUser }: Tra
               </div>
               <div className={`${calcStyles.field} ${calcStyles.mt12}`}>
                 <label className={calcStyles.label}>Travel Companions</label>
-                <select
-                  className={calcStyles.formControl}
+                <Select
+                  value=""
                   onChange={(e) => {
                     const id = e.target.value;
                     if (id && !editForm.companionIds.includes(id)) {
                       setEditForm((f) => ({ ...f, companionIds: [...f.companionIds, id] }));
                     }
-                    e.target.value = '';
                   }}
                 >
                   <option value="">— Add companion —</option>
                   {allUsers.filter((u) => u.username !== currentUser.username && !editForm.companionIds.includes(u.id)).map((u) => (
                     <option key={u.id} value={u.id}>{u.name || u.username}</option>
                   ))}
-                </select>
+                </Select>
                 {editForm.companionIds.length > 0 && (
                   <div className={styles.companionPillRow}>
                     {editForm.companionIds.map((id) => {
                       const user = allUsers.find((u) => u.id === id);
                       return (
-                        <span key={id} className={styles.pillEditable}>
-                          {user?.name || user?.username || id}
-                          <button type="button" onClick={() => setEditForm((f) => ({ ...f, companionIds: f.companionIds.filter((c) => c !== id) }))} className={styles.pillRemoveBtn}>&times;</button>
-                        </span>
+                        <CommonChip
+                          key={id}
+                          size="sm"
+                          label={user?.name || user?.username || id}
+                          onRemove={() => setEditForm((f) => ({ ...f, companionIds: f.companionIds.filter((c) => c !== id) }))}
+                        />
                       );
                     })}
                   </div>
                 )}
               </div>
               <div className={styles.actionButtonsRow}>
-                <button type="button" className={calcStyles.btn} disabled={saving} onClick={handleSaveEdit}>{saving ? 'Saving...' : 'Save Changes'}</button>
-                <button type="button" className={historyStyles.button} onClick={() => setEditing(false)}>Cancel</button>
+                <CommonButton variant="primary" size="md" disabled={saving} onClick={handleSaveEdit}>{saving ? 'Saving...' : 'Save Changes'}</CommonButton>
+                <CommonButton variant="secondary" size="md" onClick={() => setEditing(false)}>Cancel</CommonButton>
               </div>
             </div>
           ) : (
             <>
-              {/* Travel Details */}
-              <div className={calcStyles.sectionPanel}>
-                <h3 className={`${calcStyles.h2} ${calcStyles.h2Flush}`}>Travel Details</h3>
-                <div className={`${calcStyles.row} ${calcStyles.columns}`}>
-                  <div><strong>Origin:</strong> {record.origin || '-'}</div>
-                  <div><strong>Destination:</strong> {record.destination}</div>
-                </div>
-                <div className={`${calcStyles.row} ${calcStyles.columns}`}>
-                  <div><strong>Start Date:</strong> {formatDate(record.start_date)}</div>
-                  <div><strong>End Date:</strong> {formatDate(record.end_date)}</div>
-                </div>
-                <div className={`${calcStyles.row} ${calcStyles.columns}`}>
-                  <div><strong>Required Arrival Time:</strong> {formatTime12h(record.required_arrival_time)}</div>
-                  <div><strong>Expected Departure Time:</strong> {formatTime12h(record.expected_departure_time)}</div>
-                </div>
-              </div>
-
-              {/* Project & Purpose */}
-              <div className={`${calcStyles.sectionPanel} ${styles.panelTop16}`}>
-                <h3 className={`${calcStyles.h2} ${calcStyles.h2Flush}`}>Project & Purpose</h3>
-                <div className={`${calcStyles.row} ${calcStyles.columns}`}>
-                  <div>
-                    <strong>{record.project_names && record.project_names.length > 1 ? 'Projects:' : 'Project:'}</strong>{' '}
-                    {record.project_names && record.project_names.length > 0 ? (
-                      <span className={styles.inlinePillGroup}>
-                        {record.project_names.map((name, i) => (
-                          <span key={i} className={styles.pillBase}>{name}</span>
-                        ))}
-                      </span>
-                    ) : '-'}
-                  </div>
-                  <div><strong>Linked Client:</strong> {record.linked_client || '-'}</div>
-                </div>
-                <div className={`${calcStyles.row} ${calcStyles.columns} ${calcStyles.mt8}`}>
-                  <div><strong>Purpose:</strong> {record.purpose || '-'}{record.purpose === 'Others' && record.purpose_other ? ` — ${record.purpose_other}` : ''}</div>
-                  <div><strong>Mode of Travel:</strong> {record.mode_of_travel || '-'}</div>
+              <section className={rd.panel}>
+                <h3 className={rd.panelTitle}>Trip details</h3>
+                <dl className={styles.factsGrid}>
+                  <div className={rd.fact}><dt>Requested by</dt><dd>{record.created_by} · {formatDate(record.created_at)}</dd></div>
+                  <div className={rd.fact}><dt>Purpose</dt><dd>{record.purpose || '—'}{record.purpose === 'Others' && record.purpose_other ? ` — ${record.purpose_other}` : ''}</dd></div>
+                  <div className={rd.fact}><dt>Linked client</dt><dd>{record.linked_client || '—'}</dd></div>
+                  <div className={rd.fact}><dt>Mode of travel</dt><dd>{record.mode_of_travel || '—'}</dd></div>
+                </dl>
+                <div className={styles.chipBlock}>
+                  <span className={rd.textLabel}>{record.project_names && record.project_names.length > 1 ? 'Projects' : 'Project'}</span>
+                  {record.project_names && record.project_names.length > 0 ? (
+                    <span className={styles.chips}>{record.project_names.map((name, i) => <span key={i} className={styles.chip}>{name}</span>)}</span>
+                  ) : <span className={rd.muted}>None</span>}
                 </div>
                 {record.travel_suggestion && (
-                  <div className={calcStyles.mt8}><strong>Employee&apos;s Suggestion:</strong> {record.travel_suggestion}</div>
-                )}
-                <div className={calcStyles.mt8}><strong>Requested By:</strong> {record.created_by} on {formatDate(record.created_at)}</div>
-                {record.companion_names && record.companion_names.length > 0 && (
-                  <div className={calcStyles.mt8}>
-                    <strong>Travel Companions:</strong>{' '}
-                    <span className={styles.inlinePillGroup}>
-                      {record.companion_names.map((name, i) => (
-                        <span key={i} className={styles.pillBase}>{name}</span>
-                      ))}
-                    </span>
+                  <div className={rd.textBlock}>
+                    <span className={rd.textLabel}>Employee&apos;s suggestion</span>
+                    <p className={rd.text}>{record.travel_suggestion}</p>
                   </div>
                 )}
-                {record.co_travellers && record.co_travellers.length > 0 && (
-                  <div className={calcStyles.mt8}>
-                    <strong>Co-Travellers:</strong>{' '}
-                    <span className={styles.inlinePillGroup}>
-                      {record.co_travellers.map((c, i) => (
-                        <span key={i} className={styles.pillBase}>
-                          {c.name}{c.origin && c.destination ? ` (${c.origin} → ${c.destination})` : ''}
-                        </span>
-                      ))}
-                    </span>
-                  </div>
-                )}
-              </div>
+              </section>
 
-              {(record.hotel_accommodation?.required || record.advance_request?.required) && (
-                <div className={`${calcStyles.sectionPanel} ${styles.panelTop16}`}>
-                  <h3 className={`${calcStyles.h2} ${calcStyles.h2Flush}`}>{record.advance_request?.required ? "Hotel & Advance Requests" : "Hotel Accommodation"}</h3>
-                  {record.hotel_accommodation?.required && (
-                    <div className={record.advance_request?.required ? styles.hotelBlockSpaced : undefined}>
-                      <strong>Hotel Accommodation</strong>
-                      <div className={`${calcStyles.row} ${calcStyles.columns} ${calcStyles.mt4}`}>
-                        <div>Preferred Area: {record.hotel_accommodation.preferredArea || '-'}</div>
-                        <div>Suggested Hotel: {record.hotel_accommodation.suggestedHotel || '-'}</div>
-                      </div>
-                      <div className={`${calcStyles.row} ${calcStyles.columns}`}>
-                        <div>Check-in: {formatDate(record.hotel_accommodation.checkInDate)}</div>
-                        <div>Check-out: {formatDate(record.hotel_accommodation.checkOutDate)}</div>
-                      </div>
-                      <div>Guests: {record.hotel_accommodation.numberOfGuests || '-'}</div>
-                      {record.hotel_accommodation.additionalRequirement && <div>Note: {record.hotel_accommodation.additionalRequirement}</div>}
+              {((record.companion_names && record.companion_names.length > 0) || (record.co_travellers && record.co_travellers.length > 0)) && (
+                <section className={rd.panel}>
+                  <h3 className={rd.panelTitle}><Users size={16} aria-hidden="true" /> Travelling together</h3>
+                  {record.companion_names && record.companion_names.length > 0 && (
+                    <div className={styles.chipBlock}>
+                      <span className={rd.textLabel}>Companions</span>
+                      <span className={styles.chips}>{record.companion_names.map((name, i) => <span key={i} className={styles.personChip}><span className={styles.personInitial}>{name.slice(0, 1).toUpperCase()}</span>{name}</span>)}</span>
                     </div>
                   )}
-                  {record.advance_request?.required && (
-                    <div>
-                      <strong>Advance Request</strong>
-                      <div className={calcStyles.mt4}>Requested Amount: {formatCurrency(record.advance_request.requestedAmount)}</div>
-                      {record.advance_request.remark && <div>Remark: {record.advance_request.remark}</div>}
+                  {record.co_travellers && record.co_travellers.length > 0 && (
+                    <div className={styles.chipBlock}>
+                      <span className={rd.textLabel}>Co-travellers</span>
+                      <span className={styles.chips}>
+                        {record.co_travellers.map((c, i) => (
+                          <span key={i} className={styles.personChip}>
+                            <span className={styles.personInitial}>{(c.name || '?').slice(0, 1).toUpperCase()}</span>
+                            {c.name}{c.origin && c.destination ? ` · ${c.origin} → ${c.destination}` : ''}
+                          </span>
+                        ))}
+                      </span>
                     </div>
+                  )}
+                </section>
+              )}
+
+              {(record.hotel_accommodation?.required || record.advance_request?.required) && (
+                <div className={styles.extrasGrid}>
+                  {record.hotel_accommodation?.required && (
+                    <section className={rd.panel}>
+                      <h3 className={rd.panelTitle}><Hotel size={16} aria-hidden="true" /> Hotel accommodation</h3>
+                      <dl className={styles.factsGrid}>
+                        <div className={rd.fact}><dt>Check-in</dt><dd>{formatDate(record.hotel_accommodation.checkInDate)}</dd></div>
+                        <div className={rd.fact}><dt>Check-out</dt><dd>{formatDate(record.hotel_accommodation.checkOutDate)}</dd></div>
+                        <div className={rd.fact}><dt>Preferred area</dt><dd>{record.hotel_accommodation.preferredArea || '—'}</dd></div>
+                        <div className={rd.fact}><dt>Suggested hotel</dt><dd>{record.hotel_accommodation.suggestedHotel || '—'}</dd></div>
+                        <div className={rd.fact}><dt>Guests</dt><dd>{record.hotel_accommodation.numberOfGuests || '—'}</dd></div>
+                      </dl>
+                      {record.hotel_accommodation.additionalRequirement && <p className={rd.hint}>Note: {record.hotel_accommodation.additionalRequirement}</p>}
+                    </section>
+                  )}
+                  {record.advance_request?.required && (
+                    <section className={rd.panel}>
+                      <h3 className={rd.panelTitle}><Wallet size={16} aria-hidden="true" /> Advance request</h3>
+                      <strong className={styles.advance}>{formatCurrency(record.advance_request.requestedAmount)}</strong>
+                      {record.advance_request.remark && <p className={rd.hint}>{record.advance_request.remark}</p>}
+                    </section>
                   )}
                 </div>
               )}
             </>
           )}
 
-          {/* Costing */}
-          {(record.estimated_cost > 0 || record.actual_cost > 0) && (
-            <div className={`${calcStyles.sectionPanel} ${styles.panelTop16}`}>
-              <h3 className={`${calcStyles.h2} ${calcStyles.h2Flush}`}>Costing</h3>
-              <div className={`${calcStyles.row} ${calcStyles.columns}`}>
-                <div><strong>Estimated Cost:</strong> {formatCurrency(record.estimated_cost)}</div>
-                <div><strong>Actual Cost:</strong> {formatCurrency(record.actual_cost)}</div>
-              </div>
-            </div>
+          {record.booking_details && (
+            <section className={`${rd.panel} ${styles.bookingPanel}`}>
+              <h3 className={rd.panelTitle}><PlaneTakeoff size={16} aria-hidden="true" /> Booking details</h3>
+              <p className={rd.text}>{record.booking_details}</p>
+            </section>
           )}
 
+          {(record.ticket_documents.length > 0 || record.hr_documents.length > 0) && (
+            <section className={rd.panel}>
+              <h3 className={rd.panelTitle}>Documents <span className={rd.count}>{record.ticket_documents.length + record.hr_documents.length}</span></h3>
+              {record.ticket_documents.length > 0 && (
+                <div className={styles.chipBlock}>
+                  <span className={rd.textLabel}>Tickets</span>
+                  <ul className={rd.files}>
+                    {record.ticket_documents.map((url, i) => {
+                      const name = friendlyDocName(url, record, `Ticket${record.ticket_documents.length > 1 ? i + 1 : ''}`);
+                      return (
+                        <li key={url}>
+                          <a className={rd.file} href={url} target="_blank" rel="noreferrer" download={name} title={name}>
+                            <span className={rd.fileIcon}><FileText size={15} /></span>
+                            <span className={rd.fileName}>{name}</span>
+                            <ExternalLink size={14} className={rd.fileOpen} />
+                          </a>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              )}
+              {record.hr_documents.length > 0 && (
+                <div className={styles.chipBlock}>
+                  <span className={rd.textLabel}>HR documents</span>
+                  <ul className={rd.files}>
+                    {record.hr_documents.map((url, i) => {
+                      const name = friendlyDocName(url, record, `DOC${record.hr_documents.length > 1 ? i + 1 : ''}`);
+                      return (
+                        <li key={url}>
+                          <a className={rd.file} href={url} target="_blank" rel="noreferrer" download={name} title={name}>
+                            <span className={rd.fileIcon}><FileText size={15} /></span>
+                            <span className={rd.fileName}>{name}</span>
+                            <ExternalLink size={14} className={rd.fileOpen} />
+                          </a>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              )}
+            </section>
+          )}
+
+        </div>
+
+        <aside className={rd.side}>
+          <section className={rd.panel}>
+            <h3 className={rd.panelTitle}>Workflow progress</h3>
+            <WorkflowStepper steps={buildSteps(record)} />
+          </section>
           {/* Approval History — from audit log */}
-          <div className={`${calcStyles.sectionPanel} ${styles.panelTop16}`}>
-            <h3 className={`${calcStyles.h2} ${calcStyles.h2Flush}`}>Approval History ({auditHistory.length})</h3>
+          <section className={rd.panel}>
+            <h3 className={rd.panelTitle}>Approval history <span className={rd.count}>{auditHistory.length}</span></h3>
             {auditHistory.length === 0 ? (
               <div className={styles.mutedNote}>No activity yet.</div>
             ) : (
@@ -766,52 +843,8 @@ export default function TravelScheduleDetailView({ requestId, currentUser }: Tra
                 ))}
               </div>
             )}
-          </div>
-
-          {/* Booking Details */}
-          {record.booking_details && (
-            <div className={`${calcStyles.sectionPanel} ${styles.panelTop16}`}>
-              <h3 className={`${calcStyles.h2} ${calcStyles.h2Flush}`}>Booking Details</h3>
-              <div className={styles.preWrap}>{record.booking_details}</div>
-            </div>
-          )}
-
-          {/* HR Documents */}
-          {record.hr_documents.length > 0 && (
-            <div className={`${calcStyles.sectionPanel} ${styles.panelTop16}`}>
-              <h3 className={`${calcStyles.h2} ${calcStyles.h2Flush}`}>HR Documents</h3>
-              <ul>
-                {record.hr_documents.map((url, i) => (
-                  <li key={url}><a href={url} target="_blank" rel="noreferrer" download={friendlyDocName(url, record, `DOC${record.hr_documents.length > 1 ? i + 1 : ''}`)}>{friendlyDocName(url, record, `DOC${record.hr_documents.length > 1 ? i + 1 : ''}`)}</a></li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          {/* Ticket Documents */}
-          {record.ticket_documents.length > 0 && (
-            <div className={`${calcStyles.sectionPanel} ${styles.panelTop16}`}>
-              <h3 className={`${calcStyles.h2} ${calcStyles.h2Flush}`}>Ticket Documents</h3>
-              <ul>
-                {record.ticket_documents.map((url, i) => (
-                  <li key={url}><a href={url} target="_blank" rel="noreferrer" download={friendlyDocName(url, record, `Ticket${record.ticket_documents.length > 1 ? i + 1 : ''}`)}>{friendlyDocName(url, record, `Ticket${record.ticket_documents.length > 1 ? i + 1 : ''}`)}</a></li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-        </div>
-
-        {/* Workflow Stepper */}
-        <div className={calcStyles.sectionPanel}>
-          <h3 className={`${calcStyles.h2} ${calcStyles.h2Flush}`}>Workflow Progress</h3>
-          <WorkflowStepper steps={buildSteps(record)} />
-          {record.status !== 'completed' && record.status !== 'changes_requested' && (
-            <div className={`${historyStyles.status} ${calcStyles.mt12}`}>
-              {travelPendingLabel(record.status)}
-            </div>
-          )}
-        </div>
+          </section>
+        </aside>
       </div>
     </AppShell>
   );

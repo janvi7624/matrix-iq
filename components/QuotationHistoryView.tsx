@@ -4,14 +4,26 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { QuotationEffectiveStatus, QuotationRecord } from '@/lib/types';
 import { needsFollowUp } from '@/lib/followUp';
 import { closedQuotationsVisible, isClosedQuotation } from '@/lib/quotationVisibility';
+import { setListParam } from '@/lib/listParam';
 import AppShell from './AppShell';
+import CommonButton from './ui/CommonButton';
 import QuotationTable from './QuotationTable';
+import { SkeletonTable } from './ui/Skeleton';
 import { useToast } from './ui/ToastProvider';
 import styles from './quotationHistory.module.css';
 import FilterBar from './ui/FilterBar';
-import Select from './ui/Select';
+import SearchInput from './ui/SearchInput';
+import Dropdown from './ui/Dropdown';
 import Input from './ui/Input';
-import ToolbarButton, { ToolbarLink } from './ui/ToolbarButton';
+import { RefreshButton } from './ui/ListControls';
+import StatTile from './ui/StatTile';
+import PageBackButton from './ui/PageBackButton';
+import ErrorState from './ui/ErrorState';
+import TablePager, { usePagination } from './ui/TablePager';
+import { computeEffectiveStatusClient } from '@/lib/quotationStatus';
+import { formatMoney, formatMoneyCompact } from '@/lib/format';
+import { Download, FileSpreadsheet } from 'lucide-react';
+import mq from './myQuotations.module.css';
 
 interface QuotationHistoryViewProps {
   title: string;
@@ -39,9 +51,14 @@ export default function QuotationHistoryView({ title, subtitle, showXlsxExport =
   const [followUpOnly, setFollowUpOnly] = useState(false);
   const [orgWide, setOrgWide] = useState(true);
 
-  const [fSalesPerson, setFSalesPerson] = useState('');
-  const [fStatus, setFStatus] = useState<QuotationEffectiveStatus | ''>('');
-  const [fProjectId, setFProjectId] = useState('');
+  const [fSalesPerson, setFSalesPerson] = useState<string[]>([]);
+  const [fStatus, setFStatus] = useState<QuotationEffectiveStatus[]>([]);
+  // Every sales person seen in any load so far, so narrowing to one never
+  // drops the others from the option list.
+  const [seenSalesPeople, setSeenSalesPeople] = useState<string[]>([]);
+  // No input for this any more (dates replaced the Filters panel); kept so the
+  // query shape is unchanged if it comes back.
+  const [fProjectId] = useState('');
   const [fFrom, setFFrom] = useState('');
   const [fTo, setFTo] = useState('');
   const [includeClosed, setIncludeClosed] = useState(false);
@@ -49,7 +66,8 @@ export default function QuotationHistoryView({ title, subtitle, showXlsxExport =
   // Same three ways in as the Projects list: an explicit Status pick, any
   // date range, or the person asking outright.
   const showClosed = closedQuotationsVisible({
-    statusFilter: fStatus,
+    // Any closed status among the picked ones lets closed quotations through.
+    statusFilter: fStatus.find((st) => st === 'approved' || st === 'rejected' || st === 'expired') ?? '',
     dateFilterActive: Boolean(fFrom || fTo),
     userOverride: includeClosed
   });
@@ -70,8 +88,8 @@ export default function QuotationHistoryView({ title, subtitle, showXlsxExport =
     try {
       const params = new URLSearchParams();
       if (searchValue.trim()) params.set('q', searchValue.trim());
-      if (fSalesPerson) params.set('salesPerson', fSalesPerson);
-      if (fStatus) params.set('status', fStatus);
+      setListParam(params, 'salesPerson', fSalesPerson);
+      setListParam(params, 'status', fStatus);
       if (fProjectId.trim()) params.set('projectId', fProjectId.trim());
       if (fFrom) params.set('dateFrom', fFrom);
       if (fTo) params.set('dateTo', fTo);
@@ -80,17 +98,23 @@ export default function QuotationHistoryView({ title, subtitle, showXlsxExport =
       if (!response.ok) throw new Error(`Server responded with ${response.status}`);
       const data: QuotationRecord[] = await response.json();
       setRows(data);
+      setSeenSalesPeople((prev) => {
+        const next = new Set(prev);
+        for (const r of data) if (r.created_by) next.add(r.created_by);
+        return next.size === prev.length ? prev : Array.from(next).sort();
+      });
       setStatus(data.length ? `${data.length} quotation${data.length === 1 ? '' : 's'} found.` : '');
       setLoaded(true);
     } catch {
       setStatus('Could not reach the quotation API. Click Refresh to try again.');
       setLoaded(false);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [searchValue, fSalesPerson, fStatus, fProjectId, fFrom, fTo]);
 
+  // Any filter change reloads, debounced so typing in search is one request.
   useEffect(() => {
-    loadQuotations();
+    const t = setTimeout(() => loadQuotations(), 300);
+    return () => clearTimeout(t);
   }, [loadQuotations]);
 
   const visibleRows = useMemo(() => {
@@ -108,7 +132,7 @@ export default function QuotationHistoryView({ title, subtitle, showXlsxExport =
     if (showClosed) return 0;
     return rows.filter((r) => isClosedQuotation(r)).length;
   }, [rows, showClosed]);
-  const salesPeople = useMemo(() => Array.from(new Set(rows.map((r) => r.created_by).filter(Boolean))).sort(), [rows]);
+  const salesPeople = useMemo(() => Array.from(new Set([...seenSalesPeople, ...fSalesPerson])).sort(), [seenSalesPeople, fSalesPerson]);
 
   async function handleDelete(id: string) {
     try {
@@ -152,83 +176,153 @@ export default function QuotationHistoryView({ title, subtitle, showXlsxExport =
     }
   }
 
+  // ---- Strip counts across everything the search returned ----
+  const statusCounts = useMemo(() => {
+    const counts = { draft: 0, sent: 0, approved: 0, rejected: 0, expired: 0 } as Record<QuotationEffectiveStatus, number>;
+    let followUps = 0;
+    let value = 0;
+    for (const r of rows) {
+      const effective = computeEffectiveStatusClient(r);
+      if (effective in counts) counts[effective] += 1;
+      if (needsFollowUp(r)) followUps += 1;
+      value += typeof r.total === 'number' ? r.total : 0;
+    }
+    return { counts, followUps, value };
+  }, [rows]);
+
+  const pager = usePagination(visibleRows, 25);
+  const toggleStatus = (s: QuotationEffectiveStatus) =>
+    setFStatus((current) => (current.length === 1 && current[0] === s ? [] : [s]));
+
   return (
-    <AppShell title={title} subtitle={orgWide ? subtitle : 'Every quotation in your department, with a guaranteed-unique quotation number.'}>
+    <AppShell fillPage title={title} subtitle={orgWide ? subtitle : 'Every quotation in your department, with a guaranteed-unique quotation number.'}>
+        {/* Back + search and filters on one line; all counts on the line below. */}
         <FilterBar>
-          <input
-            type="text"
-            placeholder="Search by quotation number, prepared by, client name, company, or project vertical..."
+          <PageBackButton fallbackRoute="/quotation" label="Back to Quotations" />
+          <SearchInput
+            placeholder="Search quotation no., prepared by, client, company, vertical…"
             value={searchValue}
-            onChange={(e) => setSearchValue(e.target.value)}
+            onChange={(v) => setSearchValue(v)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') loadQuotations();
             }}
           />
-          <Select auto value={fSalesPerson} onChange={(e) => setFSalesPerson(e.target.value)}>
-            <option value="">All sales people</option>
-            {salesPeople.map((s) => (
-              <option key={s} value={s}>{s}</option>
-            ))}
-          </Select>
-          <Select auto value={fStatus} onChange={(e) => setFStatus(e.target.value as QuotationEffectiveStatus | '')}>
-            <option value="">All statuses</option>
-            {STATUS_OPTIONS.map((s) => (
-              <option key={s.value} value={s.value}>{s.label}</option>
-            ))}
-          </Select>
-          <input
-            type="text"
-            placeholder="Project ID"
-            value={fProjectId}
-            onChange={(e) => setFProjectId(e.target.value)}
-            className={styles.projectIdInput}
+          <Dropdown
+            multiselect
+            value={fSalesPerson}
+            onChange={setFSalesPerson}
+            placeholder="All sales people"
+            label="Sales person"
+            options={salesPeople.map((s) => ({ value: s, label: s }))}
           />
-          <Input auto type="date" value={fFrom} onChange={(e) => setFFrom(e.target.value)} />
-          <Input auto type="date" value={fTo} onChange={(e) => setFTo(e.target.value)} />
-          <ToolbarButton primary onClick={() => loadQuotations()}>
-            Search
-          </ToolbarButton>
-          <ToolbarButton onClick={() => loadQuotations()}>
-            Refresh
-          </ToolbarButton>
-          <label className={styles.followUpCheckboxLabel}>
-            <input type="checkbox" checked={followUpOnly} onChange={(e) => setFollowUpOnly(e.target.checked)} />
-            Needs follow-up only
-          </label>
-          <ToolbarLink href="/api/admin/quotations/export.csv">
+          <Dropdown
+            multiselect
+            value={fStatus}
+            onChange={(v) => setFStatus(v as QuotationEffectiveStatus[])}
+            placeholder="All statuses"
+            label="Status"
+            options={STATUS_OPTIONS}
+          />
+          {/* Created-date range, right in the row, captioned so it's clear
+              which date it filters on. */}
+          <div className={mq.dateGroup} role="group" aria-labelledby="qh-created-date">
+            <span id="qh-created-date" className={mq.dateGroupTitle}>Created date</span>
+            <div className={mq.dateRange}>
+              <Input auto type="date" value={fFrom} onChange={(e) => setFFrom(e.target.value)} aria-label="Created from" title="Created from" />
+              <span className={mq.dateSep}>to</span>
+              <Input auto type="date" value={fTo} onChange={(e) => setFTo(e.target.value)} aria-label="Created to" title="Created to" />
+              {(fFrom || fTo) && (
+                <button type="button" className={mq.dateClear} onClick={() => { setFFrom(''); setFTo(''); }} aria-label="Clear created date">
+                  ×
+                </button>
+              )}
+            </div>
+          </div>
+          <span className={mq.grow} />
+          <RefreshButton onRefresh={() => loadQuotations()} label="Refresh quotations" />
+          <CommonButton variant="secondary" leadingIcon={<Download />} href="/api/admin/quotations/export.csv" native>
             Export CSV
-          </ToolbarLink>
+          </CommonButton>
           {showXlsxExport && (
-            <ToolbarLink href="/api/admin/quotations/export.xlsx">
+            <CommonButton variant="secondary" leadingIcon={<FileSpreadsheet />} href="/api/admin/quotations/export.xlsx" native>
               Export XLSX
-            </ToolbarLink>
+            </CommonButton>
           )}
         </FilterBar>
-        <div className={styles.status}>{status}</div>
-        {loaded && hiddenClosedCount > 0 && (
-          <div className={styles.status}>
-            {hiddenClosedCount} closed quotation{hiddenClosedCount === 1 ? '' : 's'} (Approved/Rejected/Expired) {hiddenClosedCount === 1 ? 'is' : 'are'} hidden.{' '}
-            <button type="button" className={styles.linkBtn} onClick={() => setIncludeClosed(true)}>
-              Show {hiddenClosedCount === 1 ? 'it' : 'them'}
-            </button>
-            {' '}— or pick a Status, or set any date range.
-          </div>
-        )}
-        {loaded && includeClosed && (
-          <div className={styles.status}>
-            Closed quotations are shown.{' '}
-            <button type="button" className={styles.linkBtn} onClick={() => setIncludeClosed(false)}>Hide them again</button>
-          </div>
-        )}
-        {loaded && (
-          <QuotationTable
-            rows={visibleRows}
-            onDelete={canDelete ? handleDelete : undefined}
-            onLogFollowUp={handleLogFollowUp}
-            showSalesPerson
-            onChangeStatus={handleChangeStatus}
-            onRefresh={loadQuotations}
+
+        {/* All counts on one line. */}
+        <div className={`${mq.statRow} ${mq.statRowOneLine}`}>
+          <StatTile
+            label="Total"
+            value={loaded ? rows.length : '…'}
+            onClick={() => { setFStatus([]); setFollowUpOnly(false); }}
+            active={!fStatus.length && !followUpOnly}
           />
+          {([
+            ['draft', 'Draft', 'default'],
+            ['sent', 'Sent', 'info'],
+            ['approved', 'Approved', 'success'],
+            ['rejected', 'Rejected', 'danger'],
+            ['expired', 'Expired', 'warning']
+          ] as [QuotationEffectiveStatus, string, 'default' | 'info' | 'success' | 'danger' | 'warning'][]).map(([s, label, tone]) => (
+            <StatTile
+              key={s}
+              label={label}
+              value={loaded ? statusCounts.counts[s] : '…'}
+              tone={tone}
+              onClick={() => toggleStatus(s)}
+              active={fStatus.length === 1 && fStatus[0] === s}
+            />
+          ))}
+          <StatTile
+            label="Follow-ups due"
+            value={loaded ? statusCounts.followUps : '…'}
+            tone={statusCounts.followUps ? 'danger' : 'default'}
+            onClick={() => setFollowUpOnly((v) => !v)}
+            active={followUpOnly}
+          />
+          <StatTile
+            label="Quote value"
+            value={loaded ? <span title={formatMoney(statusCounts.value)}>{formatMoneyCompact(statusCounts.value)}</span> : '…'}
+            tone="brand"
+          />
+        </div>
+
+
+        {loaded && (hiddenClosedCount > 0 || includeClosed) && (
+          <div className={styles.status}>
+            {includeClosed ? (
+              <>
+                Closed quotations are shown.{' '}
+                <CommonButton variant="link" size="sm" onClick={() => setIncludeClosed(false)}>Hide them again</CommonButton>
+              </>
+            ) : (
+              <>
+                {hiddenClosedCount} closed quotation{hiddenClosedCount === 1 ? '' : 's'} (Approved/Rejected/Expired) {hiddenClosedCount === 1 ? 'is' : 'are'} hidden.{' '}
+                <CommonButton variant="link" size="sm" onClick={() => setIncludeClosed(true)}>
+                  Show {hiddenClosedCount === 1 ? 'it' : 'them'}
+                </CommonButton>
+              </>
+            )}
+          </div>
+        )}
+
+        {!loaded && status === 'Loading...' ? (
+          <SkeletonTable rows={8} columns={10} />
+        ) : !loaded ? (
+          <ErrorState message={status} onRetry={loadQuotations} />
+        ) : (
+          <>
+            <QuotationTable
+              rows={pager.rows}
+              onDelete={canDelete ? handleDelete : undefined}
+              onLogFollowUp={handleLogFollowUp}
+              showSalesPerson
+              onChangeStatus={handleChangeStatus}
+              onRefresh={loadQuotations}
+            />
+            <TablePager {...pager.props} noun="quotations" />
+          </>
         )}
     </AppShell>
   );

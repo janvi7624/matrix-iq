@@ -1,0 +1,29 @@
+/* components/AdminProductManagersView.tsx */
+
+.statRow { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
+
+.pmCell { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.avatar { width: 32px; height: 32px; flex-shrink: 0; border-radius: var(--mx-radius-full); display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; color: var(--mx-brand); background: var(--mx-brand-subtle); }
+.pmText { display: flex; flex-direction: column; min-width: 0; }
+.pmName { font-weight: 700; color: var(--mx-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pmUser { font-size: 12px; color: var(--mx-ink-muted); }
+
+.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pending { color: var(--mx-warning); font-weight: 600; }
+.won { color: var(--mx-success); font-weight: 600; }
+.lost { color: var(--mx-danger); font-weight: 600; }
+.zero { color: var(--mx-ink-faint); font-weight: 400; }
+
+.winRate { display: flex; align-items: center; gap: 8px; min-width: 120px; }
+.winTrack { flex: 1 1 auto; height: 6px; border-radius: var(--mx-radius-full); background: var(--mx-surface-sunken); overflow: hidden; }
+.winFill { height: 100%; border-radius: inherit; background: var(--mx-success); }
+.winText { font-size: 12px; font-weight: 700; color: var(--mx-ink); min-width: 36px; text-align: right; font-variant-numeric: tabular-nums; }
+
+.sortSelect { min-width: 200px; }
+
+@media (max-width: 1100px) {
+  .statRow { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .statRow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

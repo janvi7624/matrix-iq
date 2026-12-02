@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import styles from '@/components/calculator.module.css';
+import Select from './Select';
 
 interface Country {
   name: string;
@@ -137,19 +138,25 @@ export default function PhoneInput({ value, onChange, disabled, id, className }:
   return (
     <div>
       <div className={`${styles.phoneInputRow} ${className ?? ''}`}>
-        <select
-          className={`${styles.formControl} ${styles.phoneDialSelect}`}
-          value={dialCode}
-          onChange={(e) => handleDialChange(e.target.value)}
-          disabled={disabled}
-          aria-label="Country dial code"
-        >
-          {countries.map((c) => (
-            <option key={`${c.name}-${c.dialCode}`} value={c.dialCode}>
-              {c.flag} {c.dialCode} — {c.name}
-            </option>
-          ))}
-        </select>
+        {/* Fixed slot for the country picker. The shared Select is
+            full-width by default, which took the whole row and left the
+            number box a sliver — `auto` plus this wrapper keeps it compact. */}
+        <div className={styles.phoneDialWrap}>
+          <Select
+            auto
+            className={`${styles.formControl} ${styles.phoneDialSelect}`}
+            value={dialCode}
+            onChange={(e) => handleDialChange(e.target.value)}
+            disabled={disabled}
+            aria-label="Country dial code"
+          >
+            {countries.map((c) => (
+              <option key={`${c.name}-${c.dialCode}`} value={c.dialCode}>
+                {c.flag} {c.dialCode} — {c.name}
+              </option>
+            ))}
+          </Select>
+        </div>
         <input
           id={id}
           className={styles.formControl}

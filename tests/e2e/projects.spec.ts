@@ -21,9 +21,11 @@ test('Sales Projects page loads with pagination and zero console errors', async 
     if (msg.type() === 'error') errors.push(msg.text());
   });
   await loginAsFixture(page, viewer);
-  await page.goto('/projects', { waitUntil: 'domcontentloaded' });
+  // The page opens on Overview since the Dec 2026 redesign; any query string
+  // lands on the List view. Its tab carries the filtered total once loaded.
+  await page.goto('/projects?view=list', { waitUntil: 'domcontentloaded' });
   await page.waitForTimeout(1500);
-  await expect(page.locator('text=Total (filtered)')).toBeVisible();
+  await expect(page.getByText(/^List \(\d+\)$/)).toBeVisible();
   expect(errors).toEqual([]);
 });
 

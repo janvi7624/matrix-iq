@@ -302,7 +302,7 @@ export function commitMissingPoDate(
 
 // ------------------------------------------------------------- stage gates
 
-export const LOST_REASONS = ['price', 'competitor', 'budget', 'timing', 'no_response'] as const;
+export const LOST_REASONS = ['price', 'competitor', 'budget', 'timing', 'no_response', 'other'] as const;
 export type LostReason = (typeof LOST_REASONS)[number];
 
 export const LOST_REASON_LABEL: Record<LostReason, string> = {
@@ -310,11 +310,29 @@ export const LOST_REASON_LABEL: Record<LostReason, string> = {
   competitor: 'Competitor',
   budget: 'Budget',
   timing: 'Timing',
-  no_response: 'No Response'
+  no_response: 'No Response',
+  other: 'Other'
 };
 
+// "Other" carries its own typed reason, stored as "other: <text>" in the
+// same lost_reason column (VARCHAR 255), so no migration is needed.
+export const LOST_OTHER_PREFIX = 'other: ';
+export const LOST_OTHER_MAX = 200;
+
 export function isLostReason(value: unknown): value is LostReason {
-  return typeof value === 'string' && (LOST_REASONS as readonly string[]).includes(value);
+  if (typeof value !== 'string') return false;
+  if (value.startsWith(LOST_OTHER_PREFIX)) {
+    const text = value.slice(LOST_OTHER_PREFIX.length).trim();
+    return text.length > 0 && text.length <= LOST_OTHER_MAX;
+  }
+  // Bare 'other' is not enough — it must say what the reason was.
+  return value !== 'other' && (LOST_REASONS as readonly string[]).includes(value);
+}
+
+/** Human label for a stored lost_reason, including "Other: <typed text>". */
+export function lostReasonLabel(value: string): string {
+  if (value.startsWith(LOST_OTHER_PREFIX)) return `Other — ${value.slice(LOST_OTHER_PREFIX.length).trim()}`;
+  return (LOST_REASON_LABEL as Record<string, string>)[value] ?? value;
 }
 
 /** The project fields a stage gate can demand, and how each reads to a human. */

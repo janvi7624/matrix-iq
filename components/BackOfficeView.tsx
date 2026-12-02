@@ -1,10 +1,10 @@
 'use client';
 
-import { Suspense, useEffect, useMemo, useState } from 'react';
-import Link from 'next/link';
+import { ReactNode, Suspense, useEffect, useMemo, useState } from 'react';
+import Link from '@/components/ui/AppLink';
 import { useSearchParams } from 'next/navigation';
 import { AuditLogEntry, BackOfficeRemarkTag, DcLineItem, DcStatus, DeliveryChallanRecord, DemoScheduleRecord, ProjectRecord, PublicAppConfig } from '@/lib/types';
-import { CheckCircle2, Download, Lock, Package, Pencil, Plus, Printer, Save, Trash2, Truck, X } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Download, FileDown, FileSpreadsheet, Lock, Package, Pencil, Plus, Printer, Save, Trash2, Truck, X } from 'lucide-react';
 import PhoneInput from '@/components/ui/PhoneInput';
 import SegmentedToggle from '@/components/ui/SegmentedToggle';
 import StatTile from '@/components/ui/StatTile';
@@ -16,15 +16,29 @@ import calcStyles from './calculator.module.css';
 import { useToast } from './ui/ToastProvider';
 import { useConfirm } from './ui/ConfirmDialog';
 import Button from './ui/Button';
+import CommonButton from './ui/CommonButton';
+import CommonChip from './ui/CommonChip';
 import StatusBadge, { StatusTone } from './ui/StatusBadge';
+import pv from './projectsView.module.css';
+import { downloadDemoSummaryPdf, downloadDemoSummaryXlsx } from '@/lib/demoSummaryExport';
+import { useShellData } from '@/lib/shellDataStore';
+import Modal, { ModalCancelButton, ModalOkButton } from './ui/Modal';
 import { todayDateInputValue } from '@/lib/dateHelpers';
 import { formatMoney } from '@/lib/format';
 import styles from './backOffice.module.css';
 import FilterBar from './ui/FilterBar';
-import Modal, { ModalOkButton } from './ui/Modal';
 import Table, { TableColumn } from './ui/Table';
+import { SkeletonList, SkeletonStatCards, SkeletonTable } from './ui/Skeleton';
 import { fetchCached, OPTIONS_TTL_MS } from '@/lib/fetchCached';
+import { RefreshButton } from './ui/ListControls';
+import TablePager, { usePagination } from './ui/TablePager';
+import SearchInput from './ui/SearchInput';
+import Dropdown from './ui/Dropdown';
+import EmptyState from './ui/EmptyState';
+import ErrorState from './ui/ErrorState';
+import Select from '@/components/ui/Select';
 
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const DC_STATUS_LABEL: Record<DcStatus, string> = { prepared: 'Prepared', dispatched: 'Dispatched', returned: 'Returned', closed: 'Closed' };
 const DC_STATUS_TONE: Record<DcStatus, StatusTone> = {
   prepared: 'pending',
@@ -81,8 +95,7 @@ function RequestedBySelect({ employees, value, onChange }: { employees: ActiveEm
 
   return (
     <>
-      <select
-        className={calcStyles.formControl}
+      <Select
         value={otherMode ? REQUESTED_BY_OTHER : value}
         onChange={(e) => {
           if (e.target.value === REQUESTED_BY_OTHER) {
@@ -99,7 +112,7 @@ function RequestedBySelect({ employees, value, onChange }: { employees: ActiveEm
           <option key={e.username} value={e.username}>{e.name}{e.department ? ` — ${e.department}` : ''}</option>
         ))}
         <option value={REQUESTED_BY_OTHER}>Other (type a name)…</option>
-      </select>
+      </Select>
       {otherMode && (
         <input
           className={`${calcStyles.formControl} ${styles.formRowSpacingTop}`}
@@ -239,12 +252,12 @@ function ManualDcPanel({ projects, employees, onGenerated, onCancel }: { project
       </div>
       <div className={calcStyles.field}>
         <label className={calcStyles.label}>Link to a project (optional — prefills client details)</label>
-        <select className={calcStyles.formControl} value={projectId} onChange={(e) => pickProject(e.target.value)}>
+        <Select value={projectId} onChange={(e) => pickProject(e.target.value)}>
           <option value="">— None —</option>
           {projects.map((p) => (
             <option key={p.id} value={p.id}>{p.client_name}{p.company ? ` (${p.company})` : ''}</option>
           ))}
-        </select>
+        </Select>
       </div>
       {!projectId && (
         <div className={calcStyles.field}>
@@ -350,6 +363,7 @@ function DcDetail({ dc, canManage, employees, onUpdated, onDelete, onClose }: { 
   // carry every DC's full history — only the one dialog that's actually open
   // does.
   const [activity, setActivity] = useState<AuditLogEntry[]>([]);
+  const [activityLoaded, setActivityLoaded] = useState(false);
   async function loadActivity() {
     try {
       const response = await fetch(`/api/delivery-challans/${dc.id}`);
@@ -357,6 +371,8 @@ function DcDetail({ dc, canManage, employees, onUpdated, onDelete, onClose }: { 
       setActivity(Array.isArray(data?.activity) ? data.activity : []);
     } catch {
       setActivity([]);
+    } finally {
+      setActivityLoaded(true);
     }
   }
   useEffect(() => { loadActivity(); }, [dc.id]);
@@ -639,12 +655,12 @@ function DcDetail({ dc, canManage, employees, onUpdated, onDelete, onClose }: { 
           <div className={`${calcStyles.row} ${calcStyles.columns}`}>
             <div className={calcStyles.field}>
               <label className={calcStyles.label}>Condition</label>
-              <select className={calcStyles.formControl} value={condition} onChange={(e) => setCondition(e.target.value as typeof condition)}>
+              <Select value={condition} onChange={(e) => setCondition(e.target.value as typeof condition)}>
                 <option value="">-- Select --</option>
                 <option value="good">Good</option>
                 <option value="minor_damage">Minor damage</option>
                 <option value="major_damage">Major damage</option>
-              </select>
+              </Select>
             </div>
             <div className={calcStyles.field}>
               <label className={calcStyles.label}>Flags</label>
@@ -680,14 +696,13 @@ function DcDetail({ dc, canManage, employees, onUpdated, onDelete, onClose }: { 
             <label className={calcStyles.label}>Remarks</label>
             <div className={styles.remarkTagsRow}>
               {BACK_OFFICE_REMARK_TAGS.map((tag) => (
-                <button
+                <CommonChip
                   key={tag}
-                  type="button"
-                  className={`${remarkTags.includes(tag) ? historyStyles.modeToggleBtnActive : historyStyles.modeToggleBtn} ${historyStyles.pillButton}`}
+                  selected={remarkTags.includes(tag)}
                   onClick={() => toggleRemarkTag(tag)}
                 >
                   {BACK_OFFICE_REMARK_LABEL[tag]}
-                </button>
+                </CommonChip>
               ))}
             </div>
             <textarea className={calcStyles.formControl} rows={2} placeholder="Additional detail…" value={remarks} onChange={(e) => setRemarks(e.target.value)} />
@@ -864,7 +879,9 @@ function DcDetail({ dc, canManage, employees, onUpdated, onDelete, onClose }: { 
 
       <div className={styles.sectionSpacingTop16}>
         <h3 className={historyStyles.h3Flush}>Activity Log</h3>
-        {activity.length === 0 ? (
+        {!activityLoaded ? (
+          <SkeletonList rows={3} avatar={false} boxed={false} />
+        ) : activity.length === 0 ? (
           <div className={calcStyles.small}>No activity recorded yet.</div>
         ) : (
           <div className={styles.activityList}>
@@ -905,15 +922,52 @@ interface DemoSummaryReport {
   rows: DemoSummaryRow[];
   totals: { demoCount: number; costRecordedCount: number; totalExpense: number };
   monthlyTrend: DemoSummaryTrendRow[];
+  projects: ProjectPortfolioRow[];
+  outcomes: Record<ProjectOutcome, { projectCount: number; demoCount: number; totalExpense: number }>;
 }
 
-type SummaryPeriod = 'this_month' | 'last_month' | 'all';
+type ProjectOutcome = 'won' | 'lost' | 'active' | 'on_hold' | 'unlinked';
 
-const SUMMARY_PERIOD_OPTIONS: { value: SummaryPeriod; label: string }[] = [
+interface ProjectPortfolioRow {
+  projectId: string;
+  projectName: string;
+  client: string;
+  salesPerson: string;
+  outcome: ProjectOutcome;
+  lostReason: string;
+  quoteValue: number | null;
+  demoCount: number;
+  costRecordedCount: number;
+  totalExpense: number;
+  lastDemoDate: string;
+}
+
+const OUTCOME_BADGE: Record<ProjectOutcome, { tone: StatusTone; label: string }> = {
+  won: { tone: 'won', label: 'Won' },
+  lost: { tone: 'lost', label: 'Lost' },
+  active: { tone: 'pending', label: 'In progress' },
+  on_hold: { tone: 'cancelled', label: 'On hold' },
+  unlinked: { tone: 'not_started', label: 'No project' }
+};
+
+type SummaryPreset = 'this_month' | 'last_month' | 'all';
+// A preset, or one specific month as 'YYYY-MM' (the API already accepts it).
+type SummaryPeriod = SummaryPreset | string;
+
+const SUMMARY_PERIOD_OPTIONS: { value: SummaryPreset; label: string }[] = [
   { value: 'this_month', label: 'This Month' },
   { value: 'last_month', label: 'Last Month' },
   { value: 'all', label: 'All Time' }
 ];
+
+/** The last 24 months, newest first, for the "pick a month" dropdown. */
+function recentMonthOptions(now: Date = new Date()): { value: string; label: string }[] {
+  return Array.from({ length: 24 }, (_, i) => {
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    return { value: key, label: `${MONTH_NAMES[d.getMonth()]} ${d.getFullYear()}` };
+  });
+}
 
 function expenseCell(costRecordedCount: number, demoCount: number, totalExpense: number) {
   if (costRecordedCount === 0) return <span className={styles.dcExpenseNone}>—</span>;
@@ -931,6 +985,37 @@ function expenseCell(costRecordedCount: number, demoCount: number, totalExpense:
 // monthly email job sends, so the two can never disagree.
 function DemoExpenseSummaryPanel() {
   const [period, setPeriod] = useState<SummaryPeriod>('this_month');
+  const monthOptions = useMemo(() => recentMonthOptions(), []);
+  // Clicking an outcome tile narrows the portfolio table to it; again clears.
+  const [outcomeFilter, setOutcomeFilter] = useState<'won' | 'lost' | 'open' | 'unlinked' | ''>('');
+  const toast = useToast();
+  const [exporting, setExporting] = useState<'' | 'xlsx' | 'pdf'>('');
+  const viewer = useShellData().sidebar?.viewer;
+
+  // Download asks which period first (ExportPeriodDialog); the on-screen
+  // period is only the default.
+  const [exportAsk, setExportAsk] = useState<'' | 'xlsx' | 'pdf'>('');
+
+  async function runExport(kind: 'xlsx' | 'pdf', exportPeriod: string) {
+    setExporting(kind);
+    try {
+      let report = data;
+      if (!report || exportPeriod !== period) {
+        const res = await fetch(`/api/backoffice/demo-summary?period=${encodeURIComponent(exportPeriod)}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        report = (await res.json()) as DemoSummaryReport;
+      }
+      const ctx = { generatedBy: viewer ? viewer.name || viewer.username : undefined };
+      await (kind === 'xlsx' ? downloadDemoSummaryXlsx(report, ctx) : downloadDemoSummaryPdf(report, ctx));
+      setExportAsk('');
+    } catch (err) {
+      console.error('Demo summary export failed:', err);
+      toast.error(kind === 'xlsx' ? 'Failed to build the Excel file' : 'Failed to build the PDF');
+    } finally {
+      setExporting('');
+    }
+  }
+  const isPreset = SUMMARY_PERIOD_OPTIONS.some((o) => o.value === period);
   const [data, setData] = useState<DemoSummaryReport | null>(null);
   const [status, setStatus] = useState('Loading...');
 
@@ -938,7 +1023,7 @@ function DemoExpenseSummaryPanel() {
     let active = true;
     setStatus('Loading...');
     setData(null);
-    fetch(`/api/backoffice/demo-summary?period=${period}`)
+    fetch(`/api/backoffice/demo-summary?period=${encodeURIComponent(period)}`)
       .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
       .then((body: DemoSummaryReport) => {
         if (!active) return;
@@ -957,6 +1042,34 @@ function DemoExpenseSummaryPanel() {
     { key: 'expense', header: 'Expense', cellClassName: styles.dcExpenseCell, render: (r) => expenseCell(r.costRecordedCount, r.demoCount, r.totalExpense) }
   ];
 
+  const projectColumns: TableColumn<ProjectPortfolioRow>[] = [
+    {
+      key: 'project',
+      header: 'Project',
+      render: (r) => (
+        <>
+          {r.projectId ? <Link href={`/projects/${r.projectId}`} onClick={(e) => e.stopPropagation()}>{r.projectName}</Link> : r.projectName}
+          {r.client && r.client !== r.projectName && <div className={calcStyles.small}>{r.client}</div>}
+        </>
+      )
+    },
+    { key: 'sales', header: 'Sales Person', render: (r) => r.salesPerson || '—' },
+    { key: 'demos', header: 'Demos', render: (r) => r.demoCount },
+    { key: 'expense', header: 'Demo Expense', cellClassName: styles.dcExpenseCell, render: (r) => expenseCell(r.costRecordedCount, r.demoCount, r.totalExpense) },
+    { key: 'quote', header: 'Quote Value', render: (r) => (r.quoteValue === null ? '—' : formatMoney(r.quoteValue)) },
+    {
+      key: 'outcome',
+      header: 'Outcome',
+      render: (r) => (
+        <>
+          <StatusBadge tone={OUTCOME_BADGE[r.outcome].tone} label={OUTCOME_BADGE[r.outcome].label} />
+          {r.outcome === 'lost' && r.lostReason && <div className={calcStyles.small}>{r.lostReason.replace(/_/g, ' ')}</div>}
+        </>
+      )
+    },
+    { key: 'last', header: 'Last Demo', render: (r) => (r.lastDemoDate ? formatDate(r.lastDemoDate) : '—') }
+  ];
+
   const trendColumns: TableColumn<DemoSummaryTrendRow>[] = [
     { key: 'month', header: 'Month', render: (r) => r.label },
     { key: 'demos', header: 'Demos (DCs)', render: (r) => r.demoCount },
@@ -964,12 +1077,48 @@ function DemoExpenseSummaryPanel() {
   ];
 
   return (
-    <div>
-      <div className={styles.detailHeaderRow}>
+    <div className={styles.summaryStack}>
+      <div className={styles.summaryHeader}>
         <h2 className={calcStyles.h2Flush}>Demo & Expense Summary{data?.label ? ` — ${data.label}` : ''}</h2>
-        <SegmentedToggle options={SUMMARY_PERIOD_OPTIONS} value={period} onChange={setPeriod} />
+        <div className={styles.summaryPeriodControls}>
+          <SegmentedToggle options={SUMMARY_PERIOD_OPTIONS} value={(isPreset ? period : '') as SummaryPreset} onChange={setPeriod} />
+          <div className={styles.summaryMonthPill}>
+            <Dropdown
+              size="sm"
+              value={isPreset ? '' : period}
+              onChange={(v) => setPeriod(v || 'this_month')}
+              options={monthOptions}
+              placeholder="Pick a month"
+              label="Month"
+            />
+          </div>
+          <CommonButton variant="secondary" leadingIcon={<FileSpreadsheet />} onClick={() => setExportAsk('xlsx')} disabled={exporting !== ''}>
+            Download Excel
+          </CommonButton>
+          <CommonButton variant="secondary" leadingIcon={<FileDown />} onClick={() => setExportAsk('pdf')} disabled={exporting !== ''}>
+            Download PDF
+          </CommonButton>
+        </div>
       </div>
-      <div className={historyStyles.status}>{status}</div>
+      {exportAsk && (
+        <ExportPeriodDialog
+          kind={exportAsk}
+          currentPeriod={period}
+          currentLabel={data?.label || ''}
+          monthOptions={monthOptions}
+          busy={exporting !== ''}
+          onCancel={() => setExportAsk('')}
+          onConfirm={(p) => runExport(exportAsk, p)}
+        />
+      )}
+      {!data && status === 'Loading...' ? (
+        <>
+          <SkeletonStatCards count={3} withIcon={false} />
+          <SkeletonTable columns={3} rows={6} />
+        </>
+      ) : status ? (
+        <div className={historyStyles.status}>{status}</div>
+      ) : null}
 
       {data && (
         <>
@@ -979,18 +1128,182 @@ function DemoExpenseSummaryPanel() {
             <StatTile value={salesPersonCount} label="Sales People" />
           </div>
 
-          <h3 className={historyStyles.h3Flush}>By Sales Person</h3>
-          <Table
-            columns={salesColumns}
-            rows={data.rows}
-            rowKey={(r) => r.username || 'unattributed'}
-            empty={<div className={historyStyles.empty}>No Delivery Challans in this period.</div>}
-          />
+          <section className={styles.summarySection}>
+            <h3 className={styles.summarySectionTitle}>By Sales Person</h3>
+            <Table
+              columns={salesColumns}
+              rows={data.rows}
+              rowKey={(r) => r.username || 'unattributed'}
+              empty={<div className={historyStyles.empty}>No Delivery Challans in this period.</div>}
+            />
+          </section>
 
-          <h3 className={`${historyStyles.h3Flush} ${styles.sectionSpacingTop16}`}>Monthly Summary</h3>
-          <Table columns={trendColumns} rows={data.monthlyTrend} rowKey={(r) => r.monthKey} />
+          <section className={styles.summarySection}>
+            <h3 className={styles.summarySectionTitle}>Project Demo Portfolio</h3>
+            <ProjectPortfolioOverview data={data} outcomeFilter={outcomeFilter} onOutcome={(o) => setOutcomeFilter((cur) => (cur === o ? '' : o))} />
+            <Table
+              columns={projectColumns}
+              rows={data.projects.filter((r) => !outcomeFilter || (outcomeFilter === 'open' ? r.outcome === 'active' || r.outcome === 'on_hold' : r.outcome === outcomeFilter))}
+              rowKey={(r) => r.projectId || `manual:${r.projectName}`}
+              empty={<div className={historyStyles.empty}>No project demos in this period.</div>}
+            />
+          </section>
+
+          <section className={styles.summarySection}>
+            <h3 className={styles.summarySectionTitle}>Monthly Summary</h3>
+            <Table columns={trendColumns} rows={data.monthlyTrend} rowKey={(r) => r.monthKey} />
+          </section>
         </>
       )}
+    </div>
+  );
+}
+
+type ExportChoice = 'current' | 'this_month' | 'last_month' | 'month' | 'range' | 'all';
+
+// "Which period should the file cover?" — asked on every Download.
+function ExportPeriodDialog({ kind, currentPeriod, currentLabel, monthOptions, busy, onCancel, onConfirm }: {
+  kind: 'xlsx' | 'pdf';
+  currentPeriod: string;
+  currentLabel: string;
+  monthOptions: { value: string; label: string }[];
+  busy: boolean;
+  onCancel: () => void;
+  onConfirm: (period: string) => void;
+}) {
+  const latest = monthOptions[0]?.value ?? '';
+  const [choice, setChoice] = useState<ExportChoice>('current');
+  const [month, setMonth] = useState(latest);
+  const [fromMonth, setFromMonth] = useState(monthOptions[2]?.value ?? latest);
+  const [toMonth, setToMonth] = useState(latest);
+
+  const choices: { value: ExportChoice; label: string }[] = [
+    { value: 'current', label: currentLabel ? `As on screen (${currentLabel})` : 'As on screen' },
+    { value: 'this_month', label: 'This month' },
+    { value: 'last_month', label: 'Last month' },
+    { value: 'month', label: 'A specific month' },
+    { value: 'range', label: 'Custom range' },
+    { value: 'all', label: 'All time' }
+  ];
+
+  const resolved =
+    choice === 'current' ? currentPeriod
+      : choice === 'month' ? month
+      : choice === 'range' ? (fromMonth && toMonth ? `${fromMonth}..${toMonth}` : '')
+      : choice;
+  const rangeBackwards = choice === 'range' && !!fromMonth && !!toMonth && fromMonth > toMonth;
+
+  return (
+    <Modal
+      title={kind === 'xlsx' ? 'Download Excel' : 'Download PDF'}
+      ariaLabel="Choose the period to download"
+      onClose={onCancel}
+      dismissible={!busy}
+      footer={
+        <>
+          <ModalCancelButton onClick={onCancel} disabled={busy}>Cancel</ModalCancelButton>
+          <ModalOkButton onClick={() => resolved && onConfirm(resolved)} disabled={busy || !resolved || rangeBackwards}>
+            {busy ? 'Preparing…' : 'Download'}
+          </ModalOkButton>
+        </>
+      }
+    >
+      <div className={styles.exportDialog}>
+        <p className={styles.exportHint}>Which period should the file cover?</p>
+        <div className={styles.exportChoices} role="radiogroup" aria-label="Period">
+          {choices.map((c) => (
+            <label key={c.value} className={`${styles.exportChoice} ${choice === c.value ? styles.exportChoiceOn : ''}`}>
+              <input type="radio" name="export-period" value={c.value} checked={choice === c.value} onChange={() => setChoice(c.value)} />
+              <span>{c.label}</span>
+            </label>
+          ))}
+        </div>
+        {choice === 'month' && (
+          <Dropdown value={month} onChange={(v) => setMonth(v || latest)} options={monthOptions} placeholder="Pick a month" label="Month" />
+        )}
+        {choice === 'range' && (
+          <div className={styles.exportRange}>
+            <Dropdown value={fromMonth} onChange={(v) => setFromMonth(v || '')} options={monthOptions} placeholder="From month" label="From" />
+            <Dropdown value={toMonth} onChange={(v) => setToMonth(v || '')} options={monthOptions} placeholder="To month" label="To" />
+          </div>
+        )}
+        {rangeBackwards && <p className={styles.exportError}>The From month must be the same as or before the To month.</p>}
+      </div>
+    </Modal>
+  );
+}
+
+type PortfolioOutcome = 'won' | 'lost' | 'open' | 'unlinked';
+
+// Same look as the Sales Projects overview ("Projects by status", "Win /
+// loss", "Pipeline value") — reuses projectsView.module.css so the two
+// dashboards read as one system.
+function ProjectPortfolioOverview({ data, outcomeFilter, onOutcome }: { data: DemoSummaryReport; outcomeFilter: PortfolioOutcome | ''; onOutcome: (o: PortfolioOutcome) => void }) {
+  const o = data.outcomes;
+  const buckets: { key: PortfolioOutcome; label: string; spend: number; projects: number; seg: string; tone: 'success' | 'danger' | 'info' | 'warning' }[] = [
+    { key: 'won', label: 'Won', spend: o.won.totalExpense, projects: o.won.projectCount, seg: pv.segGood, tone: 'success' },
+    { key: 'lost', label: 'Lost', spend: o.lost.totalExpense, projects: o.lost.projectCount, seg: pv.segBad, tone: 'danger' },
+    { key: 'open', label: 'Still open', spend: o.active.totalExpense + o.on_hold.totalExpense, projects: o.active.projectCount + o.on_hold.projectCount, seg: pv.segInfo, tone: 'info' },
+    { key: 'unlinked', label: 'No project', spend: o.unlinked.totalExpense, projects: o.unlinked.projectCount, seg: pv.segWarn, tone: 'warning' }
+  ];
+  const totalSpend = buckets.reduce((sum, b) => sum + b.spend, 0);
+  const totalProjects = buckets.reduce((sum, b) => sum + b.projects, 0);
+  const decided = o.won.projectCount + o.lost.projectCount;
+  const conversion = decided ? Math.round((o.won.projectCount / decided) * 100) : null;
+  const wonBusiness = data.projects.filter((p) => p.outcome === 'won').reduce((sum, p) => sum + (p.quoteValue ?? 0), 0);
+
+  return (
+    <div className={styles.portfolioOverview}>
+      <section className={pv.ovPanel}>
+        <header className={pv.ovHead}>
+          <h4 className={pv.ovTitle}>Demo spend by project outcome</h4>
+          <span className={pv.ovMeta}>{totalProjects} project{totalProjects === 1 ? '' : 's'} · {formatMoney(totalSpend)}</span>
+        </header>
+        <div className={pv.statusBar} aria-hidden="true">
+          {buckets.map((b) => (b.spend > 0 ? <span key={b.key} className={b.seg} style={{ flexGrow: b.spend }} /> : null))}
+        </div>
+        <div className={pv.statRow}>
+          {buckets.map((b) => (
+            <StatTile
+              key={b.key}
+              value={formatMoney(b.spend)}
+              label={`${b.label} · ${b.projects} project${b.projects === 1 ? '' : 's'}${totalSpend ? ` · ${Math.round((b.spend / totalSpend) * 100)}%` : ''}`}
+              tone={b.tone}
+              onClick={() => onOutcome(b.key)}
+              active={outcomeFilter === b.key}
+            />
+          ))}
+        </div>
+      </section>
+
+      <div className={pv.ovGrid}>
+        <section className={pv.ovPanel}>
+          <header className={pv.ovHead}>
+            <h4 className={pv.ovTitle}>Win / loss after demo</h4>
+            {conversion !== null && <span className={pv.ovBig}>{conversion}%<small> conversion</small></span>}
+          </header>
+          <div className={pv.statusBar} aria-hidden="true">
+            {decided > 0 ? (
+              <>
+                <span className={pv.segGood} style={{ flexGrow: o.won.projectCount }} />
+                <span className={pv.segBad} style={{ flexGrow: o.lost.projectCount }} />
+              </>
+            ) : null}
+          </div>
+          <div className={pv.legend}>
+            <span><i className={pv.dotGood} /> {o.won.projectCount} won · {formatMoney(o.won.totalExpense)}</span>
+            <span><i className={pv.dotBad} /> {o.lost.projectCount} lost · {formatMoney(o.lost.totalExpense)}</span>
+          </div>
+        </section>
+
+        <section className={pv.ovPanel}>
+          <header className={pv.ovHead}>
+            <h4 className={pv.ovTitle}>Business won from demos</h4>
+          </header>
+          <span className={pv.ovValue} title={formatMoney(wonBusiness)}>{formatMoney(wonBusiness)}</span>
+          <span className={pv.ovMeta}>Quote value of {o.won.projectCount} won project{o.won.projectCount === 1 ? '' : 's'}, for {formatMoney(o.won.totalExpense)} of demo spend</span>
+        </section>
+      </div>
     </div>
   );
 }
@@ -1103,7 +1416,7 @@ function BackOfficeContent({ canManage }: { canManage: boolean }) {
   }
 
   const dcColumns: TableColumn<DeliveryChallanRecord>[] = [
-    { key: 'dcNumber', header: 'DC Number', cellClassName: historyStyles.num, render: (dc) => dc.dc_number },
+    { key: 'dcNumber', header: 'DC Number', cellClassName: `${historyStyles.num} ${styles.dcNumberCell}`, render: (dc) => dc.dc_number },
     {
       key: 'project',
       header: 'Project',
@@ -1122,7 +1435,7 @@ function BackOfficeContent({ canManage }: { canManage: boolean }) {
             type="button"
             className={`${styles.dcProjectCell} ${expanded ? styles.dcProjectCellExpanded : ''}`}
             title={label}
-            onClick={() => toggleProjectExpanded(dc.id)}
+            onClick={(e) => { e.stopPropagation(); toggleProjectExpanded(dc.id); }}
             aria-expanded={expanded}
           >
             {label}
@@ -1148,70 +1461,152 @@ function BackOfficeContent({ canManage }: { canManage: boolean }) {
       key: 'actions',
       header: '',
       render: (dc) => (
-        <button type="button" className={historyStyles.button} onClick={() => setOpenId(dc.id)}>
+        <CommonButton variant="link" size="sm" onClick={(e) => { e.stopPropagation(); setOpenId(dc.id); }}>
           View
-        </button>
+        </CommonButton>
       )
     }
   ];
 
+  // ---- List: search, status and month filters, newest first, paged ----
+  const [dcSearch, setDcSearch] = useState('');
+  const [dcStatusFilter, setDcStatusFilter] = useState<string[]>([]);
+  const [dcMonthFilter, setDcMonthFilter] = useState<string[]>([]);
+
+  const dcMonthOptions = useMemo(() => {
+    const keys = [...new Set(dcs.map((d) => (d.issued_date || '').slice(0, 7)).filter(Boolean))].sort().reverse();
+    return keys.map((k) => ({ value: k, label: `${MONTH_NAMES[Number(k.slice(5, 7)) - 1]} ${k.slice(0, 4)}` }));
+  }, [dcs]);
+
+  const filteredDcs = useMemo(() => {
+    const q = dcSearch.trim().toLowerCase();
+    return dcs
+      .filter((d) => !dcStatusFilter.length || dcStatusFilter.includes(d.status))
+      .filter((d) => !dcMonthFilter.length || dcMonthFilter.includes((d.issued_date || '').slice(0, 7)))
+      .filter(
+        (d) =>
+          !q ||
+          [d.dc_number, d.project_name, d.custom_project_name, d.client_name, d.assigned_engineer].some((v) => (v || '').toLowerCase().includes(q))
+      )
+      .sort((a, b) => (b.issued_date || '').localeCompare(a.issued_date || ''));
+  }, [dcs, dcSearch, dcStatusFilter, dcMonthFilter]);
+
+  const dcPager = usePagination(filteredDcs, 25);
+
+  const dcCounts = useMemo(
+    () => ({
+      prepared: dcs.filter((d) => d.status === 'prepared').length,
+      dispatched: dcs.filter((d) => d.status === 'dispatched').length,
+      returned: dcs.filter((d) => d.status === 'returned').length,
+      closed: dcs.filter((d) => d.status === 'closed').length
+    }),
+    [dcs]
+  );
+
+  const showingForm = Boolean(demoForGenerate) || showManualDc;
+
   return (
-    <AppShell title="Back Office Operations" subtitle="Delivery Challans — materials out, dispatched, returned, and closed.">
+    <AppShell
+      fillPage={view === 'challans' && !showingForm}
+      title="Back Office Operations"
+      subtitle="Delivery Challans — materials out, dispatched, returned, and closed."
+    >
+      <div className={styles.boTabRow}>
         <SegmentedToggle
           options={[
-            { value: 'challans', label: 'Delivery Challans' },
+            { value: 'challans', label: `Delivery Challans (${dcs.length})` },
             { value: 'summary', label: 'Demo & Expense Summary' }
           ]}
           value={view}
           onChange={setView}
         />
+      </div>
 
-        {view === 'summary' ? (
-          <div className={styles.sectionSpacingTop16}>
-            <DemoExpenseSummaryPanel />
-          </div>
-        ) : (
-        <div className={styles.sectionSpacingTop16}>
-        {!demoForGenerate && !linkedDc && demosAwaitingDc.length > 0 && (
-          <div className={`${calcStyles.sectionPanel} ${calcStyles.sectionPanelSpacedLg}`}>
-            <div className={calcStyles.h2}>Demo{demosAwaitingDc.length === 1 ? '' : 's'} awaiting a Delivery Challan</div>
-            <ul className={styles.awaitingList}>
-              {demosAwaitingDc.map((demo) => (
-                <li key={demo.id} className={styles.awaitingListItem}>
-                  <span>{demo.client_name}</span>
-                  <Link className={`${historyStyles.actionBtn} ${historyStyles.actionBtnPrimary} ${historyStyles.actionBtnCompact}`} href={`/backoffice?demoId=${demo.id}`}>Generate DC →</Link>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-        {demoForGenerate && <GenerateDcPanel demo={demoForGenerate} onGenerated={(dc) => { setDcs((prev) => [dc, ...prev]); }} />}
-
-        {canManage && showManualDc && (
-          <ManualDcPanel
-            projects={projects}
-            employees={employees}
-            onCancel={() => setShowManualDc(false)}
-            onGenerated={(dc) => { setDcs((prev) => [dc, ...prev]); setShowManualDc(false); toast.success(`${dc.dc_number} created.`); }}
-          />
-        )}
-
-        <h2 className={`${calcStyles.h2} ${demoForGenerate || showManualDc ? styles.allDcHeadingSpaced : calcStyles.h2Flush}`}>All Delivery Challans</h2>
-        <FilterBar>
-          {canManage && !showManualDc && <Button variant="primary" icon={<Plus size={16} />} compact onClick={() => setShowManualDc(true)}>Create Manual DC</Button>}
-          <button type="button" className={historyStyles.button} onClick={load}>Refresh</button>
-        </FilterBar>
-        <div className={historyStyles.status}>{status}</div>
-        {loaded && (
-          <Table
-            columns={dcColumns}
-            rows={dcs}
-            rowKey={(dc) => dc.id}
-            empty={<div className={historyStyles.empty}>No Delivery Challans yet — generate one from an approved demo request.</div>}
-          />
-        )}
+      {view === 'summary' ? (
+        <div>
+          <DemoExpenseSummaryPanel />
         </div>
-        )}
+      ) : (
+        <ChallansWrap stacked={showingForm}>
+          {/* Demos still waiting for a DC — a compact strip, so the table
+              keeps the screen. Each one links straight to Generate DC. */}
+          {!demoForGenerate && !linkedDc && demosAwaitingDc.length > 0 && (
+            <div className={styles.awaitingStrip}>
+              <span className={styles.awaitingLabel}>
+                <Truck size={15} aria-hidden="true" />
+                {demosAwaitingDc.length} demo{demosAwaitingDc.length === 1 ? '' : 's'} awaiting a Delivery Challan
+              </span>
+              <div className={styles.awaitingChips}>
+                {demosAwaitingDc.map((demo) => (
+                  <CommonButton key={demo.id} variant="secondary" size="sm" trailingIcon={<ArrowRight />} href={`/backoffice?demoId=${demo.id}`}>
+                    {demo.client_name}
+                  </CommonButton>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {demoForGenerate && <GenerateDcPanel demo={demoForGenerate} onGenerated={(dc) => { setDcs((prev) => [dc, ...prev]); }} />}
+
+          {canManage && showManualDc && (
+            <ManualDcPanel
+              projects={projects}
+              employees={employees}
+              onCancel={() => setShowManualDc(false)}
+              onGenerated={(dc) => { setDcs((prev) => [dc, ...prev]); setShowManualDc(false); toast.success(`${dc.dc_number} created.`); }}
+            />
+          )}
+
+          <div className={styles.boStatRow}>
+            <StatTile value={dcCounts.prepared} label="Prepared" tone={dcCounts.prepared ? 'warning' : 'default'} onClick={() => setDcStatusFilter(['prepared'])} active={dcStatusFilter.length === 1 && dcStatusFilter[0] === 'prepared'} />
+            <StatTile value={dcCounts.dispatched} label="Dispatched (out)" tone={dcCounts.dispatched ? 'info' : 'default'} onClick={() => setDcStatusFilter(['dispatched'])} active={dcStatusFilter.length === 1 && dcStatusFilter[0] === 'dispatched'} />
+            <StatTile value={dcCounts.returned} label="Returned" tone="success" onClick={() => setDcStatusFilter(['returned'])} active={dcStatusFilter.length === 1 && dcStatusFilter[0] === 'returned'} />
+            <StatTile value={dcCounts.closed} label="Closed" onClick={() => setDcStatusFilter(['closed'])} active={dcStatusFilter.length === 1 && dcStatusFilter[0] === 'closed'} />
+          </div>
+
+          <FilterBar>
+            <SearchInput value={dcSearch} onChange={(v) => setDcSearch(v)} placeholder="Search DC number, project, client, requester…" />
+            <Dropdown
+              multiselect
+              value={dcStatusFilter}
+              onChange={setDcStatusFilter}
+              options={(Object.keys(DC_STATUS_LABEL) as DcStatus[]).map((s) => ({ value: s, label: DC_STATUS_LABEL[s] }))}
+              placeholder="All statuses"
+              label="Status"
+            />
+            <Dropdown multiselect value={dcMonthFilter} onChange={setDcMonthFilter} options={dcMonthOptions} placeholder="All months" label="Month" />
+            <RefreshButton onRefresh={load} loading={!loaded} pushRight />
+            {canManage && !showManualDc && (
+              <CommonButton variant="primary" leadingIcon={<Plus />} onClick={() => setShowManualDc(true)}>
+                Create Manual DC
+              </CommonButton>
+            )}
+          </FilterBar>
+
+          {!loaded && status === 'Loading...' ? (
+            <SkeletonTable columns={8} rows={6} />
+          ) : !loaded ? (
+            <ErrorState message={status} onRetry={load} />
+          ) : (
+            <>
+              <Table
+                columns={dcColumns}
+                rows={dcPager.rows}
+                rowKey={(dc) => dc.id}
+                onRowClick={(dc) => setOpenId(dc.id)}
+                empty={
+                  <EmptyState
+                    icon={Package}
+                    title={dcs.length === 0 ? 'No Delivery Challans yet' : 'No challans match'}
+                    message={dcs.length === 0 ? 'Generate one from an approved demo request, or create a manual DC.' : 'Try a different search, status or month.'}
+                  />
+                }
+              />
+              <TablePager {...dcPager.props} noun="challans" />
+            </>
+          )}
+        </ChallansWrap>
+      )}
         {/* One dialog for both entry paths — the View button and a ?demoId=
             deep link. Previously the deep link rendered its own inline panel
             AND suppressed this one via `!linkedDc`, so arriving with
@@ -1264,6 +1659,13 @@ function BackOfficeContent({ canManage }: { canManage: boolean }) {
 // app/backoffice/page.tsx, lib/backOfficeAccess.ts) since this client
 // component only ever gets {username, role} for currentUser, with no
 // Department Master lookup available in the browser.
+/** While a Generate / Manual DC form is open the page scrolls normally and
+    this spaces its blocks; otherwise it adds no element at all, so the
+    full-screen layout (.mx-fill-page) still sees the table as a direct child. */
+function ChallansWrap({ stacked, children }: { stacked: boolean; children: ReactNode }) {
+  return stacked ? <div className={styles.boStack}>{children}</div> : <>{children}</>;
+}
+
 export default function BackOfficeView({ canManage }: { canManage: boolean }) {
   return (
     <Suspense fallback={<AppShell title="Back Office Operations" subtitle="Delivery Challans — prepare, dispatch, verify returns, close.">{null}</AppShell>}>

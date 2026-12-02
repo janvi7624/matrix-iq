@@ -1,14 +1,9 @@
 'use client';
 
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
-import {
-  Megaphone, CheckCircle2, AlertTriangle, Send, UserCheck, ShieldAlert,
-  Clock, FileText, Paperclip, ChevronDown, ChevronUp, Trash2,
-  Lock, ArrowRight, MessageSquare, Wrench, Sparkles, Check, X,
-  ExternalLink, Layers, RefreshCw, Handshake
-} from 'lucide-react';
+import Link from '@/components/ui/AppLink';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { CalendarClock, Megaphone, CheckCircle2, AlertTriangle, Send, UserCheck, ShieldAlert, Clock, FileText, Paperclip, ChevronRight, Trash2, Lock, ArrowRight, MessageSquare, Wrench, Sparkles, Check, X, ExternalLink, Layers, Handshake, Plus } from 'lucide-react';
 import {
   MARKETING_PRODUCT_CATEGORIES,
   MarketingProductCategory,
@@ -24,7 +19,6 @@ import {
   MARKETING_INTERNAL_STATUS_LABEL,
   MARKETING_STATUS_LABEL,
   getProductCategoryStyle,
-  isMarketingRequestOverdue,
   isTechnicalMarketingCategory
 } from '@/lib/marketingRequestHelpers';
 import { MarketingReminderBand, marketingReminderBand, daysOverdue } from '@/lib/marketingRequestReminder';
@@ -35,23 +29,39 @@ import MarketingRequestWizard, { MarketingRequestForm } from './MarketingRequest
 import { useToast } from './ui/ToastProvider';
 import { useConfirm } from './ui/ConfirmDialog';
 import { usePrompt } from './ui/PromptDialog';
-import { SkeletonRows } from './ui/Skeleton';
+import { Skeleton, SkeletonPage, SkeletonTable } from './ui/Skeleton';
 import EmptyState from './ui/EmptyState';
 import ErrorState from './ui/ErrorState';
 import historyStyles from './quotationHistory.module.css';
 import calcStyles from './calculator.module.css';
 import styles from './marketingRequests.module.css';
+import md from './marketingRequestModal.module.css';
+import Input from './ui/Input';
+import Textarea from './ui/Textarea';
+import { Field } from './ui/Field';
 import Button from './ui/Button';
-import Modal from './ui/Modal';
+import CommonButton from './ui/CommonButton';
+import StatTile from './ui/StatTile';
+import CommonChip from './ui/CommonChip';
+import FilterBar from './ui/FilterBar';
+import SegmentedToggle from './ui/SegmentedToggle';
+import PageBackButton from './ui/PageBackButton';
+import TablePager, { usePagination } from './ui/TablePager';
 import SharedStatusBadge, { StatusTone } from './ui/StatusBadge';
 import SharedPriorityBadge, { PriorityTone } from './ui/PriorityBadge';
 import { fetchCached } from '@/lib/fetchCached';
+import { RefreshButton } from './ui/ListControls';
+import SearchInput from './ui/SearchInput';
+import Dropdown, { inSelection } from './ui/Dropdown';
+import Select from './ui/Select';
 
 interface MarketingRequestsViewProps {
   currentUser: { id?: string; username: string; role: UserRole; isPrivileged: boolean };
   isReviewer: boolean;
   /** Ordinary Marketing department member (e.g. Divya/Shivam) — may self-claim an unassigned request and hand it off to a teammate, without the approval authority isReviewer carries. */
   isMarketingTeamMember?: boolean;
+  /** Set on /marketing-requests/[id]: render that one request as a full page. */
+  detailId?: string;
 }
 
 const STATUS_TONE: Record<MarketingRequestStatus, StatusTone> = {
@@ -164,6 +174,73 @@ function StatusBadge({ status, detailed }: { status: MarketingRequestStatus; det
   );
 }
 
+/** "DIGITIAL MARKETING FOR SOUTH INDIA" → "Digitial Marketing For South India". Only touches all-caps titles. */
+function tidyTitle(title: string): string {
+  const t = (title || '').trim();
+  const letters = t.replace(/[^a-zA-Z]/g, '');
+  if (letters.length < 4 || letters !== letters.toUpperCase()) return t;
+  return t.toLowerCase().replace(/\b([a-z])/g, (c) => c.toUpperCase());
+}
+
+function initialsOf(name: string): string {
+  const parts = (name || '').trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return '?';
+  return ((parts[0][0] || '') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase();
+}
+
+const IMAGE_EXT = /\.(png|jpe?g|gif|webp|avif|svg)(\?.*)?$/i;
+
+/** Images as thumbnails, everything else (PDF, DOCX, ZIP…) as a file card — a broken <img> helps nobody. */
+function AttachmentTile({ url, onRemove }: { url: string; onRemove?: () => void }) {
+  const name = decodeURIComponent(url.split('/').pop() || 'file');
+  const body = IMAGE_EXT.test(url) ? (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={url} alt={name} className={md.thumbImg} />
+  ) : (
+    <span className={md.thumbFile}>
+      <FileText size={22} aria-hidden="true" />
+      <span className={md.thumbExt}>{(name.split('.').pop() || 'file').slice(0, 4).toUpperCase()}</span>
+    </span>
+  );
+  if (onRemove) {
+    return (
+      <button type="button" className={md.thumb} onClick={onRemove} title={`${name} — click to remove`}>
+        {body}
+        <span className={md.thumbRemove} aria-hidden="true"><X size={12} /></span>
+      </button>
+    );
+  }
+  return (
+    <a className={md.thumb} href={url} target="_blank" rel="noreferrer" title={name}>
+      {body}
+    </a>
+  );
+}
+
+/** One plain sentence: where the request is and who has to act next. */
+function nextStepText(r: MarketingRequestRecord): { tone: 'info' | 'warn' | 'ok'; text: string } {
+  const requester = r.creator_name || r.created_by;
+  const marketer = r.assigned_to_name || r.assigned_to;
+  const tech = r.technical_member_name || r.technical_member_username;
+  switch (r.status) {
+    case 'submitted':
+      return { tone: 'info', text: marketer ? `${marketer} from Marketing will pick this up next.` : 'Waiting for someone in Marketing to pick this up.' };
+    case 'marketing_in_progress':
+      return { tone: 'info', text: `${marketer || 'Marketing'} is preparing the content.` };
+    case 'pending_technical_review':
+      return { tone: 'info', text: `${tech || 'The technical team'} is checking the content — once approved it goes to ${requester} automatically.` };
+    case 'tech_changes_requested':
+      return { tone: 'warn', text: `Technical asked for changes — ${marketer || 'Marketing'} will update the content.` };
+    case 'technical_approved':
+    case 'marketing_final_review':
+      return { tone: 'info', text: `Approved — ${marketer || 'Marketing'} will deliver the final files to ${requester}.` };
+    case 'completed':
+      return { tone: 'ok', text: `Done — delivered to ${requester}.` };
+    default:
+      return { tone: 'info', text: MARKETING_STATUS_LABEL[r.status] || '' };
+  }
+}
+
 function ProductCategoryBadge({ category }: { category: MarketingProductCategory }) {
   const style = getProductCategoryStyle(category);
   return (
@@ -191,43 +268,34 @@ function WorkflowStepper({ record: r }: { record: MarketingRequestRecord }) {
   const isChangesRequested = r.status === 'tech_changes_requested';
   const isCompleted = r.status === 'completed';
 
+  // Four steps: Submitted → Marketing → Technical → Completed. Technical
+  // review and its approval are one step (a changes request shows it in
+  // amber), and delivery is part of Completed rather than a step of its own.
+  const needsTech = isTechnicalMarketingCategory(r.product_category);
   const steps = [
     {
-      label: 'Requester Submitted',
-      sub: r.created_by,
+      label: 'Submitted',
+      sub: r.creator_name || r.created_by,
       active: r.status === 'submitted',
       done: isSubmittedDone
     },
     {
-      label: 'Marketing Prep',
-      sub: r.assigned_to || 'Marketing Team',
-      active: r.status === 'marketing_in_progress' || r.status === 'submitted',
-      done: isMarketingDone
+      label: 'Marketing',
+      sub: r.assigned_to_name || r.assigned_to || 'Marketing team',
+      active: r.status === 'marketing_in_progress' || isChangesRequested,
+      done: isMarketingDone && !isChangesRequested
     },
     {
-      label: 'Technical Review',
-      sub: r.technical_member_name || r.technical_member_username || (isTechnicalMarketingCategory(r.product_category) ? 'Tech Member' : 'Not required'),
+      label: isChangesRequested ? 'Technical — changes asked' : 'Technical',
+      sub: needsTech ? r.technical_member_name || r.technical_member_username || 'Department manager' : 'Not needed',
       active: r.status === 'pending_technical_review',
-      done: isTechnicalDone,
-      warning: isChangesRequested
-    },
-    {
-      label: isChangesRequested ? 'Changes Required' : 'Technical Approved',
-      sub: isChangesRequested ? 'Needs Marketing Edits' : 'Validated',
-      active: r.status === 'tech_changes_requested' || r.status === 'technical_approved',
       done: isTechnicalDone && !isChangesRequested,
       warning: isChangesRequested
     },
     {
-      label: 'Final Delivery to Requester',
-      sub: `Deliver to ${r.created_by}`,
-      active: r.status === 'marketing_final_review' || (r.status === 'technical_approved' && !isCompleted),
-      done: isCompleted
-    },
-    {
       label: 'Completed',
-      sub: isCompleted ? 'Delivered' : 'Pending Delivery',
-      active: isCompleted,
+      sub: isCompleted ? `Delivered to ${r.creator_name || r.created_by}` : 'Not delivered yet',
+      active: r.status === 'technical_approved' || r.status === 'marketing_final_review',
       done: isCompleted
     }
   ];
@@ -235,7 +303,7 @@ function WorkflowStepper({ record: r }: { record: MarketingRequestRecord }) {
   return (
     <div className={styles.stepperCard}>
       <div className={styles.stepperTitle}>
-        Workflow Progression (Requester ➔ Marketing ➔ Technical ➔ Marketing ➔ Requester)
+        Progress
       </div>
       <div className={styles.stepperRow}>
         {steps.map((s, idx) => {
@@ -281,6 +349,8 @@ interface RowProps {
   technicalRoster: TechnicalRosterEntry[];
   marketingRoster: MarketingRosterEntry[];
   users: { id: string; username: string; name: string }[];
+  /** People in the department(s) the viewer manages — for handing a technical review to their team. */
+  myTeam: { id: string; username: string; name: string; department: string }[];
   onSendToTechnical: (id: string, payload: { technicalMemberId: string; marketingPreparedContent: string; marketingAttachments: string[]; marketingRemarks: string; technicalInstructions: string }) => Promise<void>;
   onTechnicalReview: (id: string, action: 'approve' | 'request_changes', remarks: string) => Promise<void>;
   onFinalSubmission: (id: string, payload: { finalSubmissionNotes: string; finalSubmissionFiles: string[]; marketingPreparedContent: string }) => Promise<void>;
@@ -291,6 +361,155 @@ interface RowProps {
   onDeclineAssignment: (id: string, reason: string) => Promise<void>;
   onComment: (id: string, text: string) => Promise<void>;
   onDelete: (record: MarketingRequestRecord) => Promise<void>;
+  onDeadline: (id: string, payload: DeadlinePayload) => Promise<void>;
+  onRequestChanges: (id: string, payload: { changes: string; newDeadline?: string }) => Promise<void>;
+  /** Render the request's full detail (the /marketing-requests/[id] page) instead of a table row. */
+  asPage?: boolean;
+}
+
+interface DeadlinePayload {
+  action: 'set' | 'propose' | 'accept' | 'decline';
+  date?: string;
+  reason?: string;
+}
+
+function istTodayKey(): string {
+  return new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+}
+
+/**
+ * Deadline box in the request pop-up.
+ *  - The requester changes the deadline (and answers a proposal).
+ *  - The assigned marketing person / manager proposes a new date with a reason.
+ *  - Everyone else just sees the deadline and any pending proposal.
+ * The server (api/marketing-requests/[id]/deadline) enforces the same rules.
+ */
+function DeadlinePanel({ record: r, isRequester, canPropose, busy, onSubmit }: {
+  record: MarketingRequestRecord;
+  isRequester: boolean;
+  canPropose: boolean;
+  busy: boolean;
+  onSubmit: (payload: DeadlinePayload) => Promise<void>;
+}) {
+  const [mode, setMode] = useState<'' | 'edit' | 'propose'>('');
+  const [date, setDate] = useState('');
+  const [reason, setReason] = useState('');
+  const closed = ['completed', 'rejected', 'cancelled'].includes(r.status);
+  const proposal = r.deadline_proposal;
+  const today = istTodayKey();
+
+  function open(next: 'edit' | 'propose') {
+    setMode(next);
+    setDate(next === 'edit' ? r.needed_by_date || '' : proposal?.date || '');
+    setReason('');
+  }
+
+  async function save() {
+    await onSubmit({ action: mode === 'edit' ? 'set' : 'propose', date, reason: reason.trim() });
+    setMode('');
+  }
+
+  const invalid = !date || date < today || (mode === 'propose' && (!reason.trim() || date === r.needed_by_date));
+
+  return (
+    <section className={`${calcStyles.sectionPanel} ${md.deadline}`} onClick={(e) => e.stopPropagation()}>
+      <div className={md.deadlineHead}>
+        <span className={md.deadlineIcon} aria-hidden="true"><CalendarClock size={18} /></span>
+        <div className={md.deadlineText}>
+          <span className={md.deadlineLabel}>Deadline</span>
+          <span className={md.deadlineValue}>{r.needed_by_date ? formatDate(r.needed_by_date) : 'No deadline set'}</span>
+        </div>
+        {!closed && !mode && (
+          <div className={md.deadlineActions}>
+            {isRequester && <CommonButton variant="outlined" size="sm" onClick={() => open('edit')} disabled={busy}>Change deadline</CommonButton>}
+            {canPropose && !isRequester && <CommonButton variant="outlined" size="sm" onClick={() => open('propose')} disabled={busy}>{proposal ? 'Update proposal' : 'Propose new date'}</CommonButton>}
+          </div>
+        )}
+      </div>
+
+      {proposal && !mode && (
+        <div className={md.proposal}>
+          <div className={md.proposalText}>
+            <strong>{proposal.byName || proposal.by}</strong> proposes <strong>{formatDate(proposal.date)}</strong>
+            <span className={md.proposalReason}>Reason: {proposal.reason}</span>
+          </div>
+          {isRequester && !closed ? (
+            <div className={md.deadlineActions}>
+              <CommonButton variant="primary" size="sm" onClick={() => onSubmit({ action: 'accept' })} disabled={busy}>Accept {formatDate(proposal.date)}</CommonButton>
+              <CommonButton variant="secondary" size="sm" onClick={() => onSubmit({ action: 'decline' })} disabled={busy}>Keep my date</CommonButton>
+            </div>
+          ) : (
+            <span className={md.proposalWaiting}>Waiting for the requester</span>
+          )}
+        </div>
+      )}
+
+      {mode && (
+        <div className={md.deadlineForm}>
+          <Field label={mode === 'edit' ? 'New deadline' : 'We can deliver by'}>
+            <Input type="date" value={date} min={today} onChange={(e) => setDate(e.target.value)} />
+          </Field>
+          <Field label={mode === 'edit' ? 'Reason (optional)' : 'Reason for the new date'}>
+            <Textarea rows={2} value={reason} maxLength={1000} onChange={(e) => setReason(e.target.value)} placeholder={mode === 'edit' ? 'Why the deadline is changing' : 'e.g. waiting for product photos from the site'} />
+          </Field>
+          <div className={md.deadlineActions}>
+            <CommonButton variant="secondary" size="sm" onClick={() => setMode('')} disabled={busy}>Cancel</CommonButton>
+            <CommonButton variant="primary" size="sm" onClick={save} disabled={busy || invalid}>
+              {mode === 'edit' ? 'Save deadline' : 'Send proposal'}
+            </CommonButton>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/**
+ * Shown to the requester on a delivered request: "this needs changes".
+ * Sends it back to Marketing with what to change (and, optionally, a new
+ * deadline) — see api/marketing-requests/[id]/request-changes.
+ */
+function RequestChangesBox({ busy, onSubmit }: { busy: boolean; onSubmit: (payload: { changes: string; newDeadline?: string }) => Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  const [changes, setChanges] = useState('');
+  const [newDeadline, setNewDeadline] = useState('');
+  const today = istTodayKey();
+
+  if (!open) {
+    return (
+      <div className={md.changesPrompt}>
+        <span>Not quite right?</span>
+        <CommonButton variant="outlined" size="sm" onClick={() => setOpen(true)} disabled={busy}>Request changes</CommonButton>
+      </div>
+    );
+  }
+
+  return (
+    <div className={md.changesForm} onClick={(e) => e.stopPropagation()}>
+      <Field label="What needs to change?">
+        <Textarea rows={3} value={changes} maxLength={4000} onChange={(e) => setChanges(e.target.value)} placeholder="e.g. Use the new logo, change the headline to …, make the banner 1080×1080" />
+      </Field>
+      <Field label="New deadline (optional)">
+        <Input type="date" value={newDeadline} min={today} onChange={(e) => setNewDeadline(e.target.value)} />
+      </Field>
+      <div className={md.deadlineActions}>
+        <CommonButton variant="secondary" size="sm" onClick={() => setOpen(false)} disabled={busy}>Cancel</CommonButton>
+        <CommonButton
+          variant="primary"
+          size="sm"
+          disabled={busy || !changes.trim() || (!!newDeadline && newDeadline < today)}
+          onClick={async () => {
+            await onSubmit({ changes: changes.trim(), newDeadline: newDeadline || undefined });
+            setOpen(false);
+            setChanges('');
+            setNewDeadline('');
+          }}
+        >
+          Send back to Marketing
+        </CommonButton>
+      </div>
+    </div>
+  );
 }
 
 function MarketingRequestRow({
@@ -301,6 +520,7 @@ function MarketingRequestRow({
   technicalRoster,
   marketingRoster,
   users,
+  myTeam,
   onSendToTechnical,
   onTechnicalReview,
   onFinalSubmission,
@@ -310,11 +530,65 @@ function MarketingRequestRow({
   onAcceptAssignment,
   onDeclineAssignment,
   onComment,
-  onDelete
+  onDelete,
+  onDeadline,
+  onRequestChanges,
+  asPage = false
 }: RowProps) {
   const toast = useToast();
   const promptText = usePrompt();
-  const [expanded, setExpanded] = useState(false);
+  const confirmAssign = useConfirm();
+  // The assigned technical reviewer, when they manage a team, can pass the
+  // review on to one of their own people (the server enforces the same rule).
+  const canHandOffTech =
+    !!r.technical_member_username &&
+    r.technical_member_username === currentUser.username &&
+    myTeam.length > 0 &&
+    !['completed', 'cancelled', 'rejected'].includes(r.status);
+
+  async function handOffTech(id: string) {
+    const person = myTeam.find((m) => m.id === id);
+    if (!person) return;
+    const ok = await confirmAssign({
+      message: `Hand the technical review of "${r.title}" to ${person.name}? They will get a notification and it will leave your queue.`,
+      confirmLabel: 'Hand over'
+    });
+    if (!ok) return;
+    run(() => onAssign(r.id, { technicalMemberId: id }));
+  }
+
+  const teamPicker = (placeholder: string) => (
+    <Dropdown
+      size="sm"
+      searchable
+      clearable={false}
+      className={md.teamPicker}
+      value=""
+      disabled={busy}
+      placeholder={placeholder}
+      ariaLabel={`Hand the technical review of ${r.title} to someone in your team`}
+      options={myTeam.map((m) => ({ value: m.id, label: m.name, description: m.department }))}
+      onChange={(v) => { if (v) void handOffTech(v); }}
+    />
+  );
+
+  /** Asks first, then assigns. Empty value (= unassign) in the pop-up asks too. */
+  async function assignWithConfirm(kind: 'marketing' | 'technical', id: string) {
+    const roster: { id: string; name?: string; username?: string }[] = kind === 'marketing' ? marketingRoster : technicalRoster;
+    const person = roster.find((u) => u.id === id);
+    const who = person ? person.name || person.username : '';
+    const current = kind === 'marketing' ? r.assigned_to_name || r.assigned_to : r.technical_member_name || r.technical_member_username;
+    const role = kind === 'marketing' ? 'marketing member' : 'technical reviewer';
+    const message = id
+      ? current
+        ? `Change the ${role} for "${r.title}" from ${current} to ${who}?`
+        : `Assign ${who} as the ${role} for "${r.title}"?`
+      : `Remove ${current || 'the current person'} as the ${role} for "${r.title}"?`;
+    const ok = await confirmAssign({ message, confirmLabel: id ? 'Assign' : 'Remove', danger: !id });
+    if (!ok) return;
+    run(() => onAssign(r.id, kind === 'marketing' ? { assigneeId: id } : { technicalMemberId: id }));
+  }
+  const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [commentText, setCommentText] = useState('');
 
@@ -333,7 +607,11 @@ function MarketingRequestRow({
 
   // Final Submission form state
   const [finalNotes, setFinalNotes] = useState(r.final_submission_notes || '');
-  const [finalFiles, setFinalFiles] = useState<string[]>(r.final_submission_files || []);
+  const [finalFiles, setFinalFiles] = useState<string[]>(() =>
+    // Pre-filled with Marketing's own uploads so the same files go out on
+    // final delivery without being uploaded twice; still editable.
+    r.final_submission_files?.length ? r.final_submission_files : r.marketing_attachments?.length ? r.marketing_attachments : ([] as string[])
+  );
   const [uploadingFinalFiles, setUploadingFinalFiles] = useState(false);
   const finalFileInputRef = useRef<HTMLInputElement>(null);
 
@@ -342,7 +620,7 @@ function MarketingRequestRow({
   const [loadingCategoryTech, setLoadingCategoryTech] = useState(false);
 
   useEffect(() => {
-    if (!expanded) return;
+    if (!asPage) return;
     let active = true;
     setLoadingCategoryTech(true);
     const query = r.product_category ? `?category=${encodeURIComponent(r.product_category)}` : '';
@@ -361,7 +639,7 @@ function MarketingRequestRow({
     return () => {
       active = false;
     };
-  }, [expanded, r.product_category, technicalRoster]);
+  }, [asPage, r.product_category, technicalRoster]);
 
   const effectiveTechList = categoryTechRoster.length > 0 ? categoryTechRoster : technicalRoster;
   const categoryMatchedList = effectiveTechList.filter((t) => t.categoryMatched);
@@ -396,7 +674,6 @@ function MarketingRequestRow({
   const needsTechnicalReview = isTechnicalMarketingCategory(r.product_category);
 
   const isAssignedTechnical = r.technical_member_username === currentUser.username || (currentUser.role === 'engineer' && r.status === 'pending_technical_review');
-  const overdue = isMarketingRequestOverdue(r);
   // Role Management's isPrivileged flag, resolved server-side — NOT
   // re-derived from role name, since an admin can toggle a role's
   // privileged status independently of what the role is called.
@@ -454,10 +731,6 @@ function MarketingRequestRow({
 
   function handleSendToTechnical() {
     const techId = r.technical_member_id || (r.technical_member_username ? technicalRoster.find((t) => t.username === r.technical_member_username)?.id : '') || '';
-    if (needsTechnicalReview && !techId) {
-      toast.error('Technical Team member has not been assigned yet by the Marketing Manager.');
-      return;
-    }
     run(() =>
       onSendToTechnical(r.id, {
         technicalMemberId: techId,
@@ -479,7 +752,13 @@ function MarketingRequestRow({
     run(() => onDeclineAssignment(r.id, reason.trim()));
   }
 
-  function handleApproveTechnical() {
+  async function handleApproveTechnical() {
+    const ok = await confirmAssign({
+      title: 'Approve and complete?',
+      message: `This delivers Marketing's content and ${r.marketing_attachments?.length || 0} file(s) to ${r.creator_name || r.created_by} and marks "${r.title}" completed.`,
+      confirmLabel: 'Approve & complete'
+    });
+    if (!ok) return;
     run(() => onTechnicalReview(r.id, 'approve', techRemarksInput));
   }
 
@@ -504,78 +783,7 @@ function MarketingRequestRow({
     );
   }
 
-  return (
-    <>
-      <tr onClick={() => setExpanded((v) => !v)} className={styles.clickableRow}>
-        <td className={styles.titleCell}>
-          <div className={calcStyles.inlineFlexGap6}>
-            <span>{r.title}</span>
-          </div>
-          {r.description && (
-            <div className={styles.descriptionPreview}>
-              {r.description}
-            </div>
-          )}
-        </td>
-        <td>
-          <ProductCategoryBadge category={r.product_category} />
-        </td>
-        <td>
-          <PriorityBadge priority={r.priority} />
-        </td>
-        <td>
-          <div className={styles.statusCell}>
-            <StatusBadge status={r.status} detailed={isReviewer || isMarketingTeamMember} />
-            {overdue && (
-              <span className={`${historyStyles.reminderBadge} ${styles.overdueInline}`}>
-                <AlertTriangle size={12} /> Overdue
-              </span>
-            )}
-          </div>
-        </td>
-        <td>
-          <span className={styles.creatorName}>{r.creator_name || r.created_by}</span>
-          <PartnerOriginBadge request={r} />
-        </td>
-        <td>
-          {r.assigned_to ? (
-            <span className={styles.assignedToText}>{r.assigned_to_name || r.assigned_to}</span>
-          ) : (
-            <span className={styles.unassignedLabel}>Unassigned</span>
-          )}
-        </td>
-        <td>
-          {r.technical_member_name || r.technical_member_username ? (
-            <span className={styles.technicalMemberText}>{r.technical_member_name || r.technical_member_username}</span>
-          ) : (
-            <span className={styles.noTechAssigned}>—</span>
-          )}
-        </td>
-        <td className={styles.deadlineCell}>
-          {formatDate(r.needed_by_date || r.created_at)}
-          <div className={calcStyles.mt4}><ReminderBadge record={r} /></div>
-        </td>
-        <td>
-          <button type="button" className={historyStyles.toggleBtn} onClick={(e) => { e.stopPropagation(); setExpanded((v) => !v); }}>
-            {expanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-          </button>
-        </td>
-      </tr>
-
-      {expanded && (
-        <Modal
-          title={
-            <div className={styles.modalTitleRow}>
-              <span>{r.title}</span>
-              <button type="button" className={historyStyles.toggleBtn} onClick={() => setExpanded(false)} aria-label="Close">
-                <ChevronUp size={16} />
-              </button>
-            </div>
-          }
-          ariaLabel={`Marketing request details: ${r.title}`}
-          onClose={() => setExpanded(false)}
-          size="full"
-        >
+  const detailBody = (
           <div className={styles.detailWrap}>
             {/* Visual Workflow Stepper */}
             <WorkflowStepper record={r} />
@@ -597,53 +805,47 @@ function MarketingRequestRow({
               </div>
             )}
 
-            {/* 3-Way Context Summary Bar — uses the shared, already-responsive
-                summaryCardGrid container (2 columns at <=640px) instead of a
-                bare inline auto-fit/minmax grid with no mobile override;
-                each card keeps its own distinct inline background/border. */}
-            <div className={`${historyStyles.summaryCardGrid} ${styles.contextGrid}`}>
-              <div className={styles.contextCardRequester}>
-                <div className={styles.contextLabelSlate}>Original Requester</div>
-                <div className={styles.contextValueSlate}>
-                  {r.creator_name || r.created_by}
-                  <PartnerOriginBadge request={r} />
+            {(() => {
+              const next = nextStepText(r);
+              return (
+                <div className={`${md.next} ${md[`next_${next.tone}`]}`}>
+                  {next.tone === 'ok' ? <CheckCircle2 size={18} aria-hidden="true" /> : next.tone === 'warn' ? <AlertTriangle size={18} aria-hidden="true" /> : <ArrowRight size={18} aria-hidden="true" />}
+                  <span><strong>What happens next:</strong> {next.text}</span>
+                  {marketingReminderBand(r) === 'overdue' && <span className={md.overdue}>Overdue by {daysOverdue(r)} day{daysOverdue(r) === 1 ? '' : 's'}</span>}
                 </div>
-                <div className={styles.contextMetaSlate}>
-                  {r.partner_id
-                    ? `Raised through the Partner Portal on ${formatDate(r.created_at)}`
-                    : `Created on ${formatDate(r.created_at)}`}
+              );
+            })()}
+
+            <div className={calcStyles.sectionPanel}>
+              <dl className={historyStyles.quickFacts}>
+                <div><dt>Status</dt><dd><StatusBadge status={r.status} detailed={isReviewer || isMarketingTeamMember} /></dd></div>
+                <div><dt>Category</dt><dd><ProductCategoryBadge category={r.product_category} /></dd></div>
+                <div><dt>Priority</dt><dd><PriorityBadge priority={r.priority} /></dd></div>
+                <div><dt>Raised On</dt><dd>{formatDate(r.created_at)}</dd></div>
+                <div><dt>Requested By</dt><dd>{r.creator_name || r.created_by || '-'} <PartnerOriginBadge request={r} /></dd></div>
+                <div><dt>Marketing</dt><dd>{r.assigned_to_name || r.assigned_to || 'Not assigned yet'}</dd></div>
+                <div>
+                  <dt>Technical Check</dt>
+                  <dd>{!isTechnicalMarketingCategory(r.product_category) ? 'Not needed' : r.technical_member_name || r.technical_member_username || 'Not assigned yet'}</dd>
                 </div>
-              </div>
-
-              <div className={styles.contextCardMarketing}>
-                <div className={styles.contextLabelGreen}>Marketing Member</div>
-                <div className={styles.contextValueGreen}>{r.assigned_to_name || r.assigned_to || 'Unassigned'}</div>
-                <div className={styles.contextMetaGreen}>{r.status === 'submitted' ? 'Awaiting assignment/action' : 'Managing Request'}</div>
-              </div>
-
-              <div className={styles.contextCardTechnical}>
-                <div className={styles.contextLabelTeal}>Technical Reviewer</div>
-                <div className={styles.contextValueTeal}>{r.technical_member_name || r.technical_member_username || 'Not assigned yet'}</div>
-                <div className={styles.contextMetaTeal}>{r.technical_review_decision ? `Decision: ${r.technical_review_decision}` : 'Technical validation'}</div>
-              </div>
-
-              {marketingReminderBand(r) !== 'none' && (
-                <div className={styles.contextCardReminder}>
-                  <div className={styles.contextLabelOrange}>Reminder Status</div>
-                  <div className={calcStyles.mt4}><ReminderBadge record={r} /></div>
-                  {marketingReminderBand(r) === 'overdue' && (
-                    <div className={styles.contextMetaOrange}>Overdue by {daysOverdue(r)} day{daysOverdue(r) === 1 ? '' : 's'}</div>
-                  )}
-                </div>
-              )}
+                <div><dt>Deadline</dt><dd className={md.factDeadline}>{r.needed_by_date ? formatDate(r.needed_by_date) : '-'} <ReminderBadge record={r} /></dd></div>
+              </dl>
             </div>
 
+            <DeadlinePanel
+              record={r}
+              isRequester={!!r.created_by && r.created_by === currentUser.username}
+              canPropose={isAssignedMarketing || isReviewer}
+              busy={busy}
+              onSubmit={(payload) => run(() => onDeadline(r.id, payload))}
+            />
+
             {/* SECTION 1: Original Request Details */}
-            <div className={`${calcStyles.sectionPanel} ${calcStyles.mb14}`}>
+            <div className={calcStyles.sectionPanel}>
               <div className={styles.rowHeaderBetween}>
                 <div className={calcStyles.inlineFlexGap8}>
                   <Megaphone size={16} className={styles.iconBlue} />
-                  <span className={styles.sectionTitle14}>Original Requirement</span>
+                  <span className={styles.sectionTitle14}>What&apos;s needed</span>
                 </div>
                 <ProductCategoryBadge category={r.product_category} />
               </div>
@@ -654,7 +856,7 @@ function MarketingRequestRow({
 
               {r.additional_info && (
                 <div className={styles.additionalInfoBox}>
-                  <strong>Additional Information:</strong> {r.additional_info}
+                  <strong>More details:</strong> {r.additional_info}
                 </div>
               )}
 
@@ -666,14 +868,9 @@ function MarketingRequestRow({
 
               {r.attachments && r.attachments.length > 0 && (
                 <div className={calcStyles.mt8}>
-                  <div className={styles.attachmentsLabel}>Requester Attachments:</div>
-                  <div className={historyStyles.imageStrip}>
-                    {r.attachments.map((url) => (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <a key={url} href={url} target="_blank" rel="noreferrer" title="Click to open file">
-                        <img src={url} alt="Requester Attachment" />
-                      </a>
-                    ))}
+                  <div className={styles.attachmentsLabel}>Attached files</div>
+                  <div className={md.thumbs}>
+                    {r.attachments.map((url) => <AttachmentTile key={url} url={url} />)}
                   </div>
                 </div>
               )}
@@ -712,11 +909,11 @@ function MarketingRequestRow({
             {(r.status === 'submitted' || r.status === 'marketing_in_progress' || r.status === 'tech_changes_requested') && (
               <>
                 {canAccessMarketingWorkspace && (
-                  <div className={`${calcStyles.sectionPanel} ${calcStyles.mb14} ${styles.workspaceAccent}`}>
+                  <div className={`${calcStyles.sectionPanel} ${styles.workspaceAccent}`}>
                     <div className={styles.workspaceHeaderRow}>
                       <div className={calcStyles.inlineFlexGap8}>
                         <Wrench size={16} className={styles.iconBlue} />
-                        <span className={styles.sectionTitle14}>Marketing Workspace — Prepare &amp; Coordinate</span>
+                        <span className={styles.sectionTitle14}>Marketing work — prepare the content</span>
                       </div>
                       {r.status === 'submitted' && isUnassignedMarketing && (
                         <Button
@@ -736,7 +933,7 @@ function MarketingRequestRow({
                     </div>
 
                     <div className={calcStyles.field}>
-                      <label className={calcStyles.label}>Prepared Marketing Content / Draft</label>
+                      <label className={calcStyles.label}>Content / draft</label>
                       <textarea
                         className={calcStyles.formControl}
                         rows={4}
@@ -748,7 +945,7 @@ function MarketingRequestRow({
 
                     <div className={`${calcStyles.row} ${calcStyles.columns}`}>
                       <div className={calcStyles.field}>
-                        <label className={calcStyles.label}>Marketing Remarks</label>
+                        <label className={calcStyles.label}>Notes</label>
                         <input
                           className={calcStyles.formControl}
                           placeholder="e.g. Focused on retail clients; customized highlights"
@@ -757,7 +954,7 @@ function MarketingRequestRow({
                         />
                       </div>
                       <div className={calcStyles.field}>
-                        <label className={calcStyles.label}>Technical Instructions for Reviewer</label>
+                        <label className={calcStyles.label}>What should the technical reviewer check?</label>
                         <input
                           className={calcStyles.formControl}
                           placeholder="e.g. Please verify AI camera specs and PoE requirements"
@@ -769,7 +966,7 @@ function MarketingRequestRow({
 
                     {/* Marketing Attachments */}
                     <div className={styles.workspaceFieldSpacer}>
-                      <label className={calcStyles.label}>Marketing Prepared Attachments / Collateral</label>
+                      <label className={calcStyles.label}>Files / designs</label>
                       <input
                         ref={mktFileInputRef}
                         type="file"
@@ -779,28 +976,21 @@ function MarketingRequestRow({
                         onChange={(e) => handleMarketingFileUpload(e.target.files)}
                       />
                       <div className={calcStyles.inlineFlexGap8}>
-                        <button
-                          type="button"
-                          className={calcStyles.secondaryButton}
+                        <CommonButton
+                          variant="secondary"
+                          size="sm"
+                          leadingIcon={uploadingMarketingFiles ? undefined : <Plus />}
                           disabled={uploadingMarketingFiles}
                           onClick={() => mktFileInputRef.current?.click()}
                         >
-                          {uploadingMarketingFiles ? 'Uploading…' : '+ Attach Prepared File / Design'}
-                        </button>
+                          {uploadingMarketingFiles ? 'Uploading…' : 'Attach file'}
+                        </CommonButton>
                       </div>
 
                       {marketingFiles.length > 0 && (
-                        <div className={`${historyStyles.imageStrip} ${calcStyles.mt8}`}>
+                        <div className={`${md.thumbs} ${calcStyles.mt8}`}>
                           {marketingFiles.map((url) => (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <div key={url} className={styles.attachmentThumbWrap}>
-                              <img
-                                src={url}
-                                alt="Marketing Attachment"
-                                title="Click to remove"
-                                onClick={() => setMarketingFiles((prev) => prev.filter((u) => u !== url))}
-                              />
-                            </div>
+                            <AttachmentTile key={url} url={url} onRemove={() => setMarketingFiles((prev) => prev.filter((u) => u !== url))} />
                           ))}
                         </div>
                       )}
@@ -819,7 +1009,7 @@ function MarketingRequestRow({
                           </div>
                         ) : (
                           <div className={styles.techVerifierPending}>
-                            <Clock size={15} /> Awaiting Manager to assign Technical Verifier below
+                            <Clock size={15} /> Will go to the {r.product_category} department manager for technical check
                           </div>
                         )}
                       </div>
@@ -828,10 +1018,9 @@ function MarketingRequestRow({
                         icon={<Send size={14} />}
                         loading={busy}
                         loadingLabel="Sending…"
-                        disabled={needsTechnicalReview && !r.technical_member_id && !r.technical_member_username}
                         onClick={handleSendToTechnical}
                       >
-                        {needsTechnicalReview ? 'Send for Technical Verification' : 'Submit for Final Delivery'}
+                        {needsTechnicalReview ? 'Send to technical for approval' : `Complete & deliver to ${r.creator_name || r.created_by}`}
                       </Button>
                     </div>
                   </div>
@@ -851,14 +1040,16 @@ function MarketingRequestRow({
             )}
 
             {/* Display Marketing Prepared Content (Read Only when in later stages) */}
-            {r.status !== 'submitted' && r.status !== 'marketing_in_progress' && r.marketing_prepared_content && (
-              <div className={`${calcStyles.sectionPanel} ${calcStyles.mb14}`}>
+            {r.status !== 'submitted' && r.status !== 'marketing_in_progress' && r.status !== 'pending_technical_review' && (r.marketing_prepared_content || r.marketing_attachments?.length > 0) && (
+              <div className={calcStyles.sectionPanel}>
                 <div className={styles.readOnlyContentTitle}>
                   Prepared Content by Marketing ({r.assigned_to_name || r.assigned_to || 'Marketing'})
                 </div>
-                <div className={styles.readOnlyContentBody}>
-                  {r.marketing_prepared_content}
-                </div>
+                {r.marketing_prepared_content && (
+                  <div className={styles.readOnlyContentBody}>
+                    {r.marketing_prepared_content}
+                  </div>
+                )}
                 {r.marketing_remarks && (
                   <div className={styles.readOnlyRemark}>
                     <strong>Marketing Remarks:</strong> {r.marketing_remarks}
@@ -871,14 +1062,9 @@ function MarketingRequestRow({
                 )}
                 {r.marketing_attachments && r.marketing_attachments.length > 0 && (
                   <div className={calcStyles.mt8}>
-                    <div className={styles.attachmentsLabel}>Marketing Collateral / Attachments:</div>
-                    <div className={historyStyles.imageStrip}>
-                      {r.marketing_attachments.map((url) => (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <a key={url} href={url} target="_blank" rel="noreferrer">
-                          <img src={url} alt="Marketing Material" />
-                        </a>
-                      ))}
+                    <div className={styles.attachmentsLabel}>Marketing files</div>
+                    <div className={md.thumbs}>
+                      {r.marketing_attachments.map((url) => <AttachmentTile key={url} url={url} />)}
                     </div>
                   </div>
                 )}
@@ -890,7 +1076,7 @@ function MarketingRequestRow({
               <div className={`${styles.techReviewBox} ${calcStyles.mb14}`}>
                 <div className={styles.rowHeaderBetween}>
                   <div className={styles.techReviewHeaderLeft}>
-                    <UserCheck size={18} /> Step 4 — Technical Team Review
+                    <UserCheck size={18} /> Technical check
                   </div>
                   <div className={styles.techReviewAssignedTo}>
                     Assigned To: {r.technical_member_name || r.technical_member_username}
@@ -898,8 +1084,41 @@ function MarketingRequestRow({
                 </div>
 
                 <p className={styles.techReviewIntro}>
-                  Review the product specification and marketing draft. You can either approve the request or send remarks back if changes are needed.
+                  Check what Marketing submitted below. <strong>Approve</strong> delivers it to {r.creator_name || r.created_by} and completes the request; <strong>Request changes</strong> sends it back to Marketing.
                 </p>
+
+                <div className={md.submitted}>
+                  <div className={md.submittedHead}>
+                    <FileText size={15} aria-hidden="true" /> Submitted by {r.assigned_to_name || r.assigned_to || 'Marketing'}
+                  </div>
+                  {r.marketing_prepared_content ? (
+                    <div className={md.submittedBody}>{r.marketing_prepared_content}</div>
+                  ) : (
+                    <div className={md.submittedEmpty}>No written content — see the files below.</div>
+                  )}
+                  {r.technical_instructions && (
+                    <div className={md.submittedNote}><strong>Please check:</strong> {r.technical_instructions}</div>
+                  )}
+                  {r.marketing_remarks && (
+                    <div className={md.submittedNote}><strong>Marketing notes:</strong> {r.marketing_remarks}</div>
+                  )}
+                  {r.marketing_attachments?.length > 0 ? (
+                    <div className={md.thumbs}>
+                      {r.marketing_attachments.map((url) => <AttachmentTile key={url} url={url} />)}
+                    </div>
+                  ) : (
+                    <div className={md.submittedEmpty}>No files attached.</div>
+                  )}
+                </div>
+
+                {canHandOffTech && (
+                  <div className={md.handOff}>
+                    <span className={md.handOffText}>
+                      <strong>Not doing this yourself?</strong> Hand the technical check to someone in your team.
+                    </span>
+                    {teamPicker('Choose a team member')}
+                  </div>
+                )}
 
                 {(isAssignedTechnical || currentUser.role === 'engineer' || isReviewer) && !showTechChangesDialog && (
                   <div className={historyStyles.actionGroupButtons}>
@@ -910,7 +1129,7 @@ function MarketingRequestRow({
                       loadingLabel="Approving…"
                       onClick={handleApproveTechnical}
                     >
-                      Approve Request
+                      Approve &amp; complete
                     </Button>
                     <Button
                       variant="danger"
@@ -955,90 +1174,6 @@ function MarketingRequestRow({
               </div>
             )}
 
-            {/* SECTION 5: Final Submission to Original Requester (Step 6 & 7) */}
-            {(r.status === 'technical_approved' || r.status === 'marketing_final_review' || r.status === 'tech_changes_requested') && (
-              <>
-                {canAccessMarketingWorkspace && (
-                  <div className={`${styles.finalSubmissionBox} ${calcStyles.mb14}`}>
-                    <div className={styles.finalSubmissionHeader}>
-                      <Sparkles size={18} /> Step 7 — Final Submission to Original Requester ({r.creator_name || r.created_by})
-                    </div>
-                    <p className={styles.finalSubmissionIntro}>
-                      Deliver the finalized marketing collateral directly to <strong>{r.creator_name || r.created_by}</strong> to complete this request.
-                    </p>
-
-                    <div className={calcStyles.field}>
-                      <label className={calcStyles.label}>Final Delivery Notes / Message to Requester</label>
-                      <textarea
-                        className={calcStyles.formControl}
-                        rows={2}
-                        placeholder="e.g. Here is your final approved brochure and high-resolution print files. Let us know if you need further adjustments."
-                        value={finalNotes}
-                        onChange={(e) => setFinalNotes(e.target.value)}
-                      />
-                    </div>
-
-                    <div className={calcStyles.mb12}>
-                      <label className={calcStyles.label}>Final Deliverable Files / Assets</label>
-                      <input
-                        ref={finalFileInputRef}
-                        type="file"
-                        accept="image/*,.pdf,.zip,.doc,.docx"
-                        multiple
-                        className={calcStyles.hidden}
-                        onChange={(e) => handleFinalFileUpload(e.target.files)}
-                      />
-                      <button
-                        type="button"
-                        className={calcStyles.secondaryButton}
-                        disabled={uploadingFinalFiles}
-                        onClick={() => finalFileInputRef.current?.click()}
-                      >
-                        {uploadingFinalFiles ? 'Uploading…' : '+ Add Final Deliverable File(s)'}
-                      </button>
-
-                      {finalFiles.length > 0 && (
-                        <div className={`${historyStyles.imageStrip} ${calcStyles.mt8}`}>
-                          {finalFiles.map((url) => (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <div key={url} className={styles.attachmentThumbWrap}>
-                              <img
-                                src={url}
-                                alt="Final File"
-                                title="Click to remove"
-                                onClick={() => setFinalFiles((prev) => prev.filter((u) => u !== url))}
-                              />
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-
-                    <Button
-                      variant="success"
-                      icon={<CheckCircle2 size={15} />}
-                      loading={busy}
-                      loadingLabel="Delivering…"
-                      onClick={handleDeliverToRequester}
-                    >
-                      Complete &amp; Deliver to {r.creator_name || r.created_by}
-                    </Button>
-                  </div>
-                )}
-
-                {isMarketingAssignedToOther && (
-                  <div className={`${styles.finalAwaitingBox} ${calcStyles.mb14}`}>
-                    <div className={styles.finalAwaitingTitle}>
-                      <Sparkles size={16} /> Awaiting Final Delivery by {r.assigned_to_name || r.assigned_to}
-                    </div>
-                    <div className={styles.finalAwaitingBody}>
-                      Assigned marketing member <strong>{r.assigned_to_name || r.assigned_to}</strong> will deliver the final collateral directly to {r.creator_name || r.created_by}.
-                    </div>
-                  </div>
-                )}
-              </>
-            )}
-
             {/* SECTION 6: Completed Deliverables Display (For Requester & all) */}
             {r.status === 'completed' && (
               <div className={`${styles.completedBox} ${calcStyles.mb14}`}>
@@ -1052,91 +1187,64 @@ function MarketingRequestRow({
                 )}
                 {r.final_submission_files && r.final_submission_files.length > 0 && (
                   <div className={calcStyles.mt10}>
-                    <div className={styles.completedDeliverablesLabel}>Final Deliverables:</div>
-                    <div className={historyStyles.imageStrip}>
-                      {r.final_submission_files.map((url) => (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <a key={url} href={url} target="_blank" rel="noreferrer" title="Open deliverable">
-                          <img src={url} alt="Deliverable" />
-                        </a>
-                      ))}
+                    <div className={styles.completedDeliverablesLabel}>Final files</div>
+                    <div className={md.thumbs}>
+                      {r.final_submission_files.map((url) => <AttachmentTile key={url} url={url} />)}
                     </div>
                   </div>
+                )}
+                {r.created_by === currentUser.username && (
+                  <RequestChangesBox busy={busy} onSubmit={(payload) => run(() => onRequestChanges(r.id, payload))} />
                 )}
               </div>
             )}
 
             {/* Assignment Controls for Marketing Manager / Reviewer */}
             {isReviewer && (
-              <div className={`${calcStyles.sectionPanel} ${calcStyles.mt14} ${calcStyles.mb14} ${styles.managerPanelAccent}`}>
+              <div className={calcStyles.sectionPanel}>
                 <div className={styles.managerPanelTitle}>
-                  <UserCheck size={16} className={styles.iconBlue} /> Manager Team Assignments
+                  <UserCheck size={16} className={styles.iconBlue} /> Who&apos;s working on this
                 </div>
                 <div className={`${calcStyles.row} ${calcStyles.columns} ${calcStyles.mb0}`}>
                   <div className={calcStyles.field}>
-                    <label className={calcStyles.label}>Marketing Assignee</label>
-                    <select
-                      className={calcStyles.formControl}
+                    <label className={calcStyles.label}>Marketing</label>
+                    <Dropdown
+                      searchable
+                      fullWidth
                       disabled={busy}
+                      placeholder="Not assigned — choose someone"
+                      ariaLabel="Marketing member"
                       value={r.assigned_to_id || marketingRoster.find((u) => u.username === r.assigned_to)?.id || users.find((u) => u.username === r.assigned_to)?.id || ''}
-                      onChange={(e) => run(() => onAssign(r.id, { assigneeId: e.target.value }))}
-                    >
-                      <option value="">— Unassigned in Marketing —</option>
-                      {marketingRoster.map((u) => (
-                        <option key={u.id} value={u.id}>
-                          {u.name || u.username} ({u.username})
-                        </option>
-                      ))}
-                    </select>
+                      options={marketingRoster.map((u) => ({ value: u.id, label: u.name || u.username, description: `@${u.username}` }))}
+                      // Clearing (×) means "unassign" — assignWithConfirm asks first.
+                      onChange={(v) => void assignWithConfirm('marketing', v || '')}
+                    />
                   </div>
 
                   {needsTechnicalReview && (
                     <div className={calcStyles.field}>
-                      <label className={calcStyles.label}>
-                        Technical Member for Verification ({r.product_category ? `${r.product_category} Specialist` : 'Technical'})
-                      </label>
-                      <select
-                        className={calcStyles.formControl}
+                      <label className={calcStyles.label}>Technical reviewer{r.product_category ? ` · ${r.product_category}` : ''}</label>
+                      <Dropdown
+                        searchable
+                        fullWidth
                         disabled={busy}
+                        placeholder="Not assigned — choose a reviewer"
+                        ariaLabel="Technical reviewer"
                         value={r.technical_member_id || technicalRoster.find((t) => t.username === r.technical_member_username)?.id || ''}
-                        onChange={(e) => run(() => onAssign(r.id, { technicalMemberId: e.target.value }))}
-                      >
-                        <option value="">— Select Technical Verifier —</option>
-                        {categoryMatchedList.length > 0 && (
-                          <optgroup label={`🌟 ${r.product_category} Specialists (Recommended)`}>
-                            {categoryMatchedList.map((t) => {
-                              const tasks = t.pendingTasksCount ?? 0;
-                              const taskLabel = tasks === 0 ? '0 pending tasks' : `${tasks} pending task${tasks === 1 ? '' : 's'}`;
-                              const recLabel = t.isRecommended ? ' ★ Lowest Workload' : '';
-                              return (
-                                <option key={t.id} value={t.id}>
-                                  {t.name} ({t.department || 'Technical'}) • {taskLabel}{recLabel}
-                                </option>
-                              );
-                            })}
-                          </optgroup>
-                        )}
-                        {otherTechList.length > 0 && (
-                          <optgroup label={categoryMatchedList.length > 0 ? 'Other Technical Team Members' : 'All Technical Members'}>
-                            {otherTechList.map((t) => {
-                              const tasks = t.pendingTasksCount ?? 0;
-                              const taskLabel = tasks === 0 ? '0 pending tasks' : `${tasks} pending task${tasks === 1 ? '' : 's'}`;
-                              return (
-                                <option key={t.id} value={t.id}>
-                                  {t.name} ({t.department || 'Technical'}) • {taskLabel}
-                                </option>
-                              );
-                            })}
-                          </optgroup>
-                        )}
-                        {categoryMatchedList.length === 0 && otherTechList.length === 0 && (
-                          technicalRoster.map((t) => (
-                            <option key={t.id} value={t.id}>
-                              {t.name} ({t.department || 'Technical'})
-                            </option>
-                          ))
-                        )}
-                      </select>
+                        options={(categoryMatchedList.length || otherTechList.length ? [...categoryMatchedList, ...otherTechList] : technicalRoster).map((t) => {
+                          const tasks = t.pendingTasksCount ?? 0;
+                          return {
+                            value: t.id,
+                            label: `${t.name}${t.isRecommended ? ' ★' : ''}`,
+                            description: [
+                              t.categoryMatched ? `${r.product_category} specialist` : t.department || 'Technical',
+                              `${tasks} pending task${tasks === 1 ? '' : 's'}`,
+                              t.isRecommended ? 'lowest workload' : ''
+                            ].filter(Boolean).join(' · ')
+                          };
+                        })}
+                        onChange={(v) => void assignWithConfirm('technical', v || '')}
+                      />
                     </div>
                   )}
                 </div>
@@ -1146,7 +1254,7 @@ function MarketingRequestRow({
             {/* SECTION 7: Comments & Collaboration Timeline */}
             <div className={styles.commentsSection}>
               <div className={styles.commentsHeader}>
-                <MessageSquare size={15} /> Discussion &amp; Remarks Timeline ({r.comments?.length || 0})
+                <MessageSquare size={15} /> Comments ({r.comments?.length || 0})
               </div>
               {(!r.comments || r.comments.length === 0) && (
                 <div className={`${calcStyles.small} ${styles.noCommentsNote}`}>
@@ -1200,8 +1308,133 @@ function MarketingRequestRow({
               </div>
             )}
           </div>
-        </Modal>
-      )}
+  );
+
+  // On /marketing-requests/[id] the row component renders the full request.
+  if (asPage) return detailBody;
+
+  const openPage = () => router.push(`/marketing-requests/${r.id}`);
+
+  return (
+    <>
+      <tr onClick={openPage} className={styles.clickableRow}>
+        <td className={styles.titleCell}>
+          <div className={calcStyles.inlineFlexGap6}>
+            <span>{r.title}</span>
+          </div>
+          {r.description && (
+            <div className={styles.descriptionPreview}>
+              {r.description}
+            </div>
+          )}
+        </td>
+        <td>
+          <ProductCategoryBadge category={r.product_category} />
+        </td>
+        <td>
+          <PriorityBadge priority={r.priority} />
+        </td>
+        <td>
+          <div className={styles.statusCell}>
+            <StatusBadge status={r.status} detailed={isReviewer || isMarketingTeamMember} />
+          </div>
+        </td>
+        <td>
+          {/* Who is on it: requester, marketing, technical — one clean row each.
+              Managers can assign straight from here; clicks inside don't open
+              the request (the wrapper stops them bubbling to the row). */}
+          <div className={md.team} onClick={(e) => e.stopPropagation()}>
+            <span className={md.teamRow}>
+              <span className={md.teamLabel}>Requested by</span>
+              <span className={md.teamValue}>
+                <span className={md.teamAvatar} aria-hidden="true">{initialsOf(r.creator_name || r.created_by)}</span>
+                <span className={md.teamName} title={r.creator_name || r.created_by}>{r.creator_name || r.created_by}</span>
+                <PartnerOriginBadge request={r} />
+              </span>
+            </span>
+
+            <span className={md.teamRow}>
+              <span className={md.teamLabel}>Marketing</span>
+              {r.assigned_to ? (
+                <span className={md.teamValue}>
+                  <span className={`${md.teamAvatar} ${md.teamAvatarMkt}`} aria-hidden="true">{initialsOf(r.assigned_to_name || r.assigned_to)}</span>
+                  <span className={md.teamName} title={r.assigned_to_name || r.assigned_to}>{r.assigned_to_name || r.assigned_to}</span>
+                </span>
+              ) : isReviewer ? (
+                <Dropdown
+                  size="sm"
+                  searchable
+                  clearable={false}
+                  className={md.teamPicker}
+                  value=""
+                  disabled={busy}
+                  placeholder="Assign someone"
+                  ariaLabel={`Assign a marketing member to ${r.title}`}
+                  options={marketingRoster.map((u) => ({ value: u.id, label: u.name || u.username }))}
+                  onChange={(v) => { if (v) void assignWithConfirm('marketing', v); }}
+                />
+              ) : (
+                <span className={md.teamEmpty}>Not assigned yet</span>
+              )}
+            </span>
+
+            <span className={md.teamRow}>
+              <span className={md.teamLabel}>Technical</span>
+              {(r.technical_member_name || r.technical_member_username) && canHandOffTech ? (
+                // It's you, and you manage a team: hand it to one of them.
+                teamPicker('You · hand to team')
+              ) : r.technical_member_name || r.technical_member_username ? (
+                <span className={md.teamValue}>
+                  <span className={`${md.teamAvatar} ${md.teamAvatarTech}`} aria-hidden="true">{initialsOf(r.technical_member_name || r.technical_member_username)}</span>
+                  <span className={md.teamName} title={r.technical_member_name || r.technical_member_username}>{r.technical_member_name || r.technical_member_username}</span>
+                </span>
+              ) : !needsTechnicalReview ? (
+                <span className={md.teamMuted}>Not needed</span>
+              ) : isReviewer && r.status !== 'completed' ? (
+                <Dropdown
+                  size="sm"
+                  searchable
+                  clearable={false}
+                  className={md.teamPicker}
+                  value=""
+                  disabled={busy}
+                  placeholder="Assign reviewer"
+                  ariaLabel={`Assign a technical reviewer to ${r.title}`}
+                  options={(categoryMatchedList.length || otherTechList.length ? [...categoryMatchedList, ...otherTechList] : technicalRoster).map((t) => ({
+                    value: t.id,
+                    label: `${t.name}${t.isRecommended ? ' ★' : ''}`,
+                    description: [
+                      t.categoryMatched ? `${r.product_category} specialist` : t.department || 'Technical',
+                      `${t.pendingTasksCount ?? 0} pending`
+                    ].join(' · ')
+                  }))}
+                  onChange={(v) => { if (v) void assignWithConfirm('technical', v); }}
+                />
+              ) : (
+                <span className={md.teamEmpty}>Not assigned yet</span>
+              )}
+            </span>
+          </div>
+        </td>
+        <td className={styles.deadlineCell}>
+          {/* The one place "Overdue" shows — it used to repeat in the status column too. */}
+          <div className={styles.deadlineStack}>
+            <span className={styles.deadlineDate}>{formatDate(r.needed_by_date || r.created_at)}</span>
+            <ReminderBadge record={r} />
+          </div>
+        </td>
+        <td>
+          <CommonButton
+            variant="ghost"
+            size="sm"
+            iconOnly
+            leadingIcon={<ChevronRight size={16} />}
+            aria-label={`Open ${r.title}`}
+            onClick={(e) => { e.stopPropagation(); openPage(); }}
+          />
+        </td>
+      </tr>
+
     </>
   );
 }
@@ -1212,8 +1445,9 @@ function MarketingRequestRow({
 
 type FilterTab = 'all' | 'marketing_queue' | 'technical_review' | 'ready_delivery' | 'completed' | 'my_requests';
 
-function MarketingRequestsViewContent({ currentUser, isReviewer, isMarketingTeamMember = false }: MarketingRequestsViewProps) {
+function MarketingRequestsViewContent({ currentUser, isReviewer, isMarketingTeamMember = false, detailId }: MarketingRequestsViewProps) {
   const toast = useToast();
+  const router = useRouter();
   const confirm = useConfirm();
   const searchParams = useSearchParams();
   const startFilter = searchParams.get('filter');
@@ -1224,12 +1458,15 @@ function MarketingRequestsViewContent({ currentUser, isReviewer, isMarketingTeam
   const [technicalRoster, setTechnicalRoster] = useState<TechnicalRosterEntry[]>([]);
   const [marketingRoster, setMarketingRoster] = useState<MarketingRosterEntry[]>([]);
   const [users, setUsers] = useState<{ id: string; username: string; name: string }[]>([]);
+  const [myTeam, setMyTeam] = useState<{ id: string; username: string; name: string; department: string }[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
+  // Stat values only skeleton on the very first load — a refresh keeps the counts.
+  const statsLoading = loading && requests.length === 0;
   const [creating, setCreating] = useState(false);
   const [q, setQ] = useState('');
-  const [categoryFilter, setCategoryFilter] = useState<string>('');
-  const [priorityFilter, setPriorityFilter] = useState<string>('');
+  const [categoryFilter, setCategoryFilter] = useState<string[]>([]);
+  const [priorityFilter, setPriorityFilter] = useState<string[]>([]);
   // Deep-linked from the Dashboard/sidebar's "due today or overdue" count (?filter=due).
   const [dueOnly, setDueOnly] = useState(startFilter === 'due');
   const [partnerOnly, setPartnerOnly] = useState(false);
@@ -1254,6 +1491,7 @@ function MarketingRequestsViewContent({ currentUser, isReviewer, isMarketingTeam
     fetchCached('/api/technical-roster').then(setTechnicalRoster).catch(() => setTechnicalRoster([]));
     fetch('/api/marketing-roster').then((r) => (r.ok ? r.json() : [])).then(setMarketingRoster).catch(() => setMarketingRoster([]));
     fetchCached('/api/users/lite').then(setUsers).catch(() => setUsers([]));
+    fetchCached<{ id: string; username: string; name: string; department: string }[]>('/api/marketing-requests/my-team').then(setMyTeam).catch(() => setMyTeam([]));
   }, []);
 
   const counts = useMemo(() => {
@@ -1284,13 +1522,13 @@ function MarketingRequestsViewContent({ currentUser, isReviewer, isMarketingTeam
     }
 
     // Category filter
-    if (categoryFilter) {
-      rows = rows.filter((r) => r.product_category === categoryFilter);
+    if (categoryFilter.length) {
+      rows = rows.filter((r) => inSelection(r.product_category, categoryFilter));
     }
 
     // Priority filter
-    if (priorityFilter) {
-      rows = rows.filter((r) => r.priority === priorityFilter);
+    if (priorityFilter.length) {
+      rows = rows.filter((r) => inSelection(r.priority, priorityFilter));
     }
 
     // Partner-raised only. Keyed on partner_id, the column set at creation —
@@ -1320,6 +1558,21 @@ function MarketingRequestsViewContent({ currentUser, isReviewer, isMarketingTeam
 
     return [...rows].sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
   }, [requests, tab, categoryFilter, priorityFilter, dueOnly, partnerOnly, q, currentUser.username]);
+
+  const pager = usePagination(visible, 25);
+
+  // Attention tiles — counted across every request, not just the open tab.
+  const attention = useMemo(
+    () => ({
+      due: requests.filter((r) => {
+        const band = marketingReminderBand(r);
+        return band === 'due_today' || band === 'overdue';
+      }).length,
+      urgent: requests.filter((r) => r.status !== 'completed' && (r.priority === 'urgent' || r.priority === 'high')).length,
+      partner: requests.filter((r) => Boolean(r.partner_id)).length
+    }),
+    [requests]
+  );
 
   function replaceRecord(updated: MarketingRequestRecord) {
     setRequests((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
@@ -1408,6 +1661,15 @@ function MarketingRequestsViewContent({ currentUser, isReviewer, isMarketingTeam
     await postAction(`/api/marketing-requests/${id}/decline-assignment`, { reason }, 'Assignment declined.');
   }
 
+  async function handleDeadline(id: string, payload: DeadlinePayload) {
+    const message = { set: 'Deadline updated.', propose: 'New deadline proposed to the requester.', accept: 'New deadline accepted.', decline: 'You kept your deadline.' }[payload.action];
+    await postAction(`/api/marketing-requests/${id}/deadline`, payload, message);
+  }
+
+  async function handleRequestChanges(id: string, payload: { changes: string; newDeadline?: string }) {
+    await postAction(`/api/marketing-requests/${id}/request-changes`, payload, 'Sent back to Marketing with your changes.');
+  }
+
   async function handleComment(id: string, text: string) {
     await postAction(`/api/marketing-requests/${id}/comments`, { text });
   }
@@ -1423,248 +1685,252 @@ function MarketingRequestsViewContent({ currentUser, isReviewer, isMarketingTeam
     toast.success('Request deleted.');
   }
 
+  if (detailId) {
+    const record = requests.find((x) => x.id === detailId);
+    const back = () => router.push('/marketing-requests');
+    return (
+      <AppShell
+        title={record ? tidyTitle(record.title) : 'Marketing Request'}
+        subtitle={record ? `Marketing request · raised by ${record.creator_name || record.created_by || '-'} on ${formatDate(record.created_at)}` : 'Marketing request'}
+      >
+        <div className={styles.detailPage}>
+          <div className={styles.newTopBar}>
+            <PageBackButton onBack={back} label="Back to Marketing Requests" />
+          </div>
+          {loading && !record ? (
+            <SkeletonPage stats={4} columns={4} />
+          ) : !record ? (
+            <EmptyState
+              icon={Megaphone}
+              title="Request not found"
+              message="It may have been deleted, or you don't have access to it."
+              action={<CommonButton variant="primary" size="md" onClick={back}>Back to Marketing Requests</CommonButton>}
+            />
+          ) : (
+            <MarketingRequestRow
+              asPage
+              record={record}
+              currentUser={currentUser}
+              isReviewer={isReviewer}
+              isMarketingTeamMember={isMarketingTeamMember}
+              technicalRoster={technicalRoster}
+              marketingRoster={marketingRoster}
+              users={users}
+              myTeam={myTeam}
+              onSendToTechnical={handleSendToTechnical}
+              onTechnicalReview={handleTechnicalReview}
+              onFinalSubmission={handleFinalSubmission}
+              onStatusAction={handleStatusAction}
+              onAssign={handleAssign}
+              onExchange={handleExchange}
+              onAcceptAssignment={handleAcceptAssignment}
+              onDeclineAssignment={handleDeclineAssignment}
+              onComment={handleComment}
+              onDelete={async (rec) => { await handleDelete(rec); if (!requests.some((x) => x.id === rec.id && x.id !== detailId)) back(); }}
+              onDeadline={handleDeadline}
+              onRequestChanges={handleRequestChanges}
+            />
+          )}
+        </div>
+      </AppShell>
+    );
+  }
+
   return (
     <AppShell
+      fillPage={mode === 'list'}
       title="Marketing Request Workflow"
       subtitle="Collaborative marketing collateral pipeline: Requester ➔ Marketing ➔ Technical Review ➔ Final Delivery."
     >
-      {/* Top Header Mode Toggle */}
-      <div className={historyStyles.modeToggle}>
-        <button
-          type="button"
-          className={`${historyStyles.modeToggleBtn} ${mode === 'new' ? historyStyles.modeToggleBtnActive : ''}`}
-          onClick={() => setMode('new')}
-        >
-          + New Marketing Request
-        </button>
-        <button
-          type="button"
-          className={`${historyStyles.modeToggleBtn} ${mode === 'list' ? historyStyles.modeToggleBtnActive : ''}`}
-          onClick={() => { setMode('list'); loadRequests(); }}
-        >
-          Workflow Board ({requests.length})
-        </button>
-      </div>
-
       {mode === 'new' && (
-        <MarketingRequestWizard
-          creating={creating}
-          onSubmit={handleSubmitRequest}
-          onViewAllRequests={() => setMode('list')}
-        />
+        <>
+          <div className={styles.newTopBar}>
+            <PageBackButton onBack={() => { setMode('list'); loadRequests(); }} label="Back to workflow board" />
+          </div>
+          <MarketingRequestWizard
+            creating={creating}
+            onSubmit={handleSubmitRequest}
+            onViewAllRequests={() => setMode('list')}
+          />
+        </>
       )}
 
       {mode === 'list' && (
         <>
-          {/* Triage & Stage Quick Metric Cards — shared quickActionGrid
-              container for the same reason as the summary bar above: gets
-              the existing <=640px 2-column override for free. */}
-          <div className={`${historyStyles.quickActionGrid} ${styles.metricGrid}`}>
-            <button
-              type="button"
-              onClick={() => setTab('all')}
-              className={`${calcStyles.sectionPanel} ${styles.metricCard} ${tab === 'all' ? styles.metricCardActiveBlue : ''}`}
-            >
-              <div className={styles.metricLabelDefault}>All Requests</div>
-              <div className={styles.metricValueDefault}>{counts.all}</div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setTab('marketing_queue')}
-              className={`${calcStyles.sectionPanel} ${styles.metricCard} ${tab === 'marketing_queue' ? styles.metricCardActiveBlue : ''}`}
-            >
-              <div className={styles.metricLabelBlue}>Awaiting Marketing</div>
-              <div className={styles.metricValueInfo}>{counts.marketingQueue}</div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setTab('technical_review')}
-              className={`${calcStyles.sectionPanel} ${styles.metricCard} ${tab === 'technical_review' ? styles.metricCardActiveTeal : ''}`}
-            >
-              <div className={styles.metricLabelTeal}>Pending Technical</div>
-              <div className={styles.metricValueTeal}>{counts.technicalReview}</div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setTab('ready_delivery')}
-              className={`${calcStyles.sectionPanel} ${styles.metricCard} ${tab === 'ready_delivery' ? styles.metricCardActiveViolet : ''}`}
-            >
-              <div className={styles.metricLabelViolet}>Ready for Delivery</div>
-              <div className={styles.metricValueViolet}>{counts.readyDelivery}</div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setTab('completed')}
-              className={`${calcStyles.sectionPanel} ${styles.metricCard} ${tab === 'completed' ? styles.metricCardActiveGreen : ''}`}
-            >
-              <div className={styles.metricLabelGreen}>Completed</div>
-              <div className={styles.metricValueSuccess}>{counts.completed}</div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setTab('my_requests')}
-              className={`${calcStyles.sectionPanel} ${styles.metricCard} ${tab === 'my_requests' ? styles.metricCardActiveOrange : ''}`}
-            >
-              <div className={styles.metricLabelOrange}>My Requests</div>
-              <div className={styles.metricValueOrange}>{counts.myRequests}</div>
-            </button>
+          {/* Workflow stage tabs — each with its live count. */}
+          <div className={styles.tabRow}>
+            <SegmentedToggle<FilterTab>
+              value={tab}
+              onChange={setTab}
+              options={[
+                { value: 'all', label: `All (${counts.all})` },
+                { value: 'marketing_queue', label: `Awaiting Marketing (${counts.marketingQueue})` },
+                { value: 'technical_review', label: `Pending Technical (${counts.technicalReview})` },
+                { value: 'ready_delivery', label: `Ready for Delivery (${counts.readyDelivery})` },
+                { value: 'completed', label: `Completed (${counts.completed})` },
+                { value: 'my_requests', label: `My Requests (${counts.myRequests})` }
+              ]}
+            />
           </div>
 
-          {/* Search & Filter Toolbar */}
-          <div className={historyStyles.toolbar}>
-            <input
-              type="text"
+          {/* What needs attention right now, across every stage. */}
+          <div className={styles.statRow}>
+            <StatTile value={statsLoading ? <Skeleton width={48} height={22} /> : counts.all - counts.completed} label="Open requests" tone="brand" />
+            <StatTile
+              value={statsLoading ? <Skeleton width={48} height={22} /> : attention.due}
+              label="Due today or overdue"
+              tone={attention.due ? 'danger' : 'default'}
+              onClick={() => setDueOnly((v) => !v)}
+              active={dueOnly}
+            />
+            <StatTile value={statsLoading ? <Skeleton width={48} height={22} /> : attention.urgent} label="Urgent / high priority" tone={attention.urgent ? 'warning' : 'default'} />
+            <StatTile
+              value={statsLoading ? <Skeleton width={48} height={22} /> : attention.partner}
+              label="Raised by partners"
+              tone="info"
+              onClick={() => setPartnerOnly((v) => !v)}
+              active={partnerOnly}
+            />
+          </div>
+
+          <FilterBar>
+            <SearchInput
               placeholder="Search title, category, requester, partner, marketing, technical..."
               value={q}
-              onChange={(e) => setQ(e.target.value)}
+              onChange={(v) => setQ(v)}
             />
-
-            <select
-              className={`${calcStyles.formControl} ${styles.selectAuto}`}
+            <Dropdown
+              multiple
               value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
-            >
-              <option value="">All Product Categories</option>
-              {MARKETING_PRODUCT_CATEGORIES.map((cat) => (
-                <option key={cat} value={cat}>
-                  {cat}
-                </option>
-              ))}
-            </select>
-
-            <select
-              className={`${calcStyles.formControl} ${styles.selectAuto}`}
+              onChange={setCategoryFilter}
+              placeholder="All categories"
+              label="Category"
+              options={MARKETING_PRODUCT_CATEGORIES.map((cat) => ({ value: cat, label: cat }))}
+            />
+            <Dropdown
+              multiple
               value={priorityFilter}
-              onChange={(e) => setPriorityFilter(e.target.value)}
-            >
-              <option value="">All Priorities</option>
-              <option value="urgent">Urgent</option>
-              <option value="high">High</option>
-              <option value="medium">Medium</option>
-              <option value="low">Low</option>
-            </select>
-
-            <label className={styles.dueOnlyLabel}>
-              <input type="checkbox" checked={dueOnly} onChange={(e) => setDueOnly(e.target.checked)} />
-              Due today or overdue
-            </label>
-
-            <label className={styles.dueOnlyLabel}>
-              <input type="checkbox" checked={partnerOnly} onChange={(e) => setPartnerOnly(e.target.checked)} />
-              From partners only
-            </label>
-
-            {(categoryFilter || priorityFilter || dueOnly || partnerOnly || q) && (
-              <button
-                type="button"
-                className={historyStyles.button}
+              onChange={setPriorityFilter}
+              placeholder="All priorities"
+              label="Priority"
+              options={[
+                { value: 'urgent', label: 'Urgent' },
+                { value: 'high', label: 'High' },
+                { value: 'medium', label: 'Medium' },
+                { value: 'low', label: 'Low' }
+              ]}
+            />
+            <CommonChip selected={dueOnly} onClick={() => setDueOnly((v) => !v)} leadingIcon={<AlertTriangle size={13} />}>
+              Due / overdue
+            </CommonChip>
+            <CommonChip selected={partnerOnly} onClick={() => setPartnerOnly((v) => !v)} leadingIcon={<Handshake size={13} />}>
+              Partners
+            </CommonChip>
+            {(categoryFilter.length > 0 || priorityFilter.length > 0 || dueOnly || partnerOnly || q) && (
+              <CommonButton
+                variant="ghost"
+                size="md"
                 onClick={() => {
-                  setCategoryFilter('');
-                  setPriorityFilter('');
+                  setCategoryFilter([]);
+                  setPriorityFilter([]);
                   setDueOnly(false);
                   setPartnerOnly(false);
                   setQ('');
                 }}
               >
-                Clear Filters
-              </button>
+                Clear
+              </CommonButton>
             )}
+            <RefreshButton onRefresh={loadRequests} loading={loading} label="Refresh requests" pushRight />
+            <CommonButton variant="primary" size="md" leadingIcon={<Plus />} onClick={() => setMode('new')}>
+              New Marketing Request
+            </CommonButton>
+          </FilterBar>
 
-            <button type="button" className={historyStyles.button} onClick={loadRequests}>
-              <RefreshCw size={14} className={styles.refreshIconSpacing} /> Refresh
-            </button>
-          </div>
-
-          {/* Table Wrap */}
-          {loading ? (
-            <div className={historyStyles.tableWrap}>
-              <SkeletonRows rows={8} columns={9} />
-            </div>
+          {loading && requests.length === 0 ? (
+            <SkeletonTable columns={7} rows={8} />
           ) : loadFailed ? (
             <ErrorState
               message="Could not load marketing requests. Please check your connection."
               onRetry={loadRequests}
             />
           ) : (
-            <div className={historyStyles.tableWrap}>
-              <table className={`${historyStyles.table} ${styles.board}`}>
-                <colgroup>
-                  <col className={styles.colTitle} />
-                  <col className={styles.colCategory} />
-                  <col className={styles.colPriority} />
-                  <col className={styles.colStatus} />
-                  <col className={styles.colPerson} />
-                  <col className={styles.colPerson} />
-                  <col className={styles.colPerson} />
-                  <col className={styles.colDeadline} />
-                  <col className={styles.colChevron} />
-                </colgroup>
-                <thead>
-                  <tr>
-                    <th>Request Title &amp; Details</th>
-                    <th>Product Category</th>
-                    <th>Priority</th>
-                    <th>Workflow Status</th>
-                    <th>Requester</th>
-                    <th>Marketing Member</th>
-                    <th>Technical Reviewer</th>
-                    <th>Deadline</th>
-                    <th></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {visible.map((r) => (
-                    <MarketingRequestRow
-                      key={r.id}
-                      record={r}
-                      currentUser={currentUser}
-                      isReviewer={isReviewer}
-                      isMarketingTeamMember={isMarketingTeamMember}
-                      technicalRoster={technicalRoster}
-                      marketingRoster={marketingRoster}
-                      users={users}
-                      onSendToTechnical={handleSendToTechnical}
-                      onTechnicalReview={handleTechnicalReview}
-                      onFinalSubmission={handleFinalSubmission}
-                      onStatusAction={handleStatusAction}
-                      onAssign={handleAssign}
-                      onExchange={handleExchange}
-                      onAcceptAssignment={handleAcceptAssignment}
-                      onDeclineAssignment={handleDeclineAssignment}
-                      onComment={handleComment}
-                      onDelete={handleDelete}
-                    />
-                  ))}
-                  {visible.length === 0 && (
+            <>
+              <div className={historyStyles.tableWrap} style={{ ["--mx-table-min-h" as string]: "600px" }}>
+                <table className={`${historyStyles.table} ${styles.board}`}>
+                  <colgroup>
+                    <col className={styles.colTitle} />
+                    <col className={styles.colCategory} />
+                    <col className={styles.colPriority} />
+                    <col className={styles.colStatus} />
+                    <col className={styles.colTeam} />
+                    <col className={styles.colDeadline} />
+                    <col className={styles.colChevron} />
+                  </colgroup>
+                  <thead>
                     <tr>
-                      <td colSpan={9}>
-                        <EmptyState
-                          icon={Megaphone}
-                          title={requests.length === 0 ? 'No marketing requests yet' : 'No requests match your current filter'}
-                          message={
-                            requests.length === 0
-                              ? 'Submit a marketing collateral request to get started.'
-                              : 'Try changing your search term or tab filter.'
-                          }
-                          action={
-                            requests.length === 0 ? (
-                              <button type="button" className={calcStyles.btn} onClick={() => setMode('new')}>
-                                + New Marketing Request
-                              </button>
-                            ) : undefined
-                          }
-                        />
-                      </td>
+                      <th>Request</th>
+                      <th>Category</th>
+                      <th>Priority</th>
+                      <th>Workflow status</th>
+                      <th>Team</th>
+                      <th>Deadline</th>
+                      <th></th>
                     </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody>
+                    {pager.rows.map((r) => (
+                      <MarketingRequestRow
+                        key={r.id}
+                        record={r}
+                        currentUser={currentUser}
+                        isReviewer={isReviewer}
+                        isMarketingTeamMember={isMarketingTeamMember}
+                        technicalRoster={technicalRoster}
+                        marketingRoster={marketingRoster}
+                        users={users}
+                    myTeam={myTeam}
+                        onSendToTechnical={handleSendToTechnical}
+                        onTechnicalReview={handleTechnicalReview}
+                        onFinalSubmission={handleFinalSubmission}
+                        onStatusAction={handleStatusAction}
+                        onAssign={handleAssign}
+                        onExchange={handleExchange}
+                        onAcceptAssignment={handleAcceptAssignment}
+                        onDeclineAssignment={handleDeclineAssignment}
+                        onComment={handleComment}
+                        onDelete={handleDelete}
+                        onDeadline={handleDeadline}
+                        onRequestChanges={handleRequestChanges}
+                      />
+                    ))}
+                    {visible.length === 0 && (
+                      <tr>
+                        <td colSpan={7}>
+                          <EmptyState
+                            icon={Megaphone}
+                            title={requests.length === 0 ? 'No marketing requests yet' : 'No requests match your current filter'}
+                            message={
+                              requests.length === 0
+                                ? 'Submit a marketing collateral request to get started.'
+                                : 'Try changing your search term, filters or tab.'
+                            }
+                            action={
+                              requests.length === 0 ? (
+                                <CommonButton variant="primary" size="md" leadingIcon={<Plus />} onClick={() => setMode('new')}>
+                                  New Marketing Request
+                                </CommonButton>
+                              ) : undefined
+                            }
+                          />
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+              <TablePager {...pager.props} noun="requests" />
+            </>
           )}
         </>
       )}
@@ -1677,7 +1943,7 @@ export default function MarketingRequestsView(props: MarketingRequestsViewProps)
     <Suspense
       fallback={
         <AppShell title="Marketing Requests" subtitle="Loading marketing workflow...">
-          {null}
+          <SkeletonPage stats={6} columns={9} />
         </AppShell>
       }
     >

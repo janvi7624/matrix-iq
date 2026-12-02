@@ -1,28 +1,35 @@
 'use client';
 
 import { FormEvent, useEffect, useMemo, useState } from 'react';
-import { Plus, Search, X, KanbanSquare, ChevronDown, ListTodo, Circle, Loader, Eye, RotateCcw, AlertTriangle, CalendarClock, CheckCircle2, CalendarDays, type LucideIcon } from 'lucide-react';
+import { Plus, Search, KanbanSquare, ChevronDown, List, ListTodo, Circle, Loader, Eye, RotateCcw, AlertTriangle, CalendarClock, CheckCircle2, CalendarDays, type LucideIcon } from 'lucide-react';
 import { DepartmentRecord, GeneralTaskPriority, GeneralTaskRecord, GeneralTaskStatus, ProjectRecord, TmsProjectRecord, UserRole } from '@/lib/types';
 import { GENERAL_TASK_PRIORITY_LABEL, GENERAL_TASK_PRIORITY_TONE, GENERAL_TASK_STATUS_LABEL, GENERAL_TASK_STATUS_TONE, todayIso } from '@/lib/generalTaskLabels';
 import AppShell from './AppShell';
-import historyStyles from './quotationHistory.module.css';
 import calcStyles from './calculator.module.css';
 import detailStyles from './tmsDetail.module.css';
 import planner from './taskPlanner.module.css';
 import StatusBadge from './ui/StatusBadge';
 import PriorityBadge from './ui/PriorityBadge';
 import { useToast } from './ui/ToastProvider';
-import { SkeletonRows } from './ui/Skeleton';
+import { Skeleton, SkeletonPage } from './ui/Skeleton';
 import EmptyState from './ui/EmptyState';
 import ErrorState from './ui/ErrorState';
 import { Field, FieldRow } from './ui/Field';
 import Input from './ui/Input';
 import Select from './ui/Select';
+import Dropdown, { inSelection } from './ui/Dropdown';
+import SearchInput from './ui/SearchInput';
 import Textarea from './ui/Textarea';
-import ToolbarButton from './ui/ToolbarButton';
-import SubmitButton from './ui/SubmitButton';
+import CommonButton from './ui/CommonButton';
+import CommonChip from './ui/CommonChip';
+import StatTile from './ui/StatTile';
+import SegmentedToggle from './ui/SegmentedToggle';
+import FilterBar from './ui/FilterBar';
+import TablePager, { usePagination } from './ui/TablePager';
+import { ClearFiltersButton, RefreshButton } from './ui/ListControls';
 import Table, { TableColumn } from './ui/Table';
 import Drawer from './ui/Drawer';
+import type { StatTileProps } from './ui/StatTile';
 import Modal, { ModalCancelButton, ModalOkButton } from './ui/Modal';
 import GeneralTaskDetailPanel from './GeneralTaskDetailPanel';
 import { fetchCached, OPTIONS_TTL_MS } from '@/lib/fetchCached';
@@ -74,6 +81,8 @@ const KPI_DEFS: { key: string; label: string; icon: LucideIcon; tone: string; da
 // Finished work leaves the board automatically — a completed/approved task
 // (or one rejected/cancelled) is history, not something anyone has to act on.
 // The 'Show completed' toggle brings it back when someone needs to look.
+const KPI_TONE: Record<string, StatTileProps['tone']> = { total: 'brand', in_progress: 'info', under_review: 'brand', done: 'success' };
+
 const FINISHED_STATUSES = new Set<GeneralTaskStatus>(['completed', 'approved', 'rejected', 'cancelled']);
 const FINISHED_COLUMN_KEYS = new Set(['done', 'closed']);
 
@@ -120,15 +129,15 @@ const GROUP_OPTIONS = [
 type GroupKey = (typeof GROUP_OPTIONS)[number]['key'];
 
 interface Filters {
-  departmentId: string;
+  departmentId: string[];
   assigneeUsername: string;
-  status: GeneralTaskStatus | '';
-  priority: GeneralTaskPriority | '';
-  category: string;
+  status: GeneralTaskStatus[];
+  priority: GeneralTaskPriority[];
+  category: string[];
   overdue: boolean;
   dueToday: boolean;
 }
-const EMPTY_FILTERS: Filters = { departmentId: '', assigneeUsername: '', status: '', priority: '', category: '', overdue: false, dueToday: false };
+const EMPTY_FILTERS: Filters = { departmentId: [], assigneeUsername: '', status: [], priority: [], category: [], overdue: false, dueToday: false };
 
 function formatDate(iso: string): string {
   if (!iso) return '-';
@@ -184,6 +193,14 @@ export default function TaskPlannerView({ currentUser }: TaskPlannerViewProps) {
       }),
     [tasks, scope, currentUser.username]
   );
+  const scopeCount = useMemo(() => {
+    const open = (t: GeneralTaskRecord) => showCompleted || !FINISHED_STATUSES.has(t.status);
+    return {
+      all: tasks.filter(open).length,
+      mine: tasks.filter((t) => open(t) && t.assignee_username === currentUser.username).length,
+      byme: tasks.filter((t) => open(t) && t.created_by === currentUser.username).length
+    };
+  }, [tasks, showCompleted, currentUser.username]);
   const visibleTasks = useMemo(() => (showCompleted ? scopedTasks : scopedTasks.filter((t) => !FINISHED_STATUSES.has(t.status))), [scopedTasks, showCompleted]);
 
   async function load() {
@@ -240,7 +257,7 @@ export default function TaskPlannerView({ currentUser }: TaskPlannerViewProps) {
     const base = { ...EMPTY_FILTERS };
     if (key === 'overdue') setFilters({ ...base, overdue: true });
     else if (key === 'due_today') setFilters({ ...base, dueToday: true });
-    else if (key === 'pending' || key === 'in_progress' || key === 'rework_required' || key === 'under_review') setFilters({ ...base, status: key as GeneralTaskStatus });
+    else if (key === 'pending' || key === 'in_progress' || key === 'rework_required' || key === 'under_review') setFilters({ ...base, status: [key as GeneralTaskStatus] });
     else setFilters(base);
   }
 
@@ -248,11 +265,11 @@ export default function TaskPlannerView({ currentUser }: TaskPlannerViewProps) {
     const q = search.trim().toLowerCase();
     return visibleTasks.filter((t) => {
       if (activeKpi === 'done' && !(t.status === 'completed' || t.status === 'approved')) return false;
-      if (filters.departmentId && t.department_id !== filters.departmentId) return false;
+      if (!inSelection(t.department_id, filters.departmentId)) return false;
       if (filters.assigneeUsername && t.assignee_username !== filters.assigneeUsername) return false;
-      if (filters.status && t.status !== filters.status) return false;
-      if (filters.priority && t.priority !== filters.priority) return false;
-      if (filters.category && t.category !== filters.category) return false;
+      if (!inSelection(t.status, filters.status)) return false;
+      if (!inSelection(t.priority, filters.priority)) return false;
+      if (!inSelection(t.category, filters.category)) return false;
       if (filters.overdue && !isOverdue(t, today)) return false;
       if (filters.dueToday && !isDueToday(t, today)) return false;
       if (q) {
@@ -265,11 +282,11 @@ export default function TaskPlannerView({ currentUser }: TaskPlannerViewProps) {
 
   const activeChips = useMemo(() => {
     const chips: { key: string; label: string }[] = [];
-    if (filters.departmentId) chips.push({ key: 'departmentId', label: departments.find((d) => d.id === filters.departmentId)?.name || 'Department' });
+    if (filters.departmentId.length) chips.push({ key: 'departmentId', label: filters.departmentId.map((id) => departments.find((d) => d.id === id)?.name || 'Department').join(', ') });
     if (filters.assigneeUsername) chips.push({ key: 'assigneeUsername', label: tasks.find((t) => t.assignee_username === filters.assigneeUsername)?.assignee_name || filters.assigneeUsername });
-    if (filters.status) chips.push({ key: 'status', label: GENERAL_TASK_STATUS_LABEL[filters.status] });
-    if (filters.priority) chips.push({ key: 'priority', label: GENERAL_TASK_PRIORITY_LABEL[filters.priority] });
-    if (filters.category) chips.push({ key: 'category', label: filters.category });
+    if (filters.status.length) chips.push({ key: 'status', label: filters.status.map((s) => GENERAL_TASK_STATUS_LABEL[s]).join(', ') });
+    if (filters.priority.length) chips.push({ key: 'priority', label: filters.priority.map((p) => GENERAL_TASK_PRIORITY_LABEL[p]).join(', ') });
+    if (filters.category.length) chips.push({ key: 'category', label: filters.category.join(', ') });
     if (filters.overdue) chips.push({ key: 'overdue', label: 'Overdue' });
     if (filters.dueToday) chips.push({ key: 'dueToday', label: 'Due Today' });
     return chips;
@@ -277,7 +294,7 @@ export default function TaskPlannerView({ currentUser }: TaskPlannerViewProps) {
 
   function removeChip(key: string) {
     setActiveKpi(null);
-    setFilters((f) => ({ ...f, [key]: key === 'overdue' || key === 'dueToday' ? false : '' }));
+    setFilters((f) => ({ ...f, [key]: key === 'overdue' || key === 'dueToday' ? false : key === 'assigneeUsername' ? '' : [] }));
   }
   function clearAllFilters() {
     setActiveKpi(null);
@@ -306,21 +323,45 @@ export default function TaskPlannerView({ currentUser }: TaskPlannerViewProps) {
     return Array.from(map.entries()).map(([label, rows]) => ({ label, rows }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filteredTasks, groupBy]);
+  const listPager = usePagination(filteredTasks, 25);
 
   const columns: TableColumn<GeneralTaskRecord>[] = [
-    { key: 'title', header: 'Task', render: (t) => <button type="button" onClick={() => setSelectedTaskId(t.id)} style={{ background: 'none', border: 'none', color: 'var(--mx-brand)', cursor: 'pointer', textDecoration: 'underline', padding: 0, font: 'inherit' }}>{t.title}</button> },
-    { key: 'department', header: 'Department', render: (t) => t.department_name },
-    { key: 'assignee', header: 'Assigned To', render: (t) => t.assignee_name || 'Unassigned' },
-    { key: 'priority', header: 'Priority', render: (t) => <PriorityBadge tone={GENERAL_TASK_PRIORITY_TONE[t.priority]} label={GENERAL_TASK_PRIORITY_LABEL[t.priority]} /> },
-    { key: 'status', header: 'Status', render: (t) => <StatusBadge tone={GENERAL_TASK_STATUS_TONE[t.status]} label={GENERAL_TASK_STATUS_LABEL[t.status]} /> },
-    { key: 'start', header: 'Start Date', render: (t) => formatDate(t.start_date) },
     {
-      key: 'deadline',
-      header: 'Due Date',
-      render: (t) => <span className={isOverdue(t, today) ? planner.cardOverdue : undefined}>{formatDate(t.deadline)}</span>
+      key: 'title',
+      header: 'Task',
+      headerClassName: planner.cTask,
+      render: (t) => (
+        <div className={planner.twoLine}>
+          <span className={planner.rowTitle} title={t.title}>{t.title}</span>
+          <span className={planner.rowSub}>{[t.department_name, t.project_name || t.tms_project_name, t.category].filter(Boolean).join(' · ') || '—'}</span>
+        </div>
+      )
     },
-    { key: 'project', header: 'Project', render: (t) => t.project_name || t.tms_project_name || '-' },
-    { key: 'actions', header: '', render: (t) => <ToolbarButton onClick={() => setSelectedTaskId(t.id)}>Open</ToolbarButton> }
+    {
+      key: 'assignee',
+      header: 'Assigned to',
+      headerClassName: planner.cAssignee,
+      render: (t) => (
+        <span className={planner.assignee}>
+          <span className={`${planner.avatar} ${t.assignee_name ? '' : planner.avatarEmpty}`}>{t.assignee_name ? initials(t.assignee_name) : '?'}</span>
+          <span className={planner.assigneeName}>{t.assignee_name || 'Unassigned'}</span>
+        </span>
+      )
+    },
+    { key: 'priority', header: 'Priority', headerClassName: planner.cPriority, render: (t) => <PriorityBadge tone={GENERAL_TASK_PRIORITY_TONE[t.priority]} label={GENERAL_TASK_PRIORITY_LABEL[t.priority]} /> },
+    { key: 'status', header: 'Status', headerClassName: planner.cStatus, render: (t) => <StatusBadge tone={GENERAL_TASK_STATUS_TONE[t.status]} label={GENERAL_TASK_STATUS_LABEL[t.status]} /> },
+    {
+      key: 'dates',
+      header: 'Due',
+      headerClassName: planner.cDate,
+      render: (t) => (
+        <div className={planner.twoLine}>
+          <span className={isOverdue(t, today) ? planner.cardOverdue : undefined}>{formatDate(t.deadline)}</span>
+          {isOverdue(t, today) ? <span className={planner.overduePill}>Overdue</span> : isDueToday(t, today) ? <span className={planner.todayPill}>Due today</span> : t.start_date ? <span className={planner.rowSub}>from {formatDate(t.start_date)}</span> : null}
+        </div>
+      )
+    },
+    { key: 'actions', header: '', headerClassName: planner.cAction, render: (t) => <CommonButton variant="link" size="sm" onClick={() => setSelectedTaskId(t.id)}>Open</CommonButton> }
   ];
 
   // --- Drag & drop: maps a column drop to the REAL workflow endpoint for
@@ -525,7 +566,7 @@ export default function TaskPlannerView({ currentUser }: TaskPlannerViewProps) {
   if (loading) {
     return (
       <AppShell title="Task Planner" subtitle="Plan, assign and track work across departments and employees.">
-        <div className={historyStyles.tableWrap}><SkeletonRows rows={6} columns={8} /></div>
+        <SkeletonPage stats={8} columns={9} />
       </AppShell>
     );
   }
@@ -538,81 +579,112 @@ export default function TaskPlannerView({ currentUser }: TaskPlannerViewProps) {
   }
 
   return (
-    <AppShell title="Task Planner" subtitle="Plan, assign and track work across departments and employees.">
-      <div className={planner.kpiBar}>
-        {KPI_DEFS.map((k) => {
-          const Icon = k.icon;
-          return (
-            <button key={k.key} type="button" className={`${planner.kpiCard} ${planner[`tone_${k.tone}`]} ${activeKpi === k.key ? planner.kpiCardActive : ''}`} onClick={() => toggleKpi(k.key)}>
-              <span className={planner.kpiIcon}><Icon size={15} strokeWidth={2.2} /></span>
-              <div>
-                <div className={`${planner.kpiValue} ${k.danger && kpis[k.key] ? planner.kpiValueDanger : k.warning && kpis[k.key] ? planner.kpiValueWarning : ''}`}>{kpis[k.key] ?? 0}</div>
-                <div className={planner.kpiLabel}>{k.label}</div>
-              </div>
-            </button>
-          );
-        })}
+    <AppShell fillPage title="Task Planner" subtitle="Plan, assign and track work across departments and employees.">
+      {/* ---- Whose tasks (tabs) + view controls + New Task ---- */}
+      <div className={planner.tabRow}>
+        <SegmentedToggle<Scope>
+          value={scope}
+          onChange={setScope}
+          options={([
+            ['all', 'All Tasks', scopeCount.all],
+            ['mine', 'Assigned to Me', scopeCount.mine],
+            ['byme', 'Assigned by Me', scopeCount.byme]
+          ] as [Scope, string, number][]).map(([value, label, n]) => ({
+            value,
+            label: <>{label}{n ? <span className={planner.tabCount}>{n}</span> : null}</>
+          }))}
+        />
+        <span className={planner.grow} />
+        <SegmentedToggle<'board' | 'list'>
+          value={view}
+          onChange={setView}
+          options={[
+            { value: 'board', label: <span className={planner.iconLabel}><KanbanSquare size={15} aria-hidden="true" /> Board</span> },
+            { value: 'list', label: <span className={planner.iconLabel}><List size={15} aria-hidden="true" /> List</span> }
+          ]}
+        />
+        <label className={planner.completedToggle}>
+          <input
+            type="checkbox"
+            role="switch"
+            checked={showCompleted}
+            onChange={(e) => {
+              setShowCompleted(e.target.checked);
+              if (!e.target.checked && activeKpi === 'done') setActiveKpi(null);
+            }}
+          />
+          <span className={planner.switchTrack} aria-hidden="true"><span className={planner.switchThumb} /></span>
+          Show completed
+        </label>
+        <RefreshButton onRefresh={load} loading={loading} label="Refresh tasks" />
+        <CommonButton variant="primary" leadingIcon={<Plus />} onClick={() => openCreate()}>
+          New Task
+        </CommonButton>
       </div>
 
-      <div className={planner.toolRow}>
-        <div className={planner.toolLeft}>
-          <div className={planner.segmented} role="tablist" aria-label="Whose tasks">
-            {([
-              ['all', 'All Tasks'],
-              ['mine', 'Assigned to Me'],
-              ['byme', 'Assigned by Me']
-            ] as [Scope, string][]).map(([key, label]) => (
-              <button key={key} type="button" role="tab" aria-selected={scope === key} className={`${planner.segmentBtn} ${scope === key ? planner.segmentBtnActive : ''}`} onClick={() => setScope(key)}>
-                {label}
-              </button>
-            ))}
-          </div>
-          <div className={planner.segmented} role="tablist" aria-label="View">
-            <button type="button" role="tab" aria-selected={view === 'board'} className={`${planner.segmentBtn} ${view === 'board' ? planner.segmentBtnActive : ''}`} onClick={() => setView('board')}>Board</button>
-            <button type="button" role="tab" aria-selected={view === 'list'} className={`${planner.segmentBtn} ${view === 'list' ? planner.segmentBtnActive : ''}`} onClick={() => setView('list')}>List</button>
-          </div>
-          <label className={planner.completedToggle}>
-            <input
-              type="checkbox"
-              checked={showCompleted}
-              onChange={(e) => {
-                setShowCompleted(e.target.checked);
-                if (!e.target.checked && activeKpi === 'done') setActiveKpi(null);
-              }}
-            />
-            Show completed {kpis.done ? `(${kpis.done})` : ''}
-          </label>
-        </div>
-        <button type="button" className={planner.newTaskBtn} onClick={() => openCreate()}>
-          <Plus size={16} strokeWidth={2.4} /> New Task
-        </button>
+      {/* ---- Counts (click to filter) ---- */}
+      <div className={planner.statRow}>
+        {KPI_DEFS.map((k) => (
+          <StatTile
+            key={k.key}
+            value={kpis[k.key] ?? 0}
+            label={k.label}
+            tone={k.danger ? (kpis[k.key] ? 'danger' : 'default') : k.warning ? (kpis[k.key] ? 'warning' : 'default') : (KPI_TONE[k.key] ?? 'default')}
+            onClick={() => toggleKpi(k.key)}
+            active={activeKpi === k.key}
+          />
+        ))}
       </div>
 
-      <FilterBarRow
-        departments={departments}
-        filters={filters}
-        setFilters={setFilters}
-        categories={categories}
-        search={search}
-        setSearch={setSearch}
-        groupBy={groupBy}
-        setGroupBy={setGroupBy}
-        showGroupBy={view === 'list'}
-      />
+      <FilterBar>
+        <SearchInput placeholder="Search tasks, people, projects…" value={search} onChange={(v) => setSearch(v)} />
+        <Dropdown
+          multiple
+          value={filters.departmentId}
+          onChange={(v) => { setActiveKpi(null); setFilters((f) => ({ ...f, departmentId: v })); }}
+          placeholder="All departments"
+          label="Department"
+          options={departments.map((d) => ({ value: d.id, label: d.name }))}
+        />
+        <Dropdown<GeneralTaskStatus>
+          multiple
+          value={filters.status}
+          onChange={(v) => { setActiveKpi(null); setFilters((f) => ({ ...f, status: v })); }}
+          placeholder="All statuses"
+          label="Status"
+          options={(Object.keys(GENERAL_TASK_STATUS_LABEL) as GeneralTaskStatus[]).map((s) => ({ value: s, label: GENERAL_TASK_STATUS_LABEL[s] }))}
+        />
+        <Dropdown<GeneralTaskPriority>
+          multiple
+          value={filters.priority}
+          onChange={(v) => { setActiveKpi(null); setFilters((f) => ({ ...f, priority: v })); }}
+          placeholder="All priorities"
+          label="Priority"
+          options={(Object.keys(GENERAL_TASK_PRIORITY_LABEL) as GeneralTaskPriority[]).map((p) => ({ value: p, label: GENERAL_TASK_PRIORITY_LABEL[p] }))}
+        />
+        {categories.length > 0 && (
+          <Dropdown
+            multiple
+            value={filters.category}
+            onChange={(v) => { setActiveKpi(null); setFilters((f) => ({ ...f, category: v })); }}
+            placeholder="All categories"
+            label="Category"
+            options={categories.map((c) => ({ value: c, label: c }))}
+          />
+        )}
+        {view === 'list' && (
+          <Dropdown
+            value={groupBy}
+            onChange={(v) => v && setGroupBy(v)}
+            options={GROUP_OPTIONS.map((g) => ({ value: g.key, label: `Group by ${g.label}` }))}
+            clearable={false}
+            ariaLabel="Group by"
+          />
+        )}
+        <ClearFiltersButton visible={activeChips.length > 0 || !!search} onClear={() => { clearAllFilters(); setSearch(''); }} />
+      </FilterBar>
 
-      {activeChips.length > 0 && (
-        <div className={planner.chipRow}>
-          {activeChips.map((c) => (
-            <span key={c.key} className={planner.chip}>
-              {c.label}
-              <button type="button" className={planner.chipRemove} onClick={() => removeChip(c.key)} aria-label={`Remove ${c.label} filter`}><X size={12} /></button>
-            </span>
-          ))}
-          <button type="button" className={planner.clearAll} onClick={clearAllFilters}>Clear All</button>
-        </div>
-      )}
-
-      {filteredTasks.length === 0 ? (
+      {filteredTasks.length === 0 && view === 'list' ? (
         visibleTasks.length === 0 ? (
           <EmptyState icon={KanbanSquare} title="No tasks yet" message="Give a task to anyone in any department — click New Task to start." />
         ) : (
@@ -627,20 +699,20 @@ export default function TaskPlannerView({ currentUser }: TaskPlannerViewProps) {
             return (
               <div
                 key={col.key}
-                className={`${planner.boardColumn} ${dragOverColumn === col.key ? planner.boardColumnDragOver : ''}`}
+                className={`${planner.boardColumn} ${planner[`tone_${COLUMN_TONE[col.key]}`]} ${dragOverColumn === col.key ? planner.boardColumnDragOver : ''}`}
                 onDragOver={(e) => { e.preventDefault(); setDragOverColumn(col.key); }}
                 onDragLeave={() => setDragOverColumn((c) => (c === col.key ? null : c))}
                 onDrop={(e) => { e.preventDefault(); handleDrop(col.key); }}
               >
                 <div className={planner.boardColumnHeader}>
                   <span className={planner.boardColumnTitle}>
-                    <span className={`${planner.columnDot} ${planner[`tone_${COLUMN_TONE[col.key]}`]}`} />
+                    <span className={planner.columnDot} />
                     {col.label}
                   </span>
                   <span className={planner.boardColumnCount}>{colTasks.length}</span>
                 </div>
                 <div className={planner.boardCards}>
-                  {colTasks.length === 0 && <div className={planner.emptyBoardCol}>No tasks</div>}
+                  {colTasks.length === 0 && <div className={planner.emptyBoardCol}>Nothing here</div>}
                   {colTasks.map((t) => (
                     <div
                       key={t.id}
@@ -659,47 +731,83 @@ export default function TaskPlannerView({ currentUser }: TaskPlannerViewProps) {
                         ) : null}
                       </div>
                       <div className={planner.cardTitle}>{t.title}</div>
-                      {t.department_name && <div className={planner.cardDept}>{t.department_name}</div>}
+                      {(t.department_name || t.project_name || t.tms_project_name) && (
+                        <div className={planner.cardDept}>{[t.department_name, t.project_name || t.tms_project_name].filter(Boolean).join(' · ')}</div>
+                      )}
+                      {t.labels.length > 0 && (
+                        <div className={planner.cardLabels}>
+                          {t.labels.map((l) => <span key={l} className={planner.cardLabel}>{l}</span>)}
+                        </div>
+                      )}
                       <div className={planner.cardFooter}>
                         <span className={planner.assignee} title={t.assignee_name || 'Unassigned'}>
-                          <span className={planner.avatar}>{t.assignee_name ? initials(t.assignee_name) : '?'}</span>
+                          <span className={`${planner.avatar} ${t.assignee_name ? '' : planner.avatarEmpty}`}>{t.assignee_name ? initials(t.assignee_name) : '?'}</span>
                           <span className={planner.assigneeName}>{t.assignee_name || 'Unassigned'}</span>
                         </span>
                         <span className={`${planner.cardDue} ${isOverdue(t, today) ? planner.cardOverdue : ''}`}>
                           <CalendarDays size={12} /> {formatDate(t.deadline)}
                         </span>
                       </div>
-                      {t.labels.length > 0 && (
-                        <div className={planner.cardLabels}>
-                          {t.labels.map((l) => <span key={l} className={planner.cardLabel}>{l}</span>)}
-                        </div>
-                      )}
                     </div>
                   ))}
-                  <ToolbarButton onClick={() => openCreate({ departmentId: filters.departmentId || undefined })}>+ Add Task</ToolbarButton>
                 </div>
+                <button
+                  type="button"
+                  className={planner.addCardBtn}
+                  onClick={() => openCreate({ departmentId: filters.departmentId.length === 1 ? filters.departmentId[0] : undefined })}
+                >
+                  <Plus size={14} aria-hidden="true" /> Add task
+                </button>
               </div>
             );
           })}
         </div>
+      ) : groupBy === 'none' ? (
+        <>
+          <Table
+            columns={columns}
+            rows={listPager.rows}
+            rowKey={(t) => t.id}
+            onRowClick={(t) => setSelectedTaskId(t.id)}
+            rowClassName={(t) => (isOverdue(t, today) ? planner.rowOverdue : isDueToday(t, today) ? planner.rowToday : undefined)}
+            tableClassName={planner.fitTable}
+            empty={null}
+          />
+          <TablePager {...listPager.props} noun="tasks" />
+        </>
       ) : (
-        groupedForList.map((group) => (
-          <div key={group.label || 'all'}>
-            {group.label && <div className={planner.groupHeader}>{group.label} ({group.rows.length})</div>}
-            <Table columns={columns} rows={group.rows} rowKey={(t) => t.id} empty={null} />
-          </div>
-        ))
+        <div className={planner.groups}>
+          {groupedForList.map((group) => (
+            <section key={group.label || 'all'} className={planner.group}>
+              <div className={planner.groupHeader}>
+                {group.label}
+                <span className={planner.boardColumnCount}>{group.rows.length}</span>
+              </div>
+              <Table
+                columns={columns}
+                rows={group.rows}
+                rowKey={(t) => t.id}
+                onRowClick={(t) => setSelectedTaskId(t.id)}
+                rowClassName={(t) => (isOverdue(t, today) ? planner.rowOverdue : isDueToday(t, today) ? planner.rowToday : undefined)}
+                tableClassName={planner.fitTable}
+                empty={null}
+              />
+            </section>
+          ))}
+        </div>
       )}
 
       {showCreate && (
-        <Drawer
-          title="New Task"
+        <Modal
+          title="New task"
           ariaLabel="Create a new task"
-          onClose={() => setShowCreate(false)}
+          size="wide"
+          onClose={() => !creating && setShowCreate(false)}
+          dismissible={!creating}
           footer={
             <>
-              <ToolbarButton onClick={() => setShowCreate(false)}>Cancel</ToolbarButton>
-              <SubmitButton form="task-quick-create" disabled={creating}>{creating ? 'Creating…' : 'Create Task'}</SubmitButton>
+              <CommonButton variant="secondary" onClick={() => setShowCreate(false)} disabled={creating}>Cancel</CommonButton>
+              <CommonButton type="submit" form="task-quick-create" variant="primary" leadingIcon={<Plus />} loading={creating} loadingLabel="Creating…">Create Task</CommonButton>
             </>
           }
         >
@@ -759,13 +867,15 @@ export default function TaskPlannerView({ currentUser }: TaskPlannerViewProps) {
               {form.assignTarget === 'department' && form.assignMode === 'selected' && (
                 <Field label={`Employees (${form.assigneeIds.length} selected)`}>
                   {loadingEmployees ? (
-                    <div className={detailStyles.mutedText13}>Loading…</div>
+                    <div className={planner.employeeChipList}>
+                      {[96, 120, 84, 110].map((w, i) => <Skeleton key={i} width={w} height={28} radius={999} />)}
+                    </div>
                   ) : (
                     <div className={planner.employeeChipList}>
                       {employees.map((emp) => (
-                        <label key={emp.id} className={planner.assignModeOption}>
-                          <input type="checkbox" checked={form.assigneeIds.includes(emp.id)} onChange={() => toggleSelectedEmployee(emp.id)} /> {emp.name}
-                        </label>
+                        <CommonChip key={emp.id} size="sm" selected={form.assigneeIds.includes(emp.id)} onClick={() => toggleSelectedEmployee(emp.id)}>
+                          {emp.name}
+                        </CommonChip>
                       ))}
                       {employees.length === 0 && <span className={detailStyles.mutedText13}>No active employees in this department.</span>}
                     </div>
@@ -838,7 +948,7 @@ export default function TaskPlannerView({ currentUser }: TaskPlannerViewProps) {
               </>
             )}
           </form>
-        </Drawer>
+        </Modal>
       )}
 
       {confirmBulk && (
@@ -886,56 +996,5 @@ export default function TaskPlannerView({ currentUser }: TaskPlannerViewProps) {
         </Drawer>
       )}
     </AppShell>
-  );
-}
-
-function FilterBarRow({
-  departments,
-  filters,
-  setFilters,
-  categories,
-  search,
-  setSearch,
-  groupBy,
-  setGroupBy,
-  showGroupBy
-}: {
-  departments: DepartmentRecord[];
-  filters: Filters;
-  setFilters: (updater: (f: Filters) => Filters) => void;
-  categories: string[];
-  search: string;
-  setSearch: (v: string) => void;
-  groupBy: GroupKey;
-  setGroupBy: (v: GroupKey) => void;
-  showGroupBy: boolean;
-}) {
-  return (
-    <div className={historyStyles.toolbar} style={{ marginBottom: 12 }}>
-      <input type="text" placeholder="Search tasks…" value={search} onChange={(e) => setSearch(e.target.value)} />
-      <Select auto value={filters.departmentId} onChange={(e) => setFilters((f) => ({ ...f, departmentId: e.target.value }))}>
-        <option value="">All departments</option>
-        {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-      </Select>
-      <Select auto value={filters.status} onChange={(e) => setFilters((f) => ({ ...f, status: e.target.value as GeneralTaskStatus | '' }))}>
-        <option value="">All statuses</option>
-        {(Object.keys(GENERAL_TASK_STATUS_LABEL) as GeneralTaskStatus[]).map((s) => <option key={s} value={s}>{GENERAL_TASK_STATUS_LABEL[s]}</option>)}
-      </Select>
-      <Select auto value={filters.priority} onChange={(e) => setFilters((f) => ({ ...f, priority: e.target.value as GeneralTaskPriority | '' }))}>
-        <option value="">All priorities</option>
-        {(Object.keys(GENERAL_TASK_PRIORITY_LABEL) as GeneralTaskPriority[]).map((p) => <option key={p} value={p}>{GENERAL_TASK_PRIORITY_LABEL[p]}</option>)}
-      </Select>
-      {categories.length > 0 && (
-        <Select auto value={filters.category} onChange={(e) => setFilters((f) => ({ ...f, category: e.target.value }))}>
-          <option value="">All categories</option>
-          {categories.map((c) => <option key={c} value={c}>{c}</option>)}
-        </Select>
-      )}
-      {showGroupBy && (
-        <Select auto value={groupBy} onChange={(e) => setGroupBy(e.target.value as GroupKey)}>
-          {GROUP_OPTIONS.map((g) => <option key={g.key} value={g.key}>Group by {g.label}</option>)}
-        </Select>
-      )}
-    </div>
   );
 }

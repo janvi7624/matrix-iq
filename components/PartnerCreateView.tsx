@@ -3,6 +3,8 @@
 import { FormEvent, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import AppShell from './AppShell';
+import CommonButton from './ui/CommonButton';
+import PageBackButton from './ui/PageBackButton';
 import StateCitySelect from './ui/StateCitySelect';
 import { useToast } from './ui/ToastProvider';
 import { PROJECT_DEPARTMENTS, PROJECT_DEPARTMENT_LABEL, ProjectDepartment } from '@/lib/projectDepartmentOptions';
@@ -85,6 +87,9 @@ export default function PartnerCreateView() {
 
   return (
     <AppShell title="New partner" subtitle="Partner › create a partner account you will manage.">
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}>
+        <PageBackButton fallbackRoute="/partners" />
+      </div>
       <form className={calcStyles.sectionPanel} onSubmit={submit}>
         <p className={calcStyles.small}>
           You will be recorded as this partner&apos;s relationship manager, so it appears in your Partner list and you approve its
@@ -209,10 +214,10 @@ export default function PartnerCreateView() {
         </div>
 
         <div className={historyStyles.formActions}>
-          <button type="submit" className={calcStyles.btn} disabled={saving}>
-            {saving ? 'Creating…' : documentSource === 'us' ? 'Create & upload documents' : 'Create partner'}
-          </button>
-          <button type="button" className={historyStyles.button} onClick={() => router.push('/partners')}>Cancel</button>
+          <CommonButton type="submit" variant="primary" size="md" loading={saving} loadingLabel="Creating…">
+            {documentSource === 'us' ? 'Create & upload documents' : 'Create partner'}
+          </CommonButton>
+          <CommonButton variant="secondary" size="md" onClick={() => router.push('/partners')}>Cancel</CommonButton>
         </div>
       </form>
     </AppShell>

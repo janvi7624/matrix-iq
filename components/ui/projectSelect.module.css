@@ -1,0 +1,15 @@
+/* components/ui/ProjectSelect.tsx — make the searchable project picker read
+   as a dropdown: chevron on the right, pointer cursor, open state. */
+
+.root { position: relative; }
+.trigger { padding-right: 38px !important; cursor: pointer; text-overflow: ellipsis; }
+.trigger:focus { cursor: text; }
+.trigger::placeholder { color: var(--mx-ink-muted); }
+
+.chevron { position: absolute; top: 50%; right: 8px; transform: translateY(-50%); display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; border: none; border-radius: 6px; background: transparent; color: var(--mx-ink-muted); cursor: pointer; transition: transform var(--mx-duration-fast) var(--mx-ease), color var(--mx-duration-fast) var(--mx-ease); }
+.chevron:hover { color: var(--mx-ink); background: var(--mx-surface-sunken); }
+.open .chevron { transform: translateY(-50%) rotate(180deg); color: var(--mx-brand); }
+
+@media (prefers-reduced-motion: reduce) {
+  .chevron { transition: none; }
+}

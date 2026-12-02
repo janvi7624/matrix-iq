@@ -12,6 +12,7 @@ import {
 } from '@/lib/partnerOnboarding';
 import PartnerShell from './PartnerShell';
 import { useToast } from './ui/ToastProvider';
+import { SkeletonCards, SkeletonText } from './ui/Skeleton';
 import Textarea from './ui/Textarea';
 import historyStyles from './quotationHistory.module.css';
 import calcStyles from './calculator.module.css';
@@ -139,7 +140,10 @@ export default function PartnerOnboardingView({
       {failed && <div className={historyStyles.loginError}>{failed}</div>}
 
       {!data ? (
-        <div className={calcStyles.sectionPanel}><p className={calcStyles.small}>Loading…</p></div>
+        <>
+          <div className={calcStyles.sectionPanel}><SkeletonText lines={2} /></div>
+          <SkeletonCards count={3} minWidth={640} />
+        </>
       ) : (
         <>
           <div className={calcStyles.sectionPanel}>

@@ -2,7 +2,7 @@
     position: fixed;
     top: 16px;
     right: 16px;
-    z-index: 1000;
+    z-index: var(--mx-z-toast, 1300);
     display: flex;
     flex-direction: column;
     gap: 10px;
@@ -58,9 +58,13 @@
     align-items: center;
     justify-content: center;
     padding: 20px;
-    z-index: 1100;
+    z-index: var(--mx-z-modal, 1100);
     animation: overlayIn 0.16s ease-out;
 }
+/* Confirm / prompt dialogs are often opened FROM a pop-up, so they sit one
+   layer above it (and above its dropdown menus), never behind. */
+.overlayTop { z-index: var(--mx-z-confirm, 1250); }
+
 @keyframes overlayIn {
     from { opacity: 0; }
     to { opacity: 1; }
@@ -170,4 +174,6 @@
     .toastStack { left: 16px; right: 16px; top: 12px; max-width: none; }
     .confirmActions { flex-direction: column-reverse; }
     .confirmCancel, .confirmOk, .confirmDanger { width: 100%; text-align: center; }
+    /* The action buttons are CommonButtons now, so target the children, not the old classes. */
+    .confirmActions > * { width: 100%; }
 }

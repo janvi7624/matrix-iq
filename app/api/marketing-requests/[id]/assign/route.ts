@@ -9,6 +9,7 @@ import { notifyUsers } from '@/lib/notificationStore';
 import { sendMarketingRequestLifecycleEmail } from '@/lib/email/notifications';
 import { db } from '@/lib/db';
 import { MarketingRequestRecord } from '@/lib/types';
+import { listManagedTeam } from '@/lib/marketingTechTeam';
 
 // Manager assigns Marketing Member and/or Technical Member for verification
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -16,7 +17,6 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (!viewer) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   const allowed = viewer.isPrivileged || (await isModuleActionAllowed(viewer, 'marketing-requests', 'assign'));
-  if (!allowed) return NextResponse.json({ error: 'Forbidden — only a marketing reviewer/manager can assign members' }, { status: 403 });
 
   const { id } = await params;
   const body = await request.json().catch(() => null);
@@ -26,6 +26,26 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const records = await marketingRequestStore.list(viewer.username, true);
     const existing = records.find((r) => r.id === id);
     if (!existing) return NextResponse.json({ error: 'Marketing request not found' }, { status: 404 });
+
+    // The one exception to "marketing managers only": a department manager
+    // who is the request's current technical reviewer may hand that review to
+    // someone in their own team. Technical reviewer only — never the
+    // marketing assignee — and only to a member of a department they manage.
+    if (!allowed) {
+      const isCurrentTechReviewer =
+        !!existing.technical_member_username && existing.technical_member_username === viewer.username;
+      const techOnly = body.assigneeId === undefined && typeof body.technicalMemberId === 'string' && body.technicalMemberId.trim();
+      if (!isCurrentTechReviewer || !techOnly) {
+        return NextResponse.json({ error: 'Forbidden — only a marketing reviewer/manager can assign members' }, { status: 403 });
+      }
+      if (existing.status === 'completed' || existing.status === 'cancelled' || existing.status === 'rejected') {
+        return NextResponse.json({ error: 'This request is already closed' }, { status: 400 });
+      }
+      const team = await listManagedTeam(viewer.userId);
+      if (!team.some((m) => m.id === body.technicalMemberId.trim())) {
+        return NextResponse.json({ error: 'You can only reassign the technical review to someone in your own team' }, { status: 403 });
+      }
+    }
 
     const patch: Partial<MarketingRequestRecord> = {
       updated_at: new Date().toISOString()
@@ -118,6 +138,17 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
           });
         }
       }
+    }
+
+    // Tell the new technical reviewer it is theirs now.
+    if (body.technicalMemberId !== undefined && technicalUsername && technicalUsername !== viewer.username && technicalUsername !== existing.technical_member_username) {
+      await notifyUsers([technicalUsername], {
+        title: 'Marketing request handed to you for technical review',
+        body: `${viewer.username} asked you to do the technical check on "${existing.title}".`,
+        type: 'marketing_technical_review_assigned',
+        entityType: 'marketing_request',
+        entityId: id
+      });
     }
 
     if (body.technicalMemberId !== undefined && technicalUsername) {

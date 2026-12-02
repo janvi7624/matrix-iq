@@ -1,0 +1,29 @@
+/* components/TmsUsersView.tsx (+ TmsTeamView/TmsTabAccessView tab row). */
+
+.tabRow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.grow { flex: 1 1 auto; }
+.statRow { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+
+.fitTable.fitTable { table-layout: fixed; width: 100%; }
+.fitTable td, .fitTable th { overflow: hidden; vertical-align: middle; }
+.cName { width: auto; }
+.cDept { width: 110px; }
+.cContact { width: 22%; }
+.cRole { width: 190px; }
+.cStatus { width: 100px; }
+.cActions { width: 140px; }
+
+.person { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.avatar { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 34px; height: 34px; border-radius: 50%; font-size: 12px; font-weight: 800; color: var(--mx-brand); background: var(--mx-brand-subtle); }
+.avatarOff { color: var(--mx-ink-muted); background: var(--mx-surface-sunken); }
+.twoLine { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.title { font-weight: 600; color: var(--mx-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sub { font-size: 12px; color: var(--mx-ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.clip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.muted { color: var(--mx-ink-faint); }
+.dept { display: inline-flex; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; color: var(--mx-info); background: var(--mx-info-subtle); }
+
+.pill { display: inline-flex; padding: 3px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 700; }
+.pillOn { color: var(--mx-success); background: var(--mx-success-subtle); }
+.pillOff { color: var(--mx-ink-muted); background: var(--mx-surface-sunken); }
+.rowOff td { opacity: 0.7; }

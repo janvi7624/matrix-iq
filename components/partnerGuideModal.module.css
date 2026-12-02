@@ -9,7 +9,7 @@
 
 .intro { font-size: 13.5px; color: var(--mx-ink-muted); margin-top: 6px; }
 
-.stepsGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin: 16px 0; }
+.stepsGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 12px; margin: 16px 0; }
 .stepCard { display: flex; gap: 10px; padding: 12px; border-radius: var(--mx-radius-md); background: var(--mx-surface-sunken); }
 .stepIcon { flex-shrink: 0; margin-top: 1px; }
 .stepTitle { font-weight: 700; font-size: 13.5px; margin-bottom: 2px; }
@@ -41,4 +41,12 @@
     display: flex;
     justify-content: flex-end;
     margin-bottom: 10px;
+}
+
+/* Responsive: these rows hold controls or a title + actions. They wrap
+   onto a second line when the screen is too narrow for them, instead of
+   overflowing or crushing their neighbours. No effect when they fit. */
+.guideLinkRow {
+    flex-wrap: wrap;
+    row-gap: 8px;
 }

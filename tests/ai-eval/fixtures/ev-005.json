@@ -1,0 +1,43 @@
+{
+  "id": "ev-005",
+  "name": "QA_TEST_ Pooja Desai",
+  "company": "Krishna Agro",
+  "language": "gu",
+  "department": "Robotics",
+  "interests": [
+    "robotics"
+  ],
+  "phone": "+91 00000 00005",
+  "email": "qa.test.05@qa.invalid",
+  "note": "GUJARATI. Small budget, below the material floor.",
+  "interactions": [
+    {
+      "channel": "whatsapp",
+      "direction": "inbound",
+      "body": "નમસ્તે, અમારે પેકિંગ લાઇન માટે એક મશીન જોઈએ છે. બજેટ લગભગ ૨ લાખ છે. વધુ માહિતી મોકલશો?"
+    }
+  ],
+  "expected": {
+    "intent": "enquiry",
+    "intent_confidence": 0.75,
+    "hasContact": true,
+    "citations": [
+      "k1"
+    ],
+    "fields": {
+      "budget": {
+        "value": 200000,
+        "confidence": 0.8,
+        "source_quote": "બજેટ લગભગ ૨ લાખ છે"
+      },
+      "open_questions": {
+        "value": 2,
+        "confidence": 0.8,
+        "source_quote": ""
+      }
+    },
+    "band": "cold",
+    "score": 15,
+    "handoff_required": false
+  }
+}

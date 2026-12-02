@@ -285,13 +285,19 @@ describe('stage gates', () => {
   it('rejects a lost reason that is not on the agreed list', () => {
     const failures = stageGateFailures('closed_lost', 'lost', { lost_reason: 'client went quiet' });
     expect(failures.some((f) => f.field === 'lost_reason')).toBe(true);
-    expect(LOST_REASONS).toEqual(['price', 'competitor', 'budget', 'timing', 'no_response']);
+    expect(LOST_REASONS).toEqual(['price', 'competitor', 'budget', 'timing', 'no_response', 'other']);
   });
 
   it('accepts each agreed lost reason', () => {
-    for (const reason of LOST_REASONS) {
+    for (const reason of LOST_REASONS.filter((r) => r !== 'other')) {
       expect(stageGateFailures('closed_lost', 'lost', { lost_reason: reason })).toEqual([]);
     }
+  });
+
+  it("accepts 'Other' only with its typed reason", () => {
+    expect(stageGateFailures('closed_lost', 'lost', { lost_reason: 'other: client merged with a competitor' })).toEqual([]);
+    expect(stageGateFailures('closed_lost', 'lost', { lost_reason: 'other' }).some((f) => f.field === 'lost_reason')).toBe(true);
+    expect(stageGateFailures('closed_lost', 'lost', { lost_reason: 'other:   ' }).some((f) => f.field === 'lost_reason')).toBe(true);
   });
 
   // Closing a deal answers only to the outcome's gate. Demanding the forward

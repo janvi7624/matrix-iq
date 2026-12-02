@@ -10,6 +10,8 @@ import { sendMarketingRequestLifecycleEmail } from '@/lib/email/notifications';
 import { findUserById } from '@/lib/userStore';
 import { MarketingRequestRecord } from '@/lib/types';
 import { isTechnicalMarketingCategory } from '@/lib/marketingRequestHelpers';
+import { resolveCategoryDepartmentManager } from '@/lib/marketingTechAutoAssign';
+import { completionPatch, notifyRequesterCompleted } from '@/lib/marketingRequestCompletion';
 
 function toStringArray(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
@@ -67,10 +69,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
     let technicalUser: Awaited<ReturnType<typeof findUserById>> = undefined;
     if (needsTechnicalReview) {
+      // Explicit pick → already assigned → the category's department manager.
       const technicalMemberId =
         typeof body.technicalMemberId === 'string' && body.technicalMemberId.trim()
           ? body.technicalMemberId.trim()
-          : existing.technical_member_id;
+          : existing.technical_member_id || (await resolveCategoryDepartmentManager(existing.product_category))?.id || '';
 
       if (!technicalMemberId) {
         return NextResponse.json(
@@ -85,8 +88,13 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       }
     }
 
+    // No technical check (non-technical category) → deliver right away.
+    const deliveredNow = !needsTechnicalReview
+      ? completionPatch({ ...existing, marketing_attachments: marketingAttachments, marketing_remarks: marketingRemarks })
+      : {};
     const patch: Partial<MarketingRequestRecord> = {
-      status: needsTechnicalReview ? 'pending_technical_review' : 'technical_approved',
+      ...deliveredNow,
+      status: needsTechnicalReview ? 'pending_technical_review' : 'completed',
       technical_member_id: technicalUser?.id || '',
       technical_member_username: technicalUser?.username || '',
       technical_member_name: technicalUser ? technicalUser.name || technicalUser.username : '',
@@ -108,7 +116,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       entityId: id,
       action: needsTechnicalReview
         ? `Marketing request sent to Technical (${technicalUser?.name || technicalUser?.username}) for verification`
-        : 'Marketing request submitted for final delivery — no technical review required (non-technical category)',
+        : `Marketing request completed and delivered to ${existing.created_by} — no technical review required (non-technical category)`,
       previousStatus: existing.status,
       newStatus: patch.status as string,
       remarks: marketingRemarks || technicalInstructions || (technicalUser ? `Assigned to ${technicalUser.username}` : ''),
@@ -133,6 +141,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         });
       }
     }
+
+    if (!needsTechnicalReview) await notifyRequesterCompleted(existing, viewer.username);
 
     return NextResponse.json(updated);
   } catch (error) {

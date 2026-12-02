@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ChevronDown,
   ChevronRight,
@@ -11,14 +11,17 @@ import {
   ExternalLink,
   FileText,
   FolderOpen,
+  LayoutGrid,
+  List,
   Layers,
   Pencil,
   Plus,
   Search,
-  Trash2,
-  X
+  Trash2
 } from 'lucide-react';
 import AppShell from './AppShell';
+import CommonButton from './ui/CommonButton';
+import SearchInput from './ui/SearchInput';
 import EmptyState from './ui/EmptyState';
 import ErrorState from './ui/ErrorState';
 import { Skeleton } from './ui/Skeleton';
@@ -45,6 +48,12 @@ import {
 import calcStyles from './calculator.module.css';
 import styles from './materials.module.css';
 import { MATERIAL_CONFIDENTIALITY_NOTICE } from '@/lib/materialConfidentiality';
+import RowActions from './ui/RowActions';
+import Table, { TableColumn } from './ui/Table';
+import TablePager, { usePagination } from './ui/TablePager';
+import StatTile from './ui/StatTile';
+import Drawer from './ui/Drawer';
+import Select from '@/components/ui/Select';
 
 // Kept in lockstep with lib/materialStore.ts's MaterialSource — a duplicate
 // of it rather than an import, as the rest of this file's payload types are.
@@ -153,7 +162,10 @@ export default function MaterialsView({ canManage: canManageInitial }: { canMana
   const [reloadKey, setReloadKey] = useState(0);
   const [editing, setEditing] = useState<MaterialDocument | 'new' | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const searchRef = useRef<HTMLInputElement>(null);
+  // List (table) or cards. List is the default: it scans faster and pages.
+  const [view, setView] = useState<'list' | 'grid'>('list');
+  // The product whose files are open in the side panel (list view).
+  const [filesKey, setFilesKey] = useState<string | null>(null);
 
   // Derived rather than its own state, so the fetch effect sets nothing
   // synchronously in its body (react-hooks/set-state-in-effect).
@@ -193,20 +205,9 @@ export default function MaterialsView({ canManage: canManageInitial }: { canMana
     };
   }, [folderId, category, debouncedSearch, reloadKey]);
 
-  // "/" focuses search the way every search-first tool does, since finding a
-  // document is the only thing most people come here to do.
-  useEffect(() => {
-    function onKeyDown(event: KeyboardEvent) {
-      const target = event.target as HTMLElement | null;
-      const typingAlready = target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName);
-      if (event.key === '/' && !typingAlready) {
-        event.preventDefault();
-        searchRef.current?.focus();
-      }
-    }
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  // "/" focuses search (SearchInput's shortcut) the way every search-first
+  // tool does, since finding a document is the only thing most people come
+  // here to do.
 
   const load = () => setReloadKey((k) => k + 1);
   const canManage = data?.canManage ?? canManageInitial;
@@ -344,6 +345,105 @@ export default function MaterialsView({ canManage: canManageInitial }: { canMana
   // different thing said about it.
   const folderIsEmpty = !loading && !loadFailed && !flatMode && !groups.length && !subfolders.length;
 
+  // ---- List view: every product row across the visible categories ----
+  type ListRow = ProductGroup & { category: MaterialCategory; key: string };
+  const listRows = useMemo<ListRow[]>(
+    () => groups.flatMap((g) => g.products.map((p) => ({ ...p, category: g.category, key: `${g.category}|${p.product}` }))),
+    [groups]
+  );
+  const listPager = usePagination(listRows, 25);
+  const filesRow = filesKey ? listRows.find((r) => r.key === filesKey) ?? null : null;
+
+  const sharingLabel = (product: ProductGroup): { text: string; blocked: boolean } | null => {
+    if (!product.documents.some((d) => d.partnerVisible)) return null;
+    if (!folderChainShared) return { text: 'Shared, but folder is internal', blocked: true };
+    const multiple = product.documents.length > 1;
+    return { text: multiple && !product.documents.every((d) => d.partnerVisible) ? 'Some shared' : 'Shared with partners', blocked: false };
+  };
+
+  const listColumns: TableColumn<ListRow>[] = [
+    {
+      key: 'product',
+      header: 'Product',
+      render: (row) => {
+        const Icon = KIND_ICON[row.fileKind] ?? FileText;
+        return (
+          <div className={styles.listProduct}>
+            <span className={`${styles.kindTile} ${row.isFolder ? styles.kindTileFolder : ''}`} aria-hidden>
+              <Icon size={16} />
+            </span>
+            <span className={styles.listText}>
+              <span className={styles.listName}>{row.product}</span>
+              {row.description && <span className={styles.listDesc} title={row.description}>{row.description}</span>}
+            </span>
+          </div>
+        );
+      }
+    },
+    {
+      key: 'category',
+      header: 'Category',
+      render: (row) => {
+        const CatIcon = CATEGORY_ICON[row.category];
+        return (
+          <span className={styles.listCategory}>
+            <CatIcon size={13} aria-hidden /> {MATERIAL_CATEGORY_LABEL[row.category]}
+          </span>
+        );
+      }
+    },
+    {
+      key: 'docs',
+      header: 'Files',
+      render: (row) =>
+        row.documents.length > 1 ? (
+          <CommonButton variant="link" size="sm" onClick={() => setFilesKey(row.key)}>
+            {row.documents.length} files
+          </CommonButton>
+        ) : (
+          <span className={styles.listMuted}>{row.isFolder ? 'Drive folder' : '1 file'}</span>
+        )
+    },
+    {
+      key: 'sharing',
+      header: 'Sharing',
+      render: (row) => {
+        const share = sharingLabel(row);
+        return share ? (
+          <span className={share.blocked ? styles.sharedPillBlocked : styles.sharedPill}>
+            <Handshake size={11} /> {share.text}
+          </span>
+        ) : (
+          <span className={styles.listMuted}>Internal</span>
+        );
+      }
+    },
+    { key: 'updated', header: 'Updated', render: (row) => <span className={styles.listMuted}>{row.updatedAt ? formatWhen(row.updatedAt) : '—'}</span> },
+    {
+      key: 'actions',
+      header: '',
+      render: (row) => {
+        const single = row.documents.length === 1 ? row.documents[0] : null;
+        return (
+          <div className={styles.listActions}>
+            <CommonButton variant="primary" size="sm" href={row.primaryLink} native target="_blank" rel="noopener noreferrer" leadingIcon={<ExternalLink />}>
+              {row.isFolder ? 'Open folder' : 'Open'}
+            </CommonButton>
+            {canManage && single && (
+              <RowActions
+                label={`Actions for ${row.product}`}
+                actions={[
+                  { key: 'edit', label: 'Edit', icon: <Pencil />, onClick: () => setEditing(single) },
+                  { key: 'remove', label: 'Remove', icon: <Trash2 />, destructive: true, onClick: () => handleDelete(single) }
+                ]}
+              />
+            )}
+          </div>
+        );
+      }
+    }
+  ];
+
   return (
     <AppShell
       title="Materials"
@@ -357,34 +457,41 @@ export default function MaterialsView({ canManage: canManageInitial }: { canMana
         {MATERIAL_CONFIDENTIALITY_NOTICE}
       </p>
 
-      <div className={styles.toolbar}>
-        <div className={styles.searchWrap}>
-          <Search size={16} className={styles.searchIcon} aria-hidden />
-          <input
-            ref={searchRef}
-            type="search"
-            className={styles.searchInput}
-            placeholder="Search by product, document or description…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            aria-label="Search materials"
-          />
-          {search ? (
-            <button type="button" className={styles.searchClear} onClick={() => setSearch('')} aria-label="Clear search">
-              <X size={14} />
-            </button>
-          ) : (
-            <kbd className={styles.searchKbd}>/</kbd>
-          )}
+      {!isEmptyLibrary && data && (
+        <div className={styles.statRow}>
+          <StatTile value={data.totalProducts} label="Products" tone="brand" />
+          <StatTile value={data.totalDocuments} label="Documents" tone="info" />
+          <StatTile value={subfolders.length} label={folderId ? 'Folders here' : 'Folders'} />
+          <StatTile value={Object.values(data.countByCategory ?? {}).filter((n) => n > 0).length} label="Categories in use" />
         </div>
+      )}
+
+      <div className={styles.toolbar}>
+        <SearchInput
+          className={styles.searchWrap}
+          shortcut="/"
+          placeholder="Search by product, document or description…"
+          value={search}
+          onChange={(v) => setSearch(v)}
+          aria-label="Search materials"
+        />
+        <span className={styles.toolbarGrow} />
+        <SegmentedToggle<'list' | 'grid'>
+          value={view}
+          onChange={setView}
+          options={[
+            { value: 'list', label: <span className={styles.viewOpt}><List size={14} /> List</span> },
+            { value: 'grid', label: <span className={styles.viewOpt}><LayoutGrid size={14} /> Cards</span> }
+          ]}
+        />
         {canManage && (
           <>
-            <button type="button" className={styles.ghostBtn} onClick={() => setFolderDialog({ mode: 'new' })}>
-              <FolderPlus size={15} /> New folder
-            </button>
-            <button type="button" className={styles.primaryBtn} onClick={() => setEditing('new')}>
-              <Plus size={16} /> Add material
-            </button>
+            <CommonButton variant="outlined" size="md" leadingIcon={<FolderPlus />} onClick={() => setFolderDialog({ mode: 'new' })}>
+              New folder
+            </CommonButton>
+            <CommonButton variant="primary" size="md" leadingIcon={<Plus />} onClick={() => setEditing('new')}>
+              Add material
+            </CommonButton>
           </>
         )}
       </div>
@@ -476,9 +583,9 @@ export default function MaterialsView({ canManage: canManageInitial }: { canMana
           }
           action={
             canManage ? (
-              <button type="button" className={styles.primaryBtn} onClick={() => setEditing('new')}>
-                <Plus size={16} /> Add the first material
-              </button>
+              <CommonButton variant="primary" size="md" leadingIcon={<Plus />} onClick={() => setEditing('new')}>
+                Add the first material
+              </CommonButton>
             ) : undefined
           }
         />
@@ -493,9 +600,9 @@ export default function MaterialsView({ canManage: canManageInitial }: { canMana
           }
           action={
             canManage ? (
-              <button type="button" className={styles.primaryBtn} onClick={() => setEditing('new')}>
-                <Plus size={16} /> Add material
-              </button>
+              <CommonButton variant="primary" size="md" leadingIcon={<Plus />} onClick={() => setEditing('new')}>
+                Add material
+              </CommonButton>
             ) : undefined
           }
         />
@@ -505,9 +612,9 @@ export default function MaterialsView({ canManage: canManageInitial }: { canMana
           title="Nothing matches that search"
           message="Try a product code, or a word from the document name."
           action={
-            <button type="button" className={styles.ghostBtn} onClick={() => { setSearch(''); setCategory('all'); }}>
+            <CommonButton variant="outlined" size="md" onClick={() => { setSearch(''); setCategory('all'); }}>
               Clear filters
-            </button>
+            </CommonButton>
           }
         />
       ) : (
@@ -537,12 +644,13 @@ export default function MaterialsView({ canManage: canManageInitial }: { canMana
                       </span>
                       {canManage && (
                         <div className={styles.cardTools}>
-                          <button type="button" className={styles.iconBtn} onClick={() => setFolderDialog({ mode: 'edit', folder })} aria-label={`Rename ${folder.name}`}>
-                            <Pencil size={14} />
-                          </button>
-                          <button type="button" className={styles.iconBtn} onClick={() => handleDeleteFolder(folder)} aria-label={`Delete ${folder.name}`}>
-                            <Trash2 size={14} />
-                          </button>
+                          <RowActions
+                            label={`Actions for folder ${folder.name}`}
+                            actions={[
+                              { key: 'rename', label: 'Rename', icon: <Pencil />, onClick: () => setFolderDialog({ mode: 'edit', folder }) },
+                              { key: 'delete', label: 'Delete', icon: <Trash2 />, destructive: true, onClick: () => handleDeleteFolder(folder) }
+                            ]}
+                          />
                         </div>
                       )}
                     </div>
@@ -569,7 +677,17 @@ export default function MaterialsView({ canManage: canManageInitial }: { canMana
           </section>
         )}
 
-        {groups.map((group) => {
+        {view === 'list' ? (
+          <>
+            <Table
+              columns={listColumns}
+              rows={listPager.rows}
+              rowKey={(row) => row.key}
+              empty={<EmptyState icon={FileText} title="No materials here" message="Only folders are filed at this level." />}
+            />
+            <TablePager {...listPager.props} noun="products" />
+          </>
+        ) : groups.map((group) => {
           const CategoryIcon = CATEGORY_ICON[group.category];
           return (
             <section key={group.category} className={styles.categoryBlock}>
@@ -600,12 +718,13 @@ export default function MaterialsView({ canManage: canManageInitial }: { canMana
                         </span>
                         {canManage && !multiple && single && (
                           <div className={styles.cardTools}>
-                            <button type="button" className={styles.iconBtn} onClick={() => setEditing(single)} aria-label={`Edit ${product.product}`}>
-                              <Pencil size={14} />
-                            </button>
-                            <button type="button" className={styles.iconBtn} onClick={() => handleDelete(single)} aria-label={`Remove ${product.product}`}>
-                              <Trash2 size={14} />
-                            </button>
+                            <RowActions
+                              label={`Actions for ${product.product}`}
+                              actions={[
+                                { key: 'edit', label: 'Edit', icon: <Pencil />, onClick: () => setEditing(single) },
+                                { key: 'remove', label: 'Remove', icon: <Trash2 />, destructive: true, onClick: () => handleDelete(single) }
+                              ]}
+                            />
                           </div>
                         )}
                       </div>
@@ -632,19 +751,27 @@ export default function MaterialsView({ canManage: canManageInitial }: { canMana
                       </div>
 
                       <div className={styles.cardActions}>
-                        <a className={styles.openBtn} href={product.primaryLink} target="_blank" rel="noopener noreferrer">
-                          <ExternalLink size={14} /> {product.isFolder ? 'Open folder' : 'Open'}
-                        </a>
+                        <CommonButton
+                          variant="primary"
+                          size="sm"
+                          href={product.primaryLink}
+                          native
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          leadingIcon={<ExternalLink />}
+                        >
+                          {product.isFolder ? 'Open folder' : 'Open'}
+                        </CommonButton>
                         {multiple && (
-                          <button
-                            type="button"
-                            className={styles.ghostBtn}
+                          <CommonButton
+                            variant="ghost"
+                            size="sm"
+                            leadingIcon={<ChevronDown className={isOpen ? styles.chevronOpen : undefined} />}
                             onClick={() => toggleExpanded(key)}
                             aria-expanded={isOpen}
                           >
-                            <ChevronDown size={14} className={isOpen ? styles.chevronOpen : undefined} />
                             {isOpen ? 'Hide' : 'All files'}
-                          </button>
+                          </CommonButton>
                         )}
                       </div>
 
@@ -659,14 +786,13 @@ export default function MaterialsView({ canManage: canManageInitial }: { canMana
                                   {document.title}
                                 </a>
                                 {canManage && (
-                                  <>
-                                    <button type="button" className={styles.iconBtn} onClick={() => setEditing(document)} aria-label={`Edit ${document.title}`}>
-                                      <Pencil size={12} />
-                                    </button>
-                                    <button type="button" className={styles.iconBtn} onClick={() => handleDelete(document)} aria-label={`Remove ${document.title}`}>
-                                      <Trash2 size={12} />
-                                    </button>
-                                  </>
+                                  <RowActions
+                                    label={`Actions for ${document.title}`}
+                                    actions={[
+                                      { key: 'edit', label: 'Edit', icon: <Pencil />, onClick: () => setEditing(document) },
+                                      { key: 'remove', label: 'Remove', icon: <Trash2 />, destructive: true, onClick: () => handleDelete(document) }
+                                    ]}
+                                  />
                                 )}
                               </li>
                             );
@@ -681,6 +807,36 @@ export default function MaterialsView({ canManage: canManageInitial }: { canMana
           );
         })}
         </>
+      )}
+
+      {filesRow && (
+        <Drawer title={filesRow.product} ariaLabel={`Files for ${filesRow.product}`} onClose={() => setFilesKey(null)}>
+          <p className={styles.listMuted}>
+            {MATERIAL_CATEGORY_LABEL[filesRow.category]} · {filesRow.documents.length} files
+          </p>
+          <ul className={styles.docList}>
+            {filesRow.documents.map((document) => {
+              const DocIcon = KIND_ICON[document.fileKind] ?? FileText;
+              return (
+                <li key={document.id} className={styles.docRow}>
+                  <DocIcon size={13} aria-hidden />
+                  <a className={styles.docLink} href={document.webViewLink} target="_blank" rel="noopener noreferrer">
+                    {document.title}
+                  </a>
+                  {canManage && (
+                    <RowActions
+                      label={`Actions for ${document.title}`}
+                      actions={[
+                        { key: 'edit', label: 'Edit', icon: <Pencil />, onClick: () => { setFilesKey(null); setEditing(document); } },
+                        { key: 'remove', label: 'Remove', icon: <Trash2 />, destructive: true, onClick: () => handleDelete(document) }
+                      ]}
+                    />
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </Drawer>
       )}
 
       {folderDialog && (
@@ -884,16 +1040,15 @@ function MaterialDialog({
 
       <div className={calcStyles.field}>
         <label htmlFor="materialCategory">Category *</label>
-        <select
+        <Select
           id="materialCategory"
-          className={calcStyles.formControl}
           value={values.category}
           onChange={(e) => set('category', e.target.value as MaterialCategory)}
         >
           {MATERIAL_CATEGORIES.map((c) => (
             <option key={c} value={c}>{MATERIAL_CATEGORY_LABEL[c]}</option>
           ))}
-        </select>
+        </Select>
         <div className={calcStyles.small}>{MATERIAL_CATEGORY_HINT[values.category]}</div>
       </div>
 

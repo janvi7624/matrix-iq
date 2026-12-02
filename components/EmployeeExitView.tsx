@@ -2,11 +2,11 @@
 
 import { ReactNode, useEffect, useState } from 'react';
 import AppShell from './AppShell';
+import CommonButton from './ui/CommonButton';
 import Table from './ui/Table';
-import ToolbarButton, { DeleteButton } from './ui/ToolbarButton';
 import ErrorState from './ui/ErrorState';
 import EmptyState from './ui/EmptyState';
-import { SkeletonRows } from './ui/Skeleton';
+import { Skeleton, SkeletonDetail, SkeletonTable } from './ui/Skeleton';
 import Modal, { ModalOkButton } from './ui/Modal';
 import { useToast } from './ui/ToastProvider';
 import { useConfirm } from './ui/ConfirmDialog';
@@ -14,8 +14,13 @@ import { formatMoney } from '@/lib/format';
 import { STAGE_LABEL } from '@/lib/projectStages';
 import { ProjectRecord, QuotationRecord } from '@/lib/types';
 import calcStyles from './calculator.module.css';
-import historyStyles from './quotationHistory.module.css';
-import styles from './targetDetails.module.css';
+import exitStyles from './employeeExit.module.css';
+import Select from '@/components/ui/Select';
+import { AlertTriangle, CheckCircle2, ClipboardList, FileText, FolderKanban, UserRound } from 'lucide-react';
+
+function initials(name: string): string {
+  return name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? '').join('') || '?';
+}
 
 interface Candidate {
   id: string;
@@ -186,6 +191,7 @@ export default function EmployeeExitView({ embedded, initialEmployeeId, onDone }
   }
 
   const totalItems = summary ? summary.projects.length + summary.tasks.length + summary.leads.length + summary.quotations.length : 0;
+  const assignedCount = summary ? [...summary.projects, ...summary.tasks, ...summary.leads, ...summary.quotations].filter((item) => assignments[item.id]).length : 0;
   const allAssigned = summary ? Object.keys(assignments).length === totalItems && totalItems > 0 : false;
 
   async function handleSubmit() {
@@ -235,13 +241,25 @@ export default function EmployeeExitView({ embedded, initialEmployeeId, onDone }
     setAssignments({});
   }
 
-  function renderGroup(title: string, items: WorkItem[], kind?: 'project' | 'quotation') {
+  function renderGroup(title: string, icon: ReactNode, items: WorkItem[], kind?: 'project' | 'quotation') {
     if (!summary) return null;
+    const done = items.filter((item) => assignments[item.id]).length;
     return (
-      <>
-        <h3 className={historyStyles.navGroupLabel}>{title} ({items.length})</h3>
+      <div className={calcStyles.sectionPanel}>
+        <div className={exitStyles.groupHeader}>
+          <h3 className={exitStyles.groupTitle}>
+            {icon}
+            {title}
+            <span className={exitStyles.groupCount}>{items.length}</span>
+          </h3>
+          {items.length > 0 && (
+            <span className={`${exitStyles.groupProgress} ${done === items.length ? exitStyles.groupProgressDone : ''}`}>
+              {done} of {items.length} assigned
+            </span>
+          )}
+        </div>
         {items.length === 0 ? (
-          <p className={historyStyles.small}>None.</p>
+          <p className={exitStyles.emptyGroup}>Nothing open.</p>
         ) : (
           <Table
             columns={[
@@ -250,27 +268,25 @@ export default function EmployeeExitView({ embedded, initialEmployeeId, onDone }
                 header: 'Record',
                 render: (row: WorkItem) =>
                   kind ? (
-                    <button
-                      type="button"
-                      onClick={() => openDetail(kind, row.id)}
-                      style={{ background: 'none', border: 'none', padding: 0, color: 'var(--mx-brand)', textDecoration: 'underline', cursor: 'pointer', font: 'inherit', textAlign: 'left' }}
-                    >
+                    <CommonButton variant="link" size="sm" onClick={() => openDetail(kind, row.id)}>
                       {row.label}
-                    </button>
+                    </CommonButton>
                   ) : (
                     row.label
                   )
               },
-              {
-                key: 'remark',
-                header: 'Remark',
-                render: (row: WorkItem) => (row as ProjectItem).remarks || '—'
-              },
-              {
-                key: 'address',
-                header: 'Address',
-                render: (row: WorkItem) => (row as ProjectItem).address || '—'
-              },
+              ...(kind === 'project' ? [
+                {
+                  key: 'remark',
+                  header: 'Remark',
+                  render: (row: WorkItem) => (row as ProjectItem).remarks || '—'
+                },
+                {
+                  key: 'address',
+                  header: 'Address',
+                  render: (row: WorkItem) => (row as ProjectItem).address || '—'
+                }
+              ] : []),
               ...(kind === 'quotation' ? [{
                 key: 'amount',
                 header: 'Amount',
@@ -280,8 +296,8 @@ export default function EmployeeExitView({ embedded, initialEmployeeId, onDone }
                 key: 'newOwner',
                 header: 'Reassign To',
                 render: (row: WorkItem) => (
-                  <select
-                    className={calcStyles.formControl}
+                  <Select
+                    dropdownSize="sm"
                     value={assignments[row.id] || ''}
                     onChange={(e) => setAssignments((prev) => ({ ...prev, [row.id]: e.target.value }))}
                   >
@@ -289,7 +305,7 @@ export default function EmployeeExitView({ embedded, initialEmployeeId, onDone }
                     {summary.eligibleReplacements.map((c) => (
                       <option key={c.id} value={c.id}>{c.name}</option>
                     ))}
-                  </select>
+                  </Select>
                 )
               }
             ]}
@@ -297,79 +313,123 @@ export default function EmployeeExitView({ embedded, initialEmployeeId, onDone }
             rowKey={(row) => row.id}
           />
         )}
-      </>
+      </div>
     );
   }
+
+  const progressPct = totalItems > 0 ? Math.round((assignedCount / totalItems) * 100) : 0;
 
   const content = (
     <>
       {initialEmployeeId ? null : candidatesError ? (
         <ErrorState message={candidatesError} />
-      ) : !candidates ? (
-        <SkeletonRows rows={2} columns={1} />
       ) : (
-        <div className={historyStyles.toolbar}>
-          <select className={calcStyles.formControl} value={selectedId} onChange={(e) => loadSummary(e.target.value)} aria-label="Employee">
-            <option value="">Select an employee…</option>
-            {candidates.map((c) => (
-              <option key={c.id} value={c.id}>{c.name}{c.department ? ` (${c.department})` : ''}</option>
-            ))}
-          </select>
-        </div>
+        <>
+          <h2 className={`${calcStyles.h2} ${calcStyles.h2Flush}`}>Select Employee</h2>
+          <div className={calcStyles.sectionPanel}>
+            {!candidates ? (
+              <Skeleton width={320} height={44} radius={12} style={{ maxWidth: '100%' }} />
+            ) : (
+              <div className={exitStyles.pickerRow}>
+                <Select auto value={selectedId} onChange={(e) => loadSummary(e.target.value)} aria-label="Employee">
+                  <option value="">Select an employee…</option>
+                  {candidates.map((c) => (
+                    <option key={c.id} value={c.id}>{c.name}{c.department ? ` (${c.department})` : ''}</option>
+                  ))}
+                </Select>
+                {!selectedId && (
+                  <span className={exitStyles.pickerHint}>Pick the departing employee to see everything they still own.</span>
+                )}
+              </div>
+            )}
+          </div>
+        </>
       )}
 
       {!initialEmployeeId && candidates && candidates.length === 0 && !candidatesError && (
         <EmptyState title="No employees to manage" message="You don't currently manage any active employees other than yourself." />
       )}
 
-      {summaryLoading && <SkeletonRows rows={4} columns={3} />}
+      {summaryLoading && <SkeletonTable columns={3} rows={4} />}
       {summaryError && <ErrorState message={summaryError} onRetry={() => loadSummary(selectedId)} />}
 
       {summary && !result && (
         <>
-          <h2 className={styles.tabActive} style={{ display: 'block', marginBottom: 12 }}>
-            Employee: {summary.employee.name}
-          </h2>
+          <h2 className={initialEmployeeId ? `${calcStyles.h2} ${calcStyles.h2Flush}` : calcStyles.h2}>Departing Employee</h2>
+          <div className={calcStyles.sectionPanel}>
+            <div className={exitStyles.employeeCard}>
+              <span className={exitStyles.avatar} aria-hidden="true">{initials(summary.employee.name || summary.employee.username)}</span>
+              <div className={exitStyles.employeeInfo}>
+                <span className={exitStyles.employeeName}>{summary.employee.name || summary.employee.username}</span>
+                <span className={exitStyles.employeeMeta}>
+                  {[summary.employee.designation, summary.employee.department, summary.employee.username].filter(Boolean).join(' · ')}
+                </span>
+              </div>
+            </div>
+            <div className={exitStyles.countGrid}>
+              {([
+                ['Projects', summary.projects.length],
+                ['Tasks', summary.tasks.length],
+                ['Leads', summary.leads.length],
+                ['Quotations', summary.quotations.length]
+              ] as [string, number][]).map(([label, count]) => (
+                <div key={label} className={exitStyles.countTile}>
+                  <div className={exitStyles.countLabel}>{label}</div>
+                  <div className={`${exitStyles.countValue} ${count === 0 ? exitStyles.countValueZero : ''}`}>{count}</div>
+                </div>
+              ))}
+            </div>
+          </div>
 
           {summary.eligibleReplacements.length === 0 ? (
             <EmptyState title="No eligible replacements" message="There are no other active employees within your scope to reassign work to." />
+          ) : totalItems === 0 ? (
+            <>
+              <EmptyState title="Nothing currently open" message="This employee has no open projects, tasks, leads, or quotations to reassign." />
+              <div className={exitStyles.actionBar}>
+                <div className={exitStyles.progressWrap}>
+                  <span className={exitStyles.progressText}>Ready to mark inactive</span>
+                </div>
+                <CommonButton variant="destructive" loading={submitting} loadingLabel="Marking inactive…" onClick={handleSubmit}>
+                  Mark Inactive
+                </CommonButton>
+              </div>
+            </>
           ) : (
             <>
-              <div className={historyStyles.toolbar}>
-                <select className={calcStyles.formControl} value={bulkOwner} onChange={(e) => setBulkOwner(e.target.value)} aria-label="Reassign everything to">
-                  <option value="">Reassign everything to…</option>
-                  {summary.eligibleReplacements.map((c) => (
-                    <option key={c.id} value={c.id}>{c.name}</option>
-                  ))}
-                </select>
-                <ToolbarButton onClick={applyToAll} disabled={!bulkOwner}>Apply to all</ToolbarButton>
+              <h2 className={calcStyles.h2}>Reassign Work</h2>
+              <div className={calcStyles.sectionPanel}>
+                <div className={exitStyles.bulkBar}>
+                  <span className={exitStyles.bulkLabel}>Hand everything to one person</span>
+                  <Select auto value={bulkOwner} onChange={(e) => setBulkOwner(e.target.value)} aria-label="Reassign everything to">
+                    <option value="">Reassign everything to…</option>
+                    {summary.eligibleReplacements.map((c) => (
+                      <option key={c.id} value={c.id}>{c.name}</option>
+                    ))}
+                  </Select>
+                  <CommonButton variant="secondary" onClick={applyToAll} disabled={!bulkOwner}>Apply to all</CommonButton>
+                </div>
               </div>
 
-              {totalItems === 0 ? (
-                <EmptyState title="Nothing currently open" message="This employee has no open projects, tasks, leads, or quotations to reassign." />
-              ) : (
-                <>
-                  {renderGroup('Active Projects', summary.projects, 'project')}
-                  {renderGroup('Open Tasks', summary.tasks)}
-                  {renderGroup('Open Leads', summary.leads)}
-                  {renderGroup('Open Quotations', summary.quotations, 'quotation')}
+              {renderGroup('Active Projects', <FolderKanban />, summary.projects, 'project')}
+              {renderGroup('Open Tasks', <ClipboardList />, summary.tasks)}
+              {renderGroup('Open Leads', <UserRound />, summary.leads)}
+              {renderGroup('Open Quotations', <FileText />, summary.quotations, 'quotation')}
 
-                  <div className={historyStyles.toolbar} style={{ marginTop: 16 }}>
-                    <ToolbarButton primary onClick={handleSubmit} disabled={submitting || !allAssigned}>
-                      {submitting ? 'Reassigning…' : 'Reassign & Mark Inactive'}
-                    </ToolbarButton>
-                    {!allAssigned && <span className={historyStyles.small}>Choose a new owner for every record above before continuing.</span>}
+              <div className={exitStyles.actionBar}>
+                <div className={exitStyles.progressWrap}>
+                  <span className={exitStyles.progressText}>
+                    {assignedCount} of {totalItems} records assigned
+                    {!allAssigned && <span className={exitStyles.progressHint}> — choose a new owner for every record to continue</span>}
+                  </span>
+                  <div className={exitStyles.progressTrack}>
+                    <div className={`${exitStyles.progressFill} ${allAssigned ? exitStyles.progressFillDone : ''}`} style={{ width: `${progressPct}%` }} />
                   </div>
-                </>
-              )}
-
-              {totalItems === 0 && (
-                <div className={historyStyles.toolbar} style={{ marginTop: 16 }}>
-                  <ToolbarButton primary onClick={handleSubmit} disabled={submitting}>
-                    {submitting ? 'Marking inactive…' : 'Mark Inactive'}
-                  </ToolbarButton>
                 </div>
-              )}
+                <CommonButton variant="destructive" loading={submitting} loadingLabel="Reassigning…" onClick={handleSubmit} disabled={!allAssigned}>
+                  Reassign &amp; Mark Inactive
+                </CommonButton>
+              </div>
             </>
           )}
         </>
@@ -377,11 +437,30 @@ export default function EmployeeExitView({ embedded, initialEmployeeId, onDone }
 
       {result && (
         <div className={calcStyles.sectionPanel}>
-          <h3 className={historyStyles.navGroupLabel}>Done</h3>
-          <p>
-            Reassigned {result.reassignedCounts.projects} project(s), {result.reassignedCounts.tasks} task(s), {result.reassignedCounts.leads} lead(s), and{' '}
-            {result.reassignedCounts.quotations} quotation(s). Employee status is now <strong>{deleted ? 'deleted' : result.employeeStatus}</strong>.
-          </p>
+          <div className={exitStyles.resultHeader}>
+            <span className={exitStyles.resultIcon} aria-hidden="true"><CheckCircle2 /></span>
+            <div>
+              <h3 className={exitStyles.resultTitle}>Exit completed</h3>
+              <p className={exitStyles.resultSub}>
+                Employee status:{' '}
+                <span className={`${exitStyles.statusPill} ${deleted ? exitStyles.statusPillDeleted : ''}`}>{deleted ? 'deleted' : result.employeeStatus}</span>
+              </p>
+            </div>
+          </div>
+
+          <div className={exitStyles.countGrid}>
+            {([
+              ['Projects', result.reassignedCounts.projects],
+              ['Tasks', result.reassignedCounts.tasks],
+              ['Leads', result.reassignedCounts.leads],
+              ['Quotations', result.reassignedCounts.quotations]
+            ] as [string, number][]).map(([label, count]) => (
+              <div key={label} className={exitStyles.countTile}>
+                <div className={exitStyles.countLabel}>{label} reassigned</div>
+                <div className={`${exitStyles.countValue} ${!count ? exitStyles.countValueZero : ''}`}>{count ?? 0}</div>
+              </div>
+            ))}
+          </div>
 
           {/* Offered here rather than left as a permanent inactive account:
               the work is handed over at this point, so there is nothing left
@@ -389,22 +468,25 @@ export default function EmployeeExitView({ embedded, initialEmployeeId, onDone }
               their own people — the route enforces that scope, exactly as
               the summary and commit steps above do. */}
           {!deleted && result.employeeStatus === 'inactive' && (
-            <p className={calcStyles.small}>
-              This account is now inactive. If they have left for good you can remove it entirely —
-              past projects, quotations and history are kept either way.
-            </p>
+            <div className={exitStyles.deleteNote}>
+              <AlertTriangle aria-hidden="true" />
+              <span>
+                This account is now inactive. If they have left for good you can remove it entirely —
+                past projects, quotations and history are kept either way.
+              </span>
+            </div>
           )}
 
-          <div className={historyStyles.toolbar}>
+          <div className={exitStyles.resultActions}>
             {!deleted && result.employeeStatus === 'inactive' && (
-              <DeleteButton disabled={deleting} onClick={deleteEmployee}>
-                {deleting ? 'Deleting…' : 'Delete Employee'}
-              </DeleteButton>
+              <CommonButton variant="destructive" loading={deleting} loadingLabel="Deleting…" onClick={deleteEmployee}>
+                Delete Employee
+              </CommonButton>
             )}
             {initialEmployeeId ? (
-              <ToolbarButton primary onClick={() => onDone?.()}>Close</ToolbarButton>
+              <CommonButton variant="primary" onClick={() => onDone?.()}>Close</CommonButton>
             ) : (
-              <ToolbarButton onClick={reset}>Do another</ToolbarButton>
+              <CommonButton variant="secondary" onClick={reset}>Do another</CommonButton>
             )}
           </div>
         </div>
@@ -419,7 +501,7 @@ export default function EmployeeExitView({ embedded, initialEmployeeId, onDone }
           footer={<ModalOkButton onClick={() => setDetailTarget(null)}>Close</ModalOkButton>}
         >
           {detailLoading ? (
-            <SkeletonRows rows={4} columns={2} />
+            <SkeletonDetail panels={1} pairs={6} withTopRow={false} />
           ) : detailError ? (
             <ErrorState message={detailError} onRetry={() => openDetail(detailTarget.kind, detailTarget.id)} />
           ) : detailTarget.kind === 'project' ? (
@@ -451,9 +533,9 @@ function formatDate(iso: string): string {
 
 function DetailRow({ label, value }: { label: string; value: ReactNode }) {
   return (
-    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, padding: '6px 0', borderBottom: '1px solid var(--mx-border)' }}>
-      <span style={{ color: 'var(--mx-ink-muted)', fontSize: 13 }}>{label}</span>
-      <span style={{ fontSize: 13, fontWeight: 600, textAlign: 'right' }}>{value ?? '—'}</span>
+    <div className={exitStyles.detailRow}>
+      <span className={exitStyles.detailLabel}>{label}</span>
+      <span className={exitStyles.detailValue}>{value ?? '—'}</span>
     </div>
   );
 }

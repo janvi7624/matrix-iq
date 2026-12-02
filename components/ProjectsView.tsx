@@ -1,10 +1,9 @@
 'use client';
 
 import { FormEvent, useEffect, useMemo, useState } from 'react';
-import Link from 'next/link';
-import { FolderKanban } from 'lucide-react';
+import { FolderKanban, Plus, Eye, ExternalLink, Trash2, Download, Printer, RefreshCw, BellRing, MapPin, CalendarClock, FileText, Presentation, Clock, Handshake, ClipboardCheck } from 'lucide-react';
 import { ProjectPriority, ProjectRecord, ProjectStage, ProjectStatus, UserRole } from '@/lib/types';
-import { closingProbabilityStyle, FORWARD_STAGES, STAGE_LABEL, stageProgressPercent } from '@/lib/projectStages';
+import { closingProbabilityStyle, FORWARD_STAGES, STAGE_LABEL, projectProgressPercent } from '@/lib/projectStages';
 import { clientDirectoryKey, findClosestClient } from '@/lib/clientSimilarity';
 import { closedProjectsVisible, isClosedProject } from '@/lib/projectVisibility';
 import PhoneInput from '@/components/ui/PhoneInput';
@@ -12,22 +11,24 @@ import { exportListToPdf } from '@/lib/exportPdf';
 import { formatMoneyCompact } from '@/lib/format';
 import { isTechnicalRole } from '@/lib/technicalRoles';
 import AppShell from './AppShell';
+import CommonButton from './ui/CommonButton';
 import historyStyles from './quotationHistory.module.css';
 import calcStyles from './calculator.module.css';
 import { useToast } from './ui/ToastProvider';
 import { todayDateInputValue, closingDatePresetRange, ClosingDatePreset } from '@/lib/dateHelpers';
-import StatTile from './ui/StatTile';
 import ProjectDetailRemindersDialog from './ProjectDetailRemindersDialog';
 import { usePrompt } from './ui/PromptDialog';
 import { useAutoRefresh } from '@/lib/useAutoRefresh';
 import { useConfirm } from './ui/ConfirmDialog';
-import { SkeletonRows } from './ui/Skeleton';
+import { Skeleton, SkeletonTable } from './ui/Skeleton';
+import SegmentedToggle from './ui/SegmentedToggle';
 import EmptyState from './ui/EmptyState';
 import ErrorState from './ui/ErrorState';
 import StatusBadge from './ui/StatusBadge';
 import { Field, FieldRow } from './ui/Field';
 import Input from './ui/Input';
 import Select from './ui/Select';
+import Dropdown from './ui/Dropdown';
 import Textarea from './ui/Textarea';
 import SubmitButton from './ui/SubmitButton';
 import FilterPanel, {
@@ -42,9 +43,8 @@ import FilterPanel, {
   FilterToggle,
   filterPanelStyles,
 } from './ui/FilterPanel';
-import ToolbarButton from './ui/ToolbarButton';
 import Table, { TableColumn } from './ui/Table';
-import Pagination from './ui/Pagination';
+import TablePager from './ui/TablePager';
 import Modal, { ModalCancelButton } from './ui/Modal';
 import ProjectSourceField from './ui/ProjectSourceField';
 import ProjectLeadField from './ui/ProjectLeadField';
@@ -55,18 +55,21 @@ import { useProjectLeads } from './ui/useProjectLeads';
 import { OPPORTUNITY_TYPES, OPPORTUNITY_TYPE_LABEL, OpportunityType, nextLeadOnTypeChange } from '@/lib/projectLeadOptions';
 import ProjectIntakeFields, { EMPTY_PROJECT_INTAKE, ProjectLocationFields } from './ui/ProjectIntakeFields';
 import { fetchCached, invalidateProjectCaches } from '@/lib/fetchCached';
+import { setListParam } from '@/lib/listParam';
 import {
   DepartmentAmounts,
   PROJECT_DEPARTMENTS,
   PROJECT_DEPARTMENT_LABEL,
   ProjectDepartment,
-  ProjectDepartmentFilter,
-  departmentValueOf,
+  departmentsValueOf,
   formatProjectDepartments,
   isProjectDepartment,
   matchesDepartmentFilter,
   sumDepartmentAmounts
 } from '@/lib/projectDepartmentOptions';
+import RowActions from './ui/RowActions';
+import StatTile from './ui/StatTile';
+import pv from './projectsView.module.css';
 
 const EMPTY_FORM = {
   clientName: '',
@@ -221,17 +224,17 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
   // `filtered` below).
   const leadsLoaded = useProjectLeads();
   const leadOptions = useMemo(() => leadsLoaded ?? [], [leadsLoaded]);
-  const [fLead, setFLead] = useState('');
-  const [fType, setFType] = useState<OpportunityType | ''>('');
-  // AI / AV / Robotics, or '' for all — see matchesDepartmentFilter in
+  const [fLead, setFLead] = useState<string[]>([]);
+  const [fType, setFType] = useState<OpportunityType[]>([]);
+  // AI / AV / Robotics — any of the picked ones; empty for all — see matchesDepartmentFilter in
   // lib/projectDepartmentOptions.ts.
   // Seeded from ?department= so the Dashboard's "Projects by Department"
   // card can link straight into a filtered list — read once on mount, same
   // approach (and same reason) as fConfirmation's ?filter= deep link below.
-  const [fDepartment, setFDepartment] = useState<ProjectDepartmentFilter>(() => {
-    if (typeof window === 'undefined') return '';
-    const requested = new URLSearchParams(window.location.search).get('department') ?? '';
-    return isProjectDepartment(requested) ? requested : '';
+  const [fDepartment, setFDepartment] = useState<ProjectDepartment[]>(() => {
+    if (typeof window === 'undefined') return [];
+    // getAll: one ?department= (the Dashboard's link) or several.
+    return Array.from(new Set(new URLSearchParams(window.location.search).getAll('department').filter(isProjectDepartment)));
   });
 
   // The Opportunity Type pre-fills the Project Lead (Distribution -> Manoj,
@@ -242,11 +245,11 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
     setForm((f) => ({ ...f, opportunityType: next, projectLeadId: nextLeadOnTypeChange(f.projectLeadId, leadTouched, next, leadOptions) }));
   }
 
-  const [fSalesPerson, setFSalesPerson] = useState('');
-  const [fSource, setFSource] = useState('');
-  const [fStage, setFStage] = useState<ProjectStage | ''>('');
-  const [fStatus, setFStatus] = useState<ProjectStatus | ''>('');
-  const [fPriority, setFPriority] = useState<ProjectPriority | ''>('');
+  const [fSalesPerson, setFSalesPerson] = useState<string[]>([]);
+  const [fSource, setFSource] = useState<string[]>([]);
+  const [fStage, setFStage] = useState<ProjectStage[]>([]);
+  const [fStatus, setFStatus] = useState<ProjectStatus[]>([]);
+  const [fPriority, setFPriority] = useState<ProjectPriority[]>([]);
   const [fFrom, setFFrom] = useState('');
   const [fTo, setFTo] = useState('');
   // An explicit "show me the finished ones too", independent of the other
@@ -288,10 +291,10 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
   // read once on mount rather than via useSearchParams() (which would force
   // this whole view behind a Suspense boundary just for one-time deep-link
   // support).
-  const [fConfirmation, setFConfirmation] = useState(() => {
-    if (typeof window === 'undefined') return '';
+  const [fConfirmation, setFConfirmation] = useState<string[]>(() => {
+    if (typeof window === 'undefined') return [];
     const params = new URLSearchParams(window.location.search);
-    return params.get('filter') === 'pending_confirmation' ? 'pending_confirmation' : '';
+    return params.get('filter') === 'pending_confirmation' ? ['pending_confirmation'] : [];
   });
   // ?filter=pending_confirmation is only ever produced by the Dashboard's
   // "Projects awaiting YOUR confirmation" item, so it means MINE — not every
@@ -317,7 +320,7 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
     if (typeof window === 'undefined') return false;
     const params = new URLSearchParams(window.location.search);
     const filter = params.get('filter');
-    return isProjectDepartment(params.get('department') ?? '') || filter === 'pending_confirmation' || filter === 'team_pending_confirmation';
+    return params.getAll('department').some(isProjectDepartment) || filter === 'pending_confirmation' || filter === 'team_pending_confirmation';
   });
 
   // Custom Range reveals its own two date inputs; every other preset
@@ -336,7 +339,8 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
   // range and the expected-closing range.
   const dateFilterActive = Boolean(fFrom || fTo || closingRange.from || closingRange.to);
   const showClosed = closedProjectsVisible({
-    statusFilter: fStatus,
+    // Any closed status among the picked ones lets closed projects through.
+    statusFilter: fStatus.find((st) => isClosedProject({ status: st })) ?? '',
     dateFilterActive,
     userOverride: includeClosed
   });
@@ -347,7 +351,10 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
   // for the Last Remark column) no longer round-trips through the browser
   // just to decide what ~20 rows to show.
   const PROJECTS_PAGE_SIZE = 20;
+  // Rows-per-page choices — the API clamps pageSize to 200 (MAX_PROJECT_PAGE_SIZE).
+  const PROJECTS_PAGE_SIZE_CHOICES = [10, 20, 50, 100] as const;
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(PROJECTS_PAGE_SIZE);
   const [total, setTotal] = useState(0);
   const [facets, setFacets] = useState<{
     statusCounts: Record<ProjectStatus, number>;
@@ -381,21 +388,21 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
   function buildProjectParams(): URLSearchParams {
     const params = new URLSearchParams();
     if (debouncedSearch.trim()) params.set('search', debouncedSearch.trim());
-    if (fStage) params.set('stage', fStage);
-    if (fStatus) params.set('status', fStatus);
-    if (fPriority) params.set('priority', fPriority);
-    if (fSalesPerson) params.set('salesPerson', fSalesPerson);
-    if (fSource) params.set('source', fSource);
-    if (fDepartment) params.set('department', fDepartment);
-    if (fType) params.set('type', fType);
-    if (fLead) params.set('lead', fLead);
+    setListParam(params, 'stage', fStage);
+    setListParam(params, 'status', fStatus);
+    setListParam(params, 'priority', fPriority);
+    setListParam(params, 'salesPerson', fSalesPerson);
+    setListParam(params, 'source', fSource);
+    setListParam(params, 'department', fDepartment);
+    setListParam(params, 'type', fType);
+    setListParam(params, 'lead', fLead);
     if (fFrom) params.set('from', fFrom);
     if (fTo) params.set('to', fTo);
     if (closingRange.from) params.set('closingFrom', closingRange.from);
     if (closingRange.to) params.set('closingTo', closingRange.to);
     if (fAwaitingMine) params.set('awaitingMine', '1');
     else if (fAwaitingTeam) params.set('awaitingTeam', '1');
-    else if (fConfirmation) params.set('confirmation', fConfirmation);
+    else setListParam(params, 'confirmation', fConfirmation);
     if (showClosed) params.set('includeClosed', '1');
     return params;
   }
@@ -415,7 +422,7 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
     try {
       const params = buildProjectParams();
       params.set('page', String(page));
-      params.set('pageSize', String(PROJECTS_PAGE_SIZE));
+      params.set('pageSize', String(pageSize));
       params.set('remarks', '1');
       // Not cached: this is the live list people work from, auto-refreshed
       // on focus.
@@ -462,7 +469,7 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
     load();
     loadFacets();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, debouncedSearch, fStage, fStatus, fPriority, fSalesPerson, fSource, fDepartment, fType, fLead, fFrom, fTo, closingRange.from, closingRange.to, fAwaitingMine, fAwaitingTeam, fConfirmation, showClosed]);
+  }, [page, pageSize, debouncedSearch, fStage, fStatus, fPriority, fSalesPerson, fSource, fDepartment, fType, fLead, fFrom, fTo, closingRange.from, closingRange.to, fAwaitingMine, fAwaitingTeam, fConfirmation, showClosed]);
 
   // Keeps the list current without reloading the page — refetches when the
   // tab regains focus, and slowly while it is visible. See
@@ -481,7 +488,11 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
   const salesPersonNameByUsername = useMemo(() => new Map(filterOptions.salesPeople.map((p) => [p.username, p.name])), [filterOptions]);
   const sources = filterOptions.sources;
 
-  const selectedLead = useMemo(() => leadOptions.find((l) => l.id === fLead) ?? null, [leadOptions, fLead]);
+  const leadNameById = useMemo(() => new Map(leadOptions.map((l) => [l.id, l.name])), [leadOptions]);
+  const selectedLeadNames = useMemo(
+    () => fLead.map((id) => leadNameById.get(id)).filter((name): name is string => !!name),
+    [fLead, leadNameById]
+  );
 
   // One entry per filter that is actually narrowing the list, each able to
   // clear just itself. Rendered as chips under the panel, which is what makes
@@ -490,30 +501,31 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
   const activeFilters = useMemo<ActiveFilter[]>(() => {
     const out: ActiveFilter[] = [];
     if (fSearch.trim()) out.push({ key: 'search', label: 'Search', value: fSearch.trim(), clear: () => setFSearch('') });
-    if (fStage) out.push({ key: 'stage', label: 'Stage', value: STAGE_LABEL[fStage], clear: () => setFStage('') });
-    if (fStatus) out.push({ key: 'status', label: 'Status', value: STATUS_LABEL[fStatus], clear: () => setFStatus('') });
-    if (fSalesPerson) out.push({ key: 'salesPerson', label: 'Sales person', value: salesPersonNameByUsername.get(fSalesPerson) || fSalesPerson, clear: () => setFSalesPerson('') });
-    if (fLead) out.push({ key: 'lead', label: 'Project lead', value: selectedLead?.name ?? fLead, clear: () => setFLead('') });
-    if (fType) out.push({ key: 'type', label: 'Opportunity', value: OPPORTUNITY_TYPE_LABEL[fType], clear: () => setFType('') });
-    if (fDepartment) out.push({ key: 'department', label: 'Department', value: PROJECT_DEPARTMENT_LABEL[fDepartment], clear: () => setFDepartment('') });
-    if (fSource) out.push({ key: 'source', label: 'Source', value: fSource, clear: () => setFSource('') });
-    if (fPriority) out.push({ key: 'priority', label: 'Priority', value: PRIORITY_LABEL[fPriority], clear: () => setFPriority('') });
+    const names = (values: readonly string[], label: (v: string) => string) => values.map(label).join(', ');
+    if (fStage.length) out.push({ key: 'stage', label: 'Stage', value: names(fStage, (v) => STAGE_LABEL[v as ProjectStage] ?? v), clear: () => setFStage([]) });
+    if (fStatus.length) out.push({ key: 'status', label: 'Status', value: names(fStatus, (v) => STATUS_LABEL[v as ProjectStatus] ?? v), clear: () => setFStatus([]) });
+    if (fSalesPerson.length) out.push({ key: 'salesPerson', label: 'Sales person', value: names(fSalesPerson, (v) => salesPersonNameByUsername.get(v) || v), clear: () => setFSalesPerson([]) });
+    if (fLead.length) out.push({ key: 'lead', label: 'Project lead', value: names(fLead, (v) => leadNameById.get(v) ?? v), clear: () => setFLead([]) });
+    if (fType.length) out.push({ key: 'type', label: 'Opportunity', value: names(fType, (v) => OPPORTUNITY_TYPE_LABEL[v as OpportunityType] ?? v), clear: () => setFType([]) });
+    if (fDepartment.length) out.push({ key: 'department', label: 'Department', value: names(fDepartment, (v) => PROJECT_DEPARTMENT_LABEL[v as ProjectDepartment] ?? v), clear: () => setFDepartment([]) });
+    if (fSource.length) out.push({ key: 'source', label: 'Source', value: fSource.join(', '), clear: () => setFSource([]) });
+    if (fPriority.length) out.push({ key: 'priority', label: 'Priority', value: names(fPriority, (v) => PRIORITY_LABEL[v as ProjectPriority] ?? v), clear: () => setFPriority([]) });
     if (fAwaitingTeam) {
       out.push({
         key: 'awaiting-team',
         label: 'Confirmation',
         value: 'Awaiting the team’s confirmation',
-        clear: () => { setFAwaitingTeam(false); setFConfirmation(''); }
+        clear: () => { setFAwaitingTeam(false); setFConfirmation([]); }
       });
     } else if (fAwaitingMine) {
       out.push({
         key: 'awaiting-mine',
         label: 'Confirmation',
         value: 'Awaiting my confirmation',
-        clear: () => { setFAwaitingMine(false); setFConfirmation(''); }
+        clear: () => { setFAwaitingMine(false); setFConfirmation([]); }
       });
-    } else if (fConfirmation) {
-      out.push({ key: 'confirmation', label: 'Confirmation', value: CONFIRMATION_LABEL[fConfirmation] ?? fConfirmation, clear: () => setFConfirmation('') });
+    } else if (fConfirmation.length) {
+      out.push({ key: 'confirmation', label: 'Confirmation', value: names(fConfirmation, (v) => CONFIRMATION_LABEL[v] ?? v), clear: () => setFConfirmation([]) });
     }
     if (fFrom || fTo) out.push({ key: 'created', label: 'Created', value: `${fFrom || 'any'} → ${fTo || 'any'}`, clear: () => { setFFrom(''); setFTo(''); } });
     if (fClosingPreset !== 'all') {
@@ -525,21 +537,21 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
       });
     }
     return out;
-  }, [fSearch, fStage, fStatus, fSalesPerson, salesPersonNameByUsername, fLead, selectedLead, fType, fDepartment, fSource, fPriority, fConfirmation, fAwaitingMine, fAwaitingTeam, fFrom, fTo, fClosingPreset, fClosingFrom, fClosingTo]);
+  }, [fSearch, fStage, fStatus, fSalesPerson, salesPersonNameByUsername, fLead, leadNameById, fType, fDepartment, fSource, fPriority, fConfirmation, fAwaitingMine, fAwaitingTeam, fFrom, fTo, fClosingPreset, fClosingFrom, fClosingTo]);
 
   const advancedActiveCount = activeFilters.filter((f) => !QUICK_FILTER_KEYS.has(f.key)).length;
 
   function clearAllFilters() {
     setFSearch('');
-    setFStage('');
-    setFStatus('');
-    setFSalesPerson('');
-    setFLead('');
-    setFType('');
-    setFDepartment('');
-    setFSource('');
-    setFPriority('');
-    setFConfirmation('');
+    setFStage([]);
+    setFStatus([]);
+    setFSalesPerson([]);
+    setFLead([]);
+    setFType([]);
+    setFDepartment([]);
+    setFSource([]);
+    setFPriority([]);
+    setFConfirmation([]);
     setFFrom('');
     setFTo('');
     setFClosingPreset('all');
@@ -571,6 +583,22 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
   // not just this page. See that function for the one copy of this
   // arithmetic (departmentValueOf, closed-visibility).
   const hiddenClosedCount = facets?.hiddenClosedCount ?? 0;
+
+  // Overview / List. Opens on Overview; filter deep links (any ?query) land on List.
+  const [view, setView] = useState<'overview' | 'list'>(() =>
+    typeof window !== 'undefined' && window.location.search.length > 1 ? 'list' : 'overview'
+  );
+  const [pipeline, setPipeline] = useState<{
+    siteVisitsToday: number; upcomingSiteVisits: number; quotationsSent: number; upcomingDemos: number;
+    pendingResponses: number; negotiations: number; wonDeals: number; lostDeals: number; conversionRate: number; pendingApprovals: number;
+  } | null>(null);
+  useEffect(() => {
+    if (view !== 'overview' || pipeline) return;
+    fetch('/api/projects/kpis')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => { if (data) setPipeline(data); })
+      .catch(() => {});
+  }, [view, pipeline]);
   const dashboardKpis = {
     total: facets?.total ?? 0,
     won: facets?.statusCounts.won ?? 0,
@@ -579,6 +607,8 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
     onHold: facets?.statusCounts.on_hold ?? 0,
     totalValue: facets?.totalValue ?? 0
   };
+  // First load only — the facets stay on screen through any refetch.
+  const kpiPending = !facets && (loading || !loaded);
 
   // A live, non-blocking nudge while the New Project form is open — the
   // typed client name/company against every project the viewer can see
@@ -728,6 +758,14 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
       toast.error('Client name or company is required.');
       return;
     }
+    if (!form.projectName.trim()) {
+      toast.error('Project Name is required.');
+      return;
+    }
+    if (!form.projectBrief.trim()) {
+      toast.error('Project Brief is required — a line or two on what the client needs.');
+      return;
+    }
     if (!form.source.trim()) {
       toast.error('Source is required.');
       return;
@@ -873,10 +911,10 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
       header: 'Client',
       headerClassName: historyStyles.colClient,
       render: (p) => (
-        <>
-          {p.client_name || p.company || '-'}
-          {p.company && p.client_name ? ` (${p.company})` : ''}
-        </>
+        <div className={pv.twoLine}>
+          <span className={pv.lineMain}>{p.client_name || p.company || '-'}</span>
+          {p.company && p.client_name && <span className={pv.lineSub}>{p.company}</span>}
+        </div>
       )
     },
     { key: 'salesPerson', header: 'Sales Person', headerClassName: historyStyles.colSalesPerson, render: (p) => p.sales_person_name || p.sales_person },
@@ -924,14 +962,14 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
       // Header names what is actually being shown: filtering to AI turns this
       // column into AI's share, not the project's full value, so the rows add
       // up to the Total Value tile above them.
-      header: fDepartment ? `${PROJECT_DEPARTMENT_LABEL[fDepartment]} Value` : 'Approx. Price',
+      header: fDepartment.length ? `${fDepartment.map((d) => PROJECT_DEPARTMENT_LABEL[d]).join(' + ')} Value` : 'Approx. Price',
       headerClassName: historyStyles.colApproxPrice,
       render: (p) => (
         <>
-          {formatMoney(departmentValueOf(p, fDepartment))}
+          {formatMoney(departmentsValueOf(p, fDepartment))}
           {/* On a split project the full value stays visible, so a filtered
               view never looks like the deal shrank. */}
-          {fDepartment && (p.departments?.length ?? 0) > 1 && (
+          {fDepartment.length > 0 && (p.departments?.length ?? 0) > 1 && (
             <div className={historyStyles.mutedInline}>of {formatMoney(p.approx_price)}</div>
           )}
         </>
@@ -965,7 +1003,7 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
       // every other column in this table now behaves. Click toggles the full
       // text open/closed (see expandedRemarkIds above) — no longer hover.
       render: (p) => (
-        <>
+        <div className={pv.remarkCell}>
           {p.last_remark ? (
             <button
               type="button"
@@ -982,16 +1020,18 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
               here instead of opening the project and scrolling to the
               timeline box — which is why they were using Notes, where
               nothing outside the project detail ever shows it. */}
-          <button
-            type="button"
-            className={historyStyles.addRemarkBtn}
-            disabled={savingRemarkId === p.id}
+          <CommonButton
+            variant="ghost"
+            size="sm"
+            iconOnly
+            leadingIcon={<Plus />}
+            loading={savingRemarkId === p.id}
+            loadingLabel="Saving…"
             onClick={() => handleAddRemark(p)}
             title="Add a remark visible on this dashboard"
-          >
-            {savingRemarkId === p.id ? 'Saving…' : p.last_remark ? '+ Add' : '+ Add remark'}
-          </button>
-        </>
+            aria-label="Add remark"
+          />
+        </div>
       )
     },
     {
@@ -1003,11 +1043,11 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
           <div className={historyStyles.progressTrack}>
             <div
               className={`${historyStyles.progressFill} ${p.status === 'lost' ? historyStyles.progressFillLost : p.status === 'won' ? historyStyles.progressFillWon : historyStyles.progressFillActive}`}
-              style={{ width: `${p.status === 'lost' || p.status === 'won' ? 100 : stageProgressPercent(p.stage)}%` }}
+              style={{ width: `${p.status === 'lost' ? 100 : projectProgressPercent(p)}%` }}
             />
           </div>
           <div className={historyStyles.progressLabel}>
-            {p.status === 'lost' ? 'Closed Lost' : p.status === 'won' ? 'Won' : `${stageProgressPercent(p.stage)}%`}
+            {p.status === 'lost' ? 'Closed Lost' : p.status === 'won' ? 'Won' : `${projectProgressPercent(p)}%`}
           </div>
         </>
       )
@@ -1015,112 +1055,142 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
     {
       key: 'actions',
       header: '',
-      headerClassName: historyStyles.colActionsWide,
-      cellClassName: historyStyles.rowActionsInline,
+      headerClassName: `${historyStyles.colActionsWide} ${historyStyles.colActionsSticky}`,
+      cellClassName: historyStyles.colActionsSticky,
       render: (p) => (
-        <>
-          {/* Two ways in: a popup for a quick look without losing your place
-              in the list, and the full page for the real work. A menu rather
-              than two side-by-side buttons because this column is 8% of a
-              table that must not scroll sideways — two buttons plus Delete
-              did not fit. */}
-          {/* Two plain buttons rather than a dropdown: both choices are one
-              click, and nothing has to be opened to discover what the options
-              are. Last Updated gave up its column to make room. */}
-          <button
-            type="button"
-            className={`${historyStyles.rowAction} ${historyStyles.rowActionPrimary}`}
-            onClick={() => setQuickView(p)}
-            title={`Quick view — ${p.client_name || 'project'}`}
-          >
-            View
-          </button>
-          <Link
-            className={historyStyles.rowAction}
-            href={`/projects/${p.id}`}
-            title={`Open the full project page for ${p.client_name || 'this project'}`}
-          >
-            Details
-          </Link>
-          {isSuperAdmin && (
-            <button type="button" className={historyStyles.deleteBtn} onClick={() => handleDelete(p.id)}>
-              Delete
-            </button>
-          )}
-        </>
+        // Quick view (a popup, keeps your place in the list) and the full page.
+        // Super admins also get Delete — three actions collapse into the ⋮ menu.
+        <RowActions
+          label={`Actions for ${p.client_name || 'project'}`}
+          actions={[
+            { key: 'view', label: 'Quick view', icon: <Eye size={12} />, variant: 'primary', title: `Quick view — ${p.client_name || 'project'}`, onClick: () => setQuickView(p) },
+            { key: 'details', label: 'Details', icon: <ExternalLink size={12} />, href: `/projects/${p.id}`, title: `Open the full project page for ${p.client_name || 'this project'}` },
+            { key: 'delete', label: 'Delete', icon: <Trash2 size={12} />, destructive: true, hidden: !isSuperAdmin, onClick: () => handleDelete(p.id) }
+          ]}
+        />
       )
     }
   ];
 
   return (
-    <AppShell title="Project Dashboard" subtitle="Every sales project, site visit to close, in one pipeline.">
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12, marginBottom: 18 }}>
-          {/* Each status tile is the Status filter: clicking sets it, clicking
-              the same one again clears it. Total clears it outright. Total
-              Value is a sum, not a subset of rows, so it stays a plain tile —
-              there is nothing for it to filter to. */}
-          <StatTile
-            label="Total (filtered)"
-            value={dashboardKpis.total}
-            onClick={() => setFStatus('')}
-            active={!fStatus}
-            ariaPressed={!fStatus}
-          />
-          {([
-            ['active', 'Active', dashboardKpis.active, 'info'],
-            ['on_hold', 'On Hold', dashboardKpis.onHold, 'warning'],
-            ['won', 'Won', dashboardKpis.won, 'success'],
-            ['lost', 'Lost', dashboardKpis.lost, 'danger']
-          ] as [ProjectStatus, string, number, 'info' | 'warning' | 'success' | 'danger'][]).map(([status, label, value, tone]) => (
-            <StatTile
-              key={status}
-              label={label}
-              value={value}
-              tone={tone}
-              onClick={() => setFStatus((current) => (current === status ? '' : status))}
-              active={fStatus === status}
-              ariaPressed={fStatus === status}
-            />
-          ))}
-          {/* Short form in the tile, exact figure on hover: the full value runs
-              to eighteen characters and used to render outside the box. */}
-          <StatTile
-            label="Total Value"
-            value={<span title={formatMoney(dashboardKpis.totalValue)}>{formatMoneyCompact(dashboardKpis.totalValue)}</span>}
-            tone="brand"
+    <AppShell fillPage={view === 'list' && !showForm} title="Project Dashboard" subtitle="Every sales project, site visit to close, in one pipeline.">
+        <div className={pv.tabRow}>
+          <SegmentedToggle<'overview' | 'list'>
+            value={view}
+            onChange={setView}
+            options={[
+              { value: 'overview', label: 'Overview' },
+              { value: 'list', label: `List (${kpiPending ? '…' : dashboardKpis.total})` }
+            ]}
           />
         </div>
 
-        <div className={historyStyles.actionRow}>
-          {/* Hidden whenever the table is showing its empty state, because that
-              state carries the New button itself. Keyed on the FILTERED rows,
-              so a filter matching nothing stands this one down too. Still
-              shown while loading (the empty state isn't up yet) and whenever
-              the form is open, since this same button is its Cancel. */}
-          {(loading || filtered.length > 0 || showForm) && (
-            <button type="button" className={calcStyles.btn} onClick={() => setShowForm((v) => !v)}>
-              {showForm ? 'Cancel' : '+ New Project'}
-            </button>
-          )}
-          <ToolbarButton onClick={handleExportPdf} disabled={exportingPdf}>
-            {exportingPdf ? 'Exporting…' : 'Export PDF'}
-          </ToolbarButton>
-          <ToolbarButton onClick={() => window.print()}>
-            Print
-          </ToolbarButton>
-          <ToolbarButton onClick={() => { load(); loadFacets(); }}>
-            Refresh
-          </ToolbarButton>
-          {/* Chasing the whole roster is an admin job, so this is the only
-              button here that is privilege-gated. The dialog previews exactly
-              what each person would be told before anything is sent. */}
-          {isPrivileged && (
-            <ToolbarButton onClick={() => setShowReminders(true)}>
-              Detail Reminders
-            </ToolbarButton>
-          )}
-        </div>
+        {view === 'overview' && (
+          <div className={pv.overview}>
+            {/* Status split — each card opens the List filtered to it. */}
+            <section className={pv.ovPanel}>
+              <header className={pv.ovHead}>
+                <h3 className={pv.ovTitle}>Projects by status</h3>
+                <span className={pv.ovMeta}>{kpiPending ? '…' : `${dashboardKpis.total} in view · ${formatMoneyCompact(dashboardKpis.totalValue)}`}</span>
+              </header>
+              <div className={pv.statusBar} aria-hidden="true">
+                {([
+                  ['active', dashboardKpis.active, pv.segInfo],
+                  ['on_hold', dashboardKpis.onHold, pv.segWarn],
+                  ['won', dashboardKpis.won, pv.segGood],
+                  ['lost', dashboardKpis.lost, pv.segBad]
+                ] as [string, number, string][]).map(([key, value, cls]) =>
+                  value > 0 ? <span key={key} className={cls} style={{ flexGrow: value }} /> : null
+                )}
+              </div>
+              <div className={pv.statRow}>
+                {([
+                  ['active', 'Active', dashboardKpis.active, 'info'],
+                  ['on_hold', 'On Hold', dashboardKpis.onHold, 'warning'],
+                  ['won', 'Won', dashboardKpis.won, 'success'],
+                  ['lost', 'Lost', dashboardKpis.lost, 'danger']
+                ] as [ProjectStatus, string, number, 'info' | 'warning' | 'success' | 'danger'][]).map(([status, label, value, tone]) => (
+                  <StatTile
+                    key={status}
+                    label={dashboardKpis.total ? `${label} · ${Math.round((value / dashboardKpis.total) * 100)}%` : label}
+                    value={kpiPending ? '…' : value}
+                    tone={tone}
+                    onClick={() => { setFStatus([status]); setView('list'); }}
+                  />
+                ))}
+              </div>
+            </section>
 
+            <div className={pv.ovGrid}>
+              <section className={pv.ovPanel}>
+                <header className={pv.ovHead}>
+                  <h3 className={pv.ovTitle}>Win / loss</h3>
+                  {pipeline && <span className={pv.ovBig}>{pipeline.conversionRate}%<small> conversion</small></span>}
+                </header>
+                {pipeline ? (
+                  <>
+                    <div className={pv.statusBar} aria-hidden="true">
+                      {pipeline.wonDeals + pipeline.lostDeals > 0 ? (
+                        <>
+                          <span className={pv.segGood} style={{ flexGrow: pipeline.wonDeals }} />
+                          <span className={pv.segBad} style={{ flexGrow: pipeline.lostDeals }} />
+                        </>
+                      ) : null}
+                    </div>
+                    <div className={pv.legend}>
+                      <span><i className={pv.dotGood} /> {pipeline.wonDeals} won</span>
+                      <span><i className={pv.dotBad} /> {pipeline.lostDeals} lost</span>
+                    </div>
+                  </>
+                ) : (
+                  <Skeleton width="100%" height={40} />
+                )}
+              </section>
+
+              <section className={pv.ovPanel}>
+                <header className={pv.ovHead}>
+                  <h3 className={pv.ovTitle}>Pipeline value</h3>
+                </header>
+                <span className={pv.ovValue} title={formatMoney(dashboardKpis.totalValue)}>
+                  {kpiPending ? '…' : formatMoney(dashboardKpis.totalValue)}
+                </span>
+                <span className={pv.ovMeta}>Approx. value of the {dashboardKpis.total} projects in view</span>
+              </section>
+            </div>
+
+            <section className={pv.ovPanel}>
+              <header className={pv.ovHead}>
+                <h3 className={pv.ovTitle}>Pipeline activity</h3>
+              </header>
+              {pipeline ? (
+                <div className={pv.activityGrid}>
+                  {([
+                    ['Site visits today', pipeline.siteVisitsToday, MapPin],
+                    ['Upcoming site visits', pipeline.upcomingSiteVisits, CalendarClock],
+                    ['Quotations sent', pipeline.quotationsSent, FileText],
+                    ['Upcoming demos', pipeline.upcomingDemos, Presentation],
+                    ['Pending responses', pipeline.pendingResponses, Clock],
+                    ['Negotiations', pipeline.negotiations, Handshake],
+                    ...(isPrivileged ? ([['Pending approvals', pipeline.pendingApprovals, ClipboardCheck]] as [string, number, typeof MapPin][]) : [])
+                  ] as [string, number, typeof MapPin][]).map(([label, value, Icon]) => (
+                    <div key={label} className={pv.activityItem}>
+                      <span className={pv.activityIcon} aria-hidden="true"><Icon size={15} /></span>
+                      <span className={pv.activityText}>
+                        <span className={pv.activityValue}>{value}</span>
+                        <span className={pv.activityLabel}>{label}</span>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <SkeletonTable rows={2} columns={4} />
+              )}
+            </section>
+          </div>
+        )}
+
+        {view === 'list' && (
+        <>
         {showReminders && <ProjectDetailRemindersDialog onClose={() => setShowReminders(false)} />}
 
         {/* Quick view. A fixed-size popup, deliberately: it shows everything
@@ -1139,9 +1209,9 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
             footer={
               <>
                 <ModalCancelButton onClick={() => setQuickView(null)}>Close</ModalCancelButton>
-                <Link className={calcStyles.btn} href={`/projects/${quickView.id}`}>
+                <CommonButton variant="primary" size="md" href={`/projects/${quickView.id}`}>
                   Open full details
-                </Link>
+                </CommonButton>
               </>
             }
           >
@@ -1192,16 +1262,16 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
                     suggested client abandoned the new project you were
                     creating — the common case is a second project for a
                     client we already have, not a mistake. */}
-                <button
-                  type="button"
-                  className={calcStyles.duplicateSuggestionAction}
+                <CommonButton
+                  variant="primary"
+                  size="sm"
                   onClick={() => useExistingClient(possibleDuplicate.project.id)}
                 >
                   Use their details for this new project
-                </button>
-                <Link className={calcStyles.duplicateSuggestionLink} href={`/projects/${possibleDuplicate.project.id}`} target="_blank" rel="noopener noreferrer">
+                </CommonButton>
+                <CommonButton variant="link" size="sm" href={`/projects/${possibleDuplicate.project.id}`} target="_blank" rel="noopener noreferrer">
                   Open the existing one
-                </Link>
+                </CommonButton>
               </div>
             )}
             <FieldRow>
@@ -1348,94 +1418,138 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
             />
             {/* Stage and Status stay out in the open: they are the two this
                 dashboard is driven by day to day. */}
-            <Select
-              aria-label="Filter by stage"
-              className={quickClass(!!fStage)}
+            <Dropdown
+              ariaLabel="Filter by stage"
+              multiselect
+              className={quickClass(fStage.length > 0)}
               value={fStage}
-              onChange={(e) => setFStage(e.target.value as ProjectStage | '')}
-            >
-              <option value="">All stages</option>
-              {FORWARD_STAGES.concat('closed_lost').map((s) => (
-                <option key={s} value={s}>{STAGE_LABEL[s]}</option>
-              ))}
-            </Select>
-            <Select
-              aria-label="Filter by status"
-              className={quickClass(!!fStatus)}
+              onChange={(v) => setFStage(v as ProjectStage[])}
+              placeholder="All stages"
+              label="Stage"
+              options={FORWARD_STAGES.concat('closed_lost').map((s) => ({ value: s, label: STAGE_LABEL[s] }))}
+            />
+            <Dropdown
+              ariaLabel="Filter by status"
+              multiselect
+              className={quickClass(fStatus.length > 0)}
               value={fStatus}
-              onChange={(e) => setFStatus(e.target.value as ProjectStatus | '')}
-            >
-              <option value="">All statuses</option>
-              {(Object.keys(STATUS_LABEL) as ProjectStatus[]).map((s) => (
-                <option key={s} value={s}>{STATUS_LABEL[s]}</option>
-              ))}
-            </Select>
+              onChange={(v) => setFStatus(v as ProjectStatus[])}
+              placeholder="All statuses"
+              label="Status"
+              options={(Object.keys(STATUS_LABEL) as ProjectStatus[]).map((s) => ({ value: s, label: STATUS_LABEL[s] }))}
+            />
             <FilterToggle
               open={showFilters}
               onToggle={() => setShowFilters((open) => !open)}
               activeCount={advancedActiveCount}
               controls="projectFilterGrid"
             />
+            {/* Actions live on the filter row so they cost no row of their
+                own. New Project stays visible (it is also the form's Cancel);
+                the rest sit in one ⋮ menu. */}
+            <span className={pv.actionsPush} />
+            {(loading || filtered.length > 0 || showForm) && (
+              <CommonButton variant="primary" size="md" leadingIcon={showForm ? undefined : <Plus />} onClick={() => setShowForm((v) => !v)}>
+                {showForm ? 'Cancel' : 'New Project'}
+              </CommonButton>
+            )}
+            <RowActions
+              size="md"
+              label="More project actions"
+              actions={[
+                { key: 'pdf', label: exportingPdf ? 'Exporting…' : 'Export PDF', icon: <Download size={14} />, disabled: exportingPdf, onClick: handleExportPdf },
+                { key: 'print', label: 'Print', icon: <Printer size={14} />, onClick: () => window.print() },
+                { key: 'refresh', label: 'Refresh', icon: <RefreshCw size={14} />, onClick: () => { load(); loadFacets(); } },
+                // Chasing the whole roster is an admin job — the dialog previews
+                // exactly what each person would be told before anything is sent.
+                { key: 'reminders', label: 'Detail Reminders', icon: <BellRing size={14} />, hidden: !isPrivileged, onClick: () => setShowReminders(true) }
+              ]}
+            />
           </FilterPrimaryRow>
 
           {showFilters && (
             <FilterGrid id="projectFilterGrid">
               {isPrivileged && (
-                <FilterField label="Sales person" active={!!fSalesPerson} htmlFor="pfSalesPerson">
-                  <Select id="pfSalesPerson" value={fSalesPerson} onChange={(e) => setFSalesPerson(e.target.value)}>
-                    <option value="">All sales people</option>
-                    {salesPeople.map((s) => (
-                      <option key={s} value={s}>{salesPersonNameByUsername.get(s) || s}</option>
-                    ))}
-                  </Select>
+                <FilterField label="Sales person" active={fSalesPerson.length > 0} htmlFor="pfSalesPerson">
+                  <Dropdown
+                    id="pfSalesPerson"
+                    multiselect
+                    fullWidth
+                    value={fSalesPerson}
+                    onChange={setFSalesPerson}
+                    placeholder="All sales people"
+                    options={salesPeople.map((s) => ({ value: s, label: salesPersonNameByUsername.get(s) || s }))}
+                  />
                 </FilterField>
               )}
-              <FilterField label="Project lead" active={!!fLead} htmlFor="pfLead">
-                <Select id="pfLead" value={fLead} onChange={(e) => setFLead(e.target.value)}>
-                  <option value="">All project leads</option>
-                  {leadOptions.map((l) => (
-                    <option key={l.id} value={l.id}>{l.name}</option>
-                  ))}
-                </Select>
+              <FilterField label="Project lead" active={fLead.length > 0} htmlFor="pfLead">
+                <Dropdown
+                  id="pfLead"
+                  multiselect
+                  fullWidth
+                  value={fLead}
+                  onChange={setFLead}
+                  placeholder="All project leads"
+                  options={leadOptions.map((l) => ({ value: l.id, label: l.name }))}
+                />
               </FilterField>
-              <FilterField label="Opportunity type" active={!!fType} htmlFor="pfType">
-                <Select id="pfType" value={fType} onChange={(e) => setFType(e.target.value as OpportunityType | '')}>
-                  <option value="">All opportunity types</option>
-                  {OPPORTUNITY_TYPES.map((t) => (
-                    <option key={t} value={t}>{OPPORTUNITY_TYPE_LABEL[t]}</option>
-                  ))}
-                </Select>
+              <FilterField label="Opportunity type" active={fType.length > 0} htmlFor="pfType">
+                <Dropdown
+                  id="pfType"
+                  multiselect
+                  fullWidth
+                  value={fType}
+                  onChange={(v) => setFType(v as OpportunityType[])}
+                  placeholder="All opportunity types"
+                  options={OPPORTUNITY_TYPES.map((t) => ({ value: t, label: OPPORTUNITY_TYPE_LABEL[t] }))}
+                />
               </FilterField>
-              <FilterField label="Department" active={!!fDepartment} htmlFor="pfDepartment">
-                <Select id="pfDepartment" value={fDepartment} onChange={(e) => setFDepartment(e.target.value as ProjectDepartmentFilter)}>
-                  <option value="">All departments</option>
-                  {PROJECT_DEPARTMENTS.map((d) => (
-                    <option key={d} value={d}>{PROJECT_DEPARTMENT_LABEL[d]}</option>
-                  ))}
-                </Select>
+              <FilterField label="Department" active={fDepartment.length > 0} htmlFor="pfDepartment">
+                <Dropdown
+                  id="pfDepartment"
+                  multiselect
+                  fullWidth
+                  value={fDepartment}
+                  onChange={(v) => setFDepartment(v as ProjectDepartment[])}
+                  placeholder="All departments"
+                  options={PROJECT_DEPARTMENTS.map((d) => ({ value: d, label: PROJECT_DEPARTMENT_LABEL[d] }))}
+                />
               </FilterField>
-              <FilterField label="Source" active={!!fSource} htmlFor="pfSource">
-                <Select id="pfSource" value={fSource} onChange={(e) => setFSource(e.target.value)}>
-                  <option value="">All sources</option>
-                  {sources.map((s) => (
-                    <option key={s} value={s}>{s}</option>
-                  ))}
-                </Select>
+              <FilterField label="Source" active={fSource.length > 0} htmlFor="pfSource">
+                <Dropdown
+                  id="pfSource"
+                  multiselect
+                  fullWidth
+                  value={fSource}
+                  onChange={setFSource}
+                  placeholder="All sources"
+                  options={sources.map((s) => ({ value: s, label: s }))}
+                />
               </FilterField>
-              <FilterField label="Priority" active={!!fPriority} htmlFor="pfPriority">
-                <Select id="pfPriority" value={fPriority} onChange={(e) => setFPriority(e.target.value as ProjectPriority | '')}>
-                  <option value="">All priorities</option>
-                  {(Object.keys(PRIORITY_LABEL) as ProjectPriority[]).map((p) => (
-                    <option key={p} value={p}>{PRIORITY_LABEL[p]}</option>
-                  ))}
-                </Select>
+              <FilterField label="Priority" active={fPriority.length > 0} htmlFor="pfPriority">
+                <Dropdown
+                  id="pfPriority"
+                  multiselect
+                  fullWidth
+                  value={fPriority}
+                  onChange={(v) => setFPriority(v as ProjectPriority[])}
+                  placeholder="All priorities"
+                  options={(Object.keys(PRIORITY_LABEL) as ProjectPriority[]).map((p) => ({ value: p, label: PRIORITY_LABEL[p] }))}
+                />
               </FilterField>
-              <FilterField label="Confirmation" active={!!fConfirmation} htmlFor="pfConfirmation">
-                <Select id="pfConfirmation" value={fConfirmation} onChange={(e) => { setFAwaitingMine(false); setFAwaitingTeam(false); setFConfirmation(e.target.value); }}>
-                  <option value="">All confirmations</option>
-                  <option value="pending_confirmation">Pending Confirmation</option>
-                  <option value="confirmed">Confirmed</option>
-                </Select>
+              <FilterField label="Confirmation" active={fConfirmation.length > 0} htmlFor="pfConfirmation">
+                <Dropdown
+                  id="pfConfirmation"
+                  multiselect
+                  fullWidth
+                  value={fConfirmation}
+                  onChange={(v) => { setFAwaitingMine(false); setFAwaitingTeam(false); setFConfirmation(v); }}
+                  placeholder="All confirmations"
+                  options={[
+                    { value: 'pending_confirmation', label: 'Pending Confirmation' },
+                    { value: 'confirmed', label: 'Confirmed' }
+                  ]}
+                />
               </FilterField>
               {/* Created and Closing each pair their two pickers inside one
                   captioned field, so a range reads as a range — these were
@@ -1447,11 +1561,14 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
                 />
               </FilterField>
               <FilterField label="Closing date" active={fClosingPreset !== 'all'} htmlFor="pfClosing">
-                <Select id="pfClosing" value={fClosingPreset} onChange={(e) => setFClosingPreset(e.target.value as ClosingDatePreset)}>
-                  {(Object.keys(CLOSING_PRESET_LABEL) as ClosingDatePreset[]).map((p) => (
-                    <option key={p} value={p}>{CLOSING_PRESET_LABEL[p]}</option>
-                  ))}
-                </Select>
+                <Dropdown
+                  id="pfClosing"
+                  fullWidth
+                  value={fClosingPreset}
+                  onChange={(v) => v && setFClosingPreset(v)}
+                  clearable={false}
+                  options={(Object.keys(CLOSING_PRESET_LABEL) as ClosingDatePreset[]).map((p) => ({ value: p, label: CLOSING_PRESET_LABEL[p] }))}
+                />
                 {fClosingPreset === 'custom' && (
                   <FilterSubRange>
                     <FilterDatePair
@@ -1483,9 +1600,9 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
             ) : (
               <>
                 Nothing is waiting on the team.{' '}
-                <button type="button" className={historyStyles.linkBtn} onClick={() => { setFAwaitingTeam(false); setFConfirmation(''); }}>
+                <CommonButton variant="link" size="sm" onClick={() => { setFAwaitingTeam(false); setFConfirmation([]); }}>
                   Show all projects
-                </button>
+                </CommonButton>
               </>
             )}
           </div>
@@ -1500,34 +1617,37 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
             ) : (
               <>
                 Nothing is waiting for your confirmation.{' '}
-                <button type="button" className={historyStyles.linkBtn} onClick={() => { setFAwaitingMine(false); setFConfirmation(''); }}>
+                <CommonButton variant="link" size="sm" onClick={() => { setFAwaitingMine(false); setFConfirmation([]); }}>
                   Show all projects
-                </button>
+                </CommonButton>
               </>
             )}
           </div>
         )}
-        {!loading && !loadFailed && selectedLead && (
-          <div className={historyStyles.status}>Showing projects led by {selectedLead.name} and projects {selectedLead.name} owns.</div>
+        {!loading && !loadFailed && selectedLeadNames.length === 1 && (
+          <div className={historyStyles.status}>Showing projects led by {selectedLeadNames[0]} and projects {selectedLeadNames[0]} owns.</div>
+        )}
+        {!loading && !loadFailed && selectedLeadNames.length > 1 && (
+          <div className={historyStyles.status}>Showing projects led or owned by any of {selectedLeadNames.join(', ')}.</div>
         )}
         {!loading && !loadFailed && hiddenClosedCount > 0 && (
           <div className={historyStyles.status}>
             {hiddenClosedCount} closed project{hiddenClosedCount === 1 ? '' : 's'} (Won/Lost) {hiddenClosedCount === 1 ? 'is' : 'are'} hidden.{' '}
-            <button type="button" className={historyStyles.linkBtn} onClick={() => setIncludeClosed(true)}>
+            <CommonButton variant="link" size="sm" onClick={() => setIncludeClosed(true)}>
               Show {hiddenClosedCount === 1 ? 'it' : 'them'}
-            </button>
+            </CommonButton>
             {' '}— or filter Status to Won/Lost, or set any date range.
           </div>
         )}
         {!loading && !loadFailed && includeClosed && (
           <div className={historyStyles.status}>
             Closed projects are shown.{' '}
-            <button type="button" className={historyStyles.linkBtn} onClick={() => setIncludeClosed(false)}>Hide them again</button>
+            <CommonButton variant="link" size="sm" onClick={() => setIncludeClosed(false)}>Hide them again</CommonButton>
           </div>
         )}
 
         {loading ? (
-          <div className={historyStyles.tableWrap}><SkeletonRows rows={8} columns={11} /></div>
+          <SkeletonTable rows={8} columns={columns.length} />
         ) : loadFailed ? (
           <ErrorState message="Could not load projects — check your connection and try again." onRetry={() => load()} />
         ) : (
@@ -1537,20 +1657,34 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
             columns={columns}
             rows={pageRows}
             rowKey={(p) => p.id}
-            tableClassName={historyStyles.tableFixed}
+            tableClassName={`${historyStyles.tableFixed} ${pv.compact}`}
             wrapClassName={historyStyles.tableViewport}
             empty={
               <EmptyState
                 icon={FolderKanban}
                 title={(facets?.grandTotal ?? 0) === 0 ? 'No projects yet' : 'No projects match your filters'}
                 message={(facets?.grandTotal ?? 0) === 0 ? (isTechnicalCreator ? "Projects you're assigned to as technical lead show up here — or create one for a sales person when needed." : 'Create your first project to start tracking it through the pipeline.') : 'Try clearing a filter or search term.'}
-                action={<button type="button" className={calcStyles.btn} onClick={() => setShowForm(true)}>+ New Project</button>}
+                action={<CommonButton variant="primary" size="md" leadingIcon={<Plus />} onClick={() => setShowForm(true)}>New Project</CommonButton>}
               />
             }
           />
-          <Pagination page={page} totalPages={Math.max(1, Math.ceil((facets?.total ?? 0) / PROJECTS_PAGE_SIZE))} onChange={setPage} />
+          <TablePager
+            page={Math.min(page, Math.max(1, Math.ceil((facets?.total ?? 0) / pageSize)))}
+            pageSize={pageSize}
+            total={facets?.total ?? 0}
+            noun="projects"
+            sizes={PROJECTS_PAGE_SIZE_CHOICES}
+            allowAll={false}
+            onPageChange={setPage}
+            onPageSizeChange={(size) => {
+              setPageSize(size);
+              setPage(1);
+            }}
+          />
           </>
         )
+        )}
+        </>
         )}
     </AppShell>
   );

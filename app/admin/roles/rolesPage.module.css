@@ -10,3 +10,13 @@
 .capsWrap { display: flex; gap: 8px; flex-wrap: wrap; }
 .capChip { padding: 8px 12px; border: 1px solid var(--mx-border); border-radius: 10px; }
 .capLabelText { font-size: 13.5px; font-weight: 600; }
+
+/* Each permission table is a capped table viewport (sticky header, rows scroll inside). */
+.permScroll { composes: mx-rtable-wrap from global; }
+
+.topBar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.topBar h2 { margin: 0; }
+.modalForm { display: flex; flex-direction: column; gap: 16px; }
+.modalForm > * { margin: 0; }
+.modalForm .privilegedCheckboxLabel { align-items: flex-start; line-height: 1.5; }
+.modalForm .privilegedCheckboxLabel input { margin-top: 3px; flex-shrink: 0; }

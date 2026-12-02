@@ -178,7 +178,7 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({
       modules,
-      viewer: user ? { username: viewer.username, name: user.name, role: viewer.role, department: user.department, designation: user.designation, isPartner: false } : null,
+      viewer: user ? { username: viewer.username, name: user.name, role: viewer.role, department: user.department, designation: user.designation, isPartner: false, isPrivileged: viewer.isPrivileged } : null,
       badges
     });
   } catch (error) {

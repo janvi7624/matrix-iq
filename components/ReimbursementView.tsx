@@ -4,13 +4,28 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { UserRole, ReimbursementRecord, ReimbursementSheetRecord, ReimbursementSheetStatus, ReimbursementDeadlineInfo } from '@/lib/types';
 import { numberToIndianWords } from '@/lib/numberToWords';
 import { checkSubmittablePeriod, lastClaimableMonth, isWithinAddWindow } from '@/lib/reimbursementPeriod';
+import { Download, Pencil, Plus, Receipt, Trash2 } from 'lucide-react';
 import AppShell from './AppShell';
+import CommonButton from './ui/CommonButton';
+import CommonChip from './ui/CommonChip';
+import PageBackButton from './ui/PageBackButton';
+import { SkeletonTable } from './ui/Skeleton';
 import ReimbursementBulkAddForm from './ReimbursementBulkAddForm';
 import { useToast } from './ui/ToastProvider';
 import historyStyles from './quotationHistory.module.css';
 import calcStyles from './calculator.module.css';
 import styles from './reimbursement.module.css';
 import { fetchCached } from '@/lib/fetchCached';
+import RowActions from './ui/RowActions';
+import { RefreshButton } from './ui/ListControls';
+import Select from './ui/Select';
+import Table, { TableColumn } from './ui/Table';
+import TablePager, { usePagination } from './ui/TablePager';
+import StatTile from './ui/StatTile';
+import FilterBar from './ui/FilterBar';
+import SearchInput from './ui/SearchInput';
+import EmptyState from './ui/EmptyState';
+import Dropdown from './ui/Dropdown';
 
 interface Props {
   currentUser: { username: string; role: UserRole; isPrivileged: boolean; isReviewer: boolean };
@@ -117,6 +132,101 @@ function StepIndicator({ currentStep, status }: { currentStep: number; status: R
           </div>
         );
       })}
+    </div>
+  );
+}
+
+/** Shared header for an opened sheet (Pending review and Approved view). */
+function SheetDetailHeader({
+  sheet,
+  cfg,
+  total,
+  totalWords,
+  entryCount,
+  companyPaid
+}: {
+  sheet: ReimbursementSheetRecord;
+  cfg: { label: string; color: string; bg: string; step: number };
+  total: number;
+  totalWords: string;
+  entryCount: number;
+  companyPaid: number | null;
+}) {
+  const initials = (sheet.creator_name || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]?.toUpperCase() ?? '').join('');
+  return (
+    <>
+      <div className={styles.sdHead}>
+        <span className={styles.sdAvatar} aria-hidden="true">{initials}</span>
+        <div className={styles.sdIdentity}>
+          <div className={styles.sdName}>{sheet.creator_name}</div>
+          <div className={styles.sdMeta}>
+            {[sheet.creator_employee_id, sheet.creator_department, sheet.sheet_code].filter(Boolean).join(' · ')}
+          </div>
+        </div>
+        <span className={styles.sdStatus} style={{ color: cfg.color, background: cfg.bg, borderColor: `${cfg.color}33` }}>
+          {statusLabel(cfg, sheet.status, sheet.manager_name)}
+        </span>
+      </div>
+
+      <div className={styles.sdStats}>
+        <div className={`${styles.sdStat} ${styles.sdStatPrimary}`}>
+          <div className={styles.sdStatLabel}>Reimbursement total</div>
+          <div className={styles.sdStatValue}>₹{total.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</div>
+          {totalWords && <div className={styles.sdStatHint}>{totalWords}</div>}
+        </div>
+        <div className={styles.sdStat}>
+          <div className={styles.sdStatLabel}>Period</div>
+          <div className={styles.sdStatValue}>{MONTHS[sheet.month - 1]} {sheet.year}</div>
+        </div>
+        <div className={styles.sdStat}>
+          <div className={styles.sdStatLabel}>Bill entries</div>
+          <div className={styles.sdStatValue}>{entryCount}</div>
+        </div>
+        {companyPaid !== null && companyPaid > 0 && (
+          <div className={styles.sdStat}>
+            <div className={styles.sdStatLabel}>Company paid</div>
+            <div className={`${styles.sdStatValue} ${styles.sdStatBlue}`}>₹{companyPaid.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</div>
+            <div className={styles.sdStatHint}>Not in reimbursement</div>
+          </div>
+        )}
+      </div>
+
+      <div className={styles.sdSteps}>
+        <StepIndicator currentStep={cfg.step} status={sheet.status} />
+      </div>
+    </>
+  );
+}
+
+/** Who acted on the sheet, in order — manager, HR, accounts. */
+function ApprovalTrail({ sheet }: { sheet: ReimbursementSheetRecord }) {
+  const items = [
+    sheet.manager_name
+      ? { who: 'Manager', name: sheet.manager_name, at: sheet.manager_action_at, note: sheet.manager_remarks ? `“${sheet.manager_remarks}”` : '' }
+      : null,
+    sheet.hr_reviewer_name
+      ? { who: 'HR', name: sheet.hr_reviewer_name, at: sheet.hr_reviewed_at, note: sheet.hr_remarks ? `“${sheet.hr_remarks}”` : '' }
+      : null,
+    sheet.accounts_handler_name
+      ? { who: 'Accounts', name: sheet.accounts_handler_name, at: sheet.accounts_completed_at, note: sheet.payment_reference ? `Ref: ${sheet.payment_reference}` : '' }
+      : null
+  ].filter(Boolean) as { who: string; name: string; at: string | null; note: string }[];
+  if (items.length === 0) return null;
+  return (
+    <div className={styles.sdTrail}>
+      {items.map((it) => (
+        <div key={it.who} className={styles.sdTrailItem}>
+          <span className={styles.sdTrailDot} aria-hidden="true" />
+          <div className={styles.sdTrailBody}>
+            <div className={styles.sdTrailTop}>
+              <span className={styles.sdTrailWho}>{it.who}</span>
+              <span className={styles.sdTrailName}>{it.name}</span>
+              {it.at && <span className={styles.sdTrailDate}>{formatDate(it.at)}</span>}
+            </div>
+            {it.note && <div className={styles.sdTrailNote}>{it.note}</div>}
+          </div>
+        </div>
+      ))}
     </div>
   );
 }
@@ -316,6 +426,117 @@ export default function ReimbursementView({ currentUser }: Props) {
   useEffect(() => { if (isReviewer) fetchPending(); }, [fetchPending, isReviewer]);
   useEffect(() => { if (isReviewer && tab === 'pending') fetchPending(); }, [tab, fetchPending, isReviewer]);
 
+  // Pending Approvals tab — search, filters and paging over the queue.
+  const [pendingSearch, setPendingSearch] = useState('');
+  const [pendingStatusFilter, setPendingStatusFilter] = useState<string[]>([]);
+  const [pendingPeriodFilter, setPendingPeriodFilter] = useState<string[]>([]);
+
+  const pendingStatusOptions = useMemo(
+    () =>
+      [...new Set(pendingSheets.map((s) => s.status))].map((status) => ({
+        value: status,
+        label: (STATUS_CONFIG[status] || STATUS_CONFIG.draft).label
+      })),
+    [pendingSheets]
+  );
+
+  const pendingPeriodOptions = useMemo(() => {
+    const seen = new Map<string, { y: number; m: number }>();
+    pendingSheets.forEach((s) => seen.set(`${s.year}-${String(s.month).padStart(2, '0')}`, { y: s.year, m: s.month }));
+    return [...seen.entries()]
+      .sort((a, b) => b[0].localeCompare(a[0]))
+      .map(([key, { y, m }]) => ({ value: key, label: `${MONTHS[m - 1]} ${y}` }));
+  }, [pendingSheets]);
+
+  const filteredPending = useMemo(() => {
+    const q = pendingSearch.trim().toLowerCase();
+    return pendingSheets.filter((s) => {
+      const period = `${s.year}-${String(s.month).padStart(2, '0')}`;
+      if (pendingStatusFilter.length && !pendingStatusFilter.includes(s.status)) return false;
+      if (pendingPeriodFilter.length && !pendingPeriodFilter.includes(period)) return false;
+      if (!q) return true;
+      return [s.creator_name, s.creator_employee_id, s.creator_department, s.sheet_code, `${MONTHS[s.month - 1]} ${s.year}`]
+        .some((v) => (v || '').toString().toLowerCase().includes(q));
+    });
+  }, [pendingSheets, pendingSearch, pendingStatusFilter, pendingPeriodFilter]);
+
+  const pendingPager = usePagination(filteredPending, 10);
+
+  const pendingStats = useMemo(
+    () => ({
+      awaitingManager: pendingSheets.filter((s) => s.status === 'submitted').length,
+      awaitingHr: pendingSheets.filter((s) => s.status === 'manager_approved').length,
+      stale: pendingSheets.filter((s) => monthsBehind(s.year, s.month, now) >= STALE_MONTHS_THRESHOLD).length,
+      total: pendingSheets.reduce((sum, s) => sum + (s.total_amount || 0), 0)
+    }),
+    [pendingSheets, now]
+  );
+
+  const pendingColumns: TableColumn<ReimbursementSheetRecord>[] = [
+    {
+      key: 'employee',
+      header: 'Employee',
+      render: (s) => (
+        <div className={styles.apPerson}>
+          <span className={styles.apAvatar} aria-hidden="true">
+            {(s.creator_name || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]?.toUpperCase() ?? '').join('')}
+          </span>
+          <span className={styles.apPersonText}>
+            <span className={styles.apName}>{s.creator_name}</span>
+            <span className={styles.apSub}>
+              {[s.creator_employee_id, s.creator_department].filter(Boolean).join(' · ') || '—'}
+            </span>
+          </span>
+        </div>
+      )
+    },
+    {
+      key: 'period',
+      header: 'Period',
+      render: (s) => {
+        const behind = monthsBehind(s.year, s.month, now);
+        return (
+          <div className={styles.apPersonText}>
+            <span className={styles.apName}>
+              {MONTHS[s.month - 1]} {s.year}
+              {behind >= STALE_MONTHS_THRESHOLD && <span className={styles.staleBadge}>{behind}+ months pending</span>}
+            </span>
+            <span className={styles.apSub}>{s.sheet_code}</span>
+          </div>
+        );
+      }
+    },
+    { key: 'entries', header: 'Entries', headerClassName: styles.textRight, cellClassName: styles.textRight, render: (s) => s.entry_count },
+    {
+      key: 'amount',
+      header: 'Amount',
+      headerClassName: styles.textRight,
+      cellClassName: `${styles.textRight} ${styles.amountStrong}`,
+      render: (s) => `₹${s.total_amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      render: (s) => {
+        const cfg = STATUS_CONFIG[s.status] || STATUS_CONFIG.draft;
+        return (
+          <span className={styles.apStatus} style={{ color: cfg.color, background: cfg.bg }}>
+            {statusLabel(cfg, s.status, s.manager_name)}
+          </span>
+        );
+      }
+    },
+    {
+      key: 'open',
+      header: '',
+      render: (s) => (
+        <CommonButton variant="link" size="sm" onClick={(e) => { e.stopPropagation(); openPendingSheet(s); }}>
+          Review
+        </CommonButton>
+      )
+    }
+  ];
+
   function openPendingSheet(s: ReimbursementSheetRecord) {
     setSelectedPending(s);
     setPendingDetailLoading(true);
@@ -364,6 +585,110 @@ export default function ReimbursementView({ currentUser }: Props) {
   useEffect(() => {
     if (showForm) formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }, [showForm, editId]);
+
+  // Approved tab — search, filters and paging over the approved sheet list.
+  const [approvedSearch, setApprovedSearch] = useState('');
+  const [approvedStatusFilter, setApprovedStatusFilter] = useState<string[]>([]);
+  const [approvedPeriodFilter, setApprovedPeriodFilter] = useState<string[]>([]);
+
+  const approvedStatusOptions = useMemo(
+    () =>
+      [...new Set(approvedSheets.map((s) => s.status))].map((status) => ({
+        value: status,
+        label: (STATUS_CONFIG[status] || STATUS_CONFIG.draft).label
+      })),
+    [approvedSheets]
+  );
+
+  const approvedPeriodOptions = useMemo(() => {
+    const seen = new Map<string, { y: number; m: number }>();
+    approvedSheets.forEach((s) => seen.set(`${s.year}-${String(s.month).padStart(2, '0')}`, { y: s.year, m: s.month }));
+    return [...seen.entries()]
+      .sort((a, b) => b[0].localeCompare(a[0]))
+      .map(([key, { y, m }]) => ({ value: key, label: `${MONTHS[m - 1]} ${y}` }));
+  }, [approvedSheets]);
+
+  const filteredApproved = useMemo(() => {
+    const q = approvedSearch.trim().toLowerCase();
+    return approvedSheets.filter((s) => {
+      const period = `${s.year}-${String(s.month).padStart(2, '0')}`;
+      if (approvedStatusFilter.length && !approvedStatusFilter.includes(s.status)) return false;
+      if (approvedPeriodFilter.length && !approvedPeriodFilter.includes(period)) return false;
+      if (!q) return true;
+      return [s.creator_name, s.creator_employee_id, s.creator_department, s.sheet_code, `${MONTHS[s.month - 1]} ${s.year}`]
+        .some((v) => (v || '').toString().toLowerCase().includes(q));
+    });
+  }, [approvedSheets, approvedSearch, approvedStatusFilter, approvedPeriodFilter]);
+
+  const approvedPager = usePagination(filteredApproved, 10);
+
+  const approvedStats = useMemo(
+    () => ({
+      paid: approvedSheets.filter((s) => s.status === 'payment_done').length,
+      awaitingPayment: approvedSheets.filter((s) => s.status !== 'payment_done').length,
+      total: approvedSheets.reduce((sum, s) => sum + (s.total_amount || 0), 0)
+    }),
+    [approvedSheets]
+  );
+
+  const approvedColumns: TableColumn<ReimbursementSheetRecord>[] = [
+    {
+      key: 'employee',
+      header: 'Employee',
+      render: (s) => (
+        <div className={styles.apPerson}>
+          <span className={styles.apAvatar} aria-hidden="true">
+            {(s.creator_name || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]?.toUpperCase() ?? '').join('')}
+          </span>
+          <span className={styles.apPersonText}>
+            <span className={styles.apName}>{s.creator_name}</span>
+            <span className={styles.apSub}>
+              {[s.creator_employee_id, s.creator_department].filter(Boolean).join(' · ') || '—'}
+            </span>
+          </span>
+        </div>
+      )
+    },
+    {
+      key: 'period',
+      header: 'Period',
+      render: (s) => (
+        <div className={styles.apPersonText}>
+          <span className={styles.apName}>{MONTHS[s.month - 1]} {s.year}</span>
+          <span className={styles.apSub}>{s.sheet_code}</span>
+        </div>
+      )
+    },
+    { key: 'entries', header: 'Entries', headerClassName: styles.textRight, cellClassName: styles.textRight, render: (s) => s.entry_count },
+    {
+      key: 'amount',
+      header: 'Amount',
+      headerClassName: styles.textRight,
+      cellClassName: `${styles.textRight} ${styles.amountStrong}`,
+      render: (s) => `₹${s.total_amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      render: (s) => {
+        const cfg = STATUS_CONFIG[s.status] || STATUS_CONFIG.draft;
+        return (
+          <span className={styles.apStatus} style={{ color: cfg.color, background: cfg.bg }}>
+            {statusLabel(cfg, s.status, s.manager_name)}
+          </span>
+        );
+      }
+    },
+    {
+      key: 'open',
+      header: '',
+      render: (s) => (
+        <CommonButton variant="link" size="sm" onClick={(e) => { e.stopPropagation(); openApprovedSheet(s); }}>
+          View
+        </CommonButton>
+      )
+    }
+  ];
 
   function openApprovedSheet(s: ReimbursementSheetRecord) {
     setSelectedApproved(s);
@@ -615,7 +940,11 @@ export default function ReimbursementView({ currentUser }: Props) {
   const statusCfg = STATUS_CONFIG[sheetStatus] || STATUS_CONFIG.draft;
 
   return (
-    <AppShell title="Reimbursement" subtitle="Submit and track monthly expense reimbursement bills.">
+    <AppShell
+      // The Pending/Approved lists fit the screen: the table scrolls inside and its pager stays pinned at the bottom.
+      fillPage={isReviewer && ((tab === 'pending' && !selectedPending) || (tab === 'approved' && !selectedApproved))}
+      title="Reimbursement"
+      subtitle="Submit and track monthly expense reimbursement bills.">
       {/* Tabs */}
       <div className={styles.mainTabBar}>
         <button type="button" onClick={() => { setTab('my'); setSelectedPending(null); }} className={`${styles.mainTabBtn} ${tab === 'my' ? styles.mainTabBtnActive : ''}`}>
@@ -648,9 +977,9 @@ export default function ReimbursementView({ currentUser }: Props) {
               : `Submission deadline this month: day ${deadlineInfo.day}${deadlineInfo.extended ? ` (extended${deadlineInfo.extendedByName ? ` by ${deadlineInfo.extendedByName}` : ''})` : ''}.`}
           </span>
           {deadlineInfo.canExtend && !showExtendForm && (
-            <button type="button" className={historyStyles.button} onClick={() => { setShowExtendForm(true); setExtendDay(deadlineInfo.day ? String(deadlineInfo.day) : ''); }}>
+            <CommonButton size="sm" onClick={() => { setShowExtendForm(true); setExtendDay(deadlineInfo.day ? String(deadlineInfo.day) : ''); }}>
               Extend this month&apos;s deadline
-            </button>
+            </CommonButton>
           )}
           {deadlineInfo.canExtend && showExtendForm && (
             <>
@@ -664,44 +993,43 @@ export default function ReimbursementView({ currentUser }: Props) {
                 value={extendDay}
                 onChange={(e) => setExtendDay(e.target.value)}
               />
-              <button type="button" className={`${historyStyles.button} ${historyStyles.primary}`} disabled={extendingDeadline} onClick={handleExtendDeadline}>
-                {extendingDeadline ? 'Saving…' : 'Save'}
-              </button>
-              <button type="button" className={historyStyles.button} onClick={() => { setShowExtendForm(false); setExtendDay(''); }}>Cancel</button>
+              <CommonButton variant="primary" size="sm" loading={extendingDeadline} loadingLabel="Saving…" onClick={handleExtendDeadline}>
+                Save
+              </CommonButton>
+              <CommonButton size="sm" onClick={() => { setShowExtendForm(false); setExtendDay(''); }}>Cancel</CommonButton>
             </>
           )}
         </div>
       )}
       {/* Toolbar */}
       <div className={historyStyles.toolbar}>
-        <select aria-label="Month" className={`${calcStyles.formControl} ${styles.selectMonth}`} value={month} onChange={(e) => { setMonth(Number(e.target.value)); setForm((f) => ({ ...f, date: '' })); setShowForm(false); setShowBulkForm(false); cancelForm(); }}>
+        <Select auto aria-label="Month" className={styles.selectMonth} value={month} onChange={(e) => { setMonth(Number(e.target.value)); setForm((f) => ({ ...f, date: '' })); setShowForm(false); setShowBulkForm(false); cancelForm(); }}>
           {MONTHS.map((m, i) => <option key={i} value={i + 1}>{m}</option>)}
-        </select>
-        <select aria-label="Year" className={`${calcStyles.formControl} ${styles.selectYear}`} value={year} onChange={(e) => { setYear(Number(e.target.value)); setForm((f) => ({ ...f, date: '' })); setShowForm(false); setShowBulkForm(false); cancelForm(); }}>
+        </Select>
+        <Select auto aria-label="Year" className={styles.selectYear} value={year} onChange={(e) => { setYear(Number(e.target.value)); setForm((f) => ({ ...f, date: '' })); setShowForm(false); setShowBulkForm(false); cancelForm(); }}>
           {Array.from({ length: 5 }, (_, i) => now.getFullYear() - 2 + i).map((y) => <option key={y} value={y}>{y}</option>)}
-        </select>
+        </Select>
         {canAddNewEntries && (
-          <button type="button" className={`${historyStyles.button} ${historyStyles.primary}`} onClick={() => { setShowForm((v) => !v); setShowBulkForm(false); if (showForm) cancelForm(); else { setEditId(null); setForm({ ...EMPTY_FORM, employeeIds: myUserId ? [myUserId] : [] }); setGuestNameInput(''); } }}>
-            {showForm ? 'Cancel' : '+ Add Entry'}
-          </button>
+          <CommonButton variant={showForm ? 'secondary' : 'primary'} leadingIcon={showForm ? undefined : <Plus />} onClick={() => { setShowForm((v) => !v); setShowBulkForm(false); if (showForm) cancelForm(); else { setEditId(null); setForm({ ...EMPTY_FORM, employeeIds: myUserId ? [myUserId] : [] }); setGuestNameInput(''); } }}>
+            {showForm ? 'Cancel' : 'Add Entry'}
+          </CommonButton>
         )}
         {canAddNewEntries && (
-          <button type="button" className={historyStyles.button} onClick={() => { setShowBulkForm((v) => !v); setShowForm(false); cancelForm(); }}>
-            {showBulkForm ? 'Cancel' : '+ Add Multiple'}
-          </button>
+          <CommonButton leadingIcon={showBulkForm ? undefined : <Plus />} onClick={() => { setShowBulkForm((v) => !v); setShowForm(false); cancelForm(); }}>
+            {showBulkForm ? 'Cancel' : 'Add Multiple'}
+          </CommonButton>
         )}
         {canEdit && !canAddNewEntries && hasMounted && (
           <span className={styles.addLockedHint}>
             New entries can only be added for {MONTHS[now.getMonth()]} {now.getFullYear()} or {MONTHS[claimableMonth.month - 1]} {claimableMonth.year}.
           </span>
         )}
-        <button type="button" className={historyStyles.button} onClick={() => { fetchRecords(); fetchSheet(); }}>Refresh</button>
         {records.length > 0 && (
-          <button type="button" className={`${historyStyles.button} ${styles.inlineFlexGap5}`} onClick={() => sheet && downloadVoucher(sheet.id)}>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <CommonButton leadingIcon={<Download />} onClick={() => sheet && downloadVoucher(sheet.id)}>
             Export Voucher
-          </button>
+          </CommonButton>
         )}
+        <RefreshButton onRefresh={() => { fetchRecords(); fetchSheet(); }} loading={loading} label="Refresh claims" pushRight />
       </div>
 
       {/* Sheet status card */}
@@ -756,15 +1084,16 @@ export default function ReimbursementView({ currentUser }: Props) {
           {/* Employee: Submit button */}
           {canEdit && sheet.created_by === currentUser.username && records.length > 0 && (
             <div className={calcStyles.mt12}>
-              <button
-                type="button"
-                className={`${historyStyles.button} ${historyStyles.primary} ${styles.submitBtnSm}`}
-                disabled={actionLoading || !periodCheck.allowed}
+              <CommonButton
+                variant="primary"
+                disabled={!periodCheck.allowed}
+                loading={actionLoading}
+                loadingLabel="Submitting…"
                 title={periodCheck.allowed ? undefined : periodCheck.reason}
                 onClick={() => handleSheetAction('submit', {})}
               >
-                {actionLoading ? 'Submitting…' : 'Submit to Manager for Approval'}
-              </button>
+                Submit to Manager for Approval
+              </CommonButton>
               {!periodCheck.allowed ? (
                 <span className={styles.submitHint}>{periodCheck.reason}</span>
               ) : sheetStatus === 'draft' && (
@@ -790,17 +1119,16 @@ export default function ReimbursementView({ currentUser }: Props) {
                 onChange={(e) => setActionRemarks(e.target.value)}
               />
               <div className={styles.decisionActionsRow}>
-                <button
-                  type="button"
-                  className={`${historyStyles.button} ${historyStyles.primary} ${styles.approveBtn}`}
-                  disabled={actionLoading}
+                <CommonButton
+                  variant="success"
+                  loading={actionLoading}
+                  loadingLabel="Processing…"
                   onClick={() => handleSheetAction('manager-decide', { decision: 'manager_approved', remarks: actionRemarks })}
                 >
-                  {actionLoading ? 'Processing…' : 'Approve'}
-                </button>
-                <button
-                  type="button"
-                  className={`${historyStyles.button} ${styles.rejectBtn}`}
+                  Approve
+                </CommonButton>
+                <CommonButton
+                  variant="destructive"
                   disabled={actionLoading}
                   onClick={() => {
                     if (!actionRemarks.trim()) { toast.error('Please provide remarks for the change request.'); return; }
@@ -808,7 +1136,7 @@ export default function ReimbursementView({ currentUser }: Props) {
                   }}
                 >
                   Request Changes
-                </button>
+                </CommonButton>
               </div>
             </div>
           )}
@@ -834,17 +1162,16 @@ export default function ReimbursementView({ currentUser }: Props) {
                 onChange={(e) => setActionRemarks(e.target.value)}
               />
               <div className={styles.decisionActionsRow}>
-                <button
-                  type="button"
-                  className={`${historyStyles.button} ${historyStyles.primary} ${styles.approveBtn}`}
-                  disabled={actionLoading}
+                <CommonButton
+                  variant="success"
+                  loading={actionLoading}
+                  loadingLabel="Processing…"
                   onClick={() => handleSheetAction('hr-decide', { decision: 'hr_approved', remarks: actionRemarks })}
                 >
-                  {actionLoading ? 'Processing…' : 'Approve & Forward to Accounts'}
-                </button>
-                <button
-                  type="button"
-                  className={`${historyStyles.button} ${styles.rejectBtn}`}
+                  Approve &amp; Forward to Accounts
+                </CommonButton>
+                <CommonButton
+                  variant="destructive"
                   disabled={actionLoading}
                   onClick={() => {
                     if (!actionRemarks.trim()) { toast.error('Please provide remarks for the change request.'); return; }
@@ -852,7 +1179,7 @@ export default function ReimbursementView({ currentUser }: Props) {
                   }}
                 >
                   Request Changes
-                </button>
+                </CommonButton>
               </div>
             </div>
           )}
@@ -874,14 +1201,14 @@ export default function ReimbursementView({ currentUser }: Props) {
                   <input type="text" className={calcStyles.formControl} value={actionRemarks} onChange={(e) => setActionRemarks(e.target.value)} placeholder="Optional remarks" />
                 </div>
               </div>
-              <button
-                type="button"
-                className={`${historyStyles.button} ${historyStyles.primary} ${styles.approveBtn}`}
-                disabled={actionLoading}
+              <CommonButton
+                variant="success"
+                loading={actionLoading}
+                loadingLabel="Processing…"
                 onClick={() => handleSheetAction('accounts-complete', { paymentReference: paymentRef, remarks: actionRemarks })}
               >
-                {actionLoading ? 'Processing…' : 'Mark Payment Done'}
-              </button>
+                Mark Payment Done
+              </CommonButton>
             </div>
           )}
 
@@ -907,7 +1234,7 @@ export default function ReimbursementView({ currentUser }: Props) {
               </div>
               <div className={calcStyles.field}>
                 <label className={calcStyles.label} htmlFor="reimbursement-description-type">Description *</label>
-                <select id="reimbursement-description-type" aria-label="Description" className={calcStyles.formControl} required value={form.descriptionType} onChange={(e) => {
+                <Select id="reimbursement-description-type" aria-label="Description" required value={form.descriptionType} onChange={(e) => {
                   const val = e.target.value;
                   setForm((f) => ({
                     ...f, descriptionType: val, description: '', vehicleType: '',
@@ -916,7 +1243,7 @@ export default function ReimbursementView({ currentUser }: Props) {
                 }}>
                   <option value="">— Select type —</option>
                   {DESCRIPTION_OPTIONS.map((d) => <option key={d} value={d}>{d}</option>)}
-                </select>
+                </Select>
                 {form.descriptionType === 'Other' && (
                   <input type="text" className={`${calcStyles.formControl} ${calcStyles.mt6}`} required value={form.description} onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} placeholder="Enter description" />
                 )}
@@ -957,35 +1284,37 @@ export default function ReimbursementView({ currentUser }: Props) {
                     const user = users.find((u) => u.id === id);
                     const isMe = id === myUserId;
                     return (
-                      <span key={id} className={`${historyStyles.rolePill} ${styles.employeePill} ${isMe ? styles.employeePillMe : styles.employeePillOther}`}>
-                        {user?.name || user?.username || id}{isMe ? ' (You)' : ''}
-                        {!isMe && (
-                          <button type="button" onClick={() => setForm((f) => ({ ...f, employeeIds: f.employeeIds.filter((c) => c !== id) }))} className={styles.pillRemoveBtn}>&times;</button>
-                        )}
-                      </span>
+                      <CommonChip
+                        key={id}
+                        size="sm"
+                        tone={isMe ? 'brand' : 'default'}
+                        label={`${user?.name || user?.username || id}${isMe ? ' (You)' : ''}`}
+                        onRemove={isMe ? undefined : () => setForm((f) => ({ ...f, employeeIds: f.employeeIds.filter((c) => c !== id) }))}
+                      />
                     );
                   })}
                   {form.guestNames.map((name, idx) => (
-                    <span key={`guest-${idx}`} className={`${historyStyles.rolePill} ${styles.employeePill} ${styles.employeePillOther}`}>
-                      {name} (Guest)
-                      <button type="button" onClick={() => setForm((f) => ({ ...f, guestNames: f.guestNames.filter((_, i) => i !== idx) }))} className={styles.pillRemoveBtn}>&times;</button>
-                    </span>
+                    <CommonChip
+                      key={`guest-${idx}`}
+                      size="sm"
+                      label={`${name} (Guest)`}
+                      onRemove={() => setForm((f) => ({ ...f, guestNames: f.guestNames.filter((_, i) => i !== idx) }))}
+                    />
                   ))}
                 </div>
               )}
-              <select
-                className={calcStyles.formControl}
+              <Select
+                value=""
                 onChange={(e) => {
                   const id = e.target.value;
                   if (id && !form.employeeIds.includes(id)) setForm((f) => ({ ...f, employeeIds: [...f.employeeIds, id] }));
-                  e.target.value = '';
                 }}
               >
                 <option value="">— Add someone who was with you (optional) —</option>
                 {users.filter((u) => !form.employeeIds.includes(u.id)).map((u) => (
                   <option key={u.id} value={u.id}>{u.name || u.username}</option>
                 ))}
-              </select>
+              </Select>
               <div className={`${calcStyles.inlineFlexGap8} ${calcStyles.mt6}`}>
                 <input
                   type="text"
@@ -995,7 +1324,7 @@ export default function ReimbursementView({ currentUser }: Props) {
                   onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addGuest(); } }}
                   placeholder="Other — type a guest's name (not an app user)"
                 />
-                <button type="button" className={historyStyles.button} onClick={addGuest}>Add</button>
+                <CommonButton onClick={addGuest}>Add</CommonButton>
               </div>
             </div>
 
@@ -1034,10 +1363,10 @@ export default function ReimbursementView({ currentUser }: Props) {
               </div>
               <div className={calcStyles.field}>
                 <label className={calcStyles.label}>Mode of Payment</label>
-                <select className={calcStyles.formControl} value={form.modeOfPayment} onChange={(e) => setForm((f) => ({ ...f, modeOfPayment: e.target.value }))}>
+                <Select value={form.modeOfPayment} onChange={(e) => setForm((f) => ({ ...f, modeOfPayment: e.target.value }))}>
                   <option value="">— Select —</option>
                   {MODE_OPTIONS.map((m) => <option key={m} value={m}>{m}</option>)}
-                </select>
+                </Select>
               </div>
             </div>
 
@@ -1077,10 +1406,9 @@ export default function ReimbursementView({ currentUser }: Props) {
                       <a href={url} target="_blank" rel="noopener noreferrer" className={styles.attachmentLink}>
                         {friendlyFileName(url)}
                       </a>
-                      <button type="button" onClick={() => setForm((f) => ({ ...f, attachmentUrls: f.attachmentUrls.filter((_, j) => j !== i) }))} className={styles.attachmentRemoveBtn}
-                        onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--mx-danger-subtle)'; }}
-                        onMouseLeave={(e) => { e.currentTarget.style.background = 'none'; }}
-                      >Remove</button>
+                      <CommonButton variant="destructive" size="sm" onClick={() => setForm((f) => ({ ...f, attachmentUrls: f.attachmentUrls.filter((_, j) => j !== i) }))}>
+                        Remove
+                      </CommonButton>
                     </div>
                   ))}
                 </div>
@@ -1088,10 +1416,10 @@ export default function ReimbursementView({ currentUser }: Props) {
             </div>
 
             <div className={styles.formSubmitRow}>
-              <button type="submit" className={`${historyStyles.button} ${historyStyles.primary}`} disabled={saving || uploading}>
-                {saving ? 'Saving…' : (editId ? 'Update Entry' : 'Add Entry')}
-              </button>
-              <button type="button" className={historyStyles.button} onClick={cancelForm}>Cancel</button>
+              <CommonButton type="submit" variant="primary" disabled={uploading} loading={saving} loadingLabel="Saving…">
+                {editId ? 'Update Entry' : 'Add Entry'}
+              </CommonButton>
+              <CommonButton onClick={cancelForm}>Cancel</CommonButton>
             </div>
           </form>
         </>
@@ -1110,7 +1438,7 @@ export default function ReimbursementView({ currentUser }: Props) {
 
       {/* Monthly sheet */}
       {loading ? (
-        <p className={historyStyles.status}>Loading…</p>
+        <SkeletonTable columns={canEdit ? 11 : 10} rows={6} />
       ) : records.length === 0 ? (
         <div className={historyStyles.empty}>No reimbursement entries for {MONTHS[month - 1]} {year}.</div>
       ) : (
@@ -1166,16 +1494,13 @@ export default function ReimbursementView({ currentUser }: Props) {
                     {canEdit && (
                       <td>
                         {(rec.created_by === currentUser.username || isPrivileged) && (
-                          <div className={styles.rowActionsGap6}>
-                            <button type="button" onClick={() => startEdit(rec)} className={styles.tableIconBtn}>
-                              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7" /><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z" /></svg>
-                              Edit
-                            </button>
-                            <button type="button" onClick={() => handleDelete(rec.id)} className={`${styles.tableIconBtn} ${styles.tableIconBtnDanger}`}>
-                              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6" /><path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2" /></svg>
-                              Delete
-                            </button>
-                          </div>
+                          <RowActions
+                            label="Claim actions"
+                            actions={[
+                              { key: 'edit', label: 'Edit', icon: <Pencil />, onClick: () => startEdit(rec) },
+                              { key: 'delete', label: 'Delete', icon: <Trash2 />, destructive: true, onClick: () => handleDelete(rec.id) }
+                            ]}
+                          />
                         )}
                       </td>
                     )}
@@ -1221,110 +1546,81 @@ export default function ReimbursementView({ currentUser }: Props) {
       {/* Pending Approvals Tab */}
       {isReviewer && tab === 'pending' && (
         <>
-          <div className={historyStyles.toolbar}>
-            <button type="button" className={historyStyles.button} onClick={fetchPending}>Refresh</button>
-          </div>
-
           {!selectedPending ? (
             <>
+              <div className={styles.approvedStats}>
+                <StatTile value={pendingSheets.length} label="Pending sheets" tone="brand" />
+                <StatTile value={pendingStats.awaitingManager} label="Awaiting manager" tone={pendingStats.awaitingManager ? 'warning' : 'default'} />
+                <StatTile value={pendingStats.awaitingHr} label="Awaiting HR" tone={pendingStats.awaitingHr ? 'info' : 'default'} />
+                <StatTile value={pendingStats.stale} label={`${STALE_MONTHS_THRESHOLD}+ months pending`} tone={pendingStats.stale ? 'danger' : 'default'} />
+              </div>
+
+              <FilterBar>
+                <SearchInput value={pendingSearch} onChange={(v) => setPendingSearch(v)} placeholder="Search employee, department, sheet code…" />
+                <Dropdown
+                  multiselect
+                  value={pendingStatusFilter}
+                  onChange={setPendingStatusFilter}
+                  options={pendingStatusOptions}
+                  placeholder="All statuses"
+                  label="Status"
+                />
+                <Dropdown
+                  multiselect
+                  value={pendingPeriodFilter}
+                  onChange={setPendingPeriodFilter}
+                  options={pendingPeriodOptions}
+                  placeholder="All months"
+                  label="Month"
+                />
+                <RefreshButton onRefresh={fetchPending} label="Refresh pending claims" pushRight />
+              </FilterBar>
+
               {pendingLoading ? (
-                <p className={historyStyles.status}>Loading pending sheets…</p>
-              ) : pendingSheets.length === 0 ? (
-                <div className={historyStyles.empty}>No pending approvals at the moment.</div>
+                <SkeletonTable columns={6} rows={6} />
               ) : (
-                <div className={styles.sheetCardList}>
-                  {pendingSheets.map((s) => {
-                    const cfg = STATUS_CONFIG[s.status] || STATUS_CONFIG.draft;
-                    const isStale = monthsBehind(s.year, s.month, now) >= STALE_MONTHS_THRESHOLD;
-                    const restBorderColor = isStale ? 'var(--mx-brand)' : 'var(--mx-border-strong)';
-                    return (
-                      <div
-                        key={s.id}
-                        onClick={() => openPendingSheet(s)}
-                        className={`${styles.sheetListCard} ${isStale ? styles.sheetListCardStale : ''}`}
-                        style={{ borderColor: restBorderColor }}
-                        onMouseEnter={(e) => { e.currentTarget.style.borderColor = 'var(--mx-brand)'; e.currentTarget.style.boxShadow = '0 2px 8px rgba(37,99,235,0.08)'; }}
-                        onMouseLeave={(e) => { e.currentTarget.style.borderColor = restBorderColor; e.currentTarget.style.boxShadow = 'none'; }}
-                      >
-                        <div>
-                          <div className={styles.sheetCardName}>
-                            {s.creator_name}
-                            <span className={styles.sheetCardIdTag}>
-                              {s.creator_employee_id ? `(${s.creator_employee_id})` : ''}
-                            </span>
-                            {isStale && <span className={styles.staleBadge}>{monthsBehind(s.year, s.month, now)}+ months pending</span>}
-                          </div>
-                          <div className={styles.sheetMeta}>
-                            {s.creator_department ? `${s.creator_department} · ` : ''}{MONTHS[s.month - 1]} {s.year} · {s.sheet_code}
-                          </div>
-                          <div className={styles.sheetCardSubMeta}>
-                            {s.entry_count} entr{s.entry_count === 1 ? 'y' : 'ies'} · ₹{s.total_amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                          </div>
-                        </div>
-                        <div className={styles.sheetCardRight}>
-                          <span className={styles.statusPillSm} style={{ background: cfg.color }}>
-                            {statusLabel(cfg, s.status, s.manager_name)}
-                          </span>
-                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--mx-ink-faint)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 18 15 12 9 6" /></svg>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                <>
+                  <Table
+                    columns={pendingColumns}
+                    rows={pendingPager.rows}
+                    rowKey={(s) => s.id}
+                    onRowClick={(s) => openPendingSheet(s)}
+                    rowClassName={(s) => (monthsBehind(s.year, s.month, now) >= STALE_MONTHS_THRESHOLD ? styles.apRowStale : undefined)}
+                    empty={
+                      <EmptyState
+                        icon={Receipt}
+                        title={pendingSheets.length === 0 ? 'No pending approvals' : 'No sheets match'}
+                        message={pendingSheets.length === 0 ? 'Nothing is waiting for your approval right now.' : 'Try a different search, status or month.'}
+                      />
+                    }
+                  />
+                  <TablePager {...pendingPager.props} noun="sheets" />
+                </>
               )}
             </>
           ) : (
             <>
-              {/* Back button + selected sheet header */}
-              <button
-                type="button"
-                className={`${historyStyles.button} ${styles.backBtn}`}
-                onClick={() => { setSelectedPending(null); setPendingRecords([]); }}
-              >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 18 9 12 15 6" /></svg>
-                Back to list
-              </button>
+              <div className={styles.sdTopBar}>
+                <PageBackButton onBack={() => { setSelectedPending(null); setPendingRecords([]); }} label="Back to list" />
+                <CommonButton size="sm" leadingIcon={<Download />} onClick={() => downloadVoucher(selectedPending.id)}>
+                  Download Voucher
+                </CommonButton>
+              </div>
 
               {/* Sheet info card */}
               {(() => {
                 const sp = selectedPending;
                 const cfg = STATUS_CONFIG[sp.status] || STATUS_CONFIG.draft;
                 return (
-                  <div className={styles.sheetDetailCard} style={{
-                    border: `1px solid ${cfg.color}33`, background: cfg.bg,
-                  }}>
-                    <div className={styles.sheetStatusHeaderRow}>
-                      <div>
-                        <div className={styles.sheetDetailName}>
-                          {sp.creator_name}
-                          <span className={styles.sheetDetailIdTag}>
-                            {sp.creator_employee_id ? `(${sp.creator_employee_id})` : ''}
-                          </span>
-                        </div>
-                        <div className={styles.sheetDetailMeta}>
-                          {sp.creator_department ? `${sp.creator_department} · ` : ''}{sp.sheet_code} · {MONTHS[sp.month - 1]} {sp.year}
-                        </div>
-                        <div className={styles.sheetDetailTotal}>
-                          Reimbursement Total: ₹{pendingTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })} ({pendingTotalInWords})
-                        </div>
-                        {canSeeAdminEntries && pendingAdminTotal > 0 && (
-                          <div className={styles.sheetDetailCompanyPaid}>
-                            Company Paid: ₹{pendingAdminTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })} (not in reimbursement)
-                          </div>
-                        )}
-                      </div>
-                      <div className={styles.sheetDetailActions}>
-                        <button type="button" className={`${historyStyles.button} ${styles.voucherBtnSm}`} onClick={() => downloadVoucher(sp.id)}>
-                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                          Download Voucher
-                        </button>
-                        <span className={styles.statusPillLg} style={{ background: cfg.color }}>
-                          {statusLabel(cfg, sp.status, sp.manager_name)}
-                        </span>
-                      </div>
-                    </div>
-
-                    <StepIndicator currentStep={cfg.step} status={sp.status} />
+                  <div className={styles.sdCard}>
+                    <SheetDetailHeader
+                      sheet={sp}
+                      cfg={cfg}
+                      total={pendingTotal}
+                      totalWords={pendingTotalInWords}
+                      entryCount={pendingRecords.length || sp.entry_count}
+                      companyPaid={canSeeAdminEntries ? pendingAdminTotal : null}
+                    />
 
                     {/* Awaiting the employee's resubmission — nothing for a
                         reviewer to decide here (that reopens once they
@@ -1351,17 +1647,17 @@ export default function ReimbursementView({ currentUser }: Props) {
                           onChange={(e) => setActionRemarks(e.target.value)}
                         />
                         <div className={styles.decisionActionsRow}>
-                          <button type="button" className={`${historyStyles.button} ${historyStyles.primary} ${styles.approveBtn}`} disabled={actionLoading}
+                          <CommonButton variant="success" loading={actionLoading} loadingLabel="Processing…"
                             onClick={() => handlePendingAction('manager-decide', { decision: 'manager_approved', remarks: actionRemarks })}>
-                            {actionLoading ? 'Processing…' : 'Approve & Forward to HR'}
-                          </button>
-                          <button type="button" className={`${historyStyles.button} ${styles.rejectBtn}`} disabled={actionLoading}
+                            Approve &amp; Forward to HR
+                          </CommonButton>
+                          <CommonButton variant="destructive" disabled={actionLoading}
                             onClick={() => {
                               if (!actionRemarks.trim()) { toast.error('Please provide remarks for the change request.'); return; }
                               handlePendingAction('manager-decide', { decision: 'manager_change_requested', remarks: actionRemarks });
                             }}>
                             Request Changes
-                          </button>
+                          </CommonButton>
                         </div>
                       </div>
                     )}
@@ -1384,17 +1680,17 @@ export default function ReimbursementView({ currentUser }: Props) {
                           onChange={(e) => setActionRemarks(e.target.value)}
                         />
                         <div className={styles.decisionActionsRow}>
-                          <button type="button" className={`${historyStyles.button} ${historyStyles.primary} ${styles.approveBtn}`} disabled={actionLoading}
+                          <CommonButton variant="success" loading={actionLoading} loadingLabel="Processing…"
                             onClick={() => handlePendingAction('hr-decide', { decision: 'hr_approved', remarks: actionRemarks })}>
-                            {actionLoading ? 'Processing…' : 'Approve & Forward to Accounts'}
-                          </button>
-                          <button type="button" className={`${historyStyles.button} ${styles.rejectBtn}`} disabled={actionLoading}
+                            Approve &amp; Forward to Accounts
+                          </CommonButton>
+                          <CommonButton variant="destructive" disabled={actionLoading}
                             onClick={() => {
                               if (!actionRemarks.trim()) { toast.error('Please provide remarks for the change request.'); return; }
                               handlePendingAction('hr-decide', { decision: 'hr_change_requested', remarks: actionRemarks });
                             }}>
                             Request Changes
-                          </button>
+                          </CommonButton>
                         </div>
                       </div>
                     )}
@@ -1413,10 +1709,10 @@ export default function ReimbursementView({ currentUser }: Props) {
                             <input type="text" className={calcStyles.formControl} value={actionRemarks} onChange={(e) => setActionRemarks(e.target.value)} placeholder="Optional remarks" />
                           </div>
                         </div>
-                        <button type="button" className={`${historyStyles.button} ${historyStyles.primary} ${styles.approveBtn}`} disabled={actionLoading}
+                        <CommonButton variant="success" loading={actionLoading} loadingLabel="Processing…"
                           onClick={() => handlePendingAction('accounts-complete', { paymentReference: paymentRef, remarks: actionRemarks })}>
-                          {actionLoading ? 'Processing…' : 'Mark Payment Done'}
-                        </button>
+                          Mark Payment Done
+                        </CommonButton>
                       </div>
                     )}
 
@@ -1457,23 +1753,25 @@ export default function ReimbursementView({ currentUser }: Props) {
                             />
                           </div>
                         </div>
-                        <button
-                          type="button"
-                          className={`${historyStyles.button} ${styles.deleteSheetBtn}`}
-                          disabled={deleting || !deleteReason.trim() || deleteConfirm.trim() !== sp.sheet_code}
+                        <CommonButton
+                          variant="destructive"
+                          leadingIcon={<Trash2 />}
+                          disabled={!deleteReason.trim() || deleteConfirm.trim() !== sp.sheet_code}
+                          loading={deleting}
+                          loadingLabel="Deleting…"
                           onClick={() => handleDeleteSheet(sp.id, sp.sheet_code)}
                         >
-                          {deleting ? 'Deleting…' : 'Delete claim permanently'}
-                        </button>
+                          Delete claim permanently
+                        </CommonButton>
                       </div>
                     )}
                   </div>
                 );
               })()}
 
-              {/* Entries table */}
+              <div className={styles.sdSectionTitle}>Bill entries <span className={styles.sdSectionCount}>{pendingRecords.length}</span></div>
               {pendingDetailLoading ? (
-                <p className={historyStyles.status}>Loading entries…</p>
+                <SkeletonTable columns={10} rows={6} />
               ) : pendingRecords.length === 0 ? (
                 <div className={historyStyles.empty}>No entries found.</div>
               ) : (
@@ -1522,16 +1820,22 @@ export default function ReimbursementView({ currentUser }: Props) {
                                   className={styles.amountEditInput}
                                   disabled={editingAmountLoading}
                                 />
-                                <button onClick={() => handleHrAmountEdit(rec.id)} disabled={editingAmountLoading} className={styles.saveAmountBtn}>{editingAmountLoading ? '...' : 'Save'}</button>
-                                <button onClick={() => setEditingAmountId(null)} disabled={editingAmountLoading} className={styles.cancelAmountBtn}>Cancel</button>
+                                <CommonButton variant="success" size="sm" loading={editingAmountLoading} loadingLabel="..." onClick={() => handleHrAmountEdit(rec.id)}>Save</CommonButton>
+                                <CommonButton size="sm" onClick={() => setEditingAmountId(null)} disabled={editingAmountLoading}>Cancel</CommonButton>
                               </div>
                             ) : (
                               <div className={styles.amountDisplayRow}>
                                 <span>{'₹'}{rec.amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
                                 {isHr && (
-                                  <button onClick={() => { setEditingAmountId(rec.id); setEditingAmountValue(String(rec.amount)); }} title="Edit amount" className={styles.editAmountIconBtn}>
-                                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-                                  </button>
+                                  <CommonButton
+                                    variant="ghost"
+                                    size="sm"
+                                    iconOnly
+                                    leadingIcon={<Pencil />}
+                                    title="Edit amount"
+                                    aria-label="Edit amount"
+                                    onClick={() => { setEditingAmountId(rec.id); setEditingAmountValue(String(rec.amount)); }}
+                                  />
                                 )}
                               </div>
                             )}
@@ -1628,129 +1932,81 @@ export default function ReimbursementView({ currentUser }: Props) {
       {/* Approved Tab */}
       {isReviewer && tab === 'approved' && (
         <>
-          <div className={historyStyles.toolbar}>
-            <button type="button" className={historyStyles.button} onClick={fetchApproved}>Refresh</button>
-          </div>
-
           {!selectedApproved ? (
             <>
+              <div className={styles.approvedStats}>
+                <StatTile value={approvedSheets.length} label="Approved sheets" tone="brand" />
+                <StatTile value={approvedStats.awaitingPayment} label="Awaiting payment" tone={approvedStats.awaitingPayment ? 'warning' : 'default'} />
+                <StatTile value={approvedStats.paid} label="Paid" tone="success" />
+                <StatTile value={`₹${approvedStats.total.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`} label="Total amount" tone="info" />
+              </div>
+
+              <FilterBar>
+                <SearchInput value={approvedSearch} onChange={(v) => setApprovedSearch(v)} placeholder="Search employee, department, sheet code…" />
+                <Dropdown
+                  multiselect
+                  value={approvedStatusFilter}
+                  onChange={setApprovedStatusFilter}
+                  options={approvedStatusOptions}
+                  placeholder="All statuses"
+                  label="Status"
+                />
+                <Dropdown
+                  multiselect
+                  value={approvedPeriodFilter}
+                  onChange={setApprovedPeriodFilter}
+                  options={approvedPeriodOptions}
+                  placeholder="All months"
+                  label="Month"
+                />
+                <RefreshButton onRefresh={fetchApproved} label="Refresh approved claims" pushRight />
+              </FilterBar>
+
               {approvedLoading ? (
-                <p className={historyStyles.status}>Loading…</p>
-              ) : approvedSheets.length === 0 ? (
-                <div className={historyStyles.empty}>No approved sheets yet.</div>
+                <SkeletonTable columns={6} rows={6} />
               ) : (
-                <div className={styles.sheetCardList}>
-                  {approvedSheets.map((s) => {
-                    const cfg = STATUS_CONFIG[s.status] || STATUS_CONFIG.draft;
-                    return (
-                      <div
-                        key={s.id}
-                        onClick={() => openApprovedSheet(s)}
-                        className={styles.sheetListCard}
-                        onMouseEnter={(e) => { e.currentTarget.style.borderColor = 'var(--mx-brand)'; e.currentTarget.style.boxShadow = '0 2px 8px rgba(37,99,235,0.08)'; }}
-                        onMouseLeave={(e) => { e.currentTarget.style.borderColor = 'var(--mx-border-strong)'; e.currentTarget.style.boxShadow = 'none'; }}
-                      >
-                        <div>
-                          <div className={styles.sheetCardName}>
-                            {s.creator_name}
-                            <span className={styles.sheetCardIdTag}>
-                              {s.creator_employee_id ? `(${s.creator_employee_id})` : ''}
-                            </span>
-                          </div>
-                          <div className={styles.sheetMeta}>
-                            {s.creator_department ? `${s.creator_department} · ` : ''}{MONTHS[s.month - 1]} {s.year} · {s.sheet_code}
-                          </div>
-                          <div className={styles.sheetCardSubMeta}>
-                            {s.entry_count} entr{s.entry_count === 1 ? 'y' : 'ies'} · ₹{s.total_amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                          </div>
-                        </div>
-                        <div className={styles.sheetCardRight}>
-                          <span className={styles.statusPillSm} style={{ background: cfg.color }}>
-                            {statusLabel(cfg, s.status, s.manager_name)}
-                          </span>
-                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--mx-ink-faint)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 18 15 12 9 6" /></svg>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                <>
+                  <Table
+                    columns={approvedColumns}
+                    rows={approvedPager.rows}
+                    rowKey={(s) => s.id}
+                    onRowClick={(s) => openApprovedSheet(s)}
+                    empty={
+                      <EmptyState
+                        icon={Receipt}
+                        title={approvedSheets.length === 0 ? 'No approved sheets yet' : 'No sheets match'}
+                        message={approvedSheets.length === 0 ? 'Sheets appear here once a manager or HR approves them.' : 'Try a different search, status or month.'}
+                      />
+                    }
+                  />
+                  <TablePager {...approvedPager.props} noun="sheets" />
+                </>
               )}
             </>
           ) : (
             <>
-              <button
-                type="button"
-                className={`${historyStyles.button} ${styles.backBtn}`}
-                onClick={() => { setSelectedApproved(null); setApprovedRecords([]); }}
-              >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 18 9 12 15 6" /></svg>
-                Back to list
-              </button>
+              <div className={styles.sdTopBar}>
+                <PageBackButton onBack={() => { setSelectedApproved(null); setApprovedRecords([]); }} label="Back to list" />
+                <CommonButton size="sm" leadingIcon={<Download />} onClick={() => downloadVoucher(selectedApproved.id)}>
+                  Download Voucher
+                </CommonButton>
+              </div>
 
-              {(() => {
-                const sa = selectedApproved;
-                const cfg = STATUS_CONFIG[sa.status] || STATUS_CONFIG.draft;
-                return (
-                  <div className={styles.sheetDetailCard} style={{
-                    border: `1px solid ${cfg.color}33`, background: cfg.bg,
-                  }}>
-                    <div className={styles.sheetStatusHeaderRow}>
-                      <div>
-                        <div className={styles.sheetDetailName}>
-                          {sa.creator_name}
-                          <span className={styles.sheetDetailIdTag}>
-                            {sa.creator_employee_id ? `(${sa.creator_employee_id})` : ''}
-                          </span>
-                        </div>
-                        <div className={styles.sheetDetailMeta}>
-                          {sa.creator_department ? `${sa.creator_department} · ` : ''}{sa.sheet_code} · {MONTHS[sa.month - 1]} {sa.year}
-                        </div>
-                        <div className={styles.sheetDetailTotal}>
-                          Reimbursement Total: ₹{approvedTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })} ({approvedTotalInWords})
-                        </div>
-                        {canSeeAdminEntries && approvedAdminTotal > 0 && (
-                          <div className={styles.sheetDetailCompanyPaid}>
-                            Company Paid: ₹{approvedAdminTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })} (not in reimbursement)
-                          </div>
-                        )}
-                      </div>
-                      <div className={styles.sheetDetailActions}>
-                        <button type="button" className={`${historyStyles.button} ${styles.voucherBtnSm}`} onClick={() => downloadVoucher(sa.id)}>
-                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                          Download Voucher
-                        </button>
-                        <span className={styles.statusPillLg} style={{ background: cfg.color }}>
-                          {statusLabel(cfg, sa.status, sa.manager_name)}
-                        </span>
-                      </div>
-                    </div>
+              <div className={styles.sdCard}>
+                <SheetDetailHeader
+                  sheet={selectedApproved}
+                  cfg={STATUS_CONFIG[selectedApproved.status] || STATUS_CONFIG.draft}
+                  total={approvedTotal}
+                  totalWords={approvedTotalInWords}
+                  entryCount={approvedRecords.length || selectedApproved.entry_count}
+                  companyPaid={canSeeAdminEntries ? approvedAdminTotal : null}
+                />
+                <ApprovalTrail sheet={selectedApproved} />
+              </div>
 
-                    <StepIndicator currentStep={cfg.step} status={sa.status} />
-
-                    {sa.manager_name && (
-                      <div className={styles.sheetDetailInfoLine}>
-                        Manager: {sa.manager_name}{sa.manager_action_at ? ` on ${formatDate(sa.manager_action_at)}` : ''}
-                        {sa.manager_remarks ? ` — "${sa.manager_remarks}"` : ''}
-                      </div>
-                    )}
-                    {sa.hr_reviewer_name && (
-                      <div className={styles.sheetDetailInfoLineTight}>
-                        HR: {sa.hr_reviewer_name}{sa.hr_reviewed_at ? ` on ${formatDate(sa.hr_reviewed_at)}` : ''}
-                        {sa.hr_remarks ? ` — "${sa.hr_remarks}"` : ''}
-                      </div>
-                    )}
-                    {sa.accounts_handler_name && (
-                      <div className={styles.sheetDetailInfoLineTight}>
-                        Accounts: {sa.accounts_handler_name}{sa.accounts_completed_at ? ` on ${formatDate(sa.accounts_completed_at)}` : ''}
-                        {sa.payment_reference ? ` — Ref: ${sa.payment_reference}` : ''}
-                      </div>
-                    )}
-                  </div>
-                );
-              })()}
-
+              <div className={styles.sdSectionTitle}>Bill entries <span className={styles.sdSectionCount}>{approvedRecords.length}</span></div>
               {approvedDetailLoading ? (
-                <p className={historyStyles.status}>Loading entries…</p>
+                <SkeletonTable columns={10} rows={6} />
               ) : approvedRecords.length === 0 ? (
                 <div className={historyStyles.empty}>No entries found.</div>
               ) : (

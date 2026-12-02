@@ -1,0 +1,44 @@
+/* components/TeamDailyReportsView.tsx — view switch row, tiles, day/range tables. */
+
+.topRow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+.grow { flex: 1 1 auto; }
+.iconLabel { display: inline-flex; align-items: center; gap: 6px; }
+.statRow { composes: mx-block from global; display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; }
+
+.fitTable.fitTable { table-layout: fixed; width: 100%; }
+.fitTable td, .fitTable th { overflow: hidden; vertical-align: middle; }
+.cEmployee { width: auto; }
+.cStatus { width: 170px; }
+.cDate { width: 170px; }
+.cLeave { width: 110px; }
+.cNum { width: 84px; }
+.cNumWide { width: 110px; }
+.cPct { width: 150px; }
+.cAction { width: 290px; }
+.fitTable td:last-child > * { justify-content: flex-end; }
+
+.person { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.avatar { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 32px; height: 32px; border-radius: 50%; font-size: 11.5px; font-weight: 800; color: var(--mx-brand); background: var(--mx-brand-subtle); }
+.twoLine { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.name { font-weight: 600; color: var(--mx-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sub { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; color: var(--mx-ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.small { font-size: 12.5px; color: var(--mx-ink); }
+.muted { color: var(--mx-ink-faint); }
+.num { font-variant-numeric: tabular-nums; font-weight: 700; color: var(--mx-ink); }
+.ok { color: var(--mx-success); }
+.warn { color: var(--mx-warning); }
+.bad { color: var(--mx-danger); }
+.warnPill { display: inline-flex; padding: 2px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 700; color: var(--mx-danger); background: var(--mx-danger-subtle); white-space: nowrap; }
+
+.rowMissing td:first-child { box-shadow: inset 3px 0 0 var(--mx-danger); }
+.rowLate td:first-child { box-shadow: inset 3px 0 0 var(--mx-warning); }
+
+.pct { display: grid; grid-template-columns: 1fr 42px; align-items: center; gap: 8px; }
+.pctTrack { height: 8px; border-radius: 999px; background: var(--mx-surface-sunken); overflow: hidden; }
+.pctFill { display: block; height: 100%; border-radius: inherit; }
+.pctGood { background: var(--mx-success); }
+.pctMid { background: var(--mx-warning); }
+.pctLow { background: var(--mx-danger); }
+.pct .num { text-align: right; font-size: 12.5px; }
+
+.footnote { margin: 8px 2px 0; font-size: 12px; color: var(--mx-ink-muted); }
