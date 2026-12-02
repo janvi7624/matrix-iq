@@ -298,6 +298,8 @@
   /* Above the modal: a dropdown / ⋮ menu / popover opened INSIDE a pop-up is
      portalled to <body>, so it has to out-rank the pop-up's overlay. */
   --mx-z-dropdown: 1200;
+  /* Confirm / prompt dialogs: above a pop-up and its dropdowns. */
+  --mx-z-confirm: 1250;
   --mx-z-toast: 1300;
 }
 

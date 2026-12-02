@@ -36,6 +36,7 @@ import ErrorState from './ui/ErrorState';
 import historyStyles from './quotationHistory.module.css';
 import calcStyles from './calculator.module.css';
 import styles from './marketingRequests.module.css';
+import md from './marketingRequestModal.module.css';
 import Button from './ui/Button';
 import CommonButton from './ui/CommonButton';
 import StatTile from './ui/StatTile';
@@ -170,6 +171,73 @@ function StatusBadge({ status, detailed }: { status: MarketingRequestStatus; det
   );
 }
 
+/** "DIGITIAL MARKETING FOR SOUTH INDIA" → "Digitial Marketing For South India". Only touches all-caps titles. */
+function tidyTitle(title: string): string {
+  const t = (title || '').trim();
+  const letters = t.replace(/[^a-zA-Z]/g, '');
+  if (letters.length < 4 || letters !== letters.toUpperCase()) return t;
+  return t.toLowerCase().replace(/\b([a-z])/g, (c) => c.toUpperCase());
+}
+
+function initialsOf(name: string): string {
+  const parts = (name || '').trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return '?';
+  return ((parts[0][0] || '') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase();
+}
+
+const IMAGE_EXT = /\.(png|jpe?g|gif|webp|avif|svg)(\?.*)?$/i;
+
+/** Images as thumbnails, everything else (PDF, DOCX, ZIP…) as a file card — a broken <img> helps nobody. */
+function AttachmentTile({ url, onRemove }: { url: string; onRemove?: () => void }) {
+  const name = decodeURIComponent(url.split('/').pop() || 'file');
+  const body = IMAGE_EXT.test(url) ? (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={url} alt={name} className={md.thumbImg} />
+  ) : (
+    <span className={md.thumbFile}>
+      <FileText size={22} aria-hidden="true" />
+      <span className={md.thumbExt}>{(name.split('.').pop() || 'file').slice(0, 4).toUpperCase()}</span>
+    </span>
+  );
+  if (onRemove) {
+    return (
+      <button type="button" className={md.thumb} onClick={onRemove} title={`${name} — click to remove`}>
+        {body}
+        <span className={md.thumbRemove} aria-hidden="true"><X size={12} /></span>
+      </button>
+    );
+  }
+  return (
+    <a className={md.thumb} href={url} target="_blank" rel="noreferrer" title={name}>
+      {body}
+    </a>
+  );
+}
+
+/** One plain sentence: where the request is and who has to act next. */
+function nextStepText(r: MarketingRequestRecord): { tone: 'info' | 'warn' | 'ok'; text: string } {
+  const requester = r.creator_name || r.created_by;
+  const marketer = r.assigned_to_name || r.assigned_to;
+  const tech = r.technical_member_name || r.technical_member_username;
+  switch (r.status) {
+    case 'submitted':
+      return { tone: 'info', text: marketer ? `${marketer} from Marketing will pick this up next.` : 'Waiting for someone in Marketing to pick this up.' };
+    case 'marketing_in_progress':
+      return { tone: 'info', text: `${marketer || 'Marketing'} is preparing the content.` };
+    case 'pending_technical_review':
+      return { tone: 'info', text: `${tech || 'The technical team'} is checking the content — once approved it goes to ${requester} automatically.` };
+    case 'tech_changes_requested':
+      return { tone: 'warn', text: `Technical asked for changes — ${marketer || 'Marketing'} will update the content.` };
+    case 'technical_approved':
+    case 'marketing_final_review':
+      return { tone: 'info', text: `Approved — ${marketer || 'Marketing'} will deliver the final files to ${requester}.` };
+    case 'completed':
+      return { tone: 'ok', text: `Done — delivered to ${requester}.` };
+    default:
+      return { tone: 'info', text: MARKETING_STATUS_LABEL[r.status] || '' };
+  }
+}
+
 function ProductCategoryBadge({ category }: { category: MarketingProductCategory }) {
   const style = getProductCategoryStyle(category);
   return (
@@ -197,43 +265,34 @@ function WorkflowStepper({ record: r }: { record: MarketingRequestRecord }) {
   const isChangesRequested = r.status === 'tech_changes_requested';
   const isCompleted = r.status === 'completed';
 
+  // Four steps: Submitted → Marketing → Technical → Completed. Technical
+  // review and its approval are one step (a changes request shows it in
+  // amber), and delivery is part of Completed rather than a step of its own.
+  const needsTech = isTechnicalMarketingCategory(r.product_category);
   const steps = [
     {
-      label: 'Requester Submitted',
-      sub: r.created_by,
+      label: 'Submitted',
+      sub: r.creator_name || r.created_by,
       active: r.status === 'submitted',
       done: isSubmittedDone
     },
     {
-      label: 'Marketing Prep',
-      sub: r.assigned_to || 'Marketing Team',
-      active: r.status === 'marketing_in_progress' || r.status === 'submitted',
-      done: isMarketingDone
+      label: 'Marketing',
+      sub: r.assigned_to_name || r.assigned_to || 'Marketing team',
+      active: r.status === 'marketing_in_progress' || isChangesRequested,
+      done: isMarketingDone && !isChangesRequested
     },
     {
-      label: 'Technical Review',
-      sub: r.technical_member_name || r.technical_member_username || (isTechnicalMarketingCategory(r.product_category) ? 'Tech Member' : 'Not required'),
+      label: isChangesRequested ? 'Technical — changes asked' : 'Technical',
+      sub: needsTech ? r.technical_member_name || r.technical_member_username || 'Department manager' : 'Not needed',
       active: r.status === 'pending_technical_review',
-      done: isTechnicalDone,
-      warning: isChangesRequested
-    },
-    {
-      label: isChangesRequested ? 'Changes Required' : 'Technical Approved',
-      sub: isChangesRequested ? 'Needs Marketing Edits' : 'Validated',
-      active: r.status === 'tech_changes_requested' || r.status === 'technical_approved',
       done: isTechnicalDone && !isChangesRequested,
       warning: isChangesRequested
     },
     {
-      label: 'Final Delivery to Requester',
-      sub: `Deliver to ${r.created_by}`,
-      active: r.status === 'marketing_final_review' || (r.status === 'technical_approved' && !isCompleted),
-      done: isCompleted
-    },
-    {
       label: 'Completed',
-      sub: isCompleted ? 'Delivered' : 'Pending Delivery',
-      active: isCompleted,
+      sub: isCompleted ? `Delivered to ${r.creator_name || r.created_by}` : 'Not delivered yet',
+      active: r.status === 'technical_approved' || r.status === 'marketing_final_review',
       done: isCompleted
     }
   ];
@@ -241,7 +300,7 @@ function WorkflowStepper({ record: r }: { record: MarketingRequestRecord }) {
   return (
     <div className={styles.stepperCard}>
       <div className={styles.stepperTitle}>
-        Workflow Progression (Requester ➔ Marketing ➔ Technical ➔ Marketing ➔ Requester)
+        Progress
       </div>
       <div className={styles.stepperRow}>
         {steps.map((s, idx) => {
@@ -287,6 +346,8 @@ interface RowProps {
   technicalRoster: TechnicalRosterEntry[];
   marketingRoster: MarketingRosterEntry[];
   users: { id: string; username: string; name: string }[];
+  /** People in the department(s) the viewer manages — for handing a technical review to their team. */
+  myTeam: { id: string; username: string; name: string; department: string }[];
   onSendToTechnical: (id: string, payload: { technicalMemberId: string; marketingPreparedContent: string; marketingAttachments: string[]; marketingRemarks: string; technicalInstructions: string }) => Promise<void>;
   onTechnicalReview: (id: string, action: 'approve' | 'request_changes', remarks: string) => Promise<void>;
   onFinalSubmission: (id: string, payload: { finalSubmissionNotes: string; finalSubmissionFiles: string[]; marketingPreparedContent: string }) => Promise<void>;
@@ -307,6 +368,7 @@ function MarketingRequestRow({
   technicalRoster,
   marketingRoster,
   users,
+  myTeam,
   onSendToTechnical,
   onTechnicalReview,
   onFinalSubmission,
@@ -320,6 +382,57 @@ function MarketingRequestRow({
 }: RowProps) {
   const toast = useToast();
   const promptText = usePrompt();
+  const confirmAssign = useConfirm();
+  // The assigned technical reviewer, when they manage a team, can pass the
+  // review on to one of their own people (the server enforces the same rule).
+  const canHandOffTech =
+    !!r.technical_member_username &&
+    r.technical_member_username === currentUser.username &&
+    myTeam.length > 0 &&
+    !['completed', 'cancelled', 'rejected'].includes(r.status);
+
+  async function handOffTech(id: string) {
+    const person = myTeam.find((m) => m.id === id);
+    if (!person) return;
+    const ok = await confirmAssign({
+      message: `Hand the technical review of "${r.title}" to ${person.name}? They will get a notification and it will leave your queue.`,
+      confirmLabel: 'Hand over'
+    });
+    if (!ok) return;
+    run(() => onAssign(r.id, { technicalMemberId: id }));
+  }
+
+  const teamPicker = (placeholder: string) => (
+    <Dropdown
+      size="sm"
+      searchable
+      clearable={false}
+      className={md.teamPicker}
+      value=""
+      disabled={busy}
+      placeholder={placeholder}
+      ariaLabel={`Hand the technical review of ${r.title} to someone in your team`}
+      options={myTeam.map((m) => ({ value: m.id, label: m.name, description: m.department }))}
+      onChange={(v) => { if (v) void handOffTech(v); }}
+    />
+  );
+
+  /** Asks first, then assigns. Empty value (= unassign) in the pop-up asks too. */
+  async function assignWithConfirm(kind: 'marketing' | 'technical', id: string) {
+    const roster: { id: string; name?: string; username?: string }[] = kind === 'marketing' ? marketingRoster : technicalRoster;
+    const person = roster.find((u) => u.id === id);
+    const who = person ? person.name || person.username : '';
+    const current = kind === 'marketing' ? r.assigned_to_name || r.assigned_to : r.technical_member_name || r.technical_member_username;
+    const role = kind === 'marketing' ? 'marketing member' : 'technical reviewer';
+    const message = id
+      ? current
+        ? `Change the ${role} for "${r.title}" from ${current} to ${who}?`
+        : `Assign ${who} as the ${role} for "${r.title}"?`
+      : `Remove ${current || 'the current person'} as the ${role} for "${r.title}"?`;
+    const ok = await confirmAssign({ message, confirmLabel: id ? 'Assign' : 'Remove', danger: !id });
+    if (!ok) return;
+    run(() => onAssign(r.id, kind === 'marketing' ? { assigneeId: id } : { technicalMemberId: id }));
+  }
   const [expanded, setExpanded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [commentText, setCommentText] = useState('');
@@ -339,7 +452,11 @@ function MarketingRequestRow({
 
   // Final Submission form state
   const [finalNotes, setFinalNotes] = useState(r.final_submission_notes || '');
-  const [finalFiles, setFinalFiles] = useState<string[]>(r.final_submission_files || []);
+  const [finalFiles, setFinalFiles] = useState<string[]>(() =>
+    // Pre-filled with Marketing's own uploads so the same files go out on
+    // final delivery without being uploaded twice; still editable.
+    r.final_submission_files?.length ? r.final_submission_files : r.marketing_attachments?.length ? r.marketing_attachments : ([] as string[])
+  );
   const [uploadingFinalFiles, setUploadingFinalFiles] = useState(false);
   const finalFileInputRef = useRef<HTMLInputElement>(null);
 
@@ -460,10 +577,6 @@ function MarketingRequestRow({
 
   function handleSendToTechnical() {
     const techId = r.technical_member_id || (r.technical_member_username ? technicalRoster.find((t) => t.username === r.technical_member_username)?.id : '') || '';
-    if (needsTechnicalReview && !techId) {
-      toast.error('Technical Team member has not been assigned yet by the Marketing Manager.');
-      return;
-    }
     run(() =>
       onSendToTechnical(r.id, {
         technicalMemberId: techId,
@@ -485,7 +598,13 @@ function MarketingRequestRow({
     run(() => onDeclineAssignment(r.id, reason.trim()));
   }
 
-  function handleApproveTechnical() {
+  async function handleApproveTechnical() {
+    const ok = await confirmAssign({
+      title: 'Approve and complete?',
+      message: `This delivers Marketing's content and ${r.marketing_attachments?.length || 0} file(s) to ${r.creator_name || r.created_by} and marks "${r.title}" completed.`,
+      confirmLabel: 'Approve & complete'
+    });
+    if (!ok) return;
     run(() => onTechnicalReview(r.id, 'approve', techRemarksInput));
   }
 
@@ -540,26 +659,78 @@ function MarketingRequestRow({
           </div>
         </td>
         <td>
-          <div className={styles.teamCell}>
-            <span className={styles.teamLine}>
-              <span className={styles.teamRole}>By</span>
-              <span className={styles.creatorName}>{r.creator_name || r.created_by}</span>
-              <PartnerOriginBadge request={r} />
+          {/* Who is on it: requester, marketing, technical — one clean row each.
+              Managers can assign straight from here; clicks inside don't open
+              the request (the wrapper stops them bubbling to the row). */}
+          <div className={md.team} onClick={(e) => e.stopPropagation()}>
+            <span className={md.teamRow}>
+              <span className={md.teamLabel}>Requested by</span>
+              <span className={md.teamValue}>
+                <span className={md.teamAvatar} aria-hidden="true">{initialsOf(r.creator_name || r.created_by)}</span>
+                <span className={md.teamName} title={r.creator_name || r.created_by}>{r.creator_name || r.created_by}</span>
+                <PartnerOriginBadge request={r} />
+              </span>
             </span>
-            <span className={styles.teamLine}>
-              <span className={styles.teamRole}>Mkt</span>
+
+            <span className={md.teamRow}>
+              <span className={md.teamLabel}>Marketing</span>
               {r.assigned_to ? (
-                <span className={styles.assignedToText}>{r.assigned_to_name || r.assigned_to}</span>
+                <span className={md.teamValue}>
+                  <span className={`${md.teamAvatar} ${md.teamAvatarMkt}`} aria-hidden="true">{initialsOf(r.assigned_to_name || r.assigned_to)}</span>
+                  <span className={md.teamName} title={r.assigned_to_name || r.assigned_to}>{r.assigned_to_name || r.assigned_to}</span>
+                </span>
+              ) : isReviewer ? (
+                <Dropdown
+                  size="sm"
+                  searchable
+                  clearable={false}
+                  className={md.teamPicker}
+                  value=""
+                  disabled={busy}
+                  placeholder="Assign someone"
+                  ariaLabel={`Assign a marketing member to ${r.title}`}
+                  options={marketingRoster.map((u) => ({ value: u.id, label: u.name || u.username }))}
+                  onChange={(v) => { if (v) void assignWithConfirm('marketing', v); }}
+                />
               ) : (
-                <span className={styles.unassignedLabel}>Unassigned</span>
+                <span className={md.teamEmpty}>Not assigned yet</span>
               )}
             </span>
-            <span className={styles.teamLine}>
-              <span className={styles.teamRole}>Tech</span>
-              {r.technical_member_name || r.technical_member_username ? (
-                <span className={styles.technicalMemberText}>{r.technical_member_name || r.technical_member_username}</span>
+
+            <span className={md.teamRow}>
+              <span className={md.teamLabel}>Technical</span>
+              {(r.technical_member_name || r.technical_member_username) && canHandOffTech ? (
+                // It's you, and you manage a team: hand it to one of them.
+                teamPicker('You · hand to team')
+              ) : r.technical_member_name || r.technical_member_username ? (
+                <span className={md.teamValue}>
+                  <span className={`${md.teamAvatar} ${md.teamAvatarTech}`} aria-hidden="true">{initialsOf(r.technical_member_name || r.technical_member_username)}</span>
+                  <span className={md.teamName} title={r.technical_member_name || r.technical_member_username}>{r.technical_member_name || r.technical_member_username}</span>
+                </span>
+              ) : !needsTechnicalReview ? (
+                <span className={md.teamMuted}>Not needed</span>
+              ) : isReviewer && r.status !== 'completed' ? (
+                <Dropdown
+                  size="sm"
+                  searchable
+                  clearable={false}
+                  className={md.teamPicker}
+                  value=""
+                  disabled={busy}
+                  placeholder="Assign reviewer"
+                  ariaLabel={`Assign a technical reviewer to ${r.title}`}
+                  options={(categoryMatchedList.length || otherTechList.length ? [...categoryMatchedList, ...otherTechList] : technicalRoster).map((t) => ({
+                    value: t.id,
+                    label: `${t.name}${t.isRecommended ? ' ★' : ''}`,
+                    description: [
+                      t.categoryMatched ? `${r.product_category} specialist` : t.department || 'Technical',
+                      `${t.pendingTasksCount ?? 0} pending`
+                    ].join(' · ')
+                  }))}
+                  onChange={(v) => { if (v) void assignWithConfirm('technical', v); }}
+                />
               ) : (
-                <span className={styles.noTechAssigned}>—</span>
+                <span className={md.teamEmpty}>Not assigned yet</span>
               )}
             </span>
           </div>
@@ -584,9 +755,17 @@ function MarketingRequestRow({
       {expanded && (
         <Modal
           title={
-            <div className={styles.modalTitleRow}>
-              <span>{r.title}</span>
-              <CommonButton variant="ghost" size="sm" iconOnly leadingIcon={<ChevronUp size={16} />} onClick={() => setExpanded(false)} aria-label="Close" />
+            <div className={md.header}>
+              <span className={md.headerIcon}><Megaphone size={20} aria-hidden="true" /></span>
+              <div className={md.headerText}>
+                <span className={md.headerTitle} title={r.title}>{tidyTitle(r.title)}</span>
+                <span className={md.headerMeta}>
+                  <StatusBadge status={r.status} />
+                  <ProductCategoryBadge category={r.product_category} />
+                  {r.needed_by_date && <span className={md.metaChip}><Clock size={12} aria-hidden="true" /> Needed by {formatDate(r.needed_by_date)}</span>}
+                  <ReminderBadge record={r} />
+                </span>
+              </div>
             </div>
           }
           ariaLabel={`Marketing request details: ${r.title}`}
@@ -614,45 +793,32 @@ function MarketingRequestRow({
               </div>
             )}
 
-            {/* 3-Way Context Summary Bar — uses the shared, already-responsive
-                summaryCardGrid container (2 columns at <=640px) instead of a
-                bare inline auto-fit/minmax grid with no mobile override;
-                each card keeps its own distinct inline background/border. */}
-            <div className={`${historyStyles.summaryCardGrid} ${styles.contextGrid}`}>
-              <div className={styles.contextCardRequester}>
-                <div className={styles.contextLabelSlate}>Original Requester</div>
-                <div className={styles.contextValueSlate}>
-                  {r.creator_name || r.created_by}
-                  <PartnerOriginBadge request={r} />
+            {(() => {
+              const next = nextStepText(r);
+              return (
+                <div className={`${md.next} ${md[`next_${next.tone}`]}`}>
+                  {next.tone === 'ok' ? <CheckCircle2 size={18} aria-hidden="true" /> : next.tone === 'warn' ? <AlertTriangle size={18} aria-hidden="true" /> : <ArrowRight size={18} aria-hidden="true" />}
+                  <span><strong>What happens next:</strong> {next.text}</span>
+                  {marketingReminderBand(r) === 'overdue' && <span className={md.overdue}>Overdue by {daysOverdue(r)} day{daysOverdue(r) === 1 ? '' : 's'}</span>}
                 </div>
-                <div className={styles.contextMetaSlate}>
-                  {r.partner_id
-                    ? `Raised through the Partner Portal on ${formatDate(r.created_at)}`
-                    : `Created on ${formatDate(r.created_at)}`}
+              );
+            })()}
+
+            <div className={md.people}>
+              {[
+                { role: 'Requested by', name: r.creator_name || r.created_by, meta: r.partner_id ? `Partner Portal · ${formatDate(r.created_at)}` : formatDate(r.created_at), extra: <PartnerOriginBadge request={r} /> },
+                { role: 'Marketing', name: r.assigned_to_name || r.assigned_to || '', meta: r.status === 'submitted' ? 'Not picked up yet' : 'Preparing content' },
+                { role: 'Technical check', name: r.technical_member_name || r.technical_member_username || '', meta: !isTechnicalMarketingCategory(r.product_category) ? 'Not needed for this category' : r.technical_review_decision ? `Decision: ${r.technical_review_decision}` : 'Reviews before delivery' }
+              ].map((p) => (
+                <div key={p.role} className={md.person}>
+                  <span className={`${md.avatar} ${p.name ? '' : md.avatarEmpty}`} aria-hidden="true">{p.name ? initialsOf(p.name) : '?'}</span>
+                  <span className={md.personText}>
+                    <span className={md.personRole}>{p.role}</span>
+                    <span className={md.personName}>{p.name || 'Not assigned yet'} {p.extra}</span>
+                    <span className={md.personMeta}>{p.meta}</span>
+                  </span>
                 </div>
-              </div>
-
-              <div className={styles.contextCardMarketing}>
-                <div className={styles.contextLabelGreen}>Marketing Member</div>
-                <div className={styles.contextValueGreen}>{r.assigned_to_name || r.assigned_to || 'Unassigned'}</div>
-                <div className={styles.contextMetaGreen}>{r.status === 'submitted' ? 'Awaiting assignment/action' : 'Managing Request'}</div>
-              </div>
-
-              <div className={styles.contextCardTechnical}>
-                <div className={styles.contextLabelTeal}>Technical Reviewer</div>
-                <div className={styles.contextValueTeal}>{r.technical_member_name || r.technical_member_username || 'Not assigned yet'}</div>
-                <div className={styles.contextMetaTeal}>{r.technical_review_decision ? `Decision: ${r.technical_review_decision}` : 'Technical validation'}</div>
-              </div>
-
-              {marketingReminderBand(r) !== 'none' && (
-                <div className={styles.contextCardReminder}>
-                  <div className={styles.contextLabelOrange}>Reminder Status</div>
-                  <div className={calcStyles.mt4}><ReminderBadge record={r} /></div>
-                  {marketingReminderBand(r) === 'overdue' && (
-                    <div className={styles.contextMetaOrange}>Overdue by {daysOverdue(r)} day{daysOverdue(r) === 1 ? '' : 's'}</div>
-                  )}
-                </div>
-              )}
+              ))}
             </div>
 
             {/* SECTION 1: Original Request Details */}
@@ -660,7 +826,7 @@ function MarketingRequestRow({
               <div className={styles.rowHeaderBetween}>
                 <div className={calcStyles.inlineFlexGap8}>
                   <Megaphone size={16} className={styles.iconBlue} />
-                  <span className={styles.sectionTitle14}>Original Requirement</span>
+                  <span className={styles.sectionTitle14}>What&apos;s needed</span>
                 </div>
                 <ProductCategoryBadge category={r.product_category} />
               </div>
@@ -671,7 +837,7 @@ function MarketingRequestRow({
 
               {r.additional_info && (
                 <div className={styles.additionalInfoBox}>
-                  <strong>Additional Information:</strong> {r.additional_info}
+                  <strong>More details:</strong> {r.additional_info}
                 </div>
               )}
 
@@ -683,14 +849,9 @@ function MarketingRequestRow({
 
               {r.attachments && r.attachments.length > 0 && (
                 <div className={calcStyles.mt8}>
-                  <div className={styles.attachmentsLabel}>Requester Attachments:</div>
-                  <div className={historyStyles.imageStrip}>
-                    {r.attachments.map((url) => (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <a key={url} href={url} target="_blank" rel="noreferrer" title="Click to open file">
-                        <img src={url} alt="Requester Attachment" />
-                      </a>
-                    ))}
+                  <div className={styles.attachmentsLabel}>Attached files</div>
+                  <div className={md.thumbs}>
+                    {r.attachments.map((url) => <AttachmentTile key={url} url={url} />)}
                   </div>
                 </div>
               )}
@@ -733,7 +894,7 @@ function MarketingRequestRow({
                     <div className={styles.workspaceHeaderRow}>
                       <div className={calcStyles.inlineFlexGap8}>
                         <Wrench size={16} className={styles.iconBlue} />
-                        <span className={styles.sectionTitle14}>Marketing Workspace — Prepare &amp; Coordinate</span>
+                        <span className={styles.sectionTitle14}>Marketing work — prepare the content</span>
                       </div>
                       {r.status === 'submitted' && isUnassignedMarketing && (
                         <Button
@@ -753,7 +914,7 @@ function MarketingRequestRow({
                     </div>
 
                     <div className={calcStyles.field}>
-                      <label className={calcStyles.label}>Prepared Marketing Content / Draft</label>
+                      <label className={calcStyles.label}>Content / draft</label>
                       <textarea
                         className={calcStyles.formControl}
                         rows={4}
@@ -765,7 +926,7 @@ function MarketingRequestRow({
 
                     <div className={`${calcStyles.row} ${calcStyles.columns}`}>
                       <div className={calcStyles.field}>
-                        <label className={calcStyles.label}>Marketing Remarks</label>
+                        <label className={calcStyles.label}>Notes</label>
                         <input
                           className={calcStyles.formControl}
                           placeholder="e.g. Focused on retail clients; customized highlights"
@@ -774,7 +935,7 @@ function MarketingRequestRow({
                         />
                       </div>
                       <div className={calcStyles.field}>
-                        <label className={calcStyles.label}>Technical Instructions for Reviewer</label>
+                        <label className={calcStyles.label}>What should the technical reviewer check?</label>
                         <input
                           className={calcStyles.formControl}
                           placeholder="e.g. Please verify AI camera specs and PoE requirements"
@@ -786,7 +947,7 @@ function MarketingRequestRow({
 
                     {/* Marketing Attachments */}
                     <div className={styles.workspaceFieldSpacer}>
-                      <label className={calcStyles.label}>Marketing Prepared Attachments / Collateral</label>
+                      <label className={calcStyles.label}>Files / designs</label>
                       <input
                         ref={mktFileInputRef}
                         type="file"
@@ -803,22 +964,14 @@ function MarketingRequestRow({
                           disabled={uploadingMarketingFiles}
                           onClick={() => mktFileInputRef.current?.click()}
                         >
-                          {uploadingMarketingFiles ? 'Uploading…' : 'Attach Prepared File / Design'}
+                          {uploadingMarketingFiles ? 'Uploading…' : 'Attach file'}
                         </CommonButton>
                       </div>
 
                       {marketingFiles.length > 0 && (
-                        <div className={`${historyStyles.imageStrip} ${calcStyles.mt8}`}>
+                        <div className={`${md.thumbs} ${calcStyles.mt8}`}>
                           {marketingFiles.map((url) => (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <div key={url} className={styles.attachmentThumbWrap}>
-                              <img
-                                src={url}
-                                alt="Marketing Attachment"
-                                title="Click to remove"
-                                onClick={() => setMarketingFiles((prev) => prev.filter((u) => u !== url))}
-                              />
-                            </div>
+                            <AttachmentTile key={url} url={url} onRemove={() => setMarketingFiles((prev) => prev.filter((u) => u !== url))} />
                           ))}
                         </div>
                       )}
@@ -837,7 +990,7 @@ function MarketingRequestRow({
                           </div>
                         ) : (
                           <div className={styles.techVerifierPending}>
-                            <Clock size={15} /> Awaiting Manager to assign Technical Verifier below
+                            <Clock size={15} /> Will go to the {r.product_category} department manager for technical check
                           </div>
                         )}
                       </div>
@@ -846,10 +999,9 @@ function MarketingRequestRow({
                         icon={<Send size={14} />}
                         loading={busy}
                         loadingLabel="Sending…"
-                        disabled={needsTechnicalReview && !r.technical_member_id && !r.technical_member_username}
                         onClick={handleSendToTechnical}
                       >
-                        {needsTechnicalReview ? 'Send for Technical Verification' : 'Submit for Final Delivery'}
+                        {needsTechnicalReview ? 'Send to technical for approval' : `Complete & deliver to ${r.creator_name || r.created_by}`}
                       </Button>
                     </div>
                   </div>
@@ -869,14 +1021,16 @@ function MarketingRequestRow({
             )}
 
             {/* Display Marketing Prepared Content (Read Only when in later stages) */}
-            {r.status !== 'submitted' && r.status !== 'marketing_in_progress' && r.marketing_prepared_content && (
+            {r.status !== 'submitted' && r.status !== 'marketing_in_progress' && r.status !== 'pending_technical_review' && (r.marketing_prepared_content || r.marketing_attachments?.length > 0) && (
               <div className={`${calcStyles.sectionPanel} ${calcStyles.mb14}`}>
                 <div className={styles.readOnlyContentTitle}>
                   Prepared Content by Marketing ({r.assigned_to_name || r.assigned_to || 'Marketing'})
                 </div>
-                <div className={styles.readOnlyContentBody}>
-                  {r.marketing_prepared_content}
-                </div>
+                {r.marketing_prepared_content && (
+                  <div className={styles.readOnlyContentBody}>
+                    {r.marketing_prepared_content}
+                  </div>
+                )}
                 {r.marketing_remarks && (
                   <div className={styles.readOnlyRemark}>
                     <strong>Marketing Remarks:</strong> {r.marketing_remarks}
@@ -889,14 +1043,9 @@ function MarketingRequestRow({
                 )}
                 {r.marketing_attachments && r.marketing_attachments.length > 0 && (
                   <div className={calcStyles.mt8}>
-                    <div className={styles.attachmentsLabel}>Marketing Collateral / Attachments:</div>
-                    <div className={historyStyles.imageStrip}>
-                      {r.marketing_attachments.map((url) => (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <a key={url} href={url} target="_blank" rel="noreferrer">
-                          <img src={url} alt="Marketing Material" />
-                        </a>
-                      ))}
+                    <div className={styles.attachmentsLabel}>Marketing files</div>
+                    <div className={md.thumbs}>
+                      {r.marketing_attachments.map((url) => <AttachmentTile key={url} url={url} />)}
                     </div>
                   </div>
                 )}
@@ -908,7 +1057,7 @@ function MarketingRequestRow({
               <div className={`${styles.techReviewBox} ${calcStyles.mb14}`}>
                 <div className={styles.rowHeaderBetween}>
                   <div className={styles.techReviewHeaderLeft}>
-                    <UserCheck size={18} /> Step 4 — Technical Team Review
+                    <UserCheck size={18} /> Technical check
                   </div>
                   <div className={styles.techReviewAssignedTo}>
                     Assigned To: {r.technical_member_name || r.technical_member_username}
@@ -916,8 +1065,41 @@ function MarketingRequestRow({
                 </div>
 
                 <p className={styles.techReviewIntro}>
-                  Review the product specification and marketing draft. You can either approve the request or send remarks back if changes are needed.
+                  Check what Marketing submitted below. <strong>Approve</strong> delivers it to {r.creator_name || r.created_by} and completes the request; <strong>Request changes</strong> sends it back to Marketing.
                 </p>
+
+                <div className={md.submitted}>
+                  <div className={md.submittedHead}>
+                    <FileText size={15} aria-hidden="true" /> Submitted by {r.assigned_to_name || r.assigned_to || 'Marketing'}
+                  </div>
+                  {r.marketing_prepared_content ? (
+                    <div className={md.submittedBody}>{r.marketing_prepared_content}</div>
+                  ) : (
+                    <div className={md.submittedEmpty}>No written content — see the files below.</div>
+                  )}
+                  {r.technical_instructions && (
+                    <div className={md.submittedNote}><strong>Please check:</strong> {r.technical_instructions}</div>
+                  )}
+                  {r.marketing_remarks && (
+                    <div className={md.submittedNote}><strong>Marketing notes:</strong> {r.marketing_remarks}</div>
+                  )}
+                  {r.marketing_attachments?.length > 0 ? (
+                    <div className={md.thumbs}>
+                      {r.marketing_attachments.map((url) => <AttachmentTile key={url} url={url} />)}
+                    </div>
+                  ) : (
+                    <div className={md.submittedEmpty}>No files attached.</div>
+                  )}
+                </div>
+
+                {canHandOffTech && (
+                  <div className={md.handOff}>
+                    <span className={md.handOffText}>
+                      <strong>Not doing this yourself?</strong> Hand the technical check to someone in your team.
+                    </span>
+                    {teamPicker('Choose a team member')}
+                  </div>
+                )}
 
                 {(isAssignedTechnical || currentUser.role === 'engineer' || isReviewer) && !showTechChangesDialog && (
                   <div className={historyStyles.actionGroupButtons}>
@@ -928,7 +1110,7 @@ function MarketingRequestRow({
                       loadingLabel="Approving…"
                       onClick={handleApproveTechnical}
                     >
-                      Approve Request
+                      Approve &amp; complete
                     </Button>
                     <Button
                       variant="danger"
@@ -973,91 +1155,6 @@ function MarketingRequestRow({
               </div>
             )}
 
-            {/* SECTION 5: Final Submission to Original Requester (Step 6 & 7) */}
-            {(r.status === 'technical_approved' || r.status === 'marketing_final_review' || r.status === 'tech_changes_requested') && (
-              <>
-                {canAccessMarketingWorkspace && (
-                  <div className={`${styles.finalSubmissionBox} ${calcStyles.mb14}`}>
-                    <div className={styles.finalSubmissionHeader}>
-                      <Sparkles size={18} /> Step 7 — Final Submission to Original Requester ({r.creator_name || r.created_by})
-                    </div>
-                    <p className={styles.finalSubmissionIntro}>
-                      Deliver the finalized marketing collateral directly to <strong>{r.creator_name || r.created_by}</strong> to complete this request.
-                    </p>
-
-                    <div className={calcStyles.field}>
-                      <label className={calcStyles.label}>Final Delivery Notes / Message to Requester</label>
-                      <textarea
-                        className={calcStyles.formControl}
-                        rows={2}
-                        placeholder="e.g. Here is your final approved brochure and high-resolution print files. Let us know if you need further adjustments."
-                        value={finalNotes}
-                        onChange={(e) => setFinalNotes(e.target.value)}
-                      />
-                    </div>
-
-                    <div className={calcStyles.mb12}>
-                      <label className={calcStyles.label}>Final Deliverable Files / Assets</label>
-                      <input
-                        ref={finalFileInputRef}
-                        type="file"
-                        accept="image/*,.pdf,.zip,.doc,.docx"
-                        multiple
-                        className={calcStyles.hidden}
-                        onChange={(e) => handleFinalFileUpload(e.target.files)}
-                      />
-                      <CommonButton
-                        variant="secondary"
-                        size="sm"
-                        leadingIcon={uploadingFinalFiles ? undefined : <Plus />}
-                        disabled={uploadingFinalFiles}
-                        onClick={() => finalFileInputRef.current?.click()}
-                      >
-                        {uploadingFinalFiles ? 'Uploading…' : 'Add Final Deliverable File(s)'}
-                      </CommonButton>
-
-                      {finalFiles.length > 0 && (
-                        <div className={`${historyStyles.imageStrip} ${calcStyles.mt8}`}>
-                          {finalFiles.map((url) => (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <div key={url} className={styles.attachmentThumbWrap}>
-                              <img
-                                src={url}
-                                alt="Final File"
-                                title="Click to remove"
-                                onClick={() => setFinalFiles((prev) => prev.filter((u) => u !== url))}
-                              />
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-
-                    <Button
-                      variant="success"
-                      icon={<CheckCircle2 size={15} />}
-                      loading={busy}
-                      loadingLabel="Delivering…"
-                      onClick={handleDeliverToRequester}
-                    >
-                      Complete &amp; Deliver to {r.creator_name || r.created_by}
-                    </Button>
-                  </div>
-                )}
-
-                {isMarketingAssignedToOther && (
-                  <div className={`${styles.finalAwaitingBox} ${calcStyles.mb14}`}>
-                    <div className={styles.finalAwaitingTitle}>
-                      <Sparkles size={16} /> Awaiting Final Delivery by {r.assigned_to_name || r.assigned_to}
-                    </div>
-                    <div className={styles.finalAwaitingBody}>
-                      Assigned marketing member <strong>{r.assigned_to_name || r.assigned_to}</strong> will deliver the final collateral directly to {r.creator_name || r.created_by}.
-                    </div>
-                  </div>
-                )}
-              </>
-            )}
-
             {/* SECTION 6: Completed Deliverables Display (For Requester & all) */}
             {r.status === 'completed' && (
               <div className={`${styles.completedBox} ${calcStyles.mb14}`}>
@@ -1071,14 +1168,9 @@ function MarketingRequestRow({
                 )}
                 {r.final_submission_files && r.final_submission_files.length > 0 && (
                   <div className={calcStyles.mt10}>
-                    <div className={styles.completedDeliverablesLabel}>Final Deliverables:</div>
-                    <div className={historyStyles.imageStrip}>
-                      {r.final_submission_files.map((url) => (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <a key={url} href={url} target="_blank" rel="noreferrer" title="Open deliverable">
-                          <img src={url} alt="Deliverable" />
-                        </a>
-                      ))}
+                    <div className={styles.completedDeliverablesLabel}>Final files</div>
+                    <div className={md.thumbs}>
+                      {r.final_submission_files.map((url) => <AttachmentTile key={url} url={url} />)}
                     </div>
                   </div>
                 )}
@@ -1089,71 +1181,48 @@ function MarketingRequestRow({
             {isReviewer && (
               <div className={`${calcStyles.sectionPanel} ${calcStyles.mt14} ${calcStyles.mb14} ${styles.managerPanelAccent}`}>
                 <div className={styles.managerPanelTitle}>
-                  <UserCheck size={16} className={styles.iconBlue} /> Manager Team Assignments
+                  <UserCheck size={16} className={styles.iconBlue} /> Who&apos;s working on this
                 </div>
                 <div className={`${calcStyles.row} ${calcStyles.columns} ${calcStyles.mb0}`}>
                   <div className={calcStyles.field}>
-                    <label className={calcStyles.label}>Marketing Assignee</label>
-                    <Select
+                    <label className={calcStyles.label}>Marketing</label>
+                    <Dropdown
+                      searchable
+                      fullWidth
                       disabled={busy}
+                      placeholder="Not assigned — choose someone"
+                      ariaLabel="Marketing member"
                       value={r.assigned_to_id || marketingRoster.find((u) => u.username === r.assigned_to)?.id || users.find((u) => u.username === r.assigned_to)?.id || ''}
-                      onChange={(e) => run(() => onAssign(r.id, { assigneeId: e.target.value }))}
-                    >
-                      <option value="">— Unassigned in Marketing —</option>
-                      {marketingRoster.map((u) => (
-                        <option key={u.id} value={u.id}>
-                          {u.name || u.username} ({u.username})
-                        </option>
-                      ))}
-                    </Select>
+                      options={marketingRoster.map((u) => ({ value: u.id, label: u.name || u.username, description: `@${u.username}` }))}
+                      // Clearing (×) means "unassign" — assignWithConfirm asks first.
+                      onChange={(v) => void assignWithConfirm('marketing', v || '')}
+                    />
                   </div>
 
                   {needsTechnicalReview && (
                     <div className={calcStyles.field}>
-                      <label className={calcStyles.label}>
-                        Technical Member for Verification ({r.product_category ? `${r.product_category} Specialist` : 'Technical'})
-                      </label>
-                      <Select
+                      <label className={calcStyles.label}>Technical reviewer{r.product_category ? ` · ${r.product_category}` : ''}</label>
+                      <Dropdown
+                        searchable
+                        fullWidth
                         disabled={busy}
+                        placeholder="Not assigned — choose a reviewer"
+                        ariaLabel="Technical reviewer"
                         value={r.technical_member_id || technicalRoster.find((t) => t.username === r.technical_member_username)?.id || ''}
-                        onChange={(e) => run(() => onAssign(r.id, { technicalMemberId: e.target.value }))}
-                      >
-                        <option value="">— Select Technical Verifier —</option>
-                        {categoryMatchedList.length > 0 && (
-                          <optgroup label={`🌟 ${r.product_category} Specialists (Recommended)`}>
-                            {categoryMatchedList.map((t) => {
-                              const tasks = t.pendingTasksCount ?? 0;
-                              const taskLabel = tasks === 0 ? '0 pending tasks' : `${tasks} pending task${tasks === 1 ? '' : 's'}`;
-                              const recLabel = t.isRecommended ? ' ★ Lowest Workload' : '';
-                              return (
-                                <option key={t.id} value={t.id}>
-                                  {t.name} ({t.department || 'Technical'}) • {taskLabel}{recLabel}
-                                </option>
-                              );
-                            })}
-                          </optgroup>
-                        )}
-                        {otherTechList.length > 0 && (
-                          <optgroup label={categoryMatchedList.length > 0 ? 'Other Technical Team Members' : 'All Technical Members'}>
-                            {otherTechList.map((t) => {
-                              const tasks = t.pendingTasksCount ?? 0;
-                              const taskLabel = tasks === 0 ? '0 pending tasks' : `${tasks} pending task${tasks === 1 ? '' : 's'}`;
-                              return (
-                                <option key={t.id} value={t.id}>
-                                  {t.name} ({t.department || 'Technical'}) • {taskLabel}
-                                </option>
-                              );
-                            })}
-                          </optgroup>
-                        )}
-                        {categoryMatchedList.length === 0 && otherTechList.length === 0 && (
-                          technicalRoster.map((t) => (
-                            <option key={t.id} value={t.id}>
-                              {t.name} ({t.department || 'Technical'})
-                            </option>
-                          ))
-                        )}
-                      </Select>
+                        options={(categoryMatchedList.length || otherTechList.length ? [...categoryMatchedList, ...otherTechList] : technicalRoster).map((t) => {
+                          const tasks = t.pendingTasksCount ?? 0;
+                          return {
+                            value: t.id,
+                            label: `${t.name}${t.isRecommended ? ' ★' : ''}`,
+                            description: [
+                              t.categoryMatched ? `${r.product_category} specialist` : t.department || 'Technical',
+                              `${tasks} pending task${tasks === 1 ? '' : 's'}`,
+                              t.isRecommended ? 'lowest workload' : ''
+                            ].filter(Boolean).join(' · ')
+                          };
+                        })}
+                        onChange={(v) => void assignWithConfirm('technical', v || '')}
+                      />
                     </div>
                   )}
                 </div>
@@ -1163,7 +1232,7 @@ function MarketingRequestRow({
             {/* SECTION 7: Comments & Collaboration Timeline */}
             <div className={styles.commentsSection}>
               <div className={styles.commentsHeader}>
-                <MessageSquare size={15} /> Discussion &amp; Remarks Timeline ({r.comments?.length || 0})
+                <MessageSquare size={15} /> Comments ({r.comments?.length || 0})
               </div>
               {(!r.comments || r.comments.length === 0) && (
                 <div className={`${calcStyles.small} ${styles.noCommentsNote}`}>
@@ -1241,6 +1310,7 @@ function MarketingRequestsViewContent({ currentUser, isReviewer, isMarketingTeam
   const [technicalRoster, setTechnicalRoster] = useState<TechnicalRosterEntry[]>([]);
   const [marketingRoster, setMarketingRoster] = useState<MarketingRosterEntry[]>([]);
   const [users, setUsers] = useState<{ id: string; username: string; name: string }[]>([]);
+  const [myTeam, setMyTeam] = useState<{ id: string; username: string; name: string; department: string }[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   // Stat values only skeleton on the very first load — a refresh keeps the counts.
@@ -1273,6 +1343,7 @@ function MarketingRequestsViewContent({ currentUser, isReviewer, isMarketingTeam
     fetchCached('/api/technical-roster').then(setTechnicalRoster).catch(() => setTechnicalRoster([]));
     fetch('/api/marketing-roster').then((r) => (r.ok ? r.json() : [])).then(setMarketingRoster).catch(() => setMarketingRoster([]));
     fetchCached('/api/users/lite').then(setUsers).catch(() => setUsers([]));
+    fetchCached<{ id: string; username: string; name: string; department: string }[]>('/api/marketing-requests/my-team').then(setMyTeam).catch(() => setMyTeam([]));
   }, []);
 
   const counts = useMemo(() => {
@@ -1610,6 +1681,7 @@ function MarketingRequestsViewContent({ currentUser, isReviewer, isMarketingTeam
                         technicalRoster={technicalRoster}
                         marketingRoster={marketingRoster}
                         users={users}
+                    myTeam={myTeam}
                         onSendToTechnical={handleSendToTechnical}
                         onTechnicalReview={handleTechnicalReview}
                         onFinalSubmission={handleFinalSubmission}

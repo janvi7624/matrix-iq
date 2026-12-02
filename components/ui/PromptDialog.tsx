@@ -60,7 +60,7 @@ export function PromptProvider({ children }: { children: React.ReactNode }) {
     <PromptContext.Provider value={promptText}>
       {children}
       {pending && (
-        <div className={styles.overlay} role="presentation" onClick={() => respond(null)}>
+        <div className={`${styles.overlay} ${styles.overlayTop}`} role="presentation" onClick={() => respond(null)}>
           <div className={styles.confirmCard} role="dialog" aria-modal="true" aria-label={pending.title || 'Enter a value'} onClick={(e) => e.stopPropagation()}>
             <div className={styles.confirmTitle}>{pending.title || 'Enter a value'}</div>
             {pending.message && <div className={styles.confirmMessage}>{pending.message}</div>}

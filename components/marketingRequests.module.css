@@ -104,7 +104,10 @@
 .colDeadline { width: 9%; }
 .colChevron { width: 36px; }
 
-.statusCell { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.statusCell { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
+/* A long status ("Submitted / Awaiting Marketing") wraps inside its own
+   column instead of spilling over the Team column next to it. */
+.statusCell > *, .statusCell > * > * { max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: left; line-height: 1.3; }
 
 /* Expanded detail wrapper — now a Modal instead of an inline table row, so
    expanding a request no longer balloons the whole page's scroll height
@@ -283,9 +286,9 @@
 .statRow { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 
 /* Title 26 · Category 13 · Priority 9 · Status 20 · Team 18 · Deadline 10 · chevron */
-.colTitle { width: 26%; }
-.colTeam { width: 18%; }
-.colStatus { width: 20%; }
+.colTitle { width: 21%; }
+.colTeam { width: 24%; }
+.colStatus { width: 19%; }
 .colDeadline { width: 10%; }
 
 .teamCell { display: flex; flex-direction: column; gap: 3px; min-width: 0; }

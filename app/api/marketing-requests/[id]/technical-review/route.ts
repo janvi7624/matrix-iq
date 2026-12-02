@@ -9,6 +9,7 @@ import { sendMarketingRequestLifecycleEmail } from '@/lib/email/notifications';
 import { findUserByUsername } from '@/lib/userStore';
 import { getAppConfig } from '@/lib/appConfigStore';
 import { MarketingRequestRecord } from '@/lib/types';
+import { completionPatch, notifyRequesterCompleted } from '@/lib/marketingRequestCompletion';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const viewer = await getViewerContext(request);
@@ -44,10 +45,14 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       );
     }
 
-    const newStatus = action === 'approve' ? 'technical_approved' : 'tech_changes_requested';
+    // Approving completes the request: what Marketing submitted (content +
+    // files) is delivered to the requester as-is — Marketing does not have
+    // to submit anything again.
+    const newStatus = action === 'approve' ? 'completed' : 'tech_changes_requested';
     const decision = action === 'approve' ? 'approved' : 'changes_requested';
 
     const patch: Partial<MarketingRequestRecord> = {
+      ...(action === 'approve' ? completionPatch(existing) : {}),
       status: newStatus,
       technical_review_decision: decision,
       technical_remarks: remarks,
@@ -63,7 +68,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       role: viewer.role,
       entityType: 'marketing_request',
       entityId: id,
-      action: action === 'approve' ? 'Technical review approved' : 'Technical changes requested',
+      action: action === 'approve' ? `Technical review approved — request completed and delivered to ${existing.created_by}` : 'Technical changes requested',
       previousStatus: existing.status,
       newStatus,
       remarks,
@@ -78,7 +83,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         title: action === 'approve' ? 'Technical team approved request' : 'Technical team requested changes',
         body:
           action === 'approve'
-            ? `${viewer.username} approved "${existing.title}". You can now complete final delivery to ${existing.created_by}.`
+            ? `${viewer.username} approved "${existing.title}". It has been delivered to ${existing.created_by} — nothing more to do.`
             : `${viewer.username} requested changes on "${existing.title}": ${remarks}`,
         type: action === 'approve' ? 'marketing_technical_approved' : 'marketing_technical_changes_requested',
         entityType: 'marketing_request',
@@ -95,6 +100,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         });
       }
     }
+
+    if (action === 'approve') await notifyRequesterCompleted(existing, viewer.username);
 
     return NextResponse.json(updated);
   } catch (error) {

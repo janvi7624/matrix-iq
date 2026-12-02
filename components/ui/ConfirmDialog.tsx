@@ -35,7 +35,7 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
     <ConfirmContext.Provider value={confirm}>
       {children}
       {pending && (
-        <div className={styles.overlay} role="presentation" onClick={() => respond(false)}>
+        <div className={`${styles.overlay} ${styles.overlayTop}`} role="presentation" onClick={() => respond(false)}>
           <div className={styles.confirmCard} role="alertdialog" aria-modal="true" aria-label={pending.title || 'Please confirm'} onClick={(e) => e.stopPropagation()}>
             <div className={styles.confirmTitle}>{pending.title || 'Are you sure?'}</div>
             <div className={styles.confirmMessage}>{pending.message}</div>
