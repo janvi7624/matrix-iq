@@ -29,7 +29,7 @@
 /* ---- Body ---- */
 .layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); gap: 16px; align-items: start; }
 .main, .side { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-.side { position: sticky; top: calc(var(--mx-header-visible, 76px) + 16px); }
+.side { position: sticky; top: 16px; }
 
 .panel { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 16px 18px; border-radius: var(--mx-radius-lg, 14px); background: var(--mx-surface); border: 1px solid var(--mx-border); box-shadow: var(--mx-shadow-xs); }
 .updatePanel { border-left: 3px solid var(--mx-brand); }

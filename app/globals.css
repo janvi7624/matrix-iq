@@ -771,16 +771,17 @@ th.mx-sticky-actions {
 =========================================================================== */
 @media (min-width: 641px) {
   .mx-rtable-wrap {
-    /* The floor always fits the header row + at least 5 rows, even on pages
-       with a lot of chrome above the table (banners, stat cards, filters). */
-    max-height: max(var(--mx-table-min-h, 400px), calc(100dvh - var(--mx-table-offset, 230px)));
-    min-height: var(--mx-table-min-h, 400px);
+    max-height: calc(100dvh - var(--mx-table-offset, 230px));
+    /* At least the header + first 5 rows stay visible, even when that pushes
+       the table past the bottom of a short screen (the page scrolls instead).
+       --mx-table-min-h is measured by components/ui/TableScrollHints. */
+    min-height: var(--mx-table-min-h, 220px);
     overflow: auto;
     /* Reaching the table's end hands the scroll on to the page. */
     overscroll-behavior: auto;
   }
   /* Small tables shouldn't reserve empty space. */
-  .mx-rtable-wrap:not(:has(tbody > tr:nth-child(6))) { min-height: 0; }
+  .mx-rtable-wrap:not(:has(tbody > tr:nth-child(4))) { min-height: 0; }
   /* A table nested inside an expanded row isn't capped again. */
   .mx-rtable-wrap .mx-rtable-wrap { max-height: none; min-height: 0; }
   /* Rows scroll under the header row of every capped table. Zero
@@ -828,14 +829,9 @@ td:has(> [data-row-actions]) { text-align: right; }
     flex-direction: column;
     /* Sized against the part of the header still on screen, so scrolling the
        header away grows the table to the bottom instead of leaving a gap. */
-    height: calc(100dvh - var(--mx-header-visible, var(--mx-header-h, 76px)) - 48px);
-    /* min-content, not a fixed number: when the table's 5-row floor
-       (--mx-table-min-h) doesn't fit the screen, the page box grows to hold
-       it instead of letting it spill out. Spilled content made the page
-       scroll past the shell, and the sticky sidebar ended early, leaving a
-       blank strip under it. */
-    min-height: 520px;
-    min-height: min-content;
+    /* --mx-fill-extra: extra height TableScrollHints adds when the screen is
+       too short to show the table's minimum 5 rows — the page then scrolls. */
+    height: calc(max(100dvh - var(--mx-header-visible, var(--mx-header-h, 76px)) - 48px, 520px) + var(--mx-fill-extra, 0px));
   }
   .mx-fill-page > * { flex: 0 0 auto; min-width: 0; }
   /* The table — directly, or inside one wrapping section box. It is only
@@ -850,7 +846,7 @@ td:has(> [data-row-actions]) { text-align: right; }
   .mx-fill-page > .mx-rtable-wrap,
   .mx-fill-page > :has(> .mx-rtable-wrap) > .mx-rtable-wrap {
     flex: 0 1 auto;
-    min-height: 0;
+    min-height: var(--mx-table-min-h, 0px);
     max-height: none;
     background: var(--mx-surface);
     border-radius: var(--mx-radius-sm);
@@ -873,16 +869,11 @@ td:has(> [data-row-actions]) { text-align: right; }
     min-height: 0;
   }
   .mx-fill-page .mx-fill-grow > .mx-rtable-wrap {
+    min-height: var(--mx-table-min-h, 0px);
     max-height: none;
     background: var(--mx-surface);
     border-radius: var(--mx-radius-sm);
   }
-  /* Never shrink a table below header + 5 rows, however much sits above it
-     (banners, stat cards, filters). If the screen is too short for that, the
-     page scrolls a little to reach the pager instead. */
-  .mx-fill-page .mx-rtable-wrap:has(tbody > tr:nth-child(6)) { min-height: var(--mx-table-min-h, 400px); }
-  .mx-fill-page > :has(> .mx-rtable-wrap > table > tbody > tr:nth-child(6)) { min-height: min-content; }
-  .mx-fill-page .mx-fill-grow:has(.mx-rtable-wrap > table > tbody > tr:nth-child(6)) { min-height: min-content; }
   /* The pager sits flush under the table. */
   /* (pager spacing comes from the row-gap below) */
   /* Only the shell's normal top/bottom padding — no extra page scroll. */

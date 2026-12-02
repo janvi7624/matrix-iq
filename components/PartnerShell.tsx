@@ -61,7 +61,7 @@ export default function PartnerShell({
   }
 
   return (
-    <div className={historyStyles.body}>
+    <div className={`${historyStyles.body} ${shellStyles.shell}`}>
       <SessionTimeoutWatcher />
       <CommonHeader
         ref={headerRef}
@@ -86,7 +86,10 @@ export default function PartnerShell({
       />
       <div className={shellStyles.layout}>
         <Sidebar />
-        <main className={shellStyles.shellMain}>{children}</main>
+        {/* Only this area scrolls — header and sidebar stay fixed. */}
+        <div className={shellStyles.shellScroll}>
+          <main className={shellStyles.shellMain}>{children}</main>
+        </div>
       </div>
     </div>
   );

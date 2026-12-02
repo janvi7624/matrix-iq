@@ -29,7 +29,7 @@ interface AppShellProps {
 // components/ui/PageBackButton first in their own top row.
 export default function AppShell({ title, subtitle, headerActions, headerMenu, fillPage = false, children }: AppShellProps) {
   return (
-    <div className={historyStyles.body}>
+    <div className={`${historyStyles.body} ${shellStyles.shell}`}>
       {/* Every signed-in page goes through AppShell, and the login page does
           not — so this is exactly the set of pages an idle-timeout warning
           belongs on. */}
@@ -37,9 +37,12 @@ export default function AppShell({ title, subtitle, headerActions, headerMenu, f
       <PortalHeader title={title} subtitle={subtitle} headerActions={headerActions} headerMenu={headerMenu} />
       <div className={shellStyles.layout}>
         <Sidebar />
-        <main className={shellStyles.shellMain}>
-          {fillPage ? <div className="mx-fill-page">{children}</div> : children}
-        </main>
+        {/* Only this area scrolls — header and sidebar stay fixed. */}
+        <div className={shellStyles.shellScroll}>
+          <main className={shellStyles.shellMain}>
+            {fillPage ? <div className="mx-fill-page">{children}</div> : children}
+          </main>
+        </div>
       </div>
     </div>
   );

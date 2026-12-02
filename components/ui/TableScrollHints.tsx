@@ -4,6 +4,8 @@ import { useEffect } from 'react';
 import { scrollEdges } from '@/lib/scrollEdges';
 
 const WRAP = '.mx-rtable-wrap';
+/** Rows a table always keeps visible before it may scroll inside. */
+const MIN_ROWS = 5;
 
 /**
  * Marks every table scroll wrapper (.mx-rtable-wrap) with data-more-left /
@@ -15,6 +17,8 @@ const WRAP = '.mx-rtable-wrap';
 export default function TableScrollHints() {
   useEffect(() => {
     const tracked = new WeakSet<Element>();
+    // Same breakpoint as the table viewport rules in globals.css (phones use cards).
+    const desktop = window.matchMedia('(min-width: 641px)');
     const resizeObserver = new ResizeObserver((entries) => entries.forEach((e) => update(e.target as HTMLElement)));
 
     function update(el: HTMLElement) {
@@ -23,6 +27,48 @@ export default function TableScrollHints() {
       else el.removeAttribute('data-more-left');
       if (right) el.setAttribute('data-more-right', '');
       else el.removeAttribute('data-more-right');
+      fitMinRows(el);
+    }
+
+    /**
+     * A table shows at least its header + first MIN_ROWS rows (globals.css
+     * reads --mx-table-min-h). On a fill-the-screen page that's too short for
+     * that, the page is made taller (--mx-fill-extra) and simply scrolls.
+     */
+    function fitMinRows(el: HTMLElement) {
+      if (!desktop.matches || el.parentElement?.closest(WRAP)) return;
+      const table = el.querySelector('table');
+      if (!table) return;
+      const rows = table.tBodies[0]?.rows;
+      const last = rows && rows.length ? rows[Math.min(MIN_ROWS, rows.length) - 1] : null;
+      const tableTop = table.getBoundingClientRect().top;
+      const contentH = last ? last.getBoundingClientRect().bottom - tableTop : table.getBoundingClientRect().height;
+      // + the wrapper's own borders / horizontal scrollbar.
+      const minH = Math.ceil(contentH + (el.offsetHeight - el.clientHeight));
+      setPx(el, '--mx-table-min-h', minH);
+
+      const page = el.closest<HTMLElement>('.mx-fill-page');
+      if (!page) return;
+      const extra = parseFloat(page.style.getPropertyValue('--mx-fill-extra')) || 0;
+      let delta: number;
+      if (el.scrollHeight > el.clientHeight + 1) {
+        // Table is scrolling inside: it should be exactly its minimum when
+        // squeezed — grow the page by the shortfall, or give back the surplus.
+        delta = minH - el.offsetHeight;
+      } else {
+        // Table shows all its rows: give back any empty space at the bottom.
+        const pageBottom = page.getBoundingClientRect().bottom;
+        const lastChild = page.lastElementChild as HTMLElement | null;
+        const slack = lastChild ? pageBottom - lastChild.getBoundingClientRect().bottom : 0;
+        delta = -Math.max(0, slack);
+      }
+      setPx(page, '--mx-fill-extra', Math.max(0, Math.round(extra + delta)));
+    }
+
+    function setPx(el: HTMLElement, prop: string, value: number) {
+      const current = parseFloat(el.style.getPropertyValue(prop));
+      if (current === value || (Number.isNaN(current) && value === 0 && prop === '--mx-fill-extra')) return;
+      el.style.setProperty(prop, `${value}px`);
     }
 
     function onScroll(e: Event) {

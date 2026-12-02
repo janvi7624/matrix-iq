@@ -1183,45 +1183,6 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
 
         {view === 'list' && (
         <>
-        {/* One slim strip instead of a row of tall tiles. Each status chip is
-            the Status filter: clicking sets it, clicking the same one again
-            clears it; Total clears it outright. Total Value is a sum, not a
-            subset of rows, so it is a highlighted figure, not a filter. */}
-        <div className={pv.statRow}>
-          {/* Each status tile is the Status filter: clicking sets it, clicking
-              the same one again clears it. Total clears it outright. Total
-              Value is a sum, not a subset of rows, so it stays a plain tile. */}
-          <StatTile
-            label="Total (filtered)"
-            value={kpiPending ? '…' : dashboardKpis.total}
-            onClick={() => setFStatus([])}
-            active={!fStatus.length}
-            ariaPressed={!fStatus.length}
-          />
-          {([
-            ['active', 'Active', dashboardKpis.active, 'info'],
-            ['on_hold', 'On Hold', dashboardKpis.onHold, 'warning'],
-            ['won', 'Won', dashboardKpis.won, 'success'],
-            ['lost', 'Lost', dashboardKpis.lost, 'danger']
-          ] as [ProjectStatus, string, number, 'info' | 'warning' | 'success' | 'danger'][]).map(([status, label, value, tone]) => (
-            <StatTile
-              key={status}
-              label={label}
-              value={kpiPending ? '…' : value}
-              tone={tone}
-              onClick={() => setFStatus((current) => (current.length === 1 && current[0] === status ? [] : [status]))}
-              active={fStatus.includes(status)}
-              ariaPressed={fStatus.includes(status)}
-            />
-          ))}
-          {/* Short form in the tile, exact figure on hover. */}
-          <StatTile
-            label="Total Value"
-            value={kpiPending ? '…' : <span title={formatMoney(dashboardKpis.totalValue)}>{formatMoneyCompact(dashboardKpis.totalValue)}</span>}
-            tone="brand"
-          />
-        </div>
-
         {showReminders && <ProjectDetailRemindersDialog onClose={() => setShowReminders(false)} />}
 
         {/* Quick view. A fixed-size popup, deliberately: it shows everything

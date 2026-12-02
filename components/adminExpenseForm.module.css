@@ -3,7 +3,7 @@
 
 .layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 340px); gap: 16px; align-items: start; }
 .main { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-.side { position: sticky; top: calc(var(--mx-header-visible, 76px) + 16px); }
+.side { position: sticky; top: 16px; }
 
 /* Type picker */
 .typeGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 10px; }
