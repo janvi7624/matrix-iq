@@ -104,6 +104,27 @@
   text-transform: uppercase;
   color: var(--mx-ink-faint);
 }
+/* collapsibleGroups: the heading is a full-width toggle button. */
+.groupToggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+  padding-top: 9px;
+  padding-bottom: 7px;
+  color: var(--mx-ink-muted);
+  border-radius: var(--mx-radius-sm);
+}
+.groupToggle:hover { background: var(--mx-surface-sunken); color: var(--mx-ink); }
+.groupToggle:focus-visible { outline: 2px solid var(--mx-brand); outline-offset: -2px; }
+.groupChev { display: inline-flex; flex: 0 0 auto; }
+.groupChev svg { width: 14px; height: 14px; }
+.groupName { flex: 1 1 auto; min-width: 0; }
+.groupCount { flex: 0 0 auto; font-weight: var(--mx-weight-medium); letter-spacing: 0; color: var(--mx-ink-faint); }
 .option {
   display: flex;
   align-items: center;

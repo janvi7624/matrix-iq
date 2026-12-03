@@ -47,8 +47,11 @@ export const OUTCOME_LABEL: Record<DemoOutcome, string> = {
   unlinked: 'No project'
 };
 
-const COMPANY = BRAND.companyLegalName; // NANTA TECH LIMITED
-const ADDRESS = '205, F Block, Shivalik Sharda Harmony, Panjarapole Cross Rd, Ambawadi, Ahmedabad, Gujarat - 380015';
+// Exported (with fetchLogo, generatedOn, toDataUrl and writeNantaSheet) so
+// other modules' downloads (lib/poRegisterXlsx.ts, lib/poRegisterPdf.ts) use
+// the very same NANTA document format instead of a copy of it.
+export const COMPANY = BRAND.companyLegalName; // NANTA TECH LIMITED
+export const ADDRESS = '205, F Block, Shivalik Sharda Harmony, Panjarapole Cross Rd, Ambawadi, Ahmedabad, Gujarat - 380015';
 const DOC_TITLE = 'DEMO & EXPENSE SUMMARY';
 
 // ---------------------------------------------------------------------------
@@ -61,7 +64,7 @@ function fmtDate(iso: string): string {
   return `${d}/${m}/${y}`;
 }
 
-function generatedOn(): string {
+export function generatedOn(): string {
   return new Date().toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
@@ -105,7 +108,7 @@ function summaryRows(data: DemoSummaryExportData): [string, number | string, num
   ];
 }
 
-async function fetchLogo(): Promise<ArrayBuffer | null> {
+export async function fetchLogo(): Promise<ArrayBuffer | null> {
   try {
     const resp = await fetch(BRAND.logo);
     return resp.ok ? await resp.arrayBuffer() : null;
@@ -131,8 +134,8 @@ const SMALL: Partial<Font> = { size: 9, name: 'Calibri', color: { argb: 'FF4B556
 const thin = { style: 'thin' as const };
 const BORDER: Partial<Borders> = { top: thin, bottom: thin, left: thin, right: thin };
 
-type Cell = string | number;
-interface ColumnSpec { header: string; width: number; money?: boolean; align?: 'left' | 'center' | 'right' }
+export type Cell = string | number;
+export interface ColumnSpec { header: string; width: number; money?: boolean; align?: 'left' | 'center' | 'right' }
 
 const LINE_HEIGHT_PT = 14;
 
@@ -160,7 +163,7 @@ function fittedHeight(values: Cell[], widths: number[], min = 18): number {
  *   spacer
  *   table  — light-yellow bold header, bordered rows, zebra, TOTAL row
  */
-function writeNantaSheet(
+export function writeNantaSheet(
   wb: Workbook,
   logoId: number | null,
   sheetName: string,
@@ -428,7 +431,7 @@ const M = 15; // side margin, mm
 const TOP = 34; // first content line under the letterhead
 const BOTTOM = 18; // reserved for the footer
 
-function toDataUrl(buf: ArrayBuffer): string {
+export function toDataUrl(buf: ArrayBuffer): string {
   let binary = '';
   const bytes = new Uint8Array(buf);
   for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));

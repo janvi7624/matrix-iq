@@ -51,7 +51,11 @@ interface ShellState {
   quick: QuickActionsPayload | null;
 }
 
-const STORAGE_KEY = 'mx-shell-data-v1';
+// Bump the version when a release changes the menu (a new module, a module
+// moved to another section): every open tab then drops its saved menu and
+// fetches the new one, instead of showing the old menu until sign-out.
+// v2: PO Register added under Operations.
+const STORAGE_KEY = 'mx-shell-data-v2';
 
 let state: ShellState = { sidebar: null, sidebarSettled: false, quick: null };
 let sidebarInflight: Promise<SidebarPayload | null> | null = null;

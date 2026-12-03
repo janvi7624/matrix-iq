@@ -42,7 +42,9 @@ export default function TableScrollHints() {
       const rows = table.tBodies[0]?.rows;
       const last = rows && rows.length ? rows[Math.min(MIN_ROWS, rows.length) - 1] : null;
       const tableTop = table.getBoundingClientRect().top;
-      const contentH = last ? last.getBoundingClientRect().bottom - tableTop : table.getBoundingClientRect().height;
+      // A footer (e.g. a pinned Total row) sits over the rows, so it adds on top.
+      const footH = last && table.tFoot ? table.tFoot.getBoundingClientRect().height : 0;
+      const contentH = last ? last.getBoundingClientRect().bottom - tableTop + footH : table.getBoundingClientRect().height;
       // + the wrapper's own borders / horizontal scrollbar.
       const minH = Math.ceil(contentH + (el.offsetHeight - el.clientHeight));
       setPx(el, '--mx-table-min-h', minH);
@@ -54,7 +56,10 @@ export default function TableScrollHints() {
       if (el.scrollHeight > el.clientHeight + 1) {
         // Table is scrolling inside: it should be exactly its minimum when
         // squeezed — grow the page by the shortfall, or give back the surplus.
-        delta = minH - el.offsetHeight;
+        // Measured as the part actually on screen: a wrapping card with
+        // overflow:hidden can shrink and clip the table even though the
+        // table itself keeps its min-height (HR Expense Report's panel).
+        delta = minH - visibleHeight(el, page);
       } else {
         // Table shows all its rows: give back any empty space at the bottom.
         const pageBottom = page.getBoundingClientRect().bottom;
@@ -63,6 +68,18 @@ export default function TableScrollHints() {
         delta = -Math.max(0, slack);
       }
       setPx(page, '--mx-fill-extra', Math.max(0, Math.round(extra + delta)));
+    }
+
+    /** Height of `el` not clipped by any clipping container up to `page`. */
+    function visibleHeight(el: HTMLElement, page: HTMLElement): number {
+      const rect = el.getBoundingClientRect();
+      let bottom = rect.bottom;
+      for (let anc = el.parentElement; anc && anc !== page; anc = anc.parentElement) {
+        if (getComputedStyle(anc).overflowY === 'visible') continue;
+        const ancRect = anc.getBoundingClientRect();
+        bottom = Math.min(bottom, ancRect.top + anc.clientTop + anc.clientHeight);
+      }
+      return Math.max(0, bottom - rect.top);
     }
 
     function setPx(el: HTMLElement, prop: string, value: number) {
@@ -102,8 +119,12 @@ export default function TableScrollHints() {
     track();
     const mutationObserver = new MutationObserver(schedule);
     mutationObserver.observe(document.body, { childList: true, subtree: true });
+    // A window resize can shrink a clipping card around a table without
+    // resizing the table itself (it keeps its min-height), so recheck all.
+    window.addEventListener('resize', schedule);
 
     return () => {
+      window.removeEventListener('resize', schedule);
       mutationObserver.disconnect();
       resizeObserver.disconnect();
       if (frame) window.cancelAnimationFrame(frame);

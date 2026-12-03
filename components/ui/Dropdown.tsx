@@ -2,7 +2,7 @@
 
 import { CSSProperties, FocusEvent, KeyboardEvent, ReactNode, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, ChevronDown, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, X } from 'lucide-react';
 import SearchInput from './SearchInput';
 import styles from './dropdown.module.css';
 
@@ -28,6 +28,9 @@ interface Common<V extends string> {
   icon?: ReactNode;
   /** Search box in the panel. Default: on when there are more than 8 options. */
   searchable?: boolean;
+  /** Group headings open/close their group (closed by default, except the selected
+   *  option's group; every group opens while searching). For long grouped lists. */
+  collapsibleGroups?: boolean;
   /** Show a ✕ on the trigger to clear the selection. Default true. */
   clearable?: boolean;
   disabled?: boolean;
@@ -140,6 +143,25 @@ export default function Dropdown<V extends string = string>(props: DropdownProps
   const visible = useMemo(() => filterOptions(options, query), [options, query]);
   const enabledVisible = visible.filter((o) => !o.disabled);
 
+  // collapsibleGroups: which group headings are open. `nav` is what the
+  // keyboard moves through and what is rendered as options — the visible
+  // options minus those in closed groups (none are hidden while searching).
+  const collapsible = !!props.collapsibleGroups;
+  const [openGroups, setOpenGroups] = useState<Set<string>>(() => new Set());
+  const nav = useMemo(
+    () => (collapsible && !query.trim() ? visible.filter((o) => !o.group || openGroups.has(o.group)) : visible),
+    [collapsible, query, visible, openGroups]
+  );
+  function toggleGroup(group: string) {
+    setOpenGroups((cur) => {
+      const next = new Set(cur);
+      if (next.has(group)) next.delete(group);
+      else next.add(group);
+      return next;
+    });
+    setActiveIndex(0);
+  }
+
   const close = useCallback((refocus = true) => {
     setOpen(false);
     setQuery('');
@@ -162,7 +184,7 @@ export default function Dropdown<V extends string = string>(props: DropdownProps
       setPos({ top: Math.max(8, top), left, width });
     };
     place();
-  }, [open, visible.length]);
+  }, [open, visible.length, nav.length]);
 
   useEffect(() => {
     if (!open) return;
@@ -196,7 +218,14 @@ export default function Dropdown<V extends string = string>(props: DropdownProps
 
   function openPanel() {
     if (disabled) return;
-    const firstSelected = visible.findIndex((o) => selected.includes(o.value));
+    let list = visible;
+    if (collapsible) {
+      // Open only the group holding the current selection, so it's in view.
+      const groups = new Set(options.filter((o) => selected.includes(o.value) && o.group).map((o) => o.group as string));
+      setOpenGroups(groups);
+      list = visible.filter((o) => !o.group || groups.has(o.group));
+    }
+    const firstSelected = list.findIndex((o) => selected.includes(o.value));
     setActiveIndex(firstSelected >= 0 ? firstSelected : 0);
     setOpen(true);
   }
@@ -232,7 +261,7 @@ export default function Dropdown<V extends string = string>(props: DropdownProps
       close(false);
     } else if (e.key === 'ArrowDown') {
       e.preventDefault();
-      setActiveIndex((i) => Math.min(visible.length - 1, i + 1));
+      setActiveIndex((i) => Math.min(nav.length - 1, i + 1));
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       setActiveIndex((i) => Math.max(0, i - 1));
@@ -241,10 +270,10 @@ export default function Dropdown<V extends string = string>(props: DropdownProps
       setActiveIndex(0);
     } else if (e.key === 'End') {
       e.preventDefault();
-      setActiveIndex(visible.length - 1);
+      setActiveIndex(nav.length - 1);
     } else if (e.key === 'Enter' || (e.key === ' ' && !searchable)) {
       e.preventDefault();
-      const o = visible[activeIndex];
+      const o = nav[activeIndex];
       if (o) choose(o);
     }
   }
@@ -361,17 +390,38 @@ export default function Dropdown<V extends string = string>(props: DropdownProps
               role="listbox"
               aria-multiselectable={multiple || undefined}
               aria-label={ariaLabel || label || placeholder}
-              aria-activedescendant={visible[activeIndex] ? `${listId}-${activeIndex}` : undefined}
+              aria-activedescendant={nav[activeIndex] ? `${listId}-${activeIndex}` : undefined}
               tabIndex={searchable ? -1 : 0}
               className={`${styles.list} mx-nice-scroll`}
             >
               {visible.length === 0 && <div className={styles.empty}>No matches</div>}
-              {visible.map((o, i) => {
+              {visible.map((o, vi) => {
                 const isSel = selected.includes(o.value);
-                const heading = o.group && (i === 0 || visible[i - 1].group !== o.group) ? o.group : null;
+                const heading = o.group && (vi === 0 || visible[vi - 1].group !== o.group) ? o.group : null;
+                // Position among the navigable options (-1 = inside a closed group).
+                const i = nav.indexOf(o);
+                const groupOpen = !collapsible || !o.group || i >= 0;
                 return (
                   <div key={o.value}>
-                    {heading && <div className={styles.group}>{heading}</div>}
+                    {heading &&
+                      (collapsible ? (
+                        <button
+                          type="button"
+                          className={`${styles.group} ${styles.groupToggle}`}
+                          aria-expanded={groupOpen}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => toggleGroup(heading)}
+                        >
+                          <span className={styles.groupChev} aria-hidden="true">
+                            {groupOpen ? <ChevronDown /> : <ChevronRight />}
+                          </span>
+                          <span className={styles.groupName}>{heading}</span>
+                          <span className={styles.groupCount}>{visible.filter((x) => x.group === heading).length}</span>
+                        </button>
+                      ) : (
+                        <div className={styles.group}>{heading}</div>
+                      ))}
+                    {groupOpen && (
                     <div
                       id={`${listId}-${i}`}
                       data-index={i}
@@ -400,6 +450,7 @@ export default function Dropdown<V extends string = string>(props: DropdownProps
                       </span>
                       {o.count !== undefined && <span className={styles.optCount}>{o.count}</span>}
                     </div>
+                    )}
                   </div>
                 );
               })}

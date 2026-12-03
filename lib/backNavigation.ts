@@ -93,6 +93,7 @@ export const PAGE_ROUTES: readonly string[] = [
   '/partners/[id]',
   '/partners/new',
   '/po',
+  '/po-register',
   '/pricing',
   '/product-manager',
   '/profile',

@@ -358,6 +358,10 @@ const SEED_MODULES: Omit<ModuleConfigRecord, 'id'>[] = [
   // Vendor / partner company assessment with a VP/GM Sales -> Finance -> MD
   // approval chain. Anyone may submit; who sees what is decided in
   // lib/vendorAssessmentAccess.ts.
+  // Regular customer PO register — order, delivery, dispatch and invoice in
+  // one shared list, exported in the "Regular PO Register" sheet format.
+  // Separate from /po (project-linked POs and their payments).
+  { key: 'po-register', label: 'PO Register', desc: 'Regular customer POs — order, delivery date, dispatch and invoice tracked in one register, exportable to Excel.', icon: 'clipboard-list', href: '/po-register', section: 'Operations', order: 2, enabled: true, isCustom: false, visibleToRoles: ALL_ROLES },
   { key: 'vendor-assessment', label: 'Vendor Assessment', desc: 'Assess a new vendor or partner company — contacts, relation, agreements — and route it through VP/GM Sales, Finance and MD approval.', icon: 'building', href: '/vendor-assessment', section: 'Sales', order: 12, enabled: true, isCustom: false, visibleToRoles: ALL_ROLES },
   { key: 'support-tickets', label: 'Technical Support', desc: 'After-sales support tickets — triage, assignment, SLA tracking, and resolution.', icon: 'inbox', href: '/support', section: 'Support', order: 1, enabled: true, isCustom: false, visibleToRoles: [...PARTNER_INTERNAL_ROLES, 'technical-manager', 'team-lead', 'engineer', 'technician'] },
 
@@ -836,6 +840,8 @@ async function ensureSeededAndReconciled(): Promise<void> {
     if (key === TASK_PLANNER_KEY && plain.icon === OLD_TASK_PLANNER_ICON) attrs.icon = 'kanban-square';
     if (key === TASK_PLANNER_KEY && plain.desc === OLD_TASK_PLANNER_DESC) attrs.desc = 'Plan, assign and track work across departments and employees.';
     if (key === TASK_PLANNER_KEY && plain.section === OLD_TASK_PLANNER_SECTION) { attrs.section = NEW_TASK_PLANNER_SECTION; attrs.order = NEW_TASK_PLANNER_ORDER; }
+    // PO Register was first seeded under Sales; it belongs in Operations.
+    if (key === 'po-register' && plain.section === 'Sales') { attrs.section = 'Operations'; attrs.order = 2; }
     // Task Planner is for inter-department work — any employee assigns to any
     // other, so it opened up from the privileged roles to everyone. Guarded on
     // the exact old value so an admin's own visibility choice survives.

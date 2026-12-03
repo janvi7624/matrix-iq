@@ -48,6 +48,8 @@ export interface SelectProps {
   dropdownSize?: 'md' | 'sm';
   /** Search box in the panel (default: on for more than 8 options). */
   searchable?: boolean;
+  /** Group (optgroup) headings open and close their group — see Dropdown. */
+  collapsibleGroups?: boolean;
   /** Placeholder when there's no empty option (default "Select…"). */
   placeholder?: string;
   /** Muted prefix shown with a value, e.g. "Status" → "Status: Open". */
@@ -131,6 +133,7 @@ export default function Select({
   auto,
   dropdownSize,
   searchable,
+  collapsibleGroups,
   placeholder,
   label,
   icon,
@@ -182,6 +185,7 @@ export default function Select({
       // The ✕ only where the list itself offers "nothing" (an empty option that isn't disabled).
       clearable={parsed.emptyLabel !== null && !parsed.emptyDisabled}
       searchable={searchable}
+      collapsibleGroups={collapsibleGroups}
       label={label}
       icon={icon}
       size={dropdownSize}
