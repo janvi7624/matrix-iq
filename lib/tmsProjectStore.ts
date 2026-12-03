@@ -316,6 +316,9 @@ async function update(id: string, patch: Partial<TmsProjectRecord>): Promise<Tms
   for (const { name, kind = 'string' } of FIELDS) {
     if (name in patchObj) attrs[name] = toAttr(patchObj[name], kind);
   }
+  // Marking a project Completed finishes its progress too (same rule as a
+  // TMS task: lib/tmsTaskStore.ts sets 100 on completion).
+  if (attrs.status === 'completed') attrs.progress_percent = 100;
 
   await db.sequelize.transaction(async (t) => {
     await row.update(attrs as never, { transaction: t });

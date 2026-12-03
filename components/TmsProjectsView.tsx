@@ -5,7 +5,7 @@ import Link from '@/components/ui/AppLink';
 import { ExternalLink, HelpCircle, Layers, Plus } from 'lucide-react';
 import { DepartmentRecord, TmsPriority, TmsProjectRecord, TmsProjectStatus, TmsProjectType, UserRole } from '@/lib/types';
 import { TMS_DEPARTMENTS } from '@/lib/tmsConstants';
-import { TMS_PRIORITY_LABEL, TMS_PRIORITY_TONE, TMS_PROJECT_CATEGORY_OPTIONS, TMS_PROJECT_STATUS_LABEL, TMS_PROJECT_STATUS_TONE, TMS_ROLE_LABEL, todayIso } from '@/lib/tmsLabels';
+import { TMS_PRIORITY_LABEL, TMS_PRIORITY_TONE, TMS_PROJECT_CATEGORY_OPTIONS, TMS_PROJECT_STATUS_LABEL, TMS_PROJECT_STATUS_TONE, TMS_ROLE_LABEL, tmsProjectProgress, todayIso } from '@/lib/tmsLabels';
 import AppShell from './AppShell';
 import CommonButton from './ui/CommonButton';
 import StatTile from './ui/StatTile';
@@ -297,7 +297,7 @@ export default function TmsProjectsView({ currentUser }: TmsProjectsViewProps) {
       render: (p) => (
         <>
           <div className={historyStyles.progressTrack}>
-            <div className={historyStyles.progressFill} style={{ width: `${p.progress_percent}%` }} />
+            <div className={historyStyles.progressFill} style={{ width: `${tmsProjectProgress(p)}%` }} />
           </div>
           {/* Prefers the task-derived figure exactly as the detail page does.
               This column used to show the manual percentage only, so the same
@@ -306,7 +306,7 @@ export default function TmsProjectsView({ currentUser }: TmsProjectsViewProps) {
               project with no tasks, which is the only case it is the best
               answer available. */}
           <div className={historyStyles.progressLabel}>
-            {p.progress_percent}%
+            {tmsProjectProgress(p)}%
           </div>
         </>
       )

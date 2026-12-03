@@ -1,7 +1,7 @@
 'use client';
 
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { Bot, Building2, Check, History, Cable, Camera, ChevronLeft, Info, ChevronRight, FileSignature, Layers, Monitor, Package, PanelTop, Presentation, ScanFace, Send, Sparkles, SquarePen, Tv, User } from 'lucide-react';
+import { Bot, Building2, Check, History, Cable, Camera, ChevronLeft, Info, ChevronRight, FileSignature, Layers, Monitor, Package, PanelTop, Plus, Presentation, ScanFace, Send, Sparkles, SquarePen, Tv, User } from 'lucide-react';
 import ChoiceCards, { ChoiceOption, StepLabel } from './ui/ChoiceCards';
 import Link from '@/components/ui/AppLink';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -415,6 +415,9 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
     [activeResult, cartItems, customProducts, discounts, costInputs.markupPercent, productCatalog]
   );
 
+  const hasActivePriced = !!activeResult && activeResult.lineItems.length > 0;
+  // Section numbers continue after the category / AV product pickers.
+  const pricingStep = domain === 'av' ? 5 : 4;
   const cartTotal = cartItems.reduce((sum, item) => sum + item.subtotal, 0);
   const customProductsTotal = customProducts.reduce((sum, item) => sum + Math.max(1, Math.round(item.qty) || 1) * (Number(item.price) || 0), 0);
 
@@ -776,8 +779,34 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
                 ? 'Record the commercial terms of a bid and attach the prepared document — no priced line items needed.'
                 : quotationMode === 'custom'
                 ? 'Add one or more custom line items below — no catalog product is required. You can still add standard products too, if this quote is a mix of both.'
-                : 'Pick a product, configure it below, then add it to the quote. Repeat to add more products to the same quote.'}
+                : 'Select a product category, configure the product, then add it to the quotation. Repeat for each additional product.'}
             </div>
+
+            {/* Running summary — users always see what is already in the
+                quotation and the current value, without scrolling down. */}
+            {quotationMode !== 'proposal' && (
+              <div className={pro.summary} role="status" aria-live="polite">
+                <div className={pro.summaryItem}>
+                  <span className={pro.summaryLabel}>Products added</span>
+                  <strong>{cartItems.length}</strong>
+                </div>
+                <div className={pro.summaryItem}>
+                  <span className={pro.summaryLabel}>Additional items</span>
+                  <strong>{customProducts.length}</strong>
+                </div>
+                <div className={pro.summaryItem}>
+                  <span className={pro.summaryLabel}>Discounts</span>
+                  <strong>{discounts.length}</strong>
+                </div>
+                <div className={`${pro.summaryItem} ${pro.summaryTotal}`}>
+                  <span className={pro.summaryLabel}>Estimated total (incl. GST)</span>
+                  <strong>₹{Math.round(composition.totals.total).toLocaleString('en-IN')}</strong>
+                </div>
+                {activeResult && activeResult.lineItems.length > 0 && (
+                  <span className={pro.summaryNote}>Includes the product being configured — add it to the quotation to keep it.</span>
+                )}
+              </div>
+            )}
 
             <ChoiceCards
               step={1}
@@ -904,7 +933,7 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
                 <div className={`${styles.small} ${pro.hintLine}`}>
                   <Info size={16} aria-hidden="true" />
                   {!domain
-                    ? 'Select a product category above to begin the quotation.'
+                    ? (cartItems.length ? 'To add another product, select its category above. Otherwise, continue to Client Details.' : 'Select a product category above to begin the quotation.')
                     : 'Select the AV product to be quoted.'}
                 </div>
               </div>
@@ -958,8 +987,36 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
             <SiEstimator key={`si-${resetKey}`} active={domain === 'si'} onResultChange={setActiveResult} />
             <VisitIqEstimator key={`visitiq-${resetKey}`} active={domain === 'visitiq'} onResultChange={setActiveResult} overrides={overrides} />
 
-            <h2 className={styles.h2}>Cost &amp; Add to Quote</h2>
+            {/* The product is configured: the one action that matters now sits
+                right under it, with what is being added and its value. */}
+            {hasActivePriced && activeResult && (
+              <div className={pro.readyBar} role="region" aria-label="Product ready to add">
+                <span className={pro.readyIcon}><Check size={20} strokeWidth={2.5} /></span>
+                <div className={pro.readyText}>
+                  <span className={pro.readyKicker}>Ready to add</span>
+                  <strong>{activeResult.label}</strong>
+                  <span className={pro.readyHint}>Review the pricing below if required, then add it to the quotation.</span>
+                </div>
+                <div className={pro.readyValue}>
+                  <span>Value</span>
+                  <strong>₹{Math.round(activeResult.subtotal).toLocaleString('en-IN')}</strong>
+                </div>
+                <CommonButton variant="primary" size="lg" leadingIcon={<Plus />} onClick={handleAddToQuote}>
+                  Add to Quotation
+                </CommonButton>
+              </div>
+            )}
+
+            {/* Pricing appears once there is something to price — before that
+                it was a wall of cost fields with nothing selected. */}
+            {(hasActivePriced || cartItems.length > 0 || customProducts.length > 0 || quotationMode === 'custom') && (
             <div className={`${styles.sectionPanel} ${pro.panel}`}>
+              <StepLabel
+                step={pricingStep}
+                done={cartItems.length > 0}
+                title="Pricing and add to quotation"
+                subtitle="Review installation, logistics and margin, then select Add to Quotation. Repeat for each additional product."
+              />
               <CostInputsSection
                 costInputs={costInputs}
                 onChange={(patch) => setCostInputs((c) => ({ ...c, ...patch }))}
@@ -970,6 +1027,7 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
               <CartList
                 items={cartItems}
                 hasActiveProduct={!!activeResult && activeResult.lineItems.length > 0}
+                hideAddButton
                 onAdd={handleAddToQuote}
                 onRemove={(id) => {
                   setCartItems((prev) => prev.filter((p) => p.id !== id));
@@ -989,7 +1047,16 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
                 onRemove={(id) => setDiscounts((prev) => prev.filter((d) => d.id !== id))}
                 canEdit={canEditPricing}
               />
+            </div>
+            )}
 
+            <div className={`${styles.sectionPanel} ${pro.panel}`}>
+              <StepLabel
+                step={pricingStep + 1}
+                done={customProducts.length > 0}
+                title={quotationMode === 'custom' ? 'Custom line items' : 'Additional items (optional)'}
+                subtitle="Add items from the Product Master, or enter any item that is not part of the standard catalogue."
+              />
               <CustomProductsList
                 products={customProducts}
                 onAdd={() => setCustomProducts((prev) => [...prev, { id: nextId.current++, name: '', description: '', unit: '', qty: 1, price: 0, remarks: '' }])}
@@ -1111,8 +1178,13 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
             {wizardStep > 0 && (
               <CommonButton variant="secondary" size="md" leadingIcon={<ChevronLeft />} onClick={goBack}>Back</CommonButton>
             )}
+            {wizardStep === 0 && hasActivePriced && (
+              <CommonButton variant="primary" size="md" leadingIcon={<Plus />} onClick={handleAddToQuote}>
+                Add to Quotation
+              </CommonButton>
+            )}
             {wizardStep < WIZARD_STEPS.length - 1 && (
-              <CommonButton variant="primary" size="md" trailingIcon={<ChevronRight />} onClick={goNext}>
+              <CommonButton variant={wizardStep === 0 && hasActivePriced ? 'secondary' : 'primary'} size="md" trailingIcon={<ChevronRight />} onClick={goNext}>
                 Next: {WIZARD_STEPS[wizardStep + 1].label}
               </CommonButton>
             )}

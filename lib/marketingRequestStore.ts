@@ -1,6 +1,7 @@
 import { Model, Op } from 'sequelize';
 import { MarketingRequestComment, MarketingRequestRecord } from './types';
 import { db, isUuid, sequelize } from './db';
+import { canDeleteMarketingRequest } from './marketingRequestHelpers';
 
 const FIELDS = [
   { name: 'project_id', kind: 'nullable' as const },
@@ -256,11 +257,13 @@ async function updateGuarded(
   });
 }
 
-async function remove(id: string, viewerUsername: string, viewerIsPrivileged: boolean): Promise<boolean> {
-  if (!viewerIsPrivileged) return false;
+async function remove(id: string, viewerUsername: string, viewerRole: string): Promise<boolean> {
   if (!isUuid(id)) return false;
-  const row = await db.MarketingRequest.findByPk(id);
+  const row = await db.MarketingRequest.findByPk(id, { include: ALL_INCLUDES });
   if (!row) return false;
+  // Requester or admin only — see canDeleteMarketingRequest.
+  const creatorUsername = toRecord(row).created_by;
+  if (!canDeleteMarketingRequest({ username: viewerUsername, role: viewerRole }, { created_by: creatorUsername })) return false;
   await row.destroy();
   return true;
 }

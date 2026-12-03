@@ -15,7 +15,7 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
 
   const { id } = await params;
   try {
-    const deleted = await marketingRequestStore.remove(id, viewer.username, viewer.isPrivileged);
+    const deleted = await marketingRequestStore.remove(id, viewer.username, viewer.role);
     if (!deleted) return NextResponse.json({ error: 'Marketing request not found, or you do not have permission to delete it' }, { status: 404 });
     await logAudit({
       by: viewer.username,

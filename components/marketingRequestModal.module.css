@@ -114,3 +114,13 @@
 
 /* Deadline value in the facts grid: date + its Overdue / Due-soon badge. */
 .factDeadline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+/* ---------- Requester edits their request ---------- */
+.editForm { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
+.editChips { display: flex; flex-wrap: wrap; gap: 8px; }
+.editChip { display: inline-flex; align-items: center; gap: 5px; padding: 6px 12px; border-radius: var(--mx-radius-full); border: 1px solid var(--mx-border-strong); background: var(--mx-surface); color: var(--mx-ink); font: inherit; font-size: 13px; cursor: pointer; }
+.editChip:hover:not(:disabled) { border-color: var(--mx-primary); }
+.editChipOn { border-color: var(--mx-primary); background: var(--mx-brand-subtle); color: var(--mx-brand-text, var(--mx-primary)); font-weight: 600; }
+.editFiles { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+.editFile { position: relative; }
+.editFileRemove { position: absolute; top: -6px; right: -6px; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; border: 0; background: var(--mx-ink); color: #fff; cursor: pointer; }
