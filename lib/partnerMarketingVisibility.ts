@@ -101,6 +101,7 @@ export interface PartnerVisibleMarketingRequest {
   title: string;
   product_category: MarketingProductCategory;
   request_type: MarketingRequestType;
+  request_types?: MarketingRequestType[];
   description: string;
   additional_info: string;
   priority: MarketingRequestPriority;
@@ -149,6 +150,7 @@ export function toPartnerVisibleMarketingRequest(record: MarketingRequestRecord)
     title: record.title,
     product_category: record.product_category,
     request_type: record.request_type,
+    request_types: record.request_types,
     description: record.description,
     additional_info: record.additional_info,
     priority: record.priority,

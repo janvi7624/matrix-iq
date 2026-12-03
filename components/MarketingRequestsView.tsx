@@ -15,7 +15,7 @@ import {
 } from '@/lib/types';
 import {
   MARKETING_PRIORITY_META,
-  MARKETING_REQUEST_TYPE_LABEL,
+  requestTypesLabel,
   MARKETING_INTERNAL_STATUS_LABEL,
   MARKETING_STATUS_LABEL,
   getProductCategoryStyle,
@@ -820,6 +820,7 @@ function MarketingRequestRow({
               <dl className={historyStyles.quickFacts}>
                 <div><dt>Status</dt><dd><StatusBadge status={r.status} detailed={isReviewer || isMarketingTeamMember} /></dd></div>
                 <div><dt>Category</dt><dd><ProductCategoryBadge category={r.product_category} /></dd></div>
+                <div><dt>Collateral</dt><dd>{requestTypesLabel(r)}</dd></div>
                 <div><dt>Priority</dt><dd><PriorityBadge priority={r.priority} /></dd></div>
                 <div><dt>Raised On</dt><dd>{formatDate(r.created_at)}</dd></div>
                 <div><dt>Requested By</dt><dd>{r.creator_name || r.created_by || '-'} <PartnerOriginBadge request={r} /></dd></div>

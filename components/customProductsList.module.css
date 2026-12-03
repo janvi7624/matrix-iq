@@ -1,5 +1,31 @@
 /* components/CustomProductsList.tsx — was inline style={{}} objects. */
 
 .alignCenter { align-items: center; }
+.flex1 { flex: 1; min-width: 180px; }
 .flex2 { flex: 2; }
 .productCard { margin-top: 8px; padding: 12px; }
+
+/* ── Catalog picker: category → product ── */
+.picker {
+  margin: 12px 0 14px; padding: 14px 16px 16px;
+  border: 1px solid var(--mx-border, #e5e7eb); border-radius: 14px;
+  background: var(--mx-surface, #fff);
+}
+.pickerHead { display: flex; flex-direction: column; gap: 2px; margin-bottom: 12px; }
+.pickerHead strong { font-size: 14px; color: var(--mx-ink, #111827); }
+.pickerHead span { font-size: 12.5px; color: var(--mx-ink-muted, #6b7280); }
+.pickerGrid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 14px; align-items: end; }
+.pickerField { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.pickerLabel { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 700; color: var(--mx-ink, #111827); }
+.pickerLabel b {
+  display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%;
+  background: var(--mx-brand, #dc2626); color: #fff; font-size: 11px;
+}
+.pickerLabelOff { color: var(--mx-ink-muted, #9ca3af); }
+.pickerLabelOff b { background: var(--mx-border-strong, #cbd5e1); }
+.addRow { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; margin-top: 12px; }
+.addRow span { font-size: 12.5px; color: var(--mx-ink-muted, #6b7280); }
+@media (max-width: 720px) {
+  .pickerGrid { grid-template-columns: 1fr; }
+  .picker { padding: 12px; }
+}

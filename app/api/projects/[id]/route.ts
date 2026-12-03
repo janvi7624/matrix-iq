@@ -305,6 +305,10 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       // fills in while completing it. A NON-blank value must still be a
       // real positive number.
       const isBlank = raw === '' || raw === null || raw === undefined;
+      // ...but once a project HAS a price it can be changed, never removed.
+      if (isBlank && existing.approx_price !== '' && Number(existing.approx_price) > 0) {
+        return NextResponse.json({ error: 'Approx. Project Price is required and must be more than 0' }, { status: 400 });
+      }
       if (!isBlank && (!Number.isFinite(num) || num <= 0)) {
         return NextResponse.json({ error: 'Approx. Project Price must be a positive number' }, { status: 400 });
       }

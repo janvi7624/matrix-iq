@@ -1,5 +1,6 @@
 import { DeliveryChallanRecord } from './types';
 import { formatNumberPdf } from './format';
+import { formatDemoAccessories } from './demoAccessories';
 
 // Demo-dispatch specific — matches the wording on the company's actual
 // paper/PDF Delivery Challan (public/DC.pdf), not the sale-oriented
@@ -10,6 +11,27 @@ const DC_TERMS = [
   'THIS IS EX SHOP INVOICE.',
   'IF ANY STRETCH OR MISS HANDLING FOUND OR ANY ITEM FOUND MISSING, COMPLETE UNIT WILL BE BILLED AT ITS MRP TO PARTNER.'
 ];
+
+// What the accessory sub-rows look like under their product row. Indented
+// to sit under the Description column (12mm Sr.No column + 3mm padding),
+// filled and italic so nobody reads one as a seventh challan line item —
+// it has no Sr.No, no serial, no quantity and no price, because it is a
+// packing reference, not goods being counted.
+const DC_ACCESSORY_ROW_STYLES = {
+  fontSize: 7.8,
+  fontStyle: 'italic' as const,
+  textColor: [95, 95, 95] as [number, number, number],
+  fillColor: [246, 246, 246] as [number, number, number],
+  cellPadding: { top: 1.6, right: 3, bottom: 2, left: 15 },
+  halign: 'left' as const
+};
+
+// Spelled out under the table whenever any accessory row is printed. DC_TERMS
+// item 4 bills a missing item at full MRP, so it has to be unambiguous that
+// these lines are a checklist of what went in the crate and not extra goods
+// being charged for.
+const DC_ACCESSORY_NOTE =
+  'Accessory lines are listed for packing and return-check reference only — they are part of the product above, not separate chargeable items.';
 
 // Same source as the quotation PDF (AppConfig.companyLegalName, via
 // companyOverride) — both should always say the same company name, so
@@ -177,14 +199,26 @@ export async function generateDeliveryChallanPdf(
 
   // Line items — Price is Back-Office-entered only (enforced in the
   // updateItems route), shown here whenever it's set.
-  const rows = dc.items.map((item, i) => [
-    String(i + 1),
-    item.product,
-    item.hsnCode || '-',
-    item.serialNumber || '-',
-    String(item.quantity),
-    formatNumberPdf(item.price || 0)
-  ]);
+  // One row per product, each optionally followed by a full-width row
+  // naming what ships with it (lib/demoAccessories.ts). Products we have no
+  // packing list for simply get no second row — an empty "Accessories:" line
+  // would read as "this ships with nothing", which is a claim we can't make.
+  const rows: unknown[] = [];
+  let printedAnyAccessoryRow = false;
+  dc.items.forEach((item, i) => {
+    rows.push([
+      String(i + 1),
+      item.product,
+      item.hsnCode || '-',
+      item.serialNumber || '-',
+      String(item.quantity),
+      formatNumberPdf(item.price || 0)
+    ]);
+    const accessories = formatDemoAccessories(item.product);
+    if (!accessories) return;
+    printedAnyAccessoryRow = true;
+    rows.push([{ content: `Accessories: ${accessories}`, colSpan: 6, styles: DC_ACCESSORY_ROW_STYLES }]);
+  });
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   (doc as any).autoTable({
     startY: y,
@@ -218,6 +252,15 @@ export async function generateDeliveryChallanPdf(
     y += 10;
   } else {
     y += 4;
+  }
+
+  if (printedAnyAccessoryRow) {
+    doc.setFont('helvetica', 'italic');
+    doc.setFontSize(7.5);
+    doc.setTextColor(110, 110, 110);
+    const noteLines = doc.splitTextToSize(DC_ACCESSORY_NOTE, rightX - marginX);
+    doc.text(noteLines, marginX, y);
+    y += noteLines.length * 3.4 + 2;
   }
 
   y += 4;

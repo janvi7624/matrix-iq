@@ -169,3 +169,45 @@
 @media (max-width: 520px) {
   .exportChoices, .exportRange { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* ---------------------------------------------------------------------------
+   Accessories shipped with a Delivery Challan product (lib/demoAccessories.ts).
+
+   Rendered as a sub-row of the product above it, so the two have to look like
+   one unit: the product row drops its bottom border and the accessory row
+   drops its top padding. Both selectors lead with `tr.` on purpose — the
+   rules they override live in quotationHistory.module.css as `.table td`
+   (0,1,1) and `.table tr:hover td` (0,2,2), and a bare class here would lose
+   to the hover rule depending on stylesheet order.
+--------------------------------------------------------------------------- */
+tr.dcItemRowTight > td { border-bottom: 0; padding-bottom: 4px; }
+tr.dcAccRow > td,
+tr.dcAccRow:hover > td { padding-top: 0; background: var(--mx-surface); }
+
+.dcAccBox { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.dcAccLabel {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--mx-ink-muted);
+  white-space: nowrap;
+}
+.dcAccChip {
+  display: inline-block;
+  padding: 2px 8px;
+  border: 1px solid var(--mx-border);
+  border-radius: 999px;
+  background: var(--mx-surface-sunken);
+  color: var(--mx-ink);
+  font-size: 11.5px;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
+/* On a phone the chips are the first thing to run out of room, so let a long
+   accessory name wrap inside its own chip rather than widen the table and
+   push the whole row into horizontal scroll. */
+@media (max-width: 520px) {
+  .dcAccChip { white-space: normal; }
+}

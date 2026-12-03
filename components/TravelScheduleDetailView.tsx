@@ -20,6 +20,7 @@ import styles from './travelDetail.module.css';
 import { fetchCached, OPTIONS_TTL_MS } from '@/lib/fetchCached';
 import rd from './tmsRecordDetail.module.css';
 import { ArrowRight, CalendarDays, Check, Clock, ExternalLink, FileText, Hotel, Pencil, PlaneTakeoff, Send, Trash2, Undo2, Users, Wallet, X } from 'lucide-react';
+import { normalizeModeOfTravel } from '@/lib/travelOptions';
 import Select from './ui/Select';
 
 function formatDate(iso: string): string {
@@ -316,6 +317,10 @@ export default function TravelScheduleDetailView({ requestId, currentUser }: Tra
       toast.error('Destination and arrival date are required.');
       return;
     }
+    if (editForm.endDate && editForm.endDate < editForm.startDate) {
+      toast.error('Departure date cannot be before the arrival date.');
+      return;
+    }
     setSaving(true);
     try {
       const response = await fetch(`/api/travel-schedule/${requestId}`, {
@@ -545,7 +550,7 @@ export default function TravelScheduleDetailView({ requestId, currentUser }: Tra
         <section className={styles.trip}>
           <div className={styles.tripHead}>
             <span className={rd.code}>{record.request_code}</span>
-            {record.mode_of_travel && <span className={styles.modePill}><PlaneTakeoff size={13} aria-hidden="true" /> {record.mode_of_travel}</span>}
+            {record.mode_of_travel && <span className={styles.modePill}><PlaneTakeoff size={13} aria-hidden="true" /> {normalizeModeOfTravel(record.mode_of_travel)}</span>}
             <span className={rd.grow} />
             {(record.estimated_cost > 0 || record.actual_cost > 0) && (
               <div className={rd.bigNumbers}>
@@ -589,7 +594,7 @@ export default function TravelScheduleDetailView({ requestId, currentUser }: Tra
               <div className={`${calcStyles.row} ${calcStyles.columns}`}>
                 <div className={calcStyles.field}>
                   <label className={calcStyles.label}>Arrival Date *</label>
-                  <input type="date" className={calcStyles.formControl} value={editForm.startDate} onChange={(e) => setEditForm((f) => ({ ...f, startDate: e.target.value }))} required />
+                  <input type="date" className={calcStyles.formControl} value={editForm.startDate} onChange={(e) => { const startDate = e.target.value; setEditForm((f) => ({ ...f, startDate, endDate: f.endDate && startDate && f.endDate < startDate ? '' : f.endDate })); }} required />
                 </div>
                 <div className={calcStyles.field}>
                   <label className={calcStyles.label}>Arrival Time</label>
@@ -600,7 +605,7 @@ export default function TravelScheduleDetailView({ requestId, currentUser }: Tra
               <div className={`${calcStyles.row} ${calcStyles.columns}`}>
                 <div className={calcStyles.field}>
                   <label className={calcStyles.label}>Departure Date</label>
-                  <input type="date" className={calcStyles.formControl} value={editForm.endDate} onChange={(e) => setEditForm((f) => ({ ...f, endDate: e.target.value }))} />
+                  <input type="date" className={calcStyles.formControl} min={editForm.startDate || undefined} value={editForm.endDate} onChange={(e) => setEditForm((f) => ({ ...f, endDate: e.target.value }))} />
                 </div>
                 <div className={calcStyles.field}>
                   <label className={calcStyles.label}>Departure Time</label>
@@ -698,7 +703,7 @@ export default function TravelScheduleDetailView({ requestId, currentUser }: Tra
                   <div className={rd.fact}><dt>Requested by</dt><dd>{record.created_by} · {formatDate(record.created_at)}</dd></div>
                   <div className={rd.fact}><dt>Purpose</dt><dd>{record.purpose || '—'}{record.purpose === 'Others' && record.purpose_other ? ` — ${record.purpose_other}` : ''}</dd></div>
                   <div className={rd.fact}><dt>Linked client</dt><dd>{record.linked_client || '—'}</dd></div>
-                  <div className={rd.fact}><dt>Mode of travel</dt><dd>{record.mode_of_travel || '—'}</dd></div>
+                  <div className={rd.fact}><dt>Mode of travel</dt><dd>{record.mode_of_travel ? normalizeModeOfTravel(record.mode_of_travel) : '—'}</dd></div>
                 </dl>
                 <div className={styles.chipBlock}>
                   <span className={rd.textLabel}>{record.project_names && record.project_names.length > 1 ? 'Projects' : 'Project'}</span>

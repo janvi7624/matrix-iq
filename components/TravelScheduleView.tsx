@@ -224,6 +224,10 @@ export default function TravelScheduleView({ currentUser }: TravelScheduleViewPr
       toast.error('Destination and start date are required.');
       return;
     }
+    if (form.endDate && form.endDate < form.startDate) {
+      toast.error('Departure date cannot be before the arrival date.');
+      return;
+    }
     setCreating(true);
     try {
       const response = await fetch('/api/travel-schedule', {
@@ -280,7 +284,7 @@ export default function TravelScheduleView({ currentUser }: TravelScheduleViewPr
             <div className={`${calcStyles.row} ${calcStyles.columns}`}>
               <div className={calcStyles.field}>
                 <label className={calcStyles.label}>Arrival Date *</label>
-                <input type="date" className={calcStyles.formControl} value={form.startDate} onChange={(e) => setForm((f) => ({ ...f, startDate: e.target.value }))} required />
+                <input type="date" className={calcStyles.formControl} value={form.startDate} onChange={(e) => { const startDate = e.target.value; setForm((f) => ({ ...f, startDate, endDate: f.endDate && startDate && f.endDate < startDate ? '' : f.endDate })); }} required />
               </div>
               <div className={calcStyles.field}>
                 <label className={calcStyles.label}>Arrival Time</label>
@@ -291,7 +295,7 @@ export default function TravelScheduleView({ currentUser }: TravelScheduleViewPr
             <div className={`${calcStyles.row} ${calcStyles.columns}`}>
               <div className={calcStyles.field}>
                 <label className={calcStyles.label}>Departure Date</label>
-                <input type="date" className={calcStyles.formControl} value={form.endDate} onChange={(e) => setForm((f) => ({ ...f, endDate: e.target.value }))} />
+                <input type="date" className={calcStyles.formControl} min={form.startDate || undefined} value={form.endDate} onChange={(e) => setForm((f) => ({ ...f, endDate: e.target.value }))} />
               </div>
               <div className={calcStyles.field}>
                 <label className={calcStyles.label}>Departure Time</label>

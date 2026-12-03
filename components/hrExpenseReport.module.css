@@ -33,9 +33,13 @@
        "Table viewport"), and fills the rest of the screen on the report page. */
     composes: mx-visible-scroll mx-rtable-wrap from global;
     overflow: auto;
+    /* "Fill the rest of the screen" collapses to ~1 row when the stat tiles and
+       filters above eat the viewport — always leave room for at least ~5 rows
+       (header rows ~90px + 5 × ~66px), the page itself scrolls past that. */
+    min-height: min(440px, 85vh);
 }
 @media (max-width: 640px) {
-    .scroller { max-height: min(70vh, 760px); }
+    .scroller { max-height: min(70vh, 760px); min-height: min(440px, 70vh); }
 }
 
 .matrix {

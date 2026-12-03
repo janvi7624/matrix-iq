@@ -25,7 +25,8 @@ import Select from '@/components/ui/Select';
 export interface MarketingRequestForm {
   title: string;
   productCategory: MarketingProductCategory;
-  requestType: MarketingRequestType;
+  /** Kinds of collateral — any number, at least one. */
+  requestTypes: MarketingRequestType[];
   description: string;
   additionalInfo: string;
   priority: MarketingRequestPriority;
@@ -38,7 +39,7 @@ function emptyForm(): MarketingRequestForm {
   return {
     title: '',
     productCategory: '',
-    requestType: 'other',
+    requestTypes: [],
     description: '',
     additionalInfo: '',
     priority: 'medium',
@@ -255,15 +256,18 @@ export default function MarketingRequestWizard({ creating, onSubmit, onViewAllRe
       </div>
 
       <div className={styles.mt16}>
-        <label className={calcStyles.label}>Kind of collateral</label>
+        <label className={calcStyles.label}>Kind of collateral <span className={calcStyles.small}>(select all that apply)</span></label>
         <div className={historyStyles.tagGrid}>
           {REQUEST_TYPE_TILES.map((t) => (
             <button
               key={t.key}
               type="button"
-              aria-pressed={form.requestType === t.key}
-              className={`${historyStyles.tagTile} ${form.requestType === t.key ? historyStyles.tagTileActive : ''}`}
-              onClick={() => setForm((f) => ({ ...f, requestType: t.key }))}
+              aria-pressed={form.requestTypes.includes(t.key)}
+              className={`${historyStyles.tagTile} ${form.requestTypes.includes(t.key) ? historyStyles.tagTileActive : ''}`}
+              onClick={() => setForm((f) => ({
+                ...f,
+                requestTypes: f.requestTypes.includes(t.key) ? f.requestTypes.filter((k) => k !== t.key) : [...f.requestTypes, t.key]
+              }))}
             >
               <span className={historyStyles.tagTileEmoji}><t.icon size={22} /></span>
               <div className={historyStyles.tagTileName}>{MARKETING_REQUEST_TYPE_LABEL[t.key]}</div>

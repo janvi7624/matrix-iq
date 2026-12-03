@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getViewerContext } from '@/lib/viewerContext';
-import { projectNameBriefError } from '@/lib/projectIntake';
+import { APPROX_PRICE_REQUIRED_ERROR, parseRequiredApproxPrice, projectNameBriefError } from '@/lib/projectIntake';
 import { leadStore, canWorkLead } from '@/lib/leadStore';
 import { createProjectFromLead } from '@/lib/leadProjectAutomation';
 import { resolveProjectLead } from '@/lib/projectLeadStore';
@@ -53,6 +53,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
     const nameBriefError = projectNameBriefError(body?.projectName, body?.projectBrief);
     if (nameBriefError) return NextResponse.json({ error: nameBriefError }, { status: 400 });
+    const approxPrice = parseRequiredApproxPrice(body?.approxPrice);
+    if (approxPrice === undefined) return NextResponse.json({ error: APPROX_PRICE_REQUIRED_ERROR }, { status: 400 });
 
     const result = await createProjectFromLead(lead, {
       attributeToUsername: viewer.username,
@@ -61,7 +63,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       opportunityType,
       departments,
       projectName: body.projectName,
-      projectBrief: body.projectBrief
+      projectBrief: body.projectBrief,
+      approxPrice
     });
     if (!result) return NextResponse.json({ error: 'Already converted to a project' }, { status: 400 });
 

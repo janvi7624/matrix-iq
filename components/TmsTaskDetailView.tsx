@@ -493,7 +493,8 @@ export default function TmsTaskDetailView({ taskId, currentUser }: TmsTaskDetail
                     <span className={td.tlDot} aria-hidden="true" />
                     <div className={td.tlBody}>
                       <div className={td.tlHead}>
-                        <span className={td.pct}>{u.progressPercent}%</span>
+                        {/* Older updates saved Completed as 0% — Completed is always 100%. */}
+                        <span className={td.pct}>{u.statusAtUpdate === 'completed' ? 100 : u.progressPercent}%</span>
                         <span className={td.tlStatus}>{TMS_TASK_STATUS_LABEL[u.statusAtUpdate]}</span>
                       </div>
                       {u.remark && <p className={td.tlText}>{u.remark}</p>}

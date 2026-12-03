@@ -1,3 +1,4 @@
+import { composeDemoAddress, demoAddressProblem } from '@/lib/demoAddress';
 import { cleanDemoProductName } from '@/lib/domainProducts';
 import { NextRequest, NextResponse } from 'next/server';
 import { getViewerContext } from '@/lib/viewerContext';
@@ -120,6 +121,32 @@ export async function POST(request: NextRequest) {
   // back to the legacy free-text field if a caller ever omits the id.
   const assignedTechnicalPersonId = typeof body.assignedTechnicalPersonId === 'string' ? body.assignedTechnicalPersonId.trim() : '';
   const assignedPerson = assignedTechnicalPersonId ? await findUserById(assignedTechnicalPersonId) : undefined;
+  // Submitting with nobody assigned left the request at "Pending Technical
+  // Approval" with no one to approve it and no one notified — it just sat
+  // there. A draft may still be saved without one; submitting needs one.
+  if (status === 'pending_technical' && !assignedPerson) {
+    return NextResponse.json({ error: 'Choose the technical person before submitting — they are the one who approves this demo.' }, { status: 400 });
+  }
+
+  // Back Office ships material from this: an on-site request going for
+  // approval needs a full address + PIN, and every request needs the
+  // products listed (not typed into "Why this demo").
+  const addressParts = {
+    addressLine: typeof body.addressLine === 'string' ? body.addressLine : '',
+    city: typeof body.city === 'string' ? body.city : '',
+    state: typeof body.state === 'string' ? body.state : '',
+    pincode: typeof body.pincode === 'string' ? body.pincode : ''
+  };
+  const hasAddressParts = Object.values(addressParts).some((v) => v.trim());
+  if (status === 'pending_technical') {
+    if (body.mode !== 'virtual') {
+      const problem = demoAddressProblem(addressParts);
+      if (problem) return NextResponse.json({ error: problem }, { status: 400 });
+    }
+    if (toProductLines(body.productsRequired).length === 0) {
+      return NextResponse.json({ error: 'Add the products going for the demo (product + quantity) — Back Office raises the challan from this list.' }, { status: 400 });
+    }
+  }
   const assignedTechnicalPersonName = assignedPerson ? assignedPerson.name : typeof body.assignedTechnicalPerson === 'string' ? body.assignedTechnicalPerson.trim() : '';
 
   const record: DemoScheduleRecord = {
@@ -130,7 +157,7 @@ export async function POST(request: NextRequest) {
     quotation_id: typeof body.quotationId === 'string' ? body.quotationId.trim() : '',
     client_name: clientName,
     company: typeof body.company === 'string' ? body.company.trim() : '',
-    location: typeof body.location === 'string' ? body.location.trim() : '',
+    location: hasAddressParts ? composeDemoAddress(addressParts) : typeof body.location === 'string' ? body.location.trim() : '',
     // Anything but an explicit 'virtual' stays onsite — the mode decides
     // whether this request ever reaches Back Office, so it is never guessed.
     mode: body.mode === 'virtual' ? 'virtual' : 'onsite',

@@ -69,6 +69,16 @@
   background: var(--mx-surface);
 }
 
+.lg { width: min(960px, calc(100vw - 48px)); }
+.lg .body { padding: 22px 26px 28px; }
+
+@media (max-width: 900px) {
+  .lg { width: min(720px, 100vw); }
+}
 @media (max-width: 640px) {
-  .panel { width: 100vw; }
+  .panel, .lg { width: 100vw; }
+  .header { padding: 12px 14px; }
+  .body, .lg .body { padding: 14px; }
+  .footer { padding: 12px 14px; }
+  .footer > * { flex: 1 1 auto; }
 }

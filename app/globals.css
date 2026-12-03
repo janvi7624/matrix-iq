@@ -288,8 +288,8 @@
   /* Z-index — documents the layering already in use (sticky table cells,
      PortalHeader, sidebar, GlobalSearch, toasts, modals) so new components
      don't invent a competing number. Existing files keep their literals;
-     these are for new CSS. Note toast sits BELOW modal: a toast raised while
-     a dialog is open renders behind it — documented as-is, not changed here. */
+     these are for new CSS. Toast (1300) sits ABOVE modal, dropdowns and
+     confirm, so an error toast raised while a pop-up is open is always visible. */
   --mx-z-sticky: 5;
   --mx-z-header: 40;
   --mx-z-nav: 46;
@@ -1022,3 +1022,45 @@ input[type='date']::selection {
   background-color: var(--mx-brand-subtle);
   color: var(--mx-brand);
 }
+
+/* ---------- Native file inputs (Attachments / uploads, app-wide) ----------
+   The browser default ("Choose Files  No file chosen") was unstyled and hard
+   to spot. Give every <input type="file"> a dashed drop-zone look with a real
+   button, in the app's tokens, light and dark. Inputs that are hidden behind a
+   custom label (display:none / sr-only) are unaffected. */
+:where(input[type="file"]:not([hidden])) {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border: 1.5px dashed var(--mx-border-strong);
+  border-radius: var(--mx-radius-md);
+  background: var(--mx-surface-sunken);
+  color: var(--mx-ink-muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  transition: border-color .15s ease, background-color .15s ease;
+}
+:where(input[type="file"]:hover) { border-color: var(--mx-primary); background: var(--mx-brand-subtle); }
+:where(input[type="file"]:focus-visible) {
+  outline: var(--mx-focus-ring-width, 2px) solid var(--mx-focus-ring-color, var(--mx-primary));
+  outline-offset: var(--mx-focus-ring-offset, 2px);
+}
+:where(input[type="file"]:disabled) { opacity: .6; cursor: not-allowed; }
+:where(input[type="file"])::file-selector-button {
+  margin-right: 12px;
+  padding: 7px 14px;
+  border: 0;
+  border-radius: var(--mx-btn-radius, var(--mx-radius-sm));
+  background: var(--mx-primary);
+  color: var(--mx-on-primary, #fff);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color .15s ease;
+}
+:where(input[type="file"])::file-selector-button:hover { background: var(--mx-primary-hover); }
+:where(input[type="file"]:disabled)::file-selector-button { cursor: not-allowed; }

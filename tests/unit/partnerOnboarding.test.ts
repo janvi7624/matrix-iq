@@ -29,7 +29,7 @@ const ALL_APPROVED = PARTNER_DOCUMENT_KINDS.map((k) => doc(k, 'approved'));
 
 describe('PARTNER_DOCUMENT_KINDS', () => {
   it('is the four documents asked for', () => {
-    expect([...PARTNER_DOCUMENT_KINDS]).toEqual(['agreement', 'nda', 'gst', 'pan']);
+    expect([...PARTNER_DOCUMENT_KINDS]).toEqual(['agreement', 'nda', 'gst', 'pan', 'msme', 'bank_statement']);
   });
 
   it('recognises only those kinds', () => {
@@ -46,7 +46,7 @@ describe('PARTNER_DOCUMENT_KINDS', () => {
 describe('onboardingProgress', () => {
   it('reports a brand-new partner as nothing started', () => {
     const progress = onboardingProgress([]);
-    expect(progress.missing).toEqual(['agreement', 'nda', 'gst', 'pan']);
+    expect(progress.missing).toEqual(['agreement', 'nda', 'gst', 'pan', 'msme', 'bank_statement']);
     expect(progress.awaitingReview).toEqual([]);
     expect(progress.approvedCount).toBe(0);
     expect(progress.allApproved).toBe(false);
@@ -56,13 +56,13 @@ describe('onboardingProgress', () => {
   it('does not treat a never-uploaded document as awaiting review', () => {
     const progress = onboardingProgress([doc('agreement', 'pending')]);
     expect(progress.awaitingReview).toEqual(['agreement']);
-    expect(progress.missing).toEqual(['nda', 'gst', 'pan']);
+    expect(progress.missing).toEqual(['nda', 'gst', 'pan', 'msme', 'bank_statement']);
   });
 
   it('separates rejected from missing, and carries the reason', () => {
     const progress = onboardingProgress([doc('nda', 'rejected', { review_remarks: 'Page 3 unsigned' })]);
     expect(progress.rejected).toEqual(['nda']);
-    expect(progress.missing).toEqual(['agreement', 'gst', 'pan']);
+    expect(progress.missing).toEqual(['agreement', 'gst', 'pan', 'msme', 'bank_statement']);
     expect(progress.steps.find((s) => s.kind === 'nda')?.remarks).toBe('Page 3 unsigned');
   });
 
@@ -73,21 +73,21 @@ describe('onboardingProgress', () => {
 
   // Three approved and one rejected must not read as nearly done.
   it('is not complete while one is rejected', () => {
-    const docs = [doc('agreement', 'approved'), doc('nda', 'approved'), doc('gst', 'approved'), doc('pan', 'rejected')];
+    const docs = [doc('agreement', 'approved'), doc('nda', 'approved'), doc('gst', 'approved'), doc('pan', 'rejected'), doc('msme', 'approved'), doc('bank_statement', 'approved')];
     const progress = onboardingProgress(docs);
     expect(progress.allApproved).toBe(false);
-    expect(progress.approvedCount).toBe(3);
+    expect(progress.approvedCount).toBe(5);
   });
 
   it('always reports every kind, in a stable order', () => {
     const progress = onboardingProgress([doc('pan', 'approved')]);
-    expect(progress.steps.map((s) => s.kind)).toEqual(['agreement', 'nda', 'gst', 'pan']);
+    expect(progress.steps.map((s) => s.kind)).toEqual(['agreement', 'nda', 'gst', 'pan', 'msme', 'bank_statement']);
   });
 
   it('ignores a document kind it does not know', () => {
     const progress = onboardingProgress([doc('passport', 'approved')]);
     expect(progress.approvedCount).toBe(0);
-    expect(progress.missing).toHaveLength(4);
+    expect(progress.missing).toHaveLength(6);
   });
 
   it('treats an unrecognised status as not started', () => {
@@ -119,7 +119,7 @@ describe('approvalCompletesOnboarding', () => {
 
   it('is false while anything else is outstanding', () => {
     expect(
-      approvalCompletesOnboarding([doc('agreement', 'approved'), doc('nda', 'approved'), doc('gst', 'approved'), doc('pan', 'pending')])
+      approvalCompletesOnboarding([doc('agreement', 'approved'), doc('nda', 'approved'), doc('gst', 'approved'), doc('pan', 'pending'), doc('msme', 'approved'), doc('bank_statement', 'approved')])
     ).toBe(false);
   });
 });
@@ -127,7 +127,7 @@ describe('approvalCompletesOnboarding', () => {
 describe('onboardingHeadline', () => {
   it('counts uploads while documents are missing', () => {
     expect(onboardingHeadline(onboardingProgress([doc('agreement', 'pending')]))).toBe(
-      '1 of 4 documents uploaded. Upload the rest to activate your account.'
+      '1 of 6 documents uploaded. Upload the rest to activate your account.'
     );
   });
 
@@ -138,12 +138,12 @@ describe('onboardingHeadline', () => {
 
   // A rejection outranks the upload count: replacing it is the next action.
   it('leads with a rejection even when everything has been uploaded', () => {
-    const docs = [doc('agreement', 'approved'), doc('nda', 'rejected'), doc('gst', 'approved'), doc('pan', 'approved')];
+    const docs = [doc('agreement', 'approved'), doc('nda', 'rejected'), doc('gst', 'approved'), doc('pan', 'approved'), doc('msme', 'approved'), doc('bank_statement', 'approved')];
     expect(onboardingHeadline(onboardingProgress(docs))).toBe('One document needs replacing — see the note below it.');
   });
 
   it('pluralises multiple rejections', () => {
-    const docs = [doc('agreement', 'rejected'), doc('nda', 'rejected'), doc('gst', 'approved'), doc('pan', 'approved')];
+    const docs = [doc('agreement', 'rejected'), doc('nda', 'rejected'), doc('gst', 'approved'), doc('pan', 'approved'), doc('msme', 'approved'), doc('bank_statement', 'approved')];
     expect(onboardingHeadline(onboardingProgress(docs))).toBe('2 documents need replacing — see the notes below them.');
   });
 

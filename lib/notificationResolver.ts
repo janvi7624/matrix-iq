@@ -42,7 +42,9 @@ async function appreciationExists(entityId: string): Promise<boolean> {
 // page (the record's own list view), so it's a valid destination per "a
 // valid route" in the actionability rule, just not a deep link.
 const RESOLVERS: Record<string, EntityResolver> = {
-  demo: { href: () => '/demo-schedule', exists: (id) => existsIn('DemoSchedule', id) },
+  demo: { href: (id) => `/demo-schedule?open=${id}`, exists: (id) => existsIn('DemoSchedule', id) },
+  // "Fill the demo report" — opens Demo Schedule with the report pop-up up (lib/demoReportReminder.ts).
+  demo_report: { href: (id) => `/demo-schedule?report=${id}`, exists: (id) => existsIn('DemoSchedule', id) },
   marketing_request: { href: (id) => `/marketing-requests/${id}`, exists: (id) => existsIn('MarketingRequest', id) },
   // Client festival greeting campaign awaiting approval / sent / skipped (lib/festivalCampaignStore.ts).
   festival_campaign: { href: () => '/festival-campaigns', exists: (id) => existsIn('FestivalCampaign', id) },

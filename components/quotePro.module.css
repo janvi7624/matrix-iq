@@ -89,3 +89,7 @@
 .root label {
   letter-spacing: 0.01em;
 }
+
+/* Neutral guidance line (replaces the old emoji hints). */
+.hintLine { display: flex; align-items: center; gap: 8px; color: var(--mx-ink-muted); }
+.hintLine > svg { flex-shrink: 0; color: var(--mx-primary); }

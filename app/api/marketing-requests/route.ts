@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { parseRequestTypes } from '@/lib/marketingRequestHelpers';
 import { resolveCategoryDepartmentManager } from '@/lib/marketingTechAutoAssign';
 import { completionPatch, notifyRequesterCompleted } from '@/lib/marketingRequestCompletion';
 import { getViewerContext } from '@/lib/viewerContext';
@@ -76,6 +77,8 @@ export async function POST(request: NextRequest) {
   if (!viewer) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   const body = await request.json().catch(() => null);
+
+  const requestTypes = parseRequestTypes(body);
   if (!body) return NextResponse.json({ error: 'Invalid request body' }, { status: 400 });
 
   const title = typeof body.title === 'string' ? body.title.trim() : '';
@@ -117,7 +120,8 @@ export async function POST(request: NextRequest) {
     project_id: typeof body.projectId === 'string' ? body.projectId.trim() : '',
     title,
     product_category: productCategory,
-    request_type: VALID_TYPES.includes(body.requestType) ? body.requestType : 'other',
+    request_type: requestTypes[0],
+    request_types: requestTypes,
     description,
     additional_info: additionalInfo,
     priority: VALID_PRIORITY.includes(body.priority) ? body.priority : 'medium',

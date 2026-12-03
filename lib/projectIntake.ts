@@ -62,6 +62,20 @@ function money(value: unknown): number | '' | undefined {
 export class ProjectIntakeError extends Error {}
 
 /**
+ * Approx. Project Price is mandatory on EVERY project a person creates — New
+ * Project, the quick pop-up, Leads → To Project and a lead call marked
+ * Suitable — and can never be 0, blank or NA. Returns the price, or undefined
+ * when it is missing / not a positive number.
+ */
+export const APPROX_PRICE_REQUIRED_ERROR = 'Approx. Project Price is required and must be more than 0.';
+export function parseRequiredApproxPrice(value: unknown): number | undefined {
+  const num = typeof value === 'number' ? value : typeof value === 'string' ? Number(value.trim().replace(/,/g, '')) : NaN;
+  if (!value && value !== 0) return undefined;
+  if (!Number.isFinite(num) || num <= 0) return undefined;
+  return num;
+}
+
+/**
  * Project Name and Project Brief are mandatory on EVERY new project — the
  * New Project form, the quick "+ Add New Project" pop-up (quotation, demo,
  * site visit…), Leads → To Project, a lead call marked Suitable, and a

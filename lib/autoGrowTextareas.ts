@@ -48,9 +48,26 @@ export function installAutoGrowTextareas(): () => void {
 
   // Text set by code (a loaded draft, an edit form opening) — resize after DOM changes, once per frame.
   let frame = 0;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  let retries = 0;
   const sweep = () => {
     frame = 0;
-    document.querySelectorAll('textarea').forEach((el) => resize(el));
+    let pending = false;
+    document.querySelectorAll('textarea').forEach((el) => {
+      // Server-rendered textareas inside a part of the page React hasn't
+      // hydrated yet must be left alone: writing style.height there made React
+      // report "attributes of the server rendered HTML didn't match" (seen on
+      // the Standee estimator's Model details). Come back once it's hydrated.
+      if (!isHydrated(el)) { pending = true; return; }
+      resize(el);
+    });
+    if (pending && retries < 40) {
+      retries += 1;
+      if (retry) clearTimeout(retry);
+      retry = setTimeout(schedule, 150);
+    } else if (!pending) {
+      retries = 0;
+    }
   };
   const schedule = () => {
     if (!frame) frame = requestAnimationFrame(sweep);
@@ -72,5 +89,14 @@ export function installAutoGrowTextareas(): () => void {
     window.removeEventListener('resize', schedule);
     observer.disconnect();
     if (frame) cancelAnimationFrame(frame);
+    if (retry) clearTimeout(retry);
   };
+}
+
+/** React tags every DOM node it owns with a `__reactFiber$…` key once hydrated / rendered. */
+function isHydrated(el: Element): boolean {
+  for (const key in el) {
+    if (key.startsWith('__reactFiber$')) return true;
+  }
+  return false;
 }

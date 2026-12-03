@@ -7,6 +7,7 @@ const FIELDS = [
   { name: 'title' },
   { name: 'product_category', kind: 'nullable' as const },
   { name: 'request_type', kind: 'nullable' as const },
+  { name: 'request_types', kind: 'json' as const },
   { name: 'description' },
   { name: 'additional_info' },
   { name: 'priority' },

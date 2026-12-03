@@ -1,7 +1,7 @@
 import { db, isUuid } from './db';
 import { findLeadById, canWorkLead, leadStore } from './leadStore';
 import { createProjectFromLead } from './leadProjectAutomation';
-import { projectNameBriefError } from './projectIntake';
+import { APPROX_PRICE_REQUIRED_ERROR, parseRequiredApproxPrice, projectNameBriefError } from './projectIntake';
 import { ProjectDepartment, parseProjectDepartments } from './projectDepartmentOptions';
 import { resolveProjectLead } from './projectLeadStore';
 import { parseOpportunityType } from './projectLeadOptions';
@@ -57,6 +57,7 @@ export interface LeadCallInput {
   opportunityType?: string;
   projectName?: string;
   projectBrief?: string;
+  approxPrice?: unknown;
   // Delivery department(s) for the project this call creates. Required on
   // that branch for the same reason projectLeadId and opportunityType are:
   // this is a project being created, and every project created from now on
@@ -149,6 +150,7 @@ export async function logLeadCall(leadId: string, actor: LeadCallActor, input: L
   let newProjectLeadId = '';
   let newOpportunityType: 'distribution' | 'project' | undefined;
   let newDepartments: ProjectDepartment[] = [];
+  let newApproxPrice: number | undefined;
   if (outcome === 'suitable' && !lead.project_id) {
     const projectLead = await resolveProjectLead(input.projectLeadId);
     if (!projectLead) throw new LeadCallError('Project Lead / Mentor is required — pick one from the list', 400);
@@ -158,6 +160,8 @@ export async function logLeadCall(leadId: string, actor: LeadCallActor, input: L
     if (!departments.length) throw new LeadCallError('Department is required — AI, AV, Robotics, or a combination', 400);
     const nameBriefError = projectNameBriefError(input.projectName, input.projectBrief);
     if (nameBriefError) throw new LeadCallError(nameBriefError, 400);
+    newApproxPrice = parseRequiredApproxPrice(input.approxPrice);
+    if (newApproxPrice === undefined) throw new LeadCallError(APPROX_PRICE_REQUIRED_ERROR, 400);
     newProjectLeadId = projectLead.id;
     newOpportunityType = opportunityType;
     newDepartments = departments;
@@ -184,7 +188,7 @@ export async function logLeadCall(leadId: string, actor: LeadCallActor, input: L
     // fallback when nobody is assigned (a manager qualifying it themselves).
     const owner = lead.assigned_to || actor.username;
     const fresh = await findLeadById(leadId);
-    const result = fresh ? await createProjectFromLead(fresh, { attributeToUsername: owner, autoCreated: false, projectLeadId: newProjectLeadId, opportunityType: newOpportunityType, departments: newDepartments, projectName: input.projectName, projectBrief: input.projectBrief }) : null;
+    const result = fresh ? await createProjectFromLead(fresh, { attributeToUsername: owner, autoCreated: false, projectLeadId: newProjectLeadId, opportunityType: newOpportunityType, departments: newDepartments, projectName: input.projectName, projectBrief: input.projectBrief, approxPrice: newApproxPrice }) : null;
     if (result) {
       projectId = result.project.id;
       projectCreated = true;

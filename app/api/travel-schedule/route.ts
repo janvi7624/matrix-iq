@@ -33,6 +33,11 @@ export async function POST(request: NextRequest) {
     ? body.projectIds.filter((v: unknown): v is string => typeof v === 'string' && v.trim().length > 0)
     : (typeof body.projectId === 'string' && body.projectId ? [body.projectId] : []);
 
+  const endDate = typeof body.endDate === 'string' && body.endDate ? body.endDate : startDate;
+  if (endDate < startDate) {
+    return NextResponse.json({ error: 'Departure date cannot be before the arrival date' }, { status: 400 });
+  }
+
   const record: TravelScheduleRecord = {
     id: `${Date.now()}`,
     created_at: new Date().toISOString(),
@@ -42,7 +47,7 @@ export async function POST(request: NextRequest) {
     origin: typeof body.origin === 'string' ? body.origin.trim() : '',
     destination,
     start_date: startDate,
-    end_date: typeof body.endDate === 'string' ? body.endDate : startDate,
+    end_date: endDate,
     required_arrival_time: typeof body.requiredArrivalTime === 'string' ? body.requiredArrivalTime : '',
     expected_departure_time: typeof body.expectedDepartureTime === 'string' ? body.expectedDepartureTime : '',
     purpose: typeof body.purpose === 'string' ? body.purpose.trim() : '',

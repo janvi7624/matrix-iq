@@ -31,5 +31,10 @@ export function apiErrorResponse(error: unknown): NextResponse {
       { status: 409 }
     );
   }
+  // A business-rule refusal written for the person reading it (e.g. a second
+  // version of one quotation being marked Won) — see lib/quotationStore.ts.
+  if (error instanceof Error && error.name === 'ConflictError') {
+    return NextResponse.json({ error: message }, { status: 409 });
+  }
   return NextResponse.json({ error: message }, { status: 500 });
 }

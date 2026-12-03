@@ -8,7 +8,7 @@ import {
   PartnerMarketingStage,
   PartnerVisibleMarketingRequest
 } from '@/lib/partnerMarketingVisibility';
-import { MARKETING_PRIORITY_META, MARKETING_REQUEST_TYPE_LABEL } from '@/lib/marketingRequestHelpers';
+import { MARKETING_PRIORITY_META, requestTypesLabel } from '@/lib/marketingRequestHelpers';
 import MarketingRequestWizard, { MarketingRequestForm } from './MarketingRequestWizard';
 import PartnerShell from './PartnerShell';
 import CommonHeader from './ui/CommonHeader';
@@ -219,7 +219,7 @@ export default function PartnerMarketingRequestsView({ partner }: { partner: Par
               >
                 <p className={styles.cardTitle}>{r.title}</p>
                 <p className={styles.cardDesc}>
-                  {MARKETING_REQUEST_TYPE_LABEL[r.request_type]} · {r.product_category}
+                  {requestTypesLabel(r)} · {r.product_category}
                 </p>
                 <p className={styles.cardDesc} style={{ marginTop: 6 }}>
                   <span className={styles.statusChip}>{r.stage_label}</span>
@@ -240,7 +240,7 @@ export default function PartnerMarketingRequestsView({ partner }: { partner: Par
           <CommonHeader
             tone="light"
             title={open.title}
-            subtitle={<>{MARKETING_REQUEST_TYPE_LABEL[open.request_type]} · {open.product_category} · raised {formatDate(open.created_at)}</>}
+            subtitle={<>{requestTypesLabel(open)} · {open.product_category} · raised {formatDate(open.created_at)}</>}
             onBack={() => setOpenId(null)}
             backLabel="Back to all requests"
           />
@@ -278,7 +278,7 @@ export default function PartnerMarketingRequestsView({ partner }: { partner: Par
           <div className={styles.readonlyGrid}>
             <Field label="Request Title" value={open.title} />
             <Field label="Product Category" value={open.product_category} />
-            <Field label="Collateral Type" value={MARKETING_REQUEST_TYPE_LABEL[open.request_type]} />
+            <Field label="Collateral Type" value={requestTypesLabel(open)} />
             <Field label="Priority" value={MARKETING_PRIORITY_META[open.priority].label} />
             <Field label="Needed By" value={formatDate(open.needed_by_date)} />
             <Field label="Last Updated" value={formatDate(open.updated_at)} />

@@ -251,6 +251,7 @@ export async function raiseCampaign(festival: FestivalRow, now: Date = new Date(
     title: `Festival banner — ${festival.name} (${festival.date})`,
     product_category: 'Festival Greeting',
     request_type: 'email_campaign',
+    request_types: ['email_campaign'],
     description: [
       `Raised automatically by ${BRAND.appName} for the client festival greeting email.`,
       '',

@@ -5,7 +5,7 @@ module.exports = (sequelize, DataTypes) => {
   const PartnerDocument = sequelize.define('PartnerDocument', {
     id: { type: DataTypes.UUID, defaultValue: DataTypes.UUIDV4, primaryKey: true, allowNull: false },
     partner_id: { type: DataTypes.UUID, allowNull: false },
-    // 'agreement' | 'nda' | 'gst' | 'pan' — PARTNER_DOCUMENT_KINDS in
+    // 'agreement' | 'nda' | 'gst' | 'pan' | 'msme' | 'bank_statement' — PARTNER_DOCUMENT_KINDS in
     // lib/partnerOnboarding.ts.
     kind: { type: DataTypes.STRING(32), allowNull: false },
     // [{ name, path, size }], stored under the partner's own upload prefix

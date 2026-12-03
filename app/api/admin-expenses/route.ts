@@ -20,8 +20,9 @@ export async function GET(request: NextRequest) {
     const rows = await db.Reimbursement.findAll({
       where: (batchId ? { admin_note: batchId, is_admin_entry: true } : { is_admin_entry: true }) as never,
       include: [
-        { model: db.User, as: 'creator', attributes: ['id', 'username', 'name'] },
-        { model: db.User, as: 'approver', attributes: ['id', 'username', 'name'] },
+        // paranoid: false — exited (soft-deleted) employees keep their name here.
+        { model: db.User, as: 'creator', paranoid: false, attributes: ['id', 'username', 'name'] },
+        { model: db.User, as: 'approver', paranoid: false, attributes: ['id', 'username', 'name'] },
       ] as never,
       order: [['created_at', 'DESC']],
     });

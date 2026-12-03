@@ -36,6 +36,9 @@ export interface CreateProjectFromLeadOptions {
   // marked Suitable); validated by the caller with projectNameBriefError.
   projectName?: string;
   projectBrief?: string;
+  // Approx. Project Price — required on the manual paths (parseRequiredApproxPrice);
+  // blank only on the automatic on-assignment path, where nobody is asked.
+  approxPrice?: number;
 }
 
 export interface CreateProjectFromLeadResult {
@@ -117,7 +120,7 @@ export async function createProjectFromLead(lead: LeadRecord, opts: CreateProjec
     quote_value: '',
     quotation_date: '',
     stage_entered_at: '',
-    approx_price: '',
+    approx_price: opts.approxPrice && opts.approxPrice > 0 ? opts.approxPrice : '',
     notes: [],
     attachments: [],
     project_lead_id: opts.projectLeadId || '',

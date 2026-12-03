@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { parseRequestTypes } from '@/lib/marketingRequestHelpers';
 import { getPartnerViewer } from '@/lib/partnerContext';
 import { marketingRequestStore } from '@/lib/marketingRequestStore';
 import { toPartnerVisibleMarketingRequest } from '@/lib/partnerMarketingVisibility';
@@ -43,6 +44,8 @@ export async function POST(request: NextRequest) {
   if (!viewer) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   const body = await request.json().catch(() => null);
+
+  const requestTypes = parseRequestTypes(body);
   if (!body) return NextResponse.json({ error: 'Invalid request body' }, { status: 400 });
 
   const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
@@ -86,7 +89,8 @@ export async function POST(request: NextRequest) {
     project_id: projectId,
     title,
     product_category: productCategory,
-    request_type: VALID_TYPES.includes(body.requestType) ? body.requestType : 'other',
+    request_type: requestTypes[0],
+    request_types: requestTypes,
     description,
     additional_info: str(body.additionalInfo),
     priority: VALID_PRIORITY.includes(body.priority) ? body.priority : 'medium',

@@ -108,7 +108,9 @@ export default function StatCard({
   const classes = statCardClassName({ tone, interactive, selected, disabled, size, align, className });
 
   const opens = Boolean(onClick || href);
-  // Bumped on every press: re-keys the "View →" pill so its press animation
+  // Bumped on every CLICK (not pointer-down: re-keying the pill under the
+  // cursor on pointer-down removed the element being pressed, so the browser
+  // dropped the click and "View" did nothing). Re-keys the "View →" pill so its press animation
   // (bounce + ripple ring) replays on each click, even rapid ones.
   const [pressCount, setPressCount] = useState(0);
   const press = interactive ? () => setPressCount((n) => n + 1) : undefined;
@@ -148,13 +150,13 @@ export default function StatCard({
   if (href && !disabled) {
     if (native) {
       return (
-        <a href={href} className={classes} style={style} title={title} id={id} onPointerDown={press} onKeyDown={pressKeys}>
+        <a href={href} className={classes} style={style} title={title} id={id} onClick={press} onKeyDown={pressKeys}>
           {body}
         </a>
       );
     }
     return (
-      <Link href={href} className={classes} style={style} title={title} id={id} onPointerDown={press} onKeyDown={pressKeys}>
+      <Link href={href} className={classes} style={style} title={title} id={id} onClick={press} onKeyDown={pressKeys}>
         {body}
       </Link>
     );
@@ -168,8 +170,10 @@ export default function StatCard({
         style={style}
         title={title}
         id={id}
-        onClick={onClick}
-        onPointerDown={press}
+        onClick={() => {
+          press?.();
+          onClick?.();
+        }}
         onKeyDown={pressKeys}
         disabled={disabled}
         aria-pressed={selected === undefined ? undefined : selected}

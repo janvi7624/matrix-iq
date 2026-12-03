@@ -113,5 +113,67 @@ export function useModalBehavior(onClose: () => void): RefObject<HTMLDivElement 
     };
   }, [onClose]);
 
+  useRevealNewErrors(cardRef);
+
   return cardRef;
+}
+
+// Error messages and alerts, by role or by class name. CSS-module class names
+// keep the authored name inside the hash (quotationHistory_loginError__x1y2),
+// so [class*="rror"] matches loginError, errorText, callError, formError…
+const ERROR_SELECTOR = '[role="alert"], [class*="rror"]';
+
+/**
+ * A pop-up's card scrolls on its own (max-height + overflow), and most forms
+ * render their error near the top while Save sits at the bottom. On a phone
+ * that put the message off-screen: you tapped Save, the error appeared above
+ * where you were looking, and it read as "nothing happened" / "the error is
+ * hidden under the pop-up". Whenever a NEW error shows up inside the card and
+ * isn't on screen, scroll it into view. Lives here so every Modal, Drawer,
+ * ConfirmDialog and PromptDialog gets it.
+ */
+function useRevealNewErrors(cardRef: RefObject<HTMLDivElement | null>): void {
+  useEffect(() => {
+    const card = cardRef.current;
+    if (!card || typeof MutationObserver === 'undefined') return;
+
+    const keyOf = (el: Element) => (el.textContent || '').trim();
+    const isShown = (el: Element) => el.getClientRects().length > 0 && !!keyOf(el);
+    // Errors already on screen when the pop-up opened aren't "new".
+    const seen = new Map<Element, string>();
+    card.querySelectorAll(ERROR_SELECTOR).forEach((el) => { if (isShown(el)) seen.set(el, keyOf(el)); });
+
+    let frame = 0;
+    const check = () => {
+      frame = 0;
+      let target: Element | null = null;
+      card.querySelectorAll(ERROR_SELECTOR).forEach((el) => {
+        if (!isShown(el)) { seen.delete(el); return; }
+        const key = keyOf(el);
+        if (seen.get(el) !== key) {
+          seen.set(el, key);
+          // Outermost new error only: skip an icon/text nested inside one we've already picked.
+          if (!target || !target.contains(el)) target = target ?? el;
+        }
+      });
+      if (!target) return;
+      const el = target as HTMLElement;
+      const rect = el.getBoundingClientRect();
+      const box = card.getBoundingClientRect();
+      const viewTop = Math.max(box.top, 0);
+      const viewBottom = Math.min(box.bottom, window.innerHeight);
+      if (rect.top < viewTop || rect.bottom > viewBottom) {
+        el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      }
+    };
+
+    const observer = new MutationObserver(() => {
+      if (!frame) frame = requestAnimationFrame(check);
+    });
+    observer.observe(card, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class', 'hidden', 'style'] });
+    return () => {
+      observer.disconnect();
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, [cardRef]);
 }

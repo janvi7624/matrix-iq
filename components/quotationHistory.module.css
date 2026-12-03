@@ -473,7 +473,7 @@
    (its nearest scrolling ancestor), independent of the table's real width —
    the table row underneath still scrolls normally, only this content stays
    put. */
-.wideCellPin { position: sticky; left: 0; display: inline-block; max-width: calc(100vw - 48px); }
+.wideCellPin { position: sticky; left: 0; display: block; box-sizing: border-box; max-width: calc(100vw - 48px); }
 .navGroupLabel { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #6b7280; margin: 26px 2px 4px; }
 .navGroupLabel:first-child { margin-top: 4px; }
 .num { font-family: 'Courier New', monospace; font-weight: 600; }
@@ -842,11 +842,45 @@
 }
 .wizardCardHint { font-size: 13.5px; color: var(--mx-ink-muted); margin-bottom: 18px; }
 
+/* Back / Next as an action bar that belongs to the wizard card (same width,
+   surface and radius) and stays in view at the bottom while scrolling a long
+   step — instead of a lone button floating outside the card. */
 .wizardNav {
+    position: sticky;
+    bottom: 12px;
+    z-index: 5;
     display: flex;
     justify-content: space-between;
-    gap: 10px;
-    margin-top: 4px;
+    align-items: center;
+    gap: 12px 16px;
+    flex-wrap: wrap;
+    margin: 20px 0 0;
+    padding: 10px 12px 10px 14px;
+    background: color-mix(in srgb, var(--mx-surface, #fff) 88%, transparent);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border: 1px solid var(--mx-border, #e5e7eb);
+    border-radius: 16px;
+    box-shadow: 0 10px 30px rgba(15, 23, 42, 0.12);
+}
+.wizardNavStatus { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.wizardNavIcon {
+    flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px;
+    background: var(--mx-brand-subtle, #fef2f2); color: var(--mx-brand, #dc2626);
+}
+.wizardNavText { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; }
+.wizardNavText strong { font-size: 14.5px; color: var(--mx-ink, #111827); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wizardNavKicker { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--mx-ink-muted, #6b7280); }
+.wizardNavDots { display: flex; gap: 6px; margin-left: 6px; }
+.wizardNavDots span { width: 8px; height: 8px; border-radius: 999px; background: var(--mx-border-strong, #d1d5db); transition: width 0.2s ease, background 0.2s ease; }
+.wizardNavDots .dotDone { background: var(--mx-success, #16a34a); }
+.wizardNavDots .dotNow { width: 22px; background: var(--mx-brand, #dc2626); }
+.wizardNavActions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+@media (max-width: 640px) {
+    .wizardNav { bottom: 8px; padding: 10px; }
+    .wizardNavDots { display: none; }
+    .wizardNavActions { flex: 1 1 100%; }
+    .wizardNavActions > * { flex: 1 1 0; }
 }
 .bigBtn {
     padding: 16px 28px;
@@ -1390,6 +1424,11 @@
     .quickActionOverflow { display: none; }
     .quickActionOverflowOpen { display: contents; }
     .quickActionMoreBtn { display: flex; }
+    /* Smaller so the logo and the title both fit next to the fixed nav
+       toggle on a phone — see the .brandCollapsible note in
+       components/ui/commonHeader.module.css. Kept as a height with width
+       auto, like the base rule, so a non-square logo is never distorted. */
+    .headerLogo { height: 28px; padding: 4px; }
 }
 
 @media (max-width: 768px) {

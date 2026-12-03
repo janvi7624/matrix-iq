@@ -199,7 +199,16 @@
   .search { width: 160px; }
 }
 @media (max-width: 480px) {
-  .brandCollapsible { display: none; }
+  /* The brand STAYS on phones.
+     It used to be display:none here, which is what "the menu is hiding the
+     logo" actually was: .dark reserves 62px of padding-left for the
+     position:fixed nav toggle (sidebar.module.css .toggleBtn, 42px at
+     left:14px), and with the brand removed the toggle simply sat where the
+     logo should have been.
+     There is room for both — .lead is flex-basis:100% below this width, so
+     the brand and title get a full row and the actions wrap beneath. The
+     logo shrinks a little (see .headerLogo in quotationHistory.module.css)
+     so a 320px phone keeps usable room for the title, which ellipsises. */
   .title { font-size: 17px; }
   .lead { gap: 8px; flex-basis: 100%; }
 }

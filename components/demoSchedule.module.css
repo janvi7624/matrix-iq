@@ -1,2 +1,77 @@
 /* components/DemoScheduleView.tsx — count tiles above the demo list. */
 .statRow { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+
+/* ── Demo details drawer (DemoScheduleView → Drawer size="lg") ── */
+.drawerStack { display: flex; flex-direction: column; gap: 18px; }
+.drawerSection {
+  display: flex; flex-direction: column; gap: 14px;
+  padding: 18px 20px;
+  border: 1px solid var(--mx-border, #e5e7eb);
+  border-radius: var(--mx-radius-sm, 12px);
+  background: var(--mx-surface, #fff);
+}
+.drawerSection :global(label) { margin-bottom: 6px; }
+.drawerSectionTitle {
+  margin: 0; font-size: 12px; font-weight: 800; letter-spacing: 0.06em;
+  text-transform: uppercase; color: var(--mx-ink-muted, #6b7280);
+}
+.drawerApprovals { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.drawerApprovals > * { margin: 0 !important; }
+.drawerGrid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.drawerGrid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.drawerGrid3 > *, .drawerGrid2 > * { margin: 0 !important; min-width: 0; }
+.drawerScrollX { overflow-x: auto; padding-bottom: 4px; }
+@media (max-width: 900px) {
+  .drawerGrid3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .drawerStack { gap: 14px; }
+  .drawerSection { padding: 14px; }
+  .drawerGrid3, .drawerGrid2 { grid-template-columns: 1fr; }
+}
+
+.editNotice {
+  margin-bottom: 16px; padding: 12px 14px; border-radius: 10px; font-size: 13px; line-height: 1.5;
+  background: var(--mx-warning-subtle, #fef3c7); color: var(--mx-warning-ink, #92400e);
+  border: 1px solid var(--mx-warning-border, #fcd34d);
+}
+
+/* ── Request form: site address + products hint ── */
+.addressBox {
+  margin: 4px 0 16px; padding: 14px 16px 4px; min-width: 0;
+  border: 1px solid var(--mx-border, #e5e7eb); border-radius: 12px;
+  background: var(--mx-surface-2, #fafafa);
+}
+.addressLegend {
+  padding: 0 6px; font-size: 13px; font-weight: 700; color: var(--mx-ink, #111827);
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px;
+}
+.addressLegend span { font-size: 12px; font-weight: 500; color: var(--mx-ink-muted, #6b7280); }
+.addressGrid { display: grid; grid-template-columns: 2fr 2fr 1fr; gap: 0 14px; }
+.productsHint {
+  margin: 0 0 10px; padding: 10px 12px; border-radius: 10px; font-size: 13px; line-height: 1.5;
+  background: var(--mx-info-subtle, #eff6ff); color: var(--mx-info-ink, #1e3a8a);
+}
+@media (max-width: 640px) {
+  .addressGrid { grid-template-columns: 1fr; }
+  .addressBox { padding: 12px 12px 2px; }
+}
+
+/* ── "Demos waiting for your report" banner ── */
+.reportBanner {
+  display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+  margin-bottom: 16px; padding: 14px 18px; border-radius: 14px;
+  background: linear-gradient(90deg, var(--mx-brand-subtle, #fef2f2), var(--mx-surface, #fff));
+  border: 1px solid var(--mx-brand-border, #fecaca);
+  box-shadow: inset 4px 0 0 var(--mx-brand, #dc2626);
+}
+.reportBannerIcon {
+  flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px;
+  background: var(--mx-brand, #dc2626); color: #fff;
+}
+.reportBannerText { flex: 1 1 240px; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: var(--mx-ink-muted, #6b7280); }
+.reportBannerText strong { font-size: 15px; color: var(--mx-ink, #111827); }
+@media (max-width: 640px) {
+  .reportBanner { padding: 12px 14px; }
+  .reportBanner > :last-child { flex: 1 1 100%; }
+}

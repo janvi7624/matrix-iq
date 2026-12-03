@@ -10,7 +10,7 @@
 // Pure: no db/fs imports, so the gate, the progress strip and the tests all
 // read the same rules.
 
-export const PARTNER_DOCUMENT_KINDS = ['agreement', 'nda', 'gst', 'pan'] as const;
+export const PARTNER_DOCUMENT_KINDS = ['agreement', 'nda', 'gst', 'pan', 'msme', 'bank_statement'] as const;
 
 export type PartnerDocumentKind = (typeof PARTNER_DOCUMENT_KINDS)[number];
 
@@ -20,22 +20,24 @@ export const PARTNER_DOCUMENT_LABEL: Record<PartnerDocumentKind, string> = {
   agreement: 'Partnership Agreement',
   nda: 'Non-Disclosure Agreement (NDA)',
   gst: 'GST',
-  pan: 'PAN No.'
+  pan: 'PAN No.',
+  msme: 'MSME Certificate',
+  bank_statement: 'Bank Statement (Last 12 Months)'
 };
 
 /**
  * The heading each document is listed under.
  *
  * Two groups, because they are asked for two different reasons: the
- * agreement and NDA are the terms of the relationship, while GST and PAN are
+ * agreement and NDA are the terms of the relationship, while GST, PAN, MSME and the bank statement are
  * what the company needs on file to list the partner as a payable vendor at
  * all. Every document in both groups is mandatory — onboarding completes only
- * when all four are approved — so the grouping is for legibility, not for
+ * when all six are approved — so the grouping is for legibility, not for
  * optional extras.
  */
 export const PARTNER_DOCUMENT_GROUPS: { title: string; kinds: PartnerDocumentKind[] }[] = [
   { title: 'Onboarding documents', kinds: ['agreement', 'nda'] },
-  { title: 'Listing documents', kinds: ['gst', 'pan'] }
+  { title: 'Listing documents', kinds: ['gst', 'pan', 'msme', 'bank_statement'] }
 ];
 
 /** What the partner is told to provide, in the order they are asked for it. */
@@ -43,7 +45,9 @@ export const PARTNER_DOCUMENT_HINT: Record<PartnerDocumentKind, string> = {
   agreement: 'The signed partnership agreement, as a PDF or scan.',
   nda: 'The signed NDA. Every page, signed and dated by both sides.',
   gst: 'Your GST registration certificate. Required.',
-  pan: 'Your company PAN card. Required.'
+  pan: 'Your company PAN card. Required.',
+  msme: 'Your MSME / Udyam registration certificate. Required.',
+  bank_statement: 'Company bank statement for the last 12 months, as a PDF. Required.'
 };
 
 export function isPartnerDocumentKind(value: string): value is PartnerDocumentKind {

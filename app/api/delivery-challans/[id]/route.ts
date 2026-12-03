@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getViewerContext } from '@/lib/viewerContext';
 import { deliveryChallanStore, findDeliveryChallanById } from '@/lib/deliveryChallanStore';
 import { demoScheduleStore } from '@/lib/demoScheduleStore';
+import { notifyDemoReportDue } from '@/lib/demoReportReminder';
 import { appendProjectTimeline } from '@/lib/projectStore';
 import { logAudit, listAuditLog } from '@/lib/auditLogStore';
 import { getClientIp } from '@/lib/requestIp';
@@ -233,7 +234,8 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     const updated = await deliveryChallanStore.update(id, patch);
 
     if (demoStatus && dc.demo_id) {
-      await demoScheduleStore.update(dc.demo_id, { status: demoStatus });
+      const demoAfter = await demoScheduleStore.update(dc.demo_id, { status: demoStatus });
+      if (demoStatus === 'dc_closed' && demoAfter) await notifyDemoReportDue(demoAfter, viewer.username, 'dc_closed');
     }
     if (dc.project_id) {
       const remarksNote = patch.material_return

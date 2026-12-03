@@ -1,15 +1,16 @@
 'use client';
 
-import { ReactNode, Suspense, useEffect, useMemo, useState } from 'react';
+import { Fragment, ReactNode, Suspense, useEffect, useMemo, useState } from 'react';
 import Link from '@/components/ui/AppLink';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { AuditLogEntry, BackOfficeRemarkTag, DcLineItem, DcStatus, DeliveryChallanRecord, DemoScheduleRecord, ProjectRecord, PublicAppConfig } from '@/lib/types';
-import { ArrowRight, CheckCircle2, Download, FileDown, FileSpreadsheet, Lock, Package, Pencil, Plus, Printer, Save, Trash2, Truck, X } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Download, FileDown, FileSpreadsheet, Lock, Package, Pencil, Plus, Printer, Save, Trash2, Truck, X, XCircle } from 'lucide-react';
 import PhoneInput from '@/components/ui/PhoneInput';
 import SegmentedToggle from '@/components/ui/SegmentedToggle';
 import StatTile from '@/components/ui/StatTile';
 import { BACK_OFFICE_REMARK_LABEL, BACK_OFFICE_REMARK_TAGS } from '@/lib/backOfficeRemarks';
 import { generateDeliveryChallanPdf } from '@/lib/deliveryChallanPdf';
+import { resolveDemoAccessories } from '@/lib/demoAccessories';
 import AppShell from './AppShell';
 import historyStyles from './quotationHistory.module.css';
 import calcStyles from './calculator.module.css';
@@ -126,10 +127,39 @@ function RequestedBySelect({ employees, value, onChange }: { employees: ActiveEm
   );
 }
 
-function GenerateDcPanel({ demo, onGenerated }: { demo: DemoScheduleRecord; onGenerated: (dc: DeliveryChallanRecord) => void }) {
+function GenerateDcPanel({ demo, onGenerated, onRejected }: { demo: DemoScheduleRecord; onGenerated: (dc: DeliveryChallanRecord) => void; onRejected: (demo: DemoScheduleRecord) => void }) {
   const [expectedReturnDate, setExpectedReturnDate] = useState('');
   const [busy, setBusy] = useState(false);
+  // Approve = raise the DC (below). Reject = cancel the request with a reason
+  // (e.g. material not in stock) — sales, the engineer and the approving
+  // manager are all told why.
+  const [rejecting, setRejecting] = useState(false);
+  const [rejectReason, setRejectReason] = useState('');
+  const [rejectBusy, setRejectBusy] = useState(false);
   const toast = useToast();
+
+  async function handleReject() {
+    if (!rejectReason.trim()) {
+      toast.error('Write why you are rejecting it — sales will see this.');
+      return;
+    }
+    setRejectBusy(true);
+    try {
+      const response = await fetch(`/api/demo-schedule/${demo.id}/backoffice-reject`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: rejectReason.trim() })
+      });
+      const body = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(body?.error || String(response.status));
+      toast.success('Request rejected — sales has been told why.');
+      onRejected(body as DemoScheduleRecord);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not reject the request.');
+    } finally {
+      setRejectBusy(false);
+    }
+  }
 
   async function handleGenerate() {
     setBusy(true);
@@ -162,7 +192,10 @@ function GenerateDcPanel({ demo, onGenerated }: { demo: DemoScheduleRecord; onGe
           <div className={historyStyles.reviewRow}>No products were listed as required on this request.</div>
         ) : (
           demo.products_required.map((p) => (
-            <div key={p.product} className={historyStyles.reviewRow}><strong>{p.product}</strong> ×{p.quantity}</div>
+            <div key={p.product} className={historyStyles.reviewRow}>
+              <div><strong>{p.product}</strong> ×{p.quantity}</div>
+              <AccessoryChips product={p.product} />
+            </div>
           ))
         )}
       </div>
@@ -170,12 +203,78 @@ function GenerateDcPanel({ demo, onGenerated }: { demo: DemoScheduleRecord; onGe
         <label className={calcStyles.label}>Expected return date</label>
         <input type="date" className={calcStyles.formControl} min={todayDateInputValue()} value={expectedReturnDate} onChange={(e) => setExpectedReturnDate(e.target.value)} />
       </div>
-      <Button variant="primary" icon={<Package size={16} />} loading={busy} loadingLabel="Generating…" onClick={handleGenerate}>Create Delivery Challan</Button>
+      {rejecting ? (
+        <div className={calcStyles.field}>
+          <label className={calcStyles.label} htmlFor="bo-reject-reason">Reason for rejecting *</label>
+          <textarea
+            id="bo-reject-reason"
+            className={calcStyles.formControl}
+            rows={3}
+            maxLength={1000}
+            autoFocus
+            placeholder="e.g. Video bar not in stock until 15 Dec / wrong product requested"
+            value={rejectReason}
+            onChange={(e) => setRejectReason(e.target.value)}
+          />
+          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+            <Button variant="secondary" onClick={() => { setRejecting(false); setRejectReason(''); }} disabled={rejectBusy}>Back</Button>
+            <Button variant="danger" icon={<XCircle size={16} />} loading={rejectBusy} loadingLabel="Rejecting…" disabled={!rejectReason.trim()} onClick={handleReject}>Reject request</Button>
+          </div>
+        </div>
+      ) : (
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <Button variant="primary" icon={<Package size={16} />} loading={busy} loadingLabel="Generating…" onClick={handleGenerate}>Approve &amp; create Delivery Challan</Button>
+          <Button variant="danger" icon={<XCircle size={16} />} onClick={() => setRejecting(true)} disabled={busy}>Reject</Button>
+        </div>
+      )}
     </div>
   );
 }
 
 const EMPTY_MANUAL_ITEM = { product: '', hsnCode: '', serialNumber: '', quantity: 1, price: 0 };
+
+// What ships in the box with a product, from the demo material sheet
+// (lib/demoAccessories.ts). Shown wherever a DC line is shown so that the
+// engineer loading the crate, the person receiving it and the person
+// checking it back in are all working from the same list.
+//
+// Reference only: an accessory is never a line item, never has a serial
+// number, a quantity or a price of its own, and is never persisted — it is
+// derived from the product name every time it is rendered.
+function AccessoryChips({ product }: { product: string }) {
+  const accessories = useMemo(() => resolveDemoAccessories(product), [product]);
+  if (!accessories.length) return null;
+  return (
+    <div className={styles.dcAccBox}>
+      <span className={styles.dcAccLabel}>Accessories</span>
+      {accessories.map((accessory) => (
+        <span key={accessory} className={styles.dcAccChip}>{accessory}</span>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * The same list as a table sub-row, sitting directly under its product row.
+ *
+ * Renders nothing at all when the product has no known packing list, which
+ * covers both "we don't recognise this product" and the demo sheet's own NA
+ * rows (the trolley, the OPS module). The product row above drops its bottom
+ * border via dcItemRowTight so the pair reads as one line, so the two have
+ * to be decided by the same check — hence hasDemoAccessories().
+ */
+function hasDemoAccessories(product: string): boolean {
+  return resolveDemoAccessories(product).length > 0;
+}
+
+function AccessoryRow({ product, colSpan }: { product: string; colSpan: number }) {
+  if (!hasDemoAccessories(product)) return null;
+  return (
+    <tr className={styles.dcAccRow}>
+      <td colSpan={colSpan}><AccessoryChips product={product} /></td>
+    </tr>
+  );
+}
 
 // No demo, no approval chain — a walk-in / custom dispatch. Client details
 // are free text unless a Project is optionally picked to prefill from.
@@ -305,7 +404,8 @@ function ManualDcPanel({ projects, employees, onGenerated, onCancel }: { project
         </thead>
         <tbody>
           {items.map((item, idx) => (
-            <tr key={idx}>
+            <Fragment key={idx}>
+            <tr className={hasDemoAccessories(item.product) ? styles.dcItemRowTight : undefined}>
               <td><input className={calcStyles.formControl} value={item.product} onChange={(e) => updateItem(idx, { product: e.target.value })} /></td>
               <td><input className={calcStyles.formControl} value={item.hsnCode} onChange={(e) => updateItem(idx, { hsnCode: e.target.value })} /></td>
               <td><input className={calcStyles.formControl} value={item.serialNumber} onChange={(e) => updateItem(idx, { serialNumber: e.target.value })} /></td>
@@ -322,6 +422,8 @@ function ManualDcPanel({ projects, employees, onGenerated, onCancel }: { project
                 </Button>
               </td>
             </tr>
+            <AccessoryRow product={item.product} colSpan={6} />
+            </Fragment>
           ))}
         </tbody>
       </table>
@@ -577,7 +679,8 @@ function DcDetail({ dc, canManage, employees, onUpdated, onDelete, onClose }: { 
         </thead>
         <tbody>
           {items.map((item, idx) => (
-            <tr key={idx}>
+            <Fragment key={idx}>
+            <tr className={hasDemoAccessories(item.product) ? styles.dcItemRowTight : undefined}>
               <td>{item.product}</td>
               <td>
                 {canManage && (dc.status === 'prepared' || editingClosed) ? (
@@ -618,6 +721,8 @@ function DcDetail({ dc, canManage, employees, onUpdated, onDelete, onClose }: { 
                 )}
               </td>
             </tr>
+            <AccessoryRow product={item.product} colSpan={5} />
+            </Fragment>
           ))}
         </tbody>
       </table>
@@ -1310,6 +1415,7 @@ function ProjectPortfolioOverview({ data, outcomeFilter, onOutcome }: { data: De
 
 function BackOfficeContent({ canManage }: { canManage: boolean }) {
   const searchParams = useSearchParams();
+  const router = useRouter();
   const demoIdParam = searchParams.get('demoId') || '';
   // Deep-links a specific DC open — e.g. from the Person Performance
   // Dashboard's "DCs moved past preparation" / "Still awaiting dispatch"
@@ -1546,7 +1652,16 @@ function BackOfficeContent({ canManage }: { canManage: boolean }) {
             </div>
           )}
 
-          {demoForGenerate && <GenerateDcPanel demo={demoForGenerate} onGenerated={(dc) => { setDcs((prev) => [dc, ...prev]); }} />}
+          {demoForGenerate && (
+            <GenerateDcPanel
+              demo={demoForGenerate}
+              onGenerated={(dc) => { setDcs((prev) => [dc, ...prev]); }}
+              onRejected={(rejected) => {
+                setDemos((prev) => prev.map((d) => (d.id === rejected.id ? { ...d, status: 'cancelled' } : d)));
+                router.replace('/backoffice');
+              }}
+            />
+          )}
 
           {canManage && showManualDc && (
             <ManualDcPanel

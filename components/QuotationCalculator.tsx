@@ -1,7 +1,7 @@
 'use client';
 
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { Bot, Building2, History, Cable, Camera, ChevronLeft, ChevronRight, FileSignature, Layers, Monitor, Package, PanelTop, Presentation, ScanFace, Send, Sparkles, SquarePen, Tv, User } from 'lucide-react';
+import { Bot, Building2, Check, History, Cable, Camera, ChevronLeft, Info, ChevronRight, FileSignature, Layers, Monitor, Package, PanelTop, Presentation, ScanFace, Send, Sparkles, SquarePen, Tv, User } from 'lucide-react';
 import ChoiceCards, { ChoiceOption, StepLabel } from './ui/ChoiceCards';
 import Link from '@/components/ui/AppLink';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -760,7 +760,7 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
               className={`${historyStyles.wizardStep} ${pro.step} ${i === wizardStep ? historyStyles.wizardStepActive : ''} ${i < wizardStep ? historyStyles.wizardStepDone : ''}`}
               onClick={() => i < wizardStep && setWizardStep(i)}
             >
-              <span className={`${historyStyles.wizardStepCircle} ${pro.stepCircle}`}>{i < wizardStep ? '✓' : s.icon}</span>
+              <span className={`${historyStyles.wizardStepCircle} ${pro.stepCircle}`}>{i < wizardStep ? <Check size={16} strokeWidth={2.5} aria-label="Completed" /> : s.icon}</span>
               <span className={`${historyStyles.wizardStepLabel} ${pro.stepLabel}`}>{i + 1}. {s.label}</span>
             </button>
           ))}
@@ -901,10 +901,11 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
 
             {((!domain) || (isAv && !avProjectType)) && (
               <div className={`${styles.sectionPanel} ${pro.panel}`}>
-                <div className={styles.small}>
+                <div className={`${styles.small} ${pro.hintLine}`}>
+                  <Info size={16} aria-hidden="true" />
                   {!domain
-                    ? '👆 Tap a product category above to start.'
-                    : '👆 Tap the AV product you want to quote.'}
+                    ? 'Select a product category above to begin the quotation.'
+                    : 'Select the AV product to be quoted.'}
                 </div>
               </div>
             )}
@@ -1093,14 +1094,29 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
         )}
 
         <div className={historyStyles.wizardNav}>
-          {wizardStep > 0 ? (
-            <CommonButton variant="ghost" size="lg" leadingIcon={<ChevronLeft />} onClick={goBack}>Back</CommonButton>
-          ) : <span />}
-          {wizardStep < WIZARD_STEPS.length - 1 && (
-            <CommonButton variant="primary" size="lg" trailingIcon={<ChevronRight />} onClick={goNext}>
-              Next: {WIZARD_STEPS[wizardStep + 1].label}
-            </CommonButton>
-          )}
+          {/* Where you are + how far — so the bar is never an empty strip with one button. */}
+          <div className={historyStyles.wizardNavStatus}>
+            <span className={historyStyles.wizardNavIcon}>{WIZARD_STEPS[wizardStep].icon}</span>
+            <div className={historyStyles.wizardNavText}>
+              <span className={historyStyles.wizardNavKicker}>Step {wizardStep + 1} of {WIZARD_STEPS.length}</span>
+              <strong>{WIZARD_STEPS[wizardStep].label}</strong>
+            </div>
+            <div className={historyStyles.wizardNavDots} aria-hidden="true">
+              {WIZARD_STEPS.map((st, i) => (
+                <span key={st.label} className={i < wizardStep ? historyStyles.dotDone : i === wizardStep ? historyStyles.dotNow : ''} />
+              ))}
+            </div>
+          </div>
+          <div className={historyStyles.wizardNavActions}>
+            {wizardStep > 0 && (
+              <CommonButton variant="secondary" size="md" leadingIcon={<ChevronLeft />} onClick={goBack}>Back</CommonButton>
+            )}
+            {wizardStep < WIZARD_STEPS.length - 1 && (
+              <CommonButton variant="primary" size="md" trailingIcon={<ChevronRight />} onClick={goNext}>
+                Next: {WIZARD_STEPS[wizardStep + 1].label}
+              </CommonButton>
+            )}
+          </div>
         </div>
     </div>
   );

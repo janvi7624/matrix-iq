@@ -160,6 +160,8 @@ async function update(id: string, patch: Partial<TmsTaskRecord>, expectedStatus?
   for (const { name, kind = 'string' } of FIELDS) {
     if (name in patchObj) attrs[name] = toAttr(patchObj[name], kind);
   }
+  // Whatever path completes a task, a completed task is 100% done.
+  if (attrs.status === 'completed') attrs.progress_percent = 100;
 
   // Auto-set/clear completion_date on transitions into/out of 'completed' —
   // "when" the task was completed, not "how long it took" (no duration/hours
@@ -320,7 +322,10 @@ export interface RecordTaskUpdateInput {
 // app/api/tms/tasks/[id]/update/route.ts calls, so every engineer action
 // always leaves a trail.
 export async function recordTaskUpdate(input: RecordTaskUpdateInput): Promise<TmsTaskRecord | null> {
-  const clampedProgress = input.progressPercent === undefined ? undefined : Math.max(0, Math.min(100, input.progressPercent));
+  // Completed always means 100% — an update marked Completed used to record
+  // 0% whenever no number was sent, so the history read "0% · Completed".
+  const requested = input.status === 'completed' ? 100 : input.progressPercent;
+  const clampedProgress = requested === undefined ? undefined : Math.max(0, Math.min(100, requested));
   const patch: Record<string, unknown> = { status: input.status };
   if (clampedProgress !== undefined) patch.progress_percent = clampedProgress;
 
@@ -333,7 +338,8 @@ export async function recordTaskUpdate(input: RecordTaskUpdateInput): Promise<Tm
 
   await db.TmsTaskUpdate.create({
     task_id: input.taskId,
-    progress_percent: clampedProgress ?? 0,
+    // No number sent → record where the task actually stands, not 0.
+    progress_percent: clampedProgress ?? (Number(updated.progress_percent) || 0),
     status_at_update: input.status,
     remark: input.remark || '',
     updated_by: input.updatedByUserId

@@ -7,7 +7,8 @@ const MONTH_NAMES = ['', 'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December'];
 
 const INCLUDE_USERS = [
-  { model: db.User, as: 'creator', attributes: ['id', 'username', 'name', 'employeeId', 'department', 'designation'] },
+  // paranoid: false — an exited (soft-deleted) employee's sheets keep their name.
+  { model: db.User, as: 'creator', paranoid: false, attributes: ['id', 'username', 'name', 'employeeId', 'department', 'designation'] },
   { model: db.User, as: 'manager', attributes: ['id', 'username', 'name'] },
   { model: db.User, as: 'hrReviewer', attributes: ['id', 'username', 'name'] },
   { model: db.User, as: 'accountsHandler', attributes: ['id', 'username', 'name'] },
@@ -447,7 +448,7 @@ async function getReimbursementPivot(): Promise<ReimbursementPivot> {
     db.Reimbursement.findAll({
       where: { is_admin_entry: false } as never,
       attributes: ['amount', 'date', 'created_by'],
-      include: [{ model: db.User, as: 'creator', attributes: ['id', 'name', 'username'] }] as never
+      include: [{ model: db.User, as: 'creator', paranoid: false, attributes: ['id', 'name', 'username'] }] as never
     }),
     db.ReimbursementSheet.findAll({ attributes: ['created_by', 'year', 'month', 'status'] })
   ]);

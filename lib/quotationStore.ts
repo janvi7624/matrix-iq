@@ -303,6 +303,23 @@ export async function updateQuotationStatus(id: string, status: QuotationStatus,
   const row = await db.Quotation.findByPk(id);
   if (!row) return null;
   const previousStatus = row.get('status') as QuotationStatus;
+  // A revision REPLACES the quotation it was made from (QT-001 -> QT-001.01),
+  // so only one version of a quotation can be the deal that was won. Without
+  // this, marking the revision Won and later the original (both are listed,
+  // e.g. in the Targets weekly update) counted the same deal twice.
+  if (status === 'approved' && previousStatus !== 'approved') {
+    const rootId = (row.get('original_quotation_id') as string | null) || id;
+    const { Op } = db.Sequelize as unknown as { Op: Record<string, symbol> };
+    const wonSibling = await db.Quotation.findOne({
+      where: { id: { [Op.ne]: id }, status: 'approved', [Op.or]: [{ id: rootId }, { original_quotation_id: rootId }] } as never,
+      attributes: ['quotation_number']
+    });
+    if (wonSibling) {
+      const err = new Error(`${wonSibling.get('quotation_number')} — another version of this quotation — is already marked Won. Only one version can be won; change that one first.`);
+      err.name = 'ConflictError';
+      throw err;
+    }
+  }
   // status_changed_at (see QuotationRecord's comment) — stamps "now" the
   // moment it becomes Approved/Rejected, clears on a reopen back to
   // draft/sent so a reopened quotation doesn't stay eligible for the

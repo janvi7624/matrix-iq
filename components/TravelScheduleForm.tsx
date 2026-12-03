@@ -1,6 +1,6 @@
 'use client';
 
-import { MODE_OF_TRAVEL_OPTIONS, PURPOSE_OPTIONS, isKnownPurpose } from '@/lib/travelOptions';
+import { MODE_OF_TRAVEL_OPTIONS, PURPOSE_OPTIONS, isKnownModeOfTravel, isKnownPurpose, normalizeModeOfTravel } from '@/lib/travelOptions';
 import { TravelCoTraveller } from '@/lib/types';
 import { Plus } from 'lucide-react';
 import CommonButton from './ui/CommonButton';
@@ -19,6 +19,7 @@ export interface TravelExtraFieldsValue {
   purpose: string;
   purposeOther: string;
   modeOfTravel: string;
+  modeOfTravelOther: string;
   travelSuggestion: string;
   coTravellers: TravelCoTraveller[];
   hotelRequired: boolean;
@@ -38,6 +39,7 @@ export const EMPTY_TRAVEL_EXTRA_FIELDS: TravelExtraFieldsValue = {
   purpose: '',
   purposeOther: '',
   modeOfTravel: '',
+  modeOfTravelOther: '',
   travelSuggestion: '',
   coTravellers: [],
   hotelRequired: false,
@@ -121,6 +123,19 @@ export default function TravelScheduleForm({ value, onChange, requesterOrigin, r
           </Select>
         </div>
       </div>
+      {value.modeOfTravel === 'Other' && (
+        <div className={calcStyles.field}>
+          <label className={calcStyles.label}>Specify Mode of Travel *</label>
+          <textarea
+            className={calcStyles.formControl}
+            rows={2}
+            placeholder="e.g. Own car, company vehicle, ferry"
+            value={value.modeOfTravelOther}
+            onChange={(e) => onChange({ modeOfTravelOther: e.target.value })}
+            required
+          />
+        </div>
+      )}
       {showSpecifyPurpose && (
         <div className={calcStyles.field}>
           <label className={calcStyles.label}>Specify Purpose *</label>
@@ -134,7 +149,7 @@ export default function TravelScheduleForm({ value, onChange, requesterOrigin, r
       )}
 
       <div className={calcStyles.field}>
-        <label className={calcStyles.label}>Suggest a Flight / Train / Cab (optional)</label>
+        <label className={calcStyles.label}>Suggest a Flight / Train / Bus / Cab (optional)</label>
         <input
           className={calcStyles.formControl}
           placeholder="e.g. IndiGo 6E-234, morning departure — Accounts will consider this when booking"
@@ -254,7 +269,8 @@ export function travelExtraFieldsFromRecord(record: {
   return {
     purpose: record.purpose || '',
     purposeOther: record.purpose_other || '',
-    modeOfTravel: record.mode_of_travel || '',
+    modeOfTravel: !record.mode_of_travel ? '' : isKnownModeOfTravel(record.mode_of_travel) ? normalizeModeOfTravel(record.mode_of_travel) : 'Other',
+    modeOfTravelOther: record.mode_of_travel && !isKnownModeOfTravel(record.mode_of_travel) ? record.mode_of_travel : '',
     travelSuggestion: record.travel_suggestion || '',
     coTravellers: Array.isArray(record.co_travellers) ? record.co_travellers.map((c) => ({ ...c })) : [],
     hotelRequired: hotel?.required || false,
@@ -277,7 +293,7 @@ export function travelExtraFieldsToPayload(value: TravelExtraFieldsValue) {
   return {
     purpose: value.purpose,
     purposeOther: value.purposeOther,
-    modeOfTravel: value.modeOfTravel,
+    modeOfTravel: value.modeOfTravel === 'Other' ? value.modeOfTravelOther.trim() || 'Other' : value.modeOfTravel,
     travelSuggestion: value.travelSuggestion,
     coTravellers: value.coTravellers,
     hotelAccommodation: {

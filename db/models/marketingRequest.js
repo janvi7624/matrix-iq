@@ -20,6 +20,9 @@ module.exports = (sequelize, DataTypes) => {
       type: DataTypes.STRING,
       defaultValue: 'other'
     },
+    // Every kind of collateral asked for (multi-select). request_type keeps
+    // the first one — see migration 20261203120000-marketing-request-types.
+    request_types: { type: DataTypes.JSONB, allowNull: false, defaultValue: [] },
     description: { type: DataTypes.TEXT },
     additional_info: { type: DataTypes.TEXT },
     priority: { type: DataTypes.STRING, allowNull: false, defaultValue: 'medium' },

@@ -173,12 +173,15 @@ export interface ExpenseEntry {
 // lib/userStore.ts's toPublicUser exactly — reading only the string column
 // would file anyone whose department was set after the FK migration under
 // "No department".
+// paranoid: false — users are soft-deleted (Exit employee → Delete account).
+// Their past expenses must still show who they were, not "Unknown".
 const CREATOR_INCLUDE = [
   {
     model: db.User,
     as: 'creator',
+    paranoid: false,
     attributes: ['id', 'username', 'name', 'employeeId', 'department'],
-    include: [{ model: db.Department, as: 'departmentRef', attributes: ['name'] }]
+    include: [{ model: db.Department, as: 'departmentRef', attributes: ['name'], paranoid: false }]
   }
 ];
 

@@ -1,6 +1,7 @@
 'use client';
 
 import type { LucideIcon } from 'lucide-react';
+import { Check } from 'lucide-react';
 import styles from './choiceCards.module.css';
 
 // Big, obvious "tap one" cards — replaces a native select or small pill toggle
@@ -28,7 +29,7 @@ export default function ChoiceCards<T extends string>({ step, title, subtitle, o
   return (
     <div className={styles.wrap}>
       <div className={styles.head}>
-        {step !== undefined && <span className={`${styles.stepNo} ${value ? styles.stepDone : ''}`}>{value ? '✓' : step}</span>}
+        {step !== undefined && <span className={`${styles.stepNo} ${value ? styles.stepDone : ''}`}>{value ? <Check size={14} strokeWidth={2.75} aria-label="Done" /> : step}</span>}
         <div>
           <div className={styles.title}>{title}</div>
           {subtitle && <div className={styles.subtitle}>{subtitle}</div>}
@@ -49,7 +50,7 @@ export default function ChoiceCards<T extends string>({ step, title, subtitle, o
                 <strong>{o.label}</strong>
                 {o.hint && <small>{o.hint}</small>}
               </span>
-              {on && <span className={styles.tick}>✓</span>}
+              {on && <span className={styles.tick}><Check size={12} strokeWidth={2.75} aria-hidden="true" /></span>}
             </button>
           );
         })}
@@ -61,7 +62,7 @@ export default function ChoiceCards<T extends string>({ step, title, subtitle, o
 export function StepLabel({ step, done, title, subtitle }: { step: number; done?: boolean; title: string; subtitle?: string }) {
   return (
     <div className={styles.head}>
-      <span className={`${styles.stepNo} ${done ? styles.stepDone : ''}`}>{done ? '✓' : step}</span>
+      <span className={`${styles.stepNo} ${done ? styles.stepDone : ''}`}>{done ? <Check size={14} strokeWidth={2.75} aria-label="Done" /> : step}</span>
       <div>
         <div className={styles.title}>{title}</div>
         {subtitle && <div className={styles.subtitle}>{subtitle}</div>}

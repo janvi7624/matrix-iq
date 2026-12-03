@@ -51,7 +51,9 @@ function toRecord(row: Model, position?: number): OfficeOperationExpenseRecord {
   };
 }
 
-const INCLUDE_CREATOR = [{ model: db.User, as: 'creator', attributes: ['id', 'username', 'name'] }];
+// paranoid: false — users are soft-deleted (Exit employee → Delete account).
+// Their past expenses must still show who they were, not "Unknown".
+const INCLUDE_CREATOR = [{ model: db.User, as: 'creator', paranoid: false, attributes: ['id', 'username', 'name'] }];
 
 export interface OfficeOperationExpenseInput {
   date: string;

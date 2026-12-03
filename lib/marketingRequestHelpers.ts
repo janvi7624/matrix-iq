@@ -32,6 +32,34 @@ export const MARKETING_REQUEST_TYPE_LABEL: Record<MarketingRequestType, string> 
   other: 'Other'
 };
 
+export const MARKETING_REQUEST_TYPES = Object.keys(MARKETING_REQUEST_TYPE_LABEL) as MarketingRequestType[];
+
+/**
+ * The kinds of collateral from a create request body. Accepts the new
+ * `requestTypes` list and the old single `requestType`; keeps known values
+ * only, de-duplicated, in the order picked. Never empty — falls back to 'other'.
+ */
+export function parseRequestTypes(body: { requestTypes?: unknown; requestType?: unknown } | null | undefined): MarketingRequestType[] {
+  const raw: unknown[] = Array.isArray(body?.requestTypes) ? body.requestTypes : [body?.requestType];
+  const out: MarketingRequestType[] = [];
+  for (const v of raw) {
+    if (typeof v === 'string' && (MARKETING_REQUEST_TYPES as string[]).includes(v) && !out.includes(v as MarketingRequestType)) out.push(v as MarketingRequestType);
+  }
+  return out.length ? out : ['other'];
+}
+
+/** Every kind on a request — the list when present, else the legacy single value. */
+export function requestTypesOf(record: { request_type?: string; request_types?: string[] | null }): MarketingRequestType[] {
+  const list = Array.isArray(record.request_types) ? record.request_types.filter((t) => t in MARKETING_REQUEST_TYPE_LABEL) : [];
+  if (list.length) return list as MarketingRequestType[];
+  return [(record.request_type && record.request_type in MARKETING_REQUEST_TYPE_LABEL ? record.request_type : 'other') as MarketingRequestType];
+}
+
+/** "Brochure / Flyer, Social Media Post" */
+export function requestTypesLabel(record: { request_type?: string; request_types?: string[] | null }): string {
+  return requestTypesOf(record).map((t) => MARKETING_REQUEST_TYPE_LABEL[t]).join(', ');
+}
+
 export const MARKETING_PRIORITY_META: Record<MarketingRequestPriority, { label: string; hint: string }> = {
   urgent: { label: 'Urgent', hint: 'Needed within a day or two' },
   high: { label: 'High', hint: 'Needed this week' },

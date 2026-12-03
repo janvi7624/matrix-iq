@@ -1,3 +1,4 @@
+import { storedLocationIsComplete } from '@/lib/demoAddress';
 import { NextRequest, NextResponse } from 'next/server';
 import { getViewerContext } from '@/lib/viewerContext';
 import { demoScheduleStore } from '@/lib/demoScheduleStore';
@@ -7,6 +8,8 @@ import { getClientIp } from '@/lib/requestIp';
 import { apiErrorResponse } from '@/lib/apiError';
 import { DemoOutcome, DemoScheduleRecord } from '@/lib/types';
 import { findUserById, findUserByUsername } from '@/lib/userStore';
+import { notifyUsers } from '@/lib/notificationStore';
+import { notifyDemoReportDue } from '@/lib/demoReportReminder';
 import { sendDemoLifecycleEmail } from '@/lib/email/notifications';
 
 const VALID_OUTCOMES: (DemoOutcome | '')[] = ['', 'successful', 'need_followup', 'pending_decision', 'cancelled'];
@@ -89,6 +92,17 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     // Simple status nudges that don't need a structured approval payload —
     // technical-approval and manager-approval have their own sub-routes.
     if (body.status === 'pending_technical' && existing.status === 'draft') {
+      // Same rule as POST: no technical person = nobody to approve it.
+      const techId = patch.assigned_technical_person_id ?? existing.assigned_technical_person_id;
+      if (!techId) {
+        return NextResponse.json({ error: 'Assign the technical person before submitting — they are the one who approves this demo.' }, { status: 400 });
+      }
+      if (existing.mode !== 'virtual' && !storedLocationIsComplete(existing.location)) {
+        return NextResponse.json({ error: 'Add the full site address with PIN code (Edit request) before submitting.' }, { status: 400 });
+      }
+      if (!existing.products_required?.length) {
+        return NextResponse.json({ error: 'Add the products going for the demo (Edit request) before submitting.' }, { status: 400 });
+      }
       patch.status = 'pending_technical';
     } else if (body.status === 'cancelled' && existing.status !== 'dc_closed') {
       patch.status = 'cancelled';
@@ -118,6 +132,10 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     }
     if (typeof body.notes === 'string') patch.notes = body.notes.trim();
     if (typeof body.demoObjective === 'string') patch.demo_objective = body.demoObjective.trim();
+    // The outcome report is for a demo that has happened — not before.
+    if (body.outcome && !['demo_completed', 'material_returned', 'dc_closed'].includes(patch.status || existing.status)) {
+      return NextResponse.json({ error: 'The demo outcome can be logged once the demo is completed.' }, { status: 400 });
+    }
     if (VALID_OUTCOMES.includes(body.outcome)) patch.outcome = body.outcome;
     if (body.customerRating !== undefined) {
       const rating = Number(body.customerRating);
@@ -132,6 +150,33 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
 
     const updated = await demoScheduleStore.update(id, patch, patch.status ? previousStatus : undefined);
     if (!updated) return NextResponse.json({ error: 'This demo was already updated — refresh and try again' }, { status: 409 });
+
+    // Tell the technical person the request is now theirs to approve: on a
+    // draft being submitted, or when the person is (re)assigned while it is
+    // already waiting on technical approval. Previously neither notified,
+    // so a demo could wait forever with its approver never knowing.
+    const nowTechId = updated.assigned_technical_person_id;
+    const becameTheirs =
+      updated.status === 'pending_technical' &&
+      !!nowTechId &&
+      (previousStatus === 'draft' || nowTechId !== existing.assigned_technical_person_id);
+    if (becameTheirs) {
+      const person = await findUserById(nowTechId);
+      if (person) {
+        await notifyUsers([person.username], {
+          title: 'New demo request needs your confirmation',
+          body: `${updated.client_name}${updated.company ? ` (${updated.company})` : ''} — scheduled ${new Date(updated.scheduled_at).toLocaleString('en-IN')}`,
+          type: 'demo_technical_confirmation',
+          entityType: 'demo',
+          entityId: id
+        });
+        void sendDemoLifecycleEmail({ name: person.name, email: person.email, event: 'technical_confirmation', clientName: updated.client_name, company: updated.company, scheduledAt: updated.scheduled_at });
+      }
+    }
+
+    if (patch.status === 'demo_completed' && previousStatus !== 'demo_completed') {
+      await notifyDemoReportDue(updated, viewer.username, 'completed');
+    }
 
     if (patch.outcome && existing.project_id) {
       await appendProjectTimeline(existing.project_id, {

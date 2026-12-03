@@ -74,6 +74,13 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     if (typeof body.destination === 'string') patch.destination = body.destination.trim();
     if (typeof body.startDate === 'string') patch.start_date = body.startDate;
     if (typeof body.endDate === 'string') patch.end_date = body.endDate;
+    {
+      const start = (patch.start_date as string | undefined) ?? existing.start_date;
+      const end = (patch.end_date as string | undefined) ?? existing.end_date;
+      if (start && end && end < start) {
+        return NextResponse.json({ error: 'Departure date cannot be before the arrival date' }, { status: 400 });
+      }
+    }
     if (typeof body.requiredArrivalTime === 'string') patch.required_arrival_time = body.requiredArrivalTime;
     if (typeof body.expectedDepartureTime === 'string') patch.expected_departure_time = body.expectedDepartureTime;
     if (typeof body.purpose === 'string') patch.purpose = body.purpose.trim();

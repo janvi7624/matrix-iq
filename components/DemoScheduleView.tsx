@@ -2,7 +2,7 @@
 
 import { FormEvent, Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { UserCheck, Wrench, Send, FileText, Eye, CheckCircle2, Ban, Trash2, Plus, Presentation } from 'lucide-react';
+import { UserCheck, Wrench, Send, FileText, Eye, CheckCircle2, Ban, Trash2, Plus, Presentation, Pencil, Lock, PartyPopper, ClipboardPen } from 'lucide-react';
 import approvalStyles from './demoApproval.module.css';
 import { DemoMode, DemoOutcome, DemoPriority, DemoProductLine, DemoRequestStatus, DemoScheduleRecord, DomainKey, QuotationRecord, UserRole } from '@/lib/types';
 import { TechnicalRosterEntry } from '@/lib/technicalRoster';
@@ -10,12 +10,11 @@ import { TMS_ROLE_KEYS } from '@/lib/tmsConstants';
 import { DOMAIN_DISPLAY_NAME } from '@/lib/domainLabels';
 import { useDomainLeadLabels } from '@/lib/domainLeads';
 import DemoProductPicker from './DemoProductPicker';
-import { selectAllOnFocusIfZero } from '@/lib/numberInputHelpers';
 import AppShell from './AppShell';
 import TeamCheckboxes from './TeamCheckboxes';
 import historyStyles from './quotationHistory.module.css';
 import calcStyles from './calculator.module.css';
-import { nowDatetimeInputValue, todayDateInputValue } from '@/lib/dateHelpers';
+import { nowDatetimeInputValue } from '@/lib/dateHelpers';
 import { useToast } from './ui/ToastProvider';
 import { useConfirm } from './ui/ConfirmDialog';
 import ProjectSelect from './ui/ProjectSelect';
@@ -26,11 +25,16 @@ import { DEMO_STATUS_LABEL, stagesForMode } from '@/lib/demoStages';
 import WorkflowStepper, { StepperStep } from './ui/WorkflowStepper';
 import { fetchCached } from '@/lib/fetchCached';
 import DemoBrief from './DemoBrief';
+import DemoOutcomeForm, { isOutcomeDue, isOutcomeOpen } from './DemoOutcomeForm';
+import outcomeStyles from './demoOutcome.module.css';
+import { demoAddressProblem, parseDemoAddress } from '@/lib/demoAddress';
 import briefStyles from './demoBrief.module.css';
 import { SkeletonTable } from './ui/Skeleton';
 import RowActions from './ui/RowActions';
 import Select from '@/components/ui/Select';
 import Modal from './ui/Modal';
+import Drawer from './ui/Drawer';
+import { createPortal } from 'react-dom';
 import StatTile from './ui/StatTile';
 import FilterBar from './ui/FilterBar';
 import SearchInput from './ui/SearchInput';
@@ -47,6 +51,11 @@ const EMPTY_FORM = {
   clientName: '',
   company: '',
   location: '',
+  // Site address, sent as parts; the server composes `location` (lib/demoAddress.ts).
+  addressLine: '',
+  city: '',
+  state: '',
+  pincode: '',
   mode: 'onsite' as DemoMode,
   productDomains: [] as DomainKey[],
   productsRequired: [] as DemoProductLine[],
@@ -63,6 +72,17 @@ const EMPTY_FORM = {
 // partner portal renders the identical pipeline instead of a second copy
 // that drifts. Imported rather than redefined here.
 const STATUS_LABEL = DEMO_STATUS_LABEL;
+
+// The sales person can edit their request until Back Office raises a DC
+// (app/api/demo-schedule/[id]/revise). Past pending_technical an edit
+// resets both approvals and restarts the chain.
+const EDITABLE_STATUSES: DemoRequestStatus[] = ['draft', 'pending_technical', 'pending_manager', 'pending_backoffice', 'ready_for_demo'];
+const REAPPROVAL_STATUSES: DemoRequestStatus[] = ['pending_manager', 'pending_backoffice', 'ready_for_demo'];
+
+async function apiError(response: Response, fallback: string): Promise<string> {
+  const data = await response.json().catch(() => null);
+  return (data && typeof data.error === 'string' && data.error) || fallback;
+}
 
 const STATUS_TONE: Record<DemoRequestStatus, StatusTone> = {
   draft: 'cancelled',
@@ -107,6 +127,13 @@ const OUTCOME_LABEL: Record<Exclude<DemoOutcome, ''>, string> = {
   pending_decision: 'Pending Decision',
   cancelled: 'Cancelled'
 };
+
+function toLocalInput(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
 
 function formatDateTime(iso: string): string {
   if (!iso) return '-';
@@ -248,7 +275,7 @@ function ManagerApprovalForm({ demoId, technicalRoster, onDone }: { demoId: stri
 }
 
 type ManagersByDept = Record<string, { id: string; username: string; name: string }[]>;
-type DemoAction = 'technical' | 'manager' | 'complete' | 'submit' | null;
+type DemoAction = 'technical' | 'manager' | 'complete' | 'submit' | 'report' | null;
 
 // What (if anything) the current user must do on this demo. Drives the
 // "Needs my action" filter and the row highlight; mirrors the server gates.
@@ -266,6 +293,8 @@ function pendingActionFor(
   if (record.status === 'pending_manager' && (domainManagers.length ? domainManagers.some((m) => m.username === currentUser.username) || isAdminOverride : currentUser.isPrivileged)) return 'manager';
   if ((record.status === 'material_dispatched' || record.status === 'ready_for_demo') && isAssignedMe) return 'complete';
   if (record.status === 'draft' && record.created_by === currentUser.username) return 'submit';
+  // The demo has happened and its sales person has not said how it went.
+  if (isOutcomeOpen(record) && !record.outcome && (record.created_by === currentUser.username || record.assigned_rep === currentUser.username)) return 'report';
   return null;
 }
 
@@ -273,7 +302,8 @@ const ACTION_LABEL: Record<Exclude<DemoAction, null>, string> = {
   technical: 'Your response needed',
   manager: 'Your approval needed',
   complete: 'Mark done after the demo',
-  submit: 'Draft — submit it'
+  submit: 'Draft — submit it',
+  report: 'Fill the demo report'
 };
 
 function DemoRow({
@@ -283,10 +313,12 @@ function DemoRow({
   managersByDepartment,
   onCancel,
   onSubmitDraft,
+  onEdit,
+  onFillReport,
+  initiallyOpen,
   onAssignTechnical,
   onMarkCompleted,
   onDelete,
-  onSaveReport,
   onApprovalDone
 }: {
   record: DemoScheduleRecord;
@@ -295,10 +327,14 @@ function DemoRow({
   managersByDepartment: Record<string, { id: string; username: string; name: string }[]>;
   onCancel: (id: string) => void;
   onSubmitDraft: (id: string) => void;
+  onEdit: (record: DemoScheduleRecord) => void;
+  /** Opens the big "How did the demo go?" pop-up for this demo. */
+  onFillReport: (id: string) => void;
+  /** Arrived via /demo-schedule?open=<id> (a notification) — start with the details panel open. */
+  initiallyOpen?: boolean;
   onAssignTechnical: (id: string, technicalPersonId: string) => void;
   onMarkCompleted: (id: string) => void;
   onDelete: (id: string) => void;
-  onSaveReport: (id: string, patch: Record<string, unknown>) => Promise<void>;
   onApprovalDone: (updated: DemoScheduleRecord) => void;
 }) {
   // Role Management's isPrivileged flag, resolved server-side — NOT
@@ -323,66 +359,26 @@ function DemoRow({
     : isAdminOverride;
   const domainManagers = assignedRosterEntry?.department ? managersByDepartment[assignedRosterEntry.department] || [] : [];
   const canActManager = domainManagers.length ? domainManagers.some((m) => m.username === currentUser.username) || isAdminOverride : isPrivileged;
-  const [expanded, setExpanded] = useState(false);
-  const [report, setReport] = useState({
-    outcome: record.outcome,
-    customerRating: record.customer_rating,
-    keyQueries: record.key_queries,
-    technicalChallenges: record.technical_challenges,
-    unansweredQueries: record.unanswered_queries,
-    suggestedNextAction: record.suggested_next_action,
-    nextFollowUpDate: record.next_follow_up_date,
-    attachments: record.attachments
-  });
+  const [expanded, setExpanded] = useState(!!initiallyOpen);
   const [saving, setSaving] = useState(false);
-  const [uploading, setUploading] = useState(false);
-  const toast = useToast();
-
-  async function handleUpload(fileList: FileList | null) {
-    if (!fileList || fileList.length === 0) return;
-    setUploading(true);
-    try {
-      const body = new FormData();
-      body.append('folder', 'demo');
-      Array.from(fileList).forEach((f) => body.append('files', f));
-      const response = await fetch('/api/uploads', { method: 'POST', body });
-      if (!response.ok) throw new Error(String(response.status));
-      const data: { urls: string[] } = await response.json();
-      setReport((r) => ({ ...r, attachments: [...r.attachments, ...data.urls] }));
-    } catch {
-      toast.error('Could not upload one or more attachments.');
-    } finally {
-      setUploading(false);
-    }
-  }
-
-  async function handleSaveReport() {
-    if (!report.outcome) {
-      toast.error('Select an outcome before saving the report.');
-      return;
-    }
-    setSaving(true);
-    try {
-      await onSaveReport(record.id, report);
-    } finally {
-      setSaving(false);
-    }
-  }
+  const outcomeOpen = isOutcomeOpen(record);
+  const canReport = isOwner || record.assigned_rep === currentUser.username || isPrivileged;
 
   const myAction = pendingActionFor(record, currentUser, technicalRoster, managersByDepartment);
 
   return (
     <>
-      <tr style={myAction ? { boxShadow: 'inset 3px 0 0 var(--mx-brand, #dc2626)', background: 'var(--mx-brand-subtle, rgba(220,38,38,0.05))' } : undefined}>
+      <tr onClick={(e) => { if (!(e.target as HTMLElement).closest('button, a, input, select, textarea, [role="menu"]')) setExpanded(true); }} style={{ cursor: 'pointer', ...(myAction ? { boxShadow: 'inset 3px 0 0 var(--mx-brand, #dc2626)', background: 'var(--mx-brand-subtle, rgba(220,38,38,0.05))' } : {}) }}>
         <td>
-          <button type="button" title={expanded ? 'Hide details' : 'Show the full demo brief'} className={historyStyles.toggleBtn} onClick={() => setExpanded((v) => !v)}>{expanded ? '−' : '+'}</button>
+          <button type="button" title="Open the full demo brief" className={historyStyles.toggleBtn} onClick={() => setExpanded(true)}>+</button>
         </td>
         <td>{formatDateTime(record.scheduled_at)}</td>
         <td>
           <strong>{record.client_name}</strong>{record.company ? ` (${record.company})` : ''}
           {record.demo_objective && (
-            <div className={calcStyles.small} title={record.demo_objective}>
-              🎯 {record.demo_objective.length > 70 ? record.demo_objective.slice(0, 70) + '…' : record.demo_objective}
+            <div className={calcStyles.small} title={record.demo_objective} style={{ marginTop: 3, color: 'var(--mx-ink-muted)' }}>
+              <span style={{ fontWeight: 600, color: 'var(--mx-ink)' }}>Objective:</span>{' '}
+              {record.demo_objective.length > 70 ? record.demo_objective.slice(0, 70) + '…' : record.demo_objective}
             </div>
           )}
           {myAction && (
@@ -398,7 +394,13 @@ function DemoRow({
           )}
         </td>
         <td>{PRIORITY_LABEL[record.priority]}</td>
-        <td>{record.assigned_technical_person || '-'}</td>
+        <td>
+          {record.assigned_technical_person || (
+            record.status === 'pending_technical'
+              ? <span className={briefStyles.tag} style={{ background: 'var(--mx-danger-subtle, #fee2e2)', color: 'var(--mx-danger, #b91c1c)', textTransform: 'none' }} title="Nobody can approve this until a technical person is assigned">⚠ Not assigned — nobody can approve</span>
+              : '-'
+          )}
+        </td>
         <td>
           <StatusBadge tone={STATUS_TONE[record.status]} label={STATUS_LABEL[record.status]} />
           {/* A partner request arrives as a draft owned by their relationship
@@ -415,7 +417,7 @@ function DemoRow({
         <td>{record.created_by_name || record.created_by}</td>
         <td>
           <div className={historyStyles.actionGroupButtons}>
-          {record.status === 'draft' && isOwner && (
+          {(record.status === 'draft' || (record.status === 'pending_technical' && !record.assigned_technical_person_id)) && (isOwner || isPrivileged) && (
             <>
               {/* The sales person assigns the technical person before this
                   goes for approval — a partner can never pick one (see the
@@ -433,11 +435,32 @@ function DemoRow({
               </Select>
             </>
           )}
+          {/* The one thing the sales person has to do after a demo — a big,
+              labelled button on the row itself, not hidden in a menu. */}
+          {myAction === 'report' && (
+            <CommonButton size="sm" variant="primary" leadingIcon={<ClipboardPen />} onClick={() => onFillReport(record.id)}>
+              Fill report
+            </CommonButton>
+          )}
           {/* A virtual demo has no dispatch to wait for, so it becomes
               completable as soon as the manager has approved it. */}
           <RowActions
             label={`Actions for demo ${record.client_name || record.id}`}
             actions={[
+              {
+                key: 'report',
+                label: record.outcome ? 'Update demo report' : 'Fill demo report',
+                icon: <ClipboardPen />,
+                hidden: !(isOutcomeOpen(record) && canReport),
+                onClick: () => onFillReport(record.id)
+              },
+              {
+                key: 'edit',
+                label: REAPPROVAL_STATUSES.includes(record.status) ? 'Edit request (needs re-approval)' : 'Edit request',
+                icon: <Pencil />,
+                hidden: !(EDITABLE_STATUSES.includes(record.status) && (isOwner || isPrivileged)),
+                onClick: () => onEdit(record)
+              },
               { key: 'submit', label: 'Submit for Approval', icon: <Send />, variant: 'primary', hidden: !(record.status === 'draft' && isOwner), onClick: () => onSubmitDraft(record.id) },
               { key: 'generate-dc', label: 'Generate DC', icon: <FileText />, variant: 'primary', hidden: record.status !== 'pending_backoffice', href: `/backoffice?demoId=${record.id}` },
               {
@@ -494,25 +517,41 @@ function DemoRow({
         </tr>
       )}
 
-      {expanded && (
-        <tr className={historyStyles.detailsRow}>
-          <td colSpan={9}>
-           <div className={historyStyles.wideCellPin}>
+      {expanded && typeof document !== 'undefined' && createPortal(
+        <Drawer
+          title={<>{record.client_name}{record.company ? ` · ${record.company}` : ''}</>}
+          ariaLabel="Demo details"
+          onClose={() => setExpanded(false)}
+          size="lg"
+          footer={
+            <>
+              <CommonButton variant="secondary" onClick={() => setExpanded(false)}>Close</CommonButton>
+              {outcomeOpen && canReport && (
+                <CommonButton type="submit" form={`demo-outcome-${record.id}`} variant="primary" loading={saving} loadingLabel="Saving…">
+                  {record.outcome ? 'Update report' : 'Save report'}
+                </CommonButton>
+              )}
+            </>
+          }
+        >
+           <div className={dm.drawerStack}>
             {/* Already shown above the approval form when one is open. */}
             {!(record.status === 'pending_technical' && canActTechnical) && !(record.status === 'pending_manager' && canActManager) && (
-              <div className={calcStyles.mb12}>
-                <DemoBrief record={record} />
-              </div>
+              <DemoBrief record={record} />
             )}
             {(() => {
               const steps = buildDemoSteps(record);
               return steps ? (
-                <div className={`${calcStyles.field} ${calcStyles.mb12}`}>
-                  <label className={calcStyles.label}>Workflow progress</label>
-                  <WorkflowStepper steps={steps} />
-                </div>
+                <section className={dm.drawerSection}>
+                  <h4 className={dm.drawerSectionTitle}>Workflow progress</h4>
+                  <div className={dm.drawerScrollX}><WorkflowStepper steps={steps} /></div>
+                </section>
               ) : null;
             })()}
+            {(record.technical_approval.decision || record.manager_approval.decision) && (
+            <section className={dm.drawerSection}>
+              <h4 className={dm.drawerSectionTitle}>Approvals</h4>
+              <div className={dm.drawerApprovals}>
             {record.technical_approval.decision && (
               <div className={`${calcStyles.field} ${calcStyles.mb8}`}>
                 <label className={calcStyles.label}>Technical approval</label>
@@ -533,69 +572,40 @@ function DemoRow({
                 </div>
               </div>
             )}
-            <h3 className={historyStyles.h3Flush}>Demo outcome &amp; report</h3>
-            <div className={`${calcStyles.row} ${calcStyles.columns}`}>
-              <div className={calcStyles.field}>
-                <label className={calcStyles.label}>Outcome *</label>
-                <Select value={report.outcome} onChange={(e) => setReport((r) => ({ ...r, outcome: e.target.value as DemoOutcome }))}>
-                  <option value="">-- Select outcome --</option>
-                  {(Object.keys(OUTCOME_LABEL) as Exclude<DemoOutcome, ''>[]).map((o) => (
-                    <option key={o} value={o}>{OUTCOME_LABEL[o]}</option>
-                  ))}
-                </Select>
               </div>
-              <div className={calcStyles.field}>
-                <label className={calcStyles.label}>Customer rating (1-5)</label>
-                <input
-                  type="number"
-                  min={0}
-                  max={5}
-                  placeholder="Rate 1-5"
-                  className={calcStyles.formControl}
-                  value={report.customerRating === 0 ? '' : report.customerRating}
-                  onFocus={selectAllOnFocusIfZero}
-                  onChange={(e) => setReport((r) => ({ ...r, customerRating: Number(e.target.value) || 0 }))}
+            </section>
+            )}
+            <section className={dm.drawerSection}>
+              <h4 className={dm.drawerSectionTitle}>Demo outcome &amp; report</h4>
+              {!outcomeOpen ? (
+                <div className={outcomeStyles.locked}>
+                  <Lock size={18} />
+                  <div>
+                    <strong>Opens after the demo</strong>
+                    {record.status === 'cancelled'
+                      ? 'This demo was cancelled — there is no outcome to report.'
+                      : 'Once the demo is marked completed you can log how it went. When the DC is closed you will be asked for it automatically.'}
+                  </div>
+                </div>
+              ) : canReport ? (
+                <DemoOutcomeForm
+                  record={record}
+                  formId={`demo-outcome-${record.id}`}
+                  onBusyChange={setSaving}
+                  onSaved={onApprovalDone}
                 />
-              </div>
-              <div className={calcStyles.field}>
-                <label className={calcStyles.label}>Next follow-up date</label>
-                <input type="date" className={calcStyles.formControl} min={todayDateInputValue()} value={report.nextFollowUpDate} onChange={(e) => setReport((r) => ({ ...r, nextFollowUpDate: e.target.value }))} />
-              </div>
-            </div>
-            <div className={calcStyles.field}>
-              <label className={calcStyles.label}>Key queries</label>
-              <textarea className={calcStyles.formControl} rows={2} value={report.keyQueries} onChange={(e) => setReport((r) => ({ ...r, keyQueries: e.target.value }))} />
-            </div>
-            <div className={calcStyles.field}>
-              <label className={calcStyles.label}>Technical challenges</label>
-              <textarea className={calcStyles.formControl} rows={2} value={report.technicalChallenges} onChange={(e) => setReport((r) => ({ ...r, technicalChallenges: e.target.value }))} />
-            </div>
-            <div className={calcStyles.field}>
-              <label className={calcStyles.label}>Unanswered queries</label>
-              <textarea className={calcStyles.formControl} rows={2} value={report.unansweredQueries} onChange={(e) => setReport((r) => ({ ...r, unansweredQueries: e.target.value }))} />
-            </div>
-            <div className={calcStyles.field}>
-              <label className={calcStyles.label}>Suggested next action</label>
-              <textarea className={calcStyles.formControl} rows={2} value={report.suggestedNextAction} onChange={(e) => setReport((r) => ({ ...r, suggestedNextAction: e.target.value }))} />
-            </div>
-            <div className={calcStyles.field}>
-              <label className={calcStyles.label}>Attachments</label>
-              <input type="file" multiple disabled={uploading} onChange={(e) => handleUpload(e.target.files)} />
-              {uploading && <div className={calcStyles.small}>Uploading…</div>}
-              {report.attachments.length > 0 && (
-                <div className={calcStyles.small}>
-                  {report.attachments.map((url) => (
-                    <div key={url}><a href={url} target="_blank" rel="noreferrer">{url.split('/').pop()}</a></div>
-                  ))}
+              ) : (
+                <div className={outcomeStyles.locked}>
+                  <div>
+                    <strong>{record.outcome ? OUTCOME_LABEL[record.outcome] : 'Not reported yet'}</strong>
+                    {record.suggested_next_action || 'The sales person fills this in after the demo.'}
+                  </div>
                 </div>
               )}
-            </div>
-            <CommonButton variant="primary" loading={saving} loadingLabel="Saving…" onClick={handleSaveReport}>
-              Save report
-            </CommonButton>
+            </section>
            </div>
-          </td>
-        </tr>
+        </Drawer>,
+        document.body
       )}
     </>
   );
@@ -616,6 +626,8 @@ function DemoScheduleContent({ currentUser }: { currentUser: { username: string;
   const [status, setStatus] = useState('Loading...');
   const [form, setForm] = useState({ ...EMPTY_FORM, projectId: searchParams.get('projectId') || '' });
   const [creating, setCreating] = useState(false);
+  // Set while the request form is editing an existing demo instead of creating one.
+  const [editing, setEditing] = useState<DemoScheduleRecord | null>(null);
   const toast = useToast();
   const confirm = useConfirm();
   const [view, setView] = useState<'action' | 'upcoming' | 'done' | 'all'>('all');
@@ -677,15 +689,42 @@ function DemoScheduleContent({ currentUser }: { currentUser: { username: string;
       toast.error('Project, client name, and scheduled date/time are required.');
       return;
     }
+    const goesForApproval = editing ? editing.status !== 'draft' : submit;
+    if (goesForApproval) {
+      const problem =
+        (form.mode !== 'virtual' && demoAddressProblem(form)) ||
+        (form.productsRequired.filter((l) => l.product.trim()).length === 0 && 'Add the products going for the demo (product + quantity) — not in "Demo objective".') ||
+        (!form.assignedTechnicalPersonId && 'Choose the technical person — they are the one who approves this demo.') ||
+        '';
+      if (problem) {
+        toast.error(problem);
+        return;
+      }
+    }
+    if (editing && REAPPROVAL_STATUSES.includes(editing.status)) {
+      const ok = await confirm({ message: 'This demo is already approved. Saving your changes resets the approvals and sends it back for technical approval, then manager approval again. Continue?' });
+      if (!ok) return;
+    }
     setCreating(true);
     try {
-      const response = await fetch('/api/demo-schedule', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...form, submit })
-      });
-      if (!response.ok) throw new Error(String(response.status));
+      const response = editing
+        ? await fetch(`/api/demo-schedule/${editing.id}/revise`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(form)
+          })
+        : await fetch('/api/demo-schedule', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ...form, submit })
+          });
+      if (!response.ok) {
+        toast.error(await apiError(response, 'Could not save this demo request. Please try again.'));
+        return;
+      }
+      if (editing) toast.success(editing.status === 'draft' ? 'Draft updated.' : 'Changes saved — sent to the technical person for approval.');
       setForm(EMPTY_FORM);
+      setEditing(null);
       setShowForm(false);
       await load();
     } catch {
@@ -702,11 +741,46 @@ function DemoScheduleContent({ currentUser }: { currentUser: { username: string;
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(patch)
       });
-      if (!response.ok) throw new Error(String(response.status));
+      if (!response.ok) {
+        toast.error(await apiError(response, 'Could not update this request. Please try again.'));
+        return;
+      }
       const updated: DemoScheduleRecord = await response.json();
       setRecords((prev) => prev.map((r) => (r.id === id ? updated : r)));
     } catch {
       toast.error('Could not update this request. Please try again.');
+    }
+  }
+
+  function handleEdit(record: DemoScheduleRecord) {
+    setForm({
+      projectId: record.project_id || '',
+      quotationId: record.quotation_id || '',
+      clientName: record.client_name || '',
+      company: record.company || '',
+      location: record.location || '',
+      ...parseDemoAddress(record.location || ''),
+      mode: record.mode === 'virtual' ? 'virtual' : 'onsite',
+      productDomains: record.product_domains || [],
+      productsRequired: record.products_required || [],
+      priority: record.priority || 'medium',
+      assignedTechnicalPersonId: record.assigned_technical_person_id || '',
+      technicalMembers: record.technical_members || [],
+      // datetime-local wants "YYYY-MM-DDTHH:mm" in local time.
+      scheduledAt: record.scheduled_at ? toLocalInput(record.scheduled_at) : '',
+      assignedRep: record.assigned_rep || '',
+      demoObjective: record.demo_objective || '',
+      notes: record.notes || ''
+    });
+    setEditing(record);
+    setShowForm(true);
+  }
+
+  function closeForm() {
+    setShowForm(false);
+    if (editing) {
+      setEditing(null);
+      setForm(EMPTY_FORM);
     }
   }
 
@@ -744,6 +818,30 @@ function DemoScheduleContent({ currentUser }: { currentUser: { username: string;
     }
   }
 
+  // ---- "How did the demo go?" pop-up ----
+  // Raised once a demo is over end-to-end (DC closed, or a virtual demo
+  // marked done) and its sales person still has not logged the outcome.
+  // "Remind me later" only skips it for this visit — it comes back next time.
+  const [outcomeSkipped, setOutcomeSkipped] = useState<string[]>([]);
+  const [outcomeSaving, setOutcomeSaving] = useState(false);
+  const outcomeQueue = records.filter(
+    (r) => isOutcomeDue(r) && (r.created_by === currentUser.username || r.assigned_rep === currentUser.username) && !outcomeSkipped.includes(r.id)
+  );
+  // A specific demo picked by the user (row button / banner / ?report=<id>
+  // from the notification) wins over the automatic queue.
+  const [reportFor, setReportFor] = useState<string | null>(() => searchParams.get('report'));
+  const pickedReport = reportFor ? records.find((r) => r.id === reportFor && isOutcomeOpen(r)) : undefined;
+  const outcomeFor = pickedReport || outcomeQueue[0];
+  const openParam = searchParams.get('open');
+  // Every demo of mine that has happened and still has no report — for the banner.
+  const reportsToFill = records.filter(
+    (r) => isOutcomeOpen(r) && !r.outcome && (r.created_by === currentUser.username || r.assigned_rep === currentUser.username)
+  );
+  function closeOutcomePopup(id: string) {
+    setOutcomeSkipped((ids) => [...ids, id]);
+    setReportFor(null);
+  }
+
   // ---- List: counts as tiles, search, paged ----
   const [search, setSearch] = useState('');
   // Arriving with ?projectId= (from a project or site visit) opens the form.
@@ -759,6 +857,24 @@ function DemoScheduleContent({ currentUser }: { currentUser: { username: string;
 
   return (
     <AppShell fillPage title="Demo Schedule" subtitle="Request a demo — technical availability, then manager approval, then Back Office handles materials.">
+        {loaded && reportsToFill.length > 0 && (
+          <div className={dm.reportBanner} role="status">
+            <span className={dm.reportBannerIcon}><ClipboardPen size={22} /></span>
+            <div className={dm.reportBannerText}>
+              <strong>
+                {reportsToFill.length === 1 ? '1 demo is waiting for your report' : `${reportsToFill.length} demos are waiting for your report`}
+              </strong>
+              <span>
+                {reportsToFill.slice(0, 3).map((r) => r.client_name).join(', ')}
+                {reportsToFill.length > 3 ? ` and ${reportsToFill.length - 3} more` : ''} — tell us how it went. Takes 1 minute.
+              </span>
+            </div>
+            <CommonButton variant="primary" leadingIcon={<ClipboardPen />} onClick={() => { setOutcomeSkipped([]); setReportFor(reportsToFill[0].id); }}>
+              Fill report now
+            </CommonButton>
+          </div>
+        )}
+
         <div className={dm.statRow}>
           <StatTile label="All demos" value={loaded ? records.length : '…'} onClick={() => pickView('all')} active={view === 'all'} />
           <StatTile label="Needs my action" value={loaded ? actionCount : '…'} tone={actionCount ? 'danger' : 'default'} onClick={() => pickView('action')} active={view === 'action'} />
@@ -770,7 +886,7 @@ function DemoScheduleContent({ currentUser }: { currentUser: { username: string;
           <SearchInput value={search} onChange={(v) => setSearch(v)} placeholder="Search client, company, location, requested by…" />
           <RefreshButton onRefresh={load} loading={!loaded && status === 'Loading...'} label="Refresh demos" pushRight />
           {canCreate && (
-            <CommonButton variant="primary" leadingIcon={<Plus />} onClick={() => setShowForm(true)}>
+            <CommonButton variant="primary" leadingIcon={<Plus />} onClick={() => { setEditing(null); setForm({ ...EMPTY_FORM }); setShowForm(true); }}>
               Request a demo
             </CommonButton>
           )}
@@ -819,10 +935,12 @@ function DemoScheduleContent({ currentUser }: { currentUser: { username: string;
                       managersByDepartment={managersByDepartment}
                       onCancel={handleCancel}
                       onSubmitDraft={handleSubmitDraft}
+                      onEdit={handleEdit}
+                      onFillReport={(id) => setReportFor(id)}
+                      initiallyOpen={openParam === r.id}
                       onAssignTechnical={handleAssignTechnical}
                       onMarkCompleted={handleMarkCompleted}
                       onDelete={handleDelete}
-                      onSaveReport={patchRecord}
                       onApprovalDone={handleApprovalDone}
                     />
                   ))
@@ -834,32 +952,88 @@ function DemoScheduleContent({ currentUser }: { currentUser: { username: string;
           </>
         )}
 
-        {canCreate && showForm && (
+        {outcomeFor && !showForm && (
           <Modal
-            title="Request a demo"
-            ariaLabel="Request a demo"
+            key={outcomeFor.id}
+            title="Demo outcome"
+            ariaLabel="Log the demo outcome"
             size="wide"
-            onClose={() => setShowForm(false)}
-            dismissible={!creating}
+            dismissible={!outcomeSaving}
+            onClose={() => closeOutcomePopup(outcomeFor.id)}
             footer={
               <>
-                <CommonButton variant="ghost" disabled={creating} onClick={() => setShowForm(false)}>
-                  Cancel
+                <CommonButton variant="ghost" disabled={outcomeSaving} onClick={() => closeOutcomePopup(outcomeFor.id)}>
+                  Remind me later
                 </CommonButton>
-                <CommonButton variant="secondary" disabled={creating} onClick={(e) => handleCreate(e, false)}>
-                  Save as Draft
-                </CommonButton>
-                <CommonButton type="submit" form="demo-request-form" variant="primary" loading={creating} loadingLabel="Sending…">
-                  Submit for Technical Approval
+                <CommonButton type="submit" form={`demo-outcome-popup-${outcomeFor.id}`} variant="primary" loading={outcomeSaving} loadingLabel="Saving…">
+                  Save outcome
                 </CommonButton>
               </>
             }
           >
+            <div className={outcomeStyles.promptHead}>
+              <span className={outcomeStyles.promptIcon}><PartyPopper size={22} /></span>
+              <div>
+                <p className={outcomeStyles.promptTitle}>
+                  {outcomeFor.client_name}{outcomeFor.company ? ` · ${outcomeFor.company}` : ''} — demo is done
+                </p>
+                <p className={outcomeStyles.promptSub}>
+                  {outcomeFor.status === 'dc_closed' ? 'Material is back and the DC is closed' : 'The demo was marked completed'} ({formatDateTime(outcomeFor.scheduled_at)}).
+                  Tell us how it went so the deal keeps moving.
+                </p>
+              </div>
+              {outcomeQueue.length > 1 && <span className={outcomeStyles.promptCount}>1 of {outcomeQueue.length}</span>}
+            </div>
+            <DemoOutcomeForm
+              record={outcomeFor}
+              formId={`demo-outcome-popup-${outcomeFor.id}`}
+              onBusyChange={setOutcomeSaving}
+              onSaved={(updated) => { setReportFor(null); handleApprovalDone(updated); }}
+            />
+          </Modal>
+        )}
+
+        {canCreate && showForm && (
+          <Modal
+            title={editing ? 'Edit demo request' : 'Request a demo'}
+            ariaLabel={editing ? 'Edit demo request' : 'Request a demo'}
+            size="wide"
+            onClose={closeForm}
+            dismissible={!creating}
+            footer={
+              <>
+                <CommonButton variant="ghost" disabled={creating} onClick={closeForm}>
+                  Cancel
+                </CommonButton>
+                {editing ? (
+                  <CommonButton type="submit" form="demo-request-form" variant="primary" loading={creating} loadingLabel="Saving…">
+                    {editing.status === 'draft' ? 'Save draft' : 'Save & send for approval'}
+                  </CommonButton>
+                ) : (
+                  <>
+                    <CommonButton variant="secondary" disabled={creating} onClick={(e) => handleCreate(e, false)}>
+                      Save as Draft
+                    </CommonButton>
+                    <CommonButton type="submit" form="demo-request-form" variant="primary" loading={creating} loadingLabel="Sending…">
+                      Submit for Technical Approval
+                    </CommonButton>
+                  </>
+                )}
+              </>
+            }
+          >
           <form id="demo-request-form" onSubmit={(e) => handleCreate(e, true)}>
+          {editing && editing.status !== 'draft' && (
+            <div className={dm.editNotice} role="note">
+              {REAPPROVAL_STATUSES.includes(editing.status)
+                ? <><strong>Already approved.</strong> Saving changes resets the technical and manager approvals — the request goes through the full approval cycle again.</>
+                : <><strong>Waiting for technical approval.</strong> Your changes go straight to the technical person you choose below.</>}
+            </div>
+          )}
           <div className={`${calcStyles.row} ${calcStyles.columns}`}>
             <div className={calcStyles.field}>
               <label className={calcStyles.label}>Project *</label>
-              <ProjectSelect
+              {editing ? (<input className={calcStyles.formControl} value={editing.company ? `${editing.company} — linked project (cannot change)` : 'Linked project (cannot change)'} readOnly disabled />) : (<ProjectSelect
                 value={form.projectId}
                 required
                 onChange={(projectId, project) =>
@@ -868,11 +1042,11 @@ function DemoScheduleContent({ currentUser }: { currentUser: { username: string;
                     projectId,
                     quotationId: '',
                     company: project?.company || f.company,
-                    location: project?.address || f.location,
+                    addressLine: f.addressLine || project?.address || '',
                     clientName: project?.client_name || f.clientName
                   }))
                 }
-              />
+              />)}
             </div>
             <div className={calcStyles.field}>
               <label className={calcStyles.label}>Quotation</label>
@@ -892,10 +1066,6 @@ function DemoScheduleContent({ currentUser }: { currentUser: { username: string;
             <div className={calcStyles.field}>
               <label className={calcStyles.label}>Company</label>
               <input className={calcStyles.formControl} value={form.company} onChange={(e) => setForm((f) => ({ ...f, company: e.target.value }))} />
-            </div>
-            <div className={calcStyles.field}>
-              <label className={calcStyles.label}>Location</label>
-              <input className={calcStyles.formControl} value={form.location} onChange={(e) => setForm((f) => ({ ...f, location: e.target.value }))} />
             </div>
             {/* Decides the whole rest of the pipeline: an onsite demo needs a
                 delivery challan, dispatch and return; a virtual one needs none
@@ -918,6 +1088,52 @@ function DemoScheduleContent({ currentUser }: { currentUser: { username: string;
             </div>
           </div>
 
+          {/* Back Office ships material and raises the DC from this, so an
+              on-site demo needs the full address — a city name alone is not
+              enough. Virtual demos only need the city. */}
+          <fieldset className={dm.addressBox}>
+            <legend className={dm.addressLegend}>
+              {form.mode === 'virtual' ? 'Client location' : 'Demo site address *'}
+              <span>{form.mode === 'virtual' ? 'Optional for a virtual demo' : 'Where the material is delivered — Back Office uses this for the challan'}</span>
+            </legend>
+            <div className={calcStyles.field}>
+              <label className={calcStyles.label} htmlFor="demo-address">Address (building, street, area){form.mode !== 'virtual' && ' *'}</label>
+              <textarea
+                id="demo-address"
+                className={calcStyles.formControl}
+                rows={2}
+                placeholder="e.g. 4th floor, L&T Knowledge City, NH-8, Ajwa-Waghodia Crossing"
+                value={form.addressLine}
+                onChange={(e) => setForm((f) => ({ ...f, addressLine: e.target.value }))}
+              />
+            </div>
+            <div className={dm.addressGrid}>
+              <div className={calcStyles.field}>
+                <label className={calcStyles.label} htmlFor="demo-city">City{form.mode !== 'virtual' && ' *'}</label>
+                <input id="demo-city" className={calcStyles.formControl} placeholder="e.g. Vadodara" value={form.city} onChange={(e) => setForm((f) => ({ ...f, city: e.target.value }))} />
+              </div>
+              <div className={calcStyles.field}>
+                <label className={calcStyles.label} htmlFor="demo-state">State{form.mode !== 'virtual' && ' *'}</label>
+                <input id="demo-state" className={calcStyles.formControl} placeholder="e.g. Gujarat" value={form.state} onChange={(e) => setForm((f) => ({ ...f, state: e.target.value }))} />
+              </div>
+              <div className={calcStyles.field}>
+                <label className={calcStyles.label} htmlFor="demo-pin">PIN code{form.mode !== 'virtual' && ' *'}</label>
+                <input
+                  id="demo-pin"
+                  className={calcStyles.formControl}
+                  inputMode="numeric"
+                  maxLength={6}
+                  placeholder="6 digits"
+                  value={form.pincode}
+                  onChange={(e) => setForm((f) => ({ ...f, pincode: e.target.value.replace(/D/g, '').slice(0, 6) }))}
+                />
+              </div>
+            </div>
+          </fieldset>
+
+          <div className={dm.productsHint}>
+            <strong>Products going for the demo *</strong> — pick each product and quantity below. Don&apos;t list them in &ldquo;Demo objective&rdquo;; Back Office can only challan what is listed here.
+          </div>
           <DemoProductPicker
             domains={form.productDomains}
             onDomainsChange={(next) => setForm((f) => ({ ...f, productDomains: next }))}
@@ -941,13 +1157,14 @@ function DemoScheduleContent({ currentUser }: { currentUser: { username: string;
           </div>
           <div className={`${calcStyles.row} ${calcStyles.columns}`}>
             <div className={calcStyles.field}>
-              <label className={calcStyles.label}>Assigned technical person</label>
+              <label className={calcStyles.label}>Assigned technical person *</label>
               <Select value={form.assignedTechnicalPersonId} onChange={(e) => setForm((f) => ({ ...f, assignedTechnicalPersonId: e.target.value }))}>
                 <option value="">-- Select --</option>
                 {technicalRoster.map((person) => (
                   <option key={person.id} value={person.id}>{person.name}</option>
                 ))}
               </Select>
+              <span className={calcStyles.small}>They get the request and approve it first. Needed to submit.</span>
             </div>
             <div className={calcStyles.field}>
               <label className={calcStyles.label}>Assigned rep</label>
@@ -961,8 +1178,8 @@ function DemoScheduleContent({ currentUser }: { currentUser: { username: string;
             onChange={(next) => setForm((f) => ({ ...f, technicalMembers: next }))}
           />
           <div className={calcStyles.field}>
-            <label className={calcStyles.label}>Demo objective</label>
-            <textarea className={calcStyles.formControl} rows={2} value={form.demoObjective} onChange={(e) => setForm((f) => ({ ...f, demoObjective: e.target.value }))} />
+            <label className={calcStyles.label}>Demo objective — why this demo?</label>
+            <textarea className={calcStyles.formControl} rows={2} placeholder="e.g. Client is comparing VC room solutions for 12 meeting rooms — show auto-framing and wireless sharing" value={form.demoObjective} onChange={(e) => setForm((f) => ({ ...f, demoObjective: e.target.value }))} />
           </div>
           <div className={calcStyles.field}>
             <label className={calcStyles.label}>Notes</label>

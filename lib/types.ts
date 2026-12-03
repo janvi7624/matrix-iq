@@ -863,6 +863,8 @@ export interface MarketingRequestRecord {
   title: string;
   product_category: MarketingProductCategory;
   request_type: MarketingRequestType;
+  /** All kinds of collateral requested (multi-select). Read via requestTypesOf(). */
+  request_types?: MarketingRequestType[];
   description: string;
   additional_info: string;
   priority: MarketingRequestPriority;
