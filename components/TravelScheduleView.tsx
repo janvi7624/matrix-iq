@@ -268,8 +268,8 @@ export default function TravelScheduleView({ currentUser }: TravelScheduleViewPr
 
       {showForm && (
         <>
-          <h2 className={`${calcStyles.h2} ${styles.mt16}`}>New Travel Request</h2>
-          <form className={calcStyles.sectionPanel} onSubmit={handleCreate}>
+          <form className={`${calcStyles.sectionPanel} ${styles.form}`} onSubmit={handleCreate}>
+            <h2 className={styles.formTitle}>New Travel Request</h2>
             <div className={`${calcStyles.row} ${calcStyles.columns}`}>
               <div className={calcStyles.field}>
                 <label className={calcStyles.label}>Origin *</label>
@@ -280,7 +280,7 @@ export default function TravelScheduleView({ currentUser }: TravelScheduleViewPr
                 <input className={calcStyles.formControl} value={form.destination} onChange={(e) => setForm((f) => ({ ...f, destination: e.target.value }))} required />
               </div>
             </div>
-            <h3 className={`${calcStyles.label} ${styles.subHeading}`}>When do you need to reach the destination?</h3>
+            <h3 className={styles.subHeading}>When do you need to reach the destination?</h3>
             <div className={`${calcStyles.row} ${calcStyles.columns}`}>
               <div className={calcStyles.field}>
                 <label className={calcStyles.label}>Arrival Date *</label>
@@ -291,7 +291,7 @@ export default function TravelScheduleView({ currentUser }: TravelScheduleViewPr
                 <input type="time" className={calcStyles.formControl} value={form.requiredArrivalTime} onChange={(e) => setForm((f) => ({ ...f, requiredArrivalTime: e.target.value }))} />
               </div>
             </div>
-            <h3 className={`${calcStyles.label} ${styles.subHeading}`}>When do you want to leave the destination?</h3>
+            <h3 className={styles.subHeading}>When do you want to leave the destination?</h3>
             <div className={`${calcStyles.row} ${calcStyles.columns}`}>
               <div className={calcStyles.field}>
                 <label className={calcStyles.label}>Departure Date</label>
@@ -347,7 +347,7 @@ export default function TravelScheduleView({ currentUser }: TravelScheduleViewPr
               requesterDestination={form.destination}
               requesterTravelDate={form.startDate}
             />
-            <div className={`${calcStyles.field} ${calcStyles.mt12}`}>
+            <div className={calcStyles.field}>
               <label className={calcStyles.label}>Travel Companions</label>
               <Select
                 value=""
@@ -380,9 +380,12 @@ export default function TravelScheduleView({ currentUser }: TravelScheduleViewPr
                 </div>
               )}
             </div>
-            <CommonButton type="submit" variant="primary" size="md" disabled={creating}>
-              {creating ? 'Saving...' : 'Create Travel Request'}
-            </CommonButton>
+            <div className={styles.formFooter}>
+              <CommonButton type="button" variant="secondary" size="md" disabled={creating} onClick={() => setShowForm(false)}>Cancel</CommonButton>
+              <CommonButton type="submit" variant="primary" size="md" disabled={creating}>
+                {creating ? 'Saving…' : 'Create Travel Request'}
+              </CommonButton>
+            </div>
           </form>
         </>
       )}

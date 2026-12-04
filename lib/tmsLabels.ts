@@ -180,3 +180,14 @@ export const TMS_ROLE_LABEL: Record<string, string> = {
 // task-derived figure (one-off, by request: TMS-PRJ-0035 has 2/2 tasks done
 // but only ~5% of the real work).
 export const MANUAL_PROGRESS_PROJECTS = new Set<string>(['TMS-PRJ-0035']);
+
+/**
+ * The progress % to show for a TMS project. A Completed project is 100% —
+ * a project could be marked Completed while its manual progress was never
+ * moved off 0, and showed "Completed" next to "0%". Otherwise the manual
+ * progress_percent, clamped to 0–100.
+ */
+export function tmsProjectProgress(project: { status?: string; progress_percent?: number | string | null }): number {
+  if (project.status === 'completed') return 100;
+  return Math.max(0, Math.min(100, Number(project.progress_percent) || 0));
+}

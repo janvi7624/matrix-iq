@@ -18,7 +18,7 @@ import ErrorState from './ui/ErrorState';
 import CommonButton from './ui/CommonButton';
 import { ClearFiltersButton, RefreshButton } from './ui/ListControls';
 import { TmsProjectRecord, TmsProjectStatus } from '@/lib/types';
-import { TMS_PROJECT_STATUS_LABEL, TMS_PROJECT_STATUS_TONE, TMS_PRIORITY_LABEL, TMS_PRIORITY_TONE } from '@/lib/tmsLabels';
+import { TMS_PROJECT_STATUS_LABEL, TMS_PROJECT_STATUS_TONE, TMS_PRIORITY_LABEL, TMS_PRIORITY_TONE, tmsProjectProgress } from '@/lib/tmsLabels';
 import ms from './mySoldProjects.module.css';
 
 function formatDate(value: string): string {
@@ -119,7 +119,7 @@ export default function MySoldProjectsView({ currentUser }: { currentUser: { nam
       header: 'Progress',
       headerClassName: ms.cProgress,
       render: (p) => {
-        const pct = Math.max(0, Math.min(100, Number(p.progress_percent) || 0));
+        const pct = tmsProjectProgress(p);
         return (
           <div className={ms.progress}>
             <span className={ms.progressTrack}><span className={`${ms.progressFill} ${pct >= 100 ? ms.progressDone : ''}`} style={{ width: `${pct}%` }} /></span>

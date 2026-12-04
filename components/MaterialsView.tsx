@@ -677,7 +677,9 @@ export default function MaterialsView({ canManage: canManageInitial }: { canMana
           </section>
         )}
 
-        {view === 'list' ? (
+        {/* A level that only holds folders shows just the folders — no empty
+            materials table under them. */}
+        {view === 'list' && !listRows.length && subfolders.length > 0 ? null : view === 'list' ? (
           <>
             <Table
               columns={listColumns}

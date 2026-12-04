@@ -78,6 +78,13 @@ export default function TmsTaskPicker({
     );
   }, [tasks, search]);
 
+  // Open work first — that's what a day's report is normally about.
+  // Recently completed tasks are still offered (see the API route: picking
+  // them avoids re-typing finished work as a duplicate task), but in their
+  // own section underneath instead of mixed in at the top.
+  const open = filtered.filter((t) => t.status !== 'completed');
+  const done = filtered.filter((t) => t.status === 'completed');
+
   return (
     <Modal title="Select a TMS task" ariaLabel="Select an existing TMS task to link" onClose={onClose} size="wide">
       <div className={styles.tmsPickerSearch}>
@@ -101,7 +108,20 @@ export default function TmsTaskPicker({
 
       {filtered.length > 0 && (
         <div className={styles.tmsPickerList}>
-          {filtered.map((task) => {
+          {open.length > 0 && done.length > 0 && <div className={styles.tmsPickerGroup}>Open tasks</div>}
+          {open.map(renderRow)}
+          {done.length > 0 && (
+            <div className={styles.tmsPickerGroup}>
+              Completed recently <span>· last 7 days, in case you finished it before writing today&rsquo;s report</span>
+            </div>
+          )}
+          {done.map(renderRow)}
+        </div>
+      )}
+    </Modal>
+  );
+
+  function renderRow(task: TmsLinkableTask) {
             const alreadyLinked = alreadyLinkedTaskIds.includes(task.id);
             return (
               <button
@@ -128,9 +148,5 @@ export default function TmsTaskPicker({
                 </div>
               </button>
             );
-          })}
-        </div>
-      )}
-    </Modal>
-  );
+  }
 }

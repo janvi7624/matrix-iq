@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import Link from '@/components/ui/AppLink';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { CalendarClock, Megaphone, CheckCircle2, AlertTriangle, Send, UserCheck, ShieldAlert, Clock, FileText, Paperclip, ChevronRight, Trash2, Lock, ArrowRight, MessageSquare, Wrench, Sparkles, Check, X, ExternalLink, Layers, Handshake, Plus } from 'lucide-react';
+import { CalendarClock, Megaphone, CheckCircle2, AlertTriangle, Send, UserCheck, ShieldAlert, Clock, FileText, Paperclip, ChevronRight, Trash2, Lock, ArrowRight, MessageSquare, Wrench, Sparkles, Check, X, ExternalLink, Layers, Handshake, Plus, SquarePen } from 'lucide-react';
 import {
   MARKETING_PRODUCT_CATEGORIES,
   MarketingProductCategory,
@@ -16,6 +16,10 @@ import {
 import {
   MARKETING_PRIORITY_META,
   requestTypesLabel,
+  canDeleteMarketingRequest,
+  requestTypesOf,
+  MARKETING_REQUEST_TYPES,
+  MARKETING_REQUEST_TYPE_LABEL,
   MARKETING_INTERNAL_STATUS_LABEL,
   MARKETING_STATUS_LABEL,
   getProductCategoryStyle,
@@ -363,6 +367,7 @@ interface RowProps {
   onDelete: (record: MarketingRequestRecord) => Promise<void>;
   onDeadline: (id: string, payload: DeadlinePayload) => Promise<void>;
   onRequestChanges: (id: string, payload: { changes: string; newDeadline?: string }) => Promise<void>;
+  onEdit: (id: string, payload: EditRequestPayload) => Promise<boolean>;
   /** Render the request's full detail (the /marketing-requests/[id] page) instead of a table row. */
   asPage?: boolean;
 }
@@ -469,6 +474,123 @@ function DeadlinePanel({ record: r, isRequester, canPropose, busy, onSubmit }: {
  * Sends it back to Marketing with what to change (and, optionally, a new
  * deadline) — see api/marketing-requests/[id]/request-changes.
  */
+interface EditRequestPayload {
+  title: string;
+  description: string;
+  additionalInfo: string;
+  requestTypes: MarketingRequestType[];
+  priority: MarketingRequestPriority;
+  attachments: string[];
+}
+
+/**
+ * The requester's own edit of what they asked for — open until delivery
+ * (api/marketing-requests/[id]/edit). Category and deadline aren't here: the
+ * category decides the technical reviewer, and the deadline has its own panel.
+ */
+function EditRequestForm({ record: r, busy, onCancel, onSave }: {
+  record: MarketingRequestRecord;
+  busy: boolean;
+  onCancel: () => void;
+  onSave: (payload: EditRequestPayload) => Promise<void>;
+}) {
+  const toast = useToast();
+  const [title, setTitle] = useState(r.title);
+  const [description, setDescription] = useState(r.description || '');
+  const [additionalInfo, setAdditionalInfo] = useState(r.additional_info || '');
+  const [types, setTypes] = useState<MarketingRequestType[]>(requestTypesOf(r));
+  const [priority, setPriority] = useState<MarketingRequestPriority>(r.priority);
+  const [files, setFiles] = useState<string[]>(r.attachments || []);
+  const [uploading, setUploading] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  async function upload(list: FileList | null) {
+    if (!list || !list.length) return;
+    setUploading(true);
+    try {
+      const body = new FormData();
+      body.append('folder', 'marketing-requests');
+      Array.from(list).forEach((f) => body.append('files', f));
+      const res = await fetch('/api/uploads', { method: 'POST', body });
+      if (!res.ok) throw new Error(String(res.status));
+      const data: { urls: string[] } = await res.json();
+      setFiles((prev) => [...prev, ...data.urls]);
+    } catch {
+      toast.error('Could not upload one or more files. Try a smaller file.');
+    } finally {
+      setUploading(false);
+      if (fileRef.current) fileRef.current.value = '';
+    }
+  }
+
+  const invalid = !title.trim() || !description.trim() || !types.length;
+
+  return (
+    <div className={md.editForm} onClick={(e) => e.stopPropagation()}>
+      <Field label="Title *">
+        <Input value={title} maxLength={255} disabled={busy} onChange={(e) => setTitle(e.target.value)} />
+      </Field>
+      <Field label="What's needed *">
+        <Textarea rows={4} value={description} disabled={busy} onChange={(e) => setDescription(e.target.value)} />
+      </Field>
+      <Field label="More details">
+        <Textarea rows={2} value={additionalInfo} disabled={busy} onChange={(e) => setAdditionalInfo(e.target.value)} />
+      </Field>
+      <Field label="Kind of collateral * (select all that apply)">
+        <div className={md.editChips}>
+          {MARKETING_REQUEST_TYPES.map((t) => {
+            const on = types.includes(t);
+            return (
+              <button
+                key={t}
+                type="button"
+                aria-pressed={on}
+                disabled={busy}
+                className={`${md.editChip} ${on ? md.editChipOn : ''}`}
+                onClick={() => setTypes((prev) => (on ? prev.filter((k) => k !== t) : [...prev, t]))}
+              >
+                {on && <Check size={13} aria-hidden="true" />}{MARKETING_REQUEST_TYPE_LABEL[t]}
+              </button>
+            );
+          })}
+        </div>
+      </Field>
+      <Field label="Priority">
+        <Select value={priority} disabled={busy} onChange={(e) => setPriority(e.target.value as MarketingRequestPriority)}>
+          {(['urgent', 'high', 'medium', 'low'] as const).map((p) => <option key={p} value={p}>{MARKETING_PRIORITY_META[p].label} — {MARKETING_PRIORITY_META[p].hint}</option>)}
+        </Select>
+      </Field>
+      <Field label="Reference files">
+        <div>
+          <input ref={fileRef} type="file" multiple accept="image/*,.pdf,.doc,.docx,.xls,.xlsx" className={calcStyles.hidden} onChange={(e) => upload(e.target.files)} />
+          <CommonButton size="sm" variant="secondary" leadingIcon={<Plus size={14} />} loading={uploading} loadingLabel="Uploading…" disabled={busy} onClick={() => fileRef.current?.click()}>Add files</CommonButton>
+          {files.length > 0 && (
+            <div className={md.editFiles}>
+              {files.map((url) => (
+                <div key={url} className={md.editFile}>
+                  <AttachmentTile url={url} />
+                  <button type="button" className={md.editFileRemove} aria-label="Remove this file" disabled={busy} onClick={() => setFiles((prev) => prev.filter((u) => u !== url))}><X size={12} /></button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </Field>
+      <div className={md.deadlineActions}>
+        <CommonButton variant="secondary" size="sm" disabled={busy} onClick={onCancel}>Cancel</CommonButton>
+        <CommonButton
+          variant="primary"
+          size="sm"
+          disabled={busy || uploading || invalid}
+          onClick={() => onSave({ title: title.trim(), description: description.trim(), additionalInfo: additionalInfo.trim(), requestTypes: types, priority, attachments: files })}
+        >
+          Save changes
+        </CommonButton>
+      </div>
+    </div>
+  );
+}
+
 function RequestChangesBox({ busy, onSubmit }: { busy: boolean; onSubmit: (payload: { changes: string; newDeadline?: string }) => Promise<void> }) {
   const [open, setOpen] = useState(false);
   const [changes, setChanges] = useState('');
@@ -533,6 +655,7 @@ function MarketingRequestRow({
   onDelete,
   onDeadline,
   onRequestChanges,
+  onEdit,
   asPage = false
 }: RowProps) {
   const toast = useToast();
@@ -589,6 +712,8 @@ function MarketingRequestRow({
     run(() => onAssign(r.id, kind === 'marketing' ? { assigneeId: id } : { technicalMemberId: id }));
   }
   const router = useRouter();
+  const [editing, setEditing] = useState(false);
+  const canEditRequest = !!r.created_by && r.created_by === currentUser.username && !['completed', 'rejected', 'cancelled'].includes(r.status);
   const [busy, setBusy] = useState(false);
   const [commentText, setCommentText] = useState('');
 
@@ -677,7 +802,7 @@ function MarketingRequestRow({
   // Role Management's isPrivileged flag, resolved server-side — NOT
   // re-derived from role name, since an admin can toggle a role's
   // privileged status independently of what the role is called.
-  const canDelete = currentUser.isPrivileged;
+  const canDelete = canDeleteMarketingRequest(currentUser, r);
 
   async function run(fn: () => Promise<void>) {
     setBusy(true);
@@ -846,10 +971,27 @@ function MarketingRequestRow({
               <div className={styles.rowHeaderBetween}>
                 <div className={calcStyles.inlineFlexGap8}>
                   <Megaphone size={16} className={styles.iconBlue} />
-                  <span className={styles.sectionTitle14}>What&apos;s needed</span>
+                  <span className={styles.sectionTitle14}>{editing ? 'Edit your request' : 'What\u2019s needed'}</span>
                 </div>
-                <ProductCategoryBadge category={r.product_category} />
+                <div className={calcStyles.inlineFlexGap8}>
+                  <ProductCategoryBadge category={r.product_category} />
+                  {canEditRequest && !editing && (
+                    <CommonButton size="sm" variant="secondary" leadingIcon={<SquarePen size={14} />} disabled={busy} onClick={(e) => { e.stopPropagation(); setEditing(true); }}>
+                      Edit request
+                    </CommonButton>
+                  )}
+                </div>
               </div>
+
+              {editing ? (
+                <EditRequestForm
+                  record={r}
+                  busy={busy}
+                  onCancel={() => setEditing(false)}
+                  onSave={(payload) => run(async () => { if (await onEdit(r.id, payload)) setEditing(false); })}
+                />
+              ) : (
+              <>
 
               <div className={styles.originalReqBody}>
                 {r.description}
@@ -874,6 +1016,8 @@ function MarketingRequestRow({
                     {r.attachments.map((url) => <AttachmentTile key={url} url={url} />)}
                   </div>
                 </div>
+              )}
+              </>
               )}
             </div>
 
@@ -1667,6 +1811,22 @@ function MarketingRequestsViewContent({ currentUser, isReviewer, isMarketingTeam
     await postAction(`/api/marketing-requests/${id}/deadline`, payload, message);
   }
 
+  async function handleEdit(id: string, payload: EditRequestPayload): Promise<boolean> {
+    const response = await fetch(`/api/marketing-requests/${id}/edit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (!response.ok) {
+      const errBody = await response.json().catch(() => null);
+      toast.error(errBody?.error || 'Could not save your changes.');
+      return false;
+    }
+    replaceRecord(await response.json());
+    toast.success('Request updated. Marketing has been notified.');
+    return true;
+  }
+
   async function handleRequestChanges(id: string, payload: { changes: string; newDeadline?: string }) {
     await postAction(`/api/marketing-requests/${id}/request-changes`, payload, 'Sent back to Marketing with your changes.');
   }
@@ -1730,6 +1890,7 @@ function MarketingRequestsViewContent({ currentUser, isReviewer, isMarketingTeam
               onDelete={async (rec) => { await handleDelete(rec); if (!requests.some((x) => x.id === rec.id && x.id !== detailId)) back(); }}
               onDeadline={handleDeadline}
               onRequestChanges={handleRequestChanges}
+              onEdit={handleEdit}
             />
           )}
         </div>
@@ -1741,7 +1902,7 @@ function MarketingRequestsViewContent({ currentUser, isReviewer, isMarketingTeam
     <AppShell
       fillPage={mode === 'list'}
       title="Marketing Request Workflow"
-      subtitle="Collaborative marketing collateral pipeline: Requester ➔ Marketing ➔ Technical Review ➔ Final Delivery."
+      subtitle="Request marketing collateral and track it from brief to final delivery."
     >
       {mode === 'new' && (
         <>
@@ -1903,6 +2064,7 @@ function MarketingRequestsViewContent({ currentUser, isReviewer, isMarketingTeam
                         onDelete={handleDelete}
                         onDeadline={handleDeadline}
                         onRequestChanges={handleRequestChanges}
+              onEdit={handleEdit}
                       />
                     ))}
                     {visible.length === 0 && (

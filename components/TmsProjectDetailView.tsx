@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from '@/components/ui/AppLink';
 import { AlertTriangle, CalendarClock, Check, ChevronRight, ExternalLink, FileText, Layers, Pencil, Plus, ShoppingCart, Trash2, X } from 'lucide-react';
 import { DeadlineExtensionReason, DeadlineExtensionStatus, TmsBomRequestRecord, TmsDeadlineExtensionRecord, TmsPriority, TmsProcurementRecord, TmsProjectPhaseRecord, TmsProjectPhaseStatus, TmsProjectRecord, TmsProjectStatus, TmsTaskRecord, UserRole } from '@/lib/types';
-import { TMS_BOM_STATUS_LABEL, TMS_BOM_STATUS_TONE, TMS_PRIORITY_LABEL, TMS_PRIORITY_TONE, TMS_PROJECT_STATUS_LABEL, TMS_PROJECT_STATUS_TONE, TMS_PURCHASE_STATUS_LABEL, TMS_PURCHASE_STATUS_TONE, TMS_ROLE_LABEL, TMS_TASK_STATUS_LABEL, TMS_TASK_STATUS_TONE, todayIso } from '@/lib/tmsLabels';
+import { TMS_BOM_STATUS_LABEL, TMS_BOM_STATUS_TONE, TMS_PRIORITY_LABEL, TMS_PRIORITY_TONE, TMS_PROJECT_STATUS_LABEL, TMS_PROJECT_STATUS_TONE, TMS_PURCHASE_STATUS_LABEL, TMS_PURCHASE_STATUS_TONE, TMS_ROLE_LABEL, TMS_TASK_STATUS_LABEL, TMS_TASK_STATUS_TONE, tmsProjectProgress, todayIso } from '@/lib/tmsLabels';
 import AppShell from './AppShell';
 import CommonButton from './ui/CommonButton';
 import PageBackButton from './ui/PageBackButton';
@@ -522,7 +522,7 @@ export default function TmsProjectDetailView({ projectId, currentUser }: TmsProj
   const overdueTasks = openTasks.filter((t) => t.due_date && t.due_date < today);
   const doneTasks = tasks.filter((t) => t.status === 'completed').length;
   const bomOpen = bomRequests.filter((b) => b.status === 'draft' || b.status === 'submitted' || b.status === 'under_review').length;
-  const progress = Math.max(0, Math.min(100, Number(project.progress_percent) || 0));
+  const progress = tmsProjectProgress(project);
   const pendingExtensions = deadlineExtensions.filter((e) => e.status === 'pending_manager' || e.status === 'pending_admin').length;
 
   const tabCount: Partial<Record<TabKey, number>> = {

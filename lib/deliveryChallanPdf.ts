@@ -1,6 +1,7 @@
 import { DeliveryChallanRecord } from './types';
 import { formatNumberPdf } from './format';
 import { formatDemoAccessories } from './demoAccessories';
+import { addLogoWatermark } from './pdfWatermark';
 
 // Demo-dispatch specific — matches the wording on the company's actual
 // paper/PDF Delivery Challan (public/DC.pdf), not the sale-oriented
@@ -302,5 +303,6 @@ export async function generateDeliveryChallanPdf(
     return;
   }
 
+  addLogoWatermark(doc, logoDataUrl);
   doc.save(`${dc.dc_number}.pdf`);
 }

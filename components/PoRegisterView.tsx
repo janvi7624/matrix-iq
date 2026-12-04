@@ -31,7 +31,9 @@ import {
   PoRegisterInput,
   PoRegisterRecord,
   isPoOverdue,
-  poPendingQty
+  poPendingQty,
+  poAmounts,
+  parseGstin
 } from '@/lib/poRegisterShared';
 import { exportPoRegisterXlsx } from '@/lib/poRegisterXlsx';
 import { downloadPoRegisterPdf } from '@/lib/poRegisterPdf';
@@ -106,7 +108,27 @@ function toForm(r: PoRegisterInput): FormState {
     dispatch_qty: r.dispatch_qty === null ? '' : String(r.dispatch_qty),
     invoice_number: r.invoice_number,
     invoice_date: r.invoice_date || '',
-    remarks: r.remarks
+    remarks: r.remarks,
+    bill_to_address: r.bill_to_address ?? '',
+    bill_to_gstin: r.bill_to_gstin ?? '',
+    bill_to_state: r.bill_to_state ?? '',
+    bill_to_contact: r.bill_to_contact ?? '',
+    ship_to_address: r.ship_to_address ?? '',
+    ship_to_gstin: r.ship_to_gstin ?? '',
+    ship_to_state: r.ship_to_state ?? '',
+    reference_no: r.reference_no ?? '',
+    payment_terms: r.payment_terms ?? '',
+    delivery_terms: r.delivery_terms ?? '',
+    dispatched_through: r.dispatched_through ?? '',
+    destination: r.destination ?? '',
+    other_references: r.other_references ?? '',
+    item_note: r.item_note ?? '',
+    unit: r.unit ?? '',
+    tax_mode: r.tax_mode ?? '',
+    customer_pan: r.customer_pan ?? '',
+    contact_details: r.contact_details ?? '',
+    unit_rate: r.unit_rate === null || r.unit_rate === undefined ? '' : String(r.unit_rate),
+    tax_percent: r.tax_percent === null || r.tax_percent === undefined ? '' : String(r.tax_percent)
   };
 }
 
@@ -121,8 +143,11 @@ function PoRegisterForm({
   products,
   productsLoading,
   onCancel,
-  onSaved
+  onSaved,
+  previous
 }: {
+  /** Earlier POs — a repeat customer's billing details are copied from their last PO. */
+  previous: Row[];
   record: Row | null;
   products: PoProductOption[];
   productsLoading: boolean;
@@ -133,6 +158,15 @@ function PoRegisterForm({
   const [form, setForm] = useState<FormState>(() => toForm(record ?? { ...EMPTY_PO_REGISTER_INPUT, po_date: todayIso() }));
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  // Consignee is usually the buyer itself — only typed when it differs.
+  const [shipDifferent, setShipDifferent] = useState(() => !!record?.ship_to_address);
+  const amounts = poAmounts({
+    po_qty: form.po_qty === '' ? null : Number(form.po_qty),
+    unit_rate: form.unit_rate === '' ? null : Number(form.unit_rate),
+    tax_mode: form.tax_mode,
+    tax_percent: form.tax_percent === '' ? null : Number(form.tax_percent)
+  });
+  const money = (n: number) => `₹${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
   // Item / Description holds one product per line. Categories (product
   // catalogs, e.g. "AV — LED") and products are both multi-select. Editing
@@ -190,6 +224,40 @@ function PoRegisterForm({
 
   const set = (key: keyof FormState) => (value: string) => setForm((f) => ({ ...f, [key]: value }));
 
+  // ---- Auto-fill ----
+  // 1. GSTIN → state & code, PAN and GST type (a GSTIN carries all three).
+  function setGstin(value: string) {
+    const v = value.toUpperCase();
+    const info = parseGstin(v);
+    setForm((f) => ({
+      ...f,
+      bill_to_gstin: v,
+      ...(info ? { bill_to_state: info.state, customer_pan: f.customer_pan || info.pan, tax_mode: info.taxMode } : {})
+    }));
+  }
+  // 2. A customer we have billed before → their address, GSTIN, PAN, contact
+  //    and usual terms from the latest PO, filling only fields still empty.
+  const [autoFilledFrom, setAutoFilledFrom] = useState('');
+  function fillFromPrevious(name: string) {
+    if (record) return;
+    const key = name.trim().toLowerCase();
+    if (!key) return;
+    const last = [...previous]
+      .filter((p) => p.customer_name.trim().toLowerCase() === key && p.bill_to_address)
+      .sort((a, b) => (b.po_date || '').localeCompare(a.po_date || ''))[0];
+    if (!last) return;
+    const keys = ['bill_to_address', 'bill_to_gstin', 'bill_to_state', 'customer_pan', 'contact_details', 'payment_terms', 'delivery_terms', 'dispatched_through', 'destination', 'tax_mode'] as const;
+    setForm((f) => {
+      const next = { ...f };
+      keys.forEach((k) => {
+        if (!next[k] && last[k]) next[k] = String(last[k]);
+      });
+      return next;
+    });
+    setAutoFilledFrom(last.po_number);
+  }
+  const gstInfo = parseGstin(form.bill_to_gstin);
+
   // Entering a dispatch qty moves an open order along by itself — Partially
   // Dispatched below the PO qty, Completed at it. Still editable afterwards.
   function setDispatchQty(value: string) {
@@ -215,7 +283,11 @@ function PoRegisterForm({
       const res = await fetch(record ? `/api/po-register/${record.id}` : '/api/po-register', {
         method: record ? 'PATCH' : 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...form, item_description: itemDescription })
+        body: JSON.stringify({
+          ...form,
+          item_description: itemDescription,
+          ...(shipDifferent ? {} : { ship_to_address: '', ship_to_gstin: '', ship_to_state: '' })
+        })
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) {
@@ -249,7 +321,18 @@ function PoRegisterForm({
           <Input id="po-number" value={form.po_number} maxLength={120} onChange={(e) => set('po_number')(e.target.value)} placeholder="e.g. PO/2026/0142" />
         </Field>
         <Field label="Customer Name *" htmlFor="po-customer" className={styles.span2}>
-          <Input id="po-customer" value={form.customer_name} maxLength={255} onChange={(e) => set('customer_name')(e.target.value)} />
+          <Input
+            id="po-customer"
+            value={form.customer_name}
+            maxLength={255}
+            list="po-customer-list"
+            onChange={(e) => set('customer_name')(e.target.value)}
+            onBlur={(e) => fillFromPrevious(e.target.value)}
+          />
+          <datalist id="po-customer-list">
+            {[...new Set(previous.map((p) => p.customer_name))].map((n) => <option key={n} value={n} />)}
+          </datalist>
+          {autoFilledFrom && <span className={styles.fieldHint}>Billing details copied from PO {autoFilledFrom} — check and edit if anything changed.</span>}
         </Field>
         <Field label="Category">
           <Dropdown
@@ -294,6 +377,108 @@ function PoRegisterForm({
             {PO_ORDER_STATUSES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
           </Select>
         </Field>
+      </div>
+
+      <div className={styles.formSection}>Customer &amp; billing (Invoice To)</div>
+      <div className={styles.formGrid}>
+        <Field label="Billing address" htmlFor="po-bill-address" className={styles.span2}>
+          <Textarea
+            id="po-bill-address"
+            rows={5}
+            value={form.bill_to_address}
+            onChange={(e) => set('bill_to_address')(e.target.value)}
+            placeholder={'Old No-356, EP VIII/374, Kareepra Road\nEzhukone, Kollam - 691505\nPh. 0474 2483050 · Mob. 99958 57343\nE-mail: admin@example.com'}
+          />
+          <span className={styles.fieldHint}>Full postal address with PIN code. Add phone and e-mail on the last lines.</span>
+        </Field>
+        <div className={`${styles.span2} ${styles.stack}`}>
+          <Field label="GSTIN / UIN" htmlFor="po-bill-gstin">
+            <Input id="po-bill-gstin" value={form.bill_to_gstin} maxLength={20} onChange={(e) => setGstin(e.target.value)} placeholder="e.g. 32ABCDE1234F1Z5" />
+            {form.bill_to_gstin && (
+              <span className={gstInfo ? styles.fieldOk : styles.fieldWarn}>
+                {gstInfo ? `✓ ${gstInfo.state} · ${gstInfo.taxMode === 'igst' ? 'IGST applies' : 'CGST + SGST applies'}` : 'Check the GSTIN — 15 characters, e.g. 32EHYPP1615M1ZR'}
+              </span>
+            )}
+          </Field>
+          <Field label="State & code" htmlFor="po-bill-state">
+            <Input id="po-bill-state" value={form.bill_to_state} maxLength={120} onChange={(e) => set('bill_to_state')(e.target.value)} placeholder="e.g. Kerala, Code : 32" />
+          </Field>
+          <Field label="Company PAN" htmlFor="po-pan">
+            <Input id="po-pan" value={form.customer_pan} maxLength={20} onChange={(e) => set('customer_pan')(e.target.value.toUpperCase())} placeholder="e.g. ABCDE1234F" />
+          </Field>
+        </div>
+      </div>
+      <label className={styles.checkRow}>
+        <input type="checkbox" checked={shipDifferent} onChange={(e) => setShipDifferent(e.target.checked)} />
+        Ship to a different address (Consignee)
+      </label>
+      {shipDifferent && (
+        <div className={styles.formGrid}>
+          <Field label="Shipping address (Consignee)" htmlFor="po-ship-address" className={styles.span2}>
+            <Textarea id="po-ship-address" rows={5} value={form.ship_to_address} onChange={(e) => set('ship_to_address')(e.target.value)} placeholder="Delivery address with PIN, contact phone" />
+          </Field>
+          <div className={`${styles.span2} ${styles.stack}`}>
+            <Field label="Consignee GSTIN / UIN" htmlFor="po-ship-gstin">
+              <Input id="po-ship-gstin" value={form.ship_to_gstin} maxLength={20} onChange={(e) => set('ship_to_gstin')(e.target.value.toUpperCase())} />
+            </Field>
+            <Field label="Consignee state & code" htmlFor="po-ship-state">
+              <Input id="po-ship-state" value={form.ship_to_state} maxLength={120} onChange={(e) => set('ship_to_state')(e.target.value)} />
+            </Field>
+          </div>
+        </div>
+      )}
+
+      <div className={styles.formSection}>Order terms</div>
+      <div className={styles.formGrid}>
+        <Field label="Reference No." htmlFor="po-ref">
+          <Input id="po-ref" value={form.reference_no} maxLength={120} onChange={(e) => set('reference_no')(e.target.value)} placeholder="Defaults to PO Number" />
+        </Field>
+        <Field label="Mode / terms of payment" htmlFor="po-pay">
+          <Input id="po-pay" value={form.payment_terms} onChange={(e) => set('payment_terms')(e.target.value)} placeholder="e.g. Advance" />
+        </Field>
+        <Field label="Terms of delivery" htmlFor="po-dterms">
+          <Input id="po-dterms" value={form.delivery_terms} onChange={(e) => set('delivery_terms')(e.target.value)} placeholder="e.g. 100% Advance" />
+        </Field>
+        <Field label="Other references" htmlFor="po-other">
+          <Input id="po-other" value={form.other_references} onChange={(e) => set('other_references')(e.target.value)} placeholder="e.g. sales person" />
+        </Field>
+        <Field label="Dispatched through" htmlFor="po-via">
+          <Input id="po-via" value={form.dispatched_through} onChange={(e) => set('dispatched_through')(e.target.value)} placeholder="e.g. Courier" />
+        </Field>
+        <Field label="Destination" htmlFor="po-dest">
+          <Input id="po-dest" value={form.destination} onChange={(e) => set('destination')(e.target.value)} placeholder="e.g. Door Delivery" />
+        </Field>
+        <Field label="Contact for queries" htmlFor="po-contact" className={styles.span2}>
+          <Input id="po-contact" value={form.contact_details} onChange={(e) => set('contact_details')(e.target.value)} placeholder="e.g. Mr. Saresh Kanth · 99958 57343 · name@example.com" />
+        </Field>
+      </div>
+
+      <div className={styles.formSection}>Pricing</div>
+      <div className={styles.formGrid}>
+        <Field label="Rate (per unit, before GST)" htmlFor="po-rate">
+          <Input id="po-rate" type="number" min={0} step="any" value={form.unit_rate} onChange={(e) => set('unit_rate')(e.target.value)} placeholder="e.g. 76000" />
+        </Field>
+        <Field label="Unit" htmlFor="po-unit">
+          <Input id="po-unit" value={form.unit} maxLength={20} onChange={(e) => set('unit')(e.target.value.toUpperCase())} placeholder="NOS" />
+        </Field>
+        <Field label="GST type">
+          <Select value={form.tax_mode} onChange={(e) => set('tax_mode')(e.target.value)}>
+            <option value="igst">IGST (other state)</option>
+            <option value="cgst_sgst">CGST + SGST (Gujarat)</option>
+            <option value="">No GST line</option>
+          </Select>
+        </Field>
+        <Field label="GST %" htmlFor="po-gst">
+          <Input id="po-gst" type="number" min={0} max={100} step="any" value={form.tax_percent} disabled={!form.tax_mode} onChange={(e) => set('tax_percent')(e.target.value)} />
+        </Field>
+        <Field label="Item note (printed under the item)" htmlFor="po-note" className={styles.span2}>
+          <Input id="po-note" value={form.item_note} maxLength={500} onChange={(e) => set('item_note')(e.target.value)} placeholder="e.g. Warranty 3 Year OEM" />
+        </Field>
+        <div className={`${styles.span2} ${styles.amountBox}`} aria-live="polite">
+          <span>Amount <b>{money(amounts.base)}</b></span>
+          <span>{form.tax_mode ? `GST ${amounts.pct}%` : 'GST'} <b>{money(amounts.tax)}</b></span>
+          <span className={styles.amountTotal}>Total <b>{money(amounts.total)}</b></span>
+        </div>
       </div>
 
       <div className={styles.formSection}>Dispatch</div>
@@ -676,6 +861,7 @@ export default function PoRegisterView({ currentUserName = '' }: { currentUserNa
         <PoRegisterForm
           key={editing?.id ?? 'new'}
           record={editing}
+          previous={rows}
           products={products}
           productsLoading={productsLoading}
           onCancel={closeForm}

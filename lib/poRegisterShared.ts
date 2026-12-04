@@ -33,6 +33,34 @@ export interface PoRegisterInput {
   invoice_number: string;
   invoice_date: string | null;
   remarks: string;
+  // ---- Purchase-order document details (all optional; printed on the PDF) ----
+  /** Invoice To — full postal address, phone and e-mail, one per line. */
+  bill_to_address: string;
+  bill_to_gstin: string;
+  /** e.g. "Kerala, Code : 32" */
+  bill_to_state: string;
+  bill_to_contact: string;
+  /** Consignee (Ship to). Blank = same as Invoice To. */
+  ship_to_address: string;
+  ship_to_gstin: string;
+  ship_to_state: string;
+  reference_no: string;
+  payment_terms: string;
+  delivery_terms: string;
+  dispatched_through: string;
+  destination: string;
+  other_references: string;
+  /** Printed under the item, e.g. "Warranty 3 Year OEM". */
+  item_note: string;
+  unit_rate: number | null;
+  /** e.g. NOS */
+  unit: string;
+  /** 'igst' | 'cgst_sgst' | '' (no tax line) */
+  tax_mode: string;
+  tax_percent: number | null;
+  customer_pan: string;
+  /** Declaration — who to contact about this order. */
+  contact_details: string;
 }
 
 export interface PoRegisterRecord extends PoRegisterInput {
@@ -55,8 +83,36 @@ export const EMPTY_PO_REGISTER_INPUT: PoRegisterInput = {
   dispatch_qty: null,
   invoice_number: '',
   invoice_date: null,
-  remarks: ''
+  remarks: '',
+  bill_to_address: '',
+  bill_to_gstin: '',
+  bill_to_state: '',
+  bill_to_contact: '',
+  ship_to_address: '',
+  ship_to_gstin: '',
+  ship_to_state: '',
+  reference_no: '',
+  payment_terms: '',
+  delivery_terms: '',
+  dispatched_through: '',
+  destination: '',
+  other_references: '',
+  item_note: '',
+  unit: 'NOS',
+  tax_mode: 'igst',
+  customer_pan: '',
+  contact_details: '',
+  unit_rate: null,
+  tax_percent: 18
 };
+
+/** Qty × rate, then GST, for the PDF and the form preview. */
+export function poAmounts(r: Pick<PoRegisterInput, 'po_qty' | 'unit_rate' | 'tax_mode' | 'tax_percent'>) {
+  const base = Math.round((Number(r.po_qty) || 0) * (Number(r.unit_rate) || 0) * 100) / 100;
+  const pct = r.tax_mode === 'igst' || r.tax_mode === 'cgst_sgst' ? Number(r.tax_percent) || 0 : 0;
+  const tax = Math.round(base * pct) / 100;
+  return { base, tax, total: Math.round((base + tax) * 100) / 100, pct };
+}
 
 /** A delivery date in the past on an order still open. */
 export function isPoOverdue(r: Pick<PoRegisterRecord, 'delivery_date' | 'order_status'>, today: string): boolean {
@@ -112,6 +168,13 @@ export function validatePoRegisterInput(body: unknown): { ok: true; value: PoReg
   const invoice = optDate(b.invoice_date, 'Invoice Date');
   if (!invoice.ok) return invoice;
 
+  const rate = optQty(b.unit_rate, 'Rate');
+  if (!rate.ok) return rate;
+  const taxPct = optQty(b.tax_percent, 'GST %');
+  if (!taxPct.ok) return taxPct;
+  if (taxPct.value !== null && taxPct.value > 100) return { ok: false, error: 'GST % cannot be more than 100.' };
+  const gstin = (v: unknown) => str(v, 20).toUpperCase();
+
   if (poQty.value !== null && dispatchQty.value !== null && dispatchQty.value > poQty.value) {
     return { ok: false, error: 'Dispatch Qty cannot be more than PO Qty.' };
   }
@@ -130,7 +193,52 @@ export function validatePoRegisterInput(body: unknown): { ok: true; value: PoReg
       dispatch_qty: dispatchQty.value,
       invoice_number: str(b.invoice_number, 120),
       invoice_date: invoice.value,
-      remarks: str(b.remarks, 4000)
+      remarks: str(b.remarks, 4000),
+      bill_to_address: str(b.bill_to_address, 2000),
+      bill_to_gstin: gstin(b.bill_to_gstin),
+      bill_to_state: str(b.bill_to_state, 120),
+      bill_to_contact: str(b.bill_to_contact, 255),
+      ship_to_address: str(b.ship_to_address, 2000),
+      ship_to_gstin: gstin(b.ship_to_gstin),
+      ship_to_state: str(b.ship_to_state, 120),
+      reference_no: str(b.reference_no, 120),
+      payment_terms: str(b.payment_terms, 255),
+      delivery_terms: str(b.delivery_terms, 255),
+      dispatched_through: str(b.dispatched_through, 255),
+      destination: str(b.destination, 255),
+      other_references: str(b.other_references, 255),
+      item_note: str(b.item_note, 500),
+      unit_rate: rate.value,
+      unit: str(b.unit, 20) || 'NOS',
+      tax_mode: b.tax_mode === 'cgst_sgst' || b.tax_mode === '' ? b.tax_mode : 'igst',
+      tax_percent: taxPct.value,
+      customer_pan: str(b.customer_pan, 20).toUpperCase(),
+      contact_details: str(b.contact_details, 1000)
     }
   };
+}
+
+// ---------- GSTIN helpers (auto-fill) ----------
+
+/** GST state codes → state name (first two digits of a GSTIN). */
+export const GST_STATES: Record<string, string> = {
+  '01': 'Jammu & Kashmir', '02': 'Himachal Pradesh', '03': 'Punjab', '04': 'Chandigarh', '05': 'Uttarakhand',
+  '06': 'Haryana', '07': 'Delhi', '08': 'Rajasthan', '09': 'Uttar Pradesh', '10': 'Bihar', '11': 'Sikkim',
+  '12': 'Arunachal Pradesh', '13': 'Nagaland', '14': 'Manipur', '15': 'Mizoram', '16': 'Tripura', '17': 'Meghalaya',
+  '18': 'Assam', '19': 'West Bengal', '20': 'Jharkhand', '21': 'Odisha', '22': 'Chhattisgarh', '23': 'Madhya Pradesh',
+  '24': 'Gujarat', '26': 'Dadra & Nagar Haveli and Daman & Diu', '27': 'Maharashtra', '29': 'Karnataka', '30': 'Goa',
+  '31': 'Lakshadweep', '32': 'Kerala', '33': 'Tamil Nadu', '34': 'Puducherry', '35': 'Andaman & Nicobar Islands',
+  '36': 'Telangana', '37': 'Andhra Pradesh', '38': 'Ladakh', '97': 'Other Territory'
+};
+
+/** NANTA's own state — a buyer here is billed CGST + SGST, anyone else IGST. */
+export const SUPPLIER_STATE_CODE = '24';
+
+const GSTIN_RE = /^(\d{2})([A-Z]{5}\d{4}[A-Z])[A-Z0-9]Z[A-Z0-9]$/;
+
+/** What a valid GSTIN tells us: state ("Kerala, Code : 32"), PAN, and the GST type. */
+export function parseGstin(gstin: string): { state: string; pan: string; taxMode: 'igst' | 'cgst_sgst' } | null {
+  const m = gstin.trim().toUpperCase().match(GSTIN_RE);
+  if (!m || !GST_STATES[m[1]]) return null;
+  return { state: `${GST_STATES[m[1]]}, Code : ${m[1]}`, pan: m[2], taxMode: m[1] === SUPPLIER_STATE_CODE ? 'cgst_sgst' : 'igst' };
 }

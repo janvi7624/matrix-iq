@@ -96,6 +96,7 @@ function readPatch(body: Record<string, unknown>): Partial<AiSettings> {
   if (Number.isFinite(Number(body.timeoutMs))) patch.timeoutMs = Number(body.timeoutMs);
   if (typeof body.storeRawPrompts === 'boolean') patch.storeRawPrompts = body.storeRawPrompts;
   if (Number.isFinite(Number(body.retentionDays))) patch.retentionDays = Number(body.retentionDays);
+  if (Number.isFinite(Number(body.usdToInrRate)) && Number(body.usdToInrRate) > 0) patch.usdToInrRate = Number(body.usdToInrRate);
   if (Array.isArray(body.realLeadDataApprovedProviders)) {
     patch.realLeadDataApprovedProviders = body.realLeadDataApprovedProviders.filter(isAIProviderName);
   }

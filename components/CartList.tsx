@@ -15,13 +15,16 @@ interface CartListProps {
   // the "add" button visually obvious as the next step (solid, primary)
   // instead of looking like just another dashed "+" button on the page.
   hasActiveProduct: boolean;
+  /** The Add button lives next to the configured product instead (QuotationCalculator's ready bar). */
+  hideAddButton?: boolean;
 }
 
-export default function CartList({ items, onAdd, onRemove, onChangeRemark, hasActiveProduct }: CartListProps) {
+export default function CartList({ items, onAdd, onRemove, onChangeRemark, hasActiveProduct, hideAddButton }: CartListProps) {
   return (
     <div className={styles.row}>
       <div className={styles.field}>
-        <label className={styles.label}>Products in this quote</label>
+        <label className={styles.label}>Products in this quotation{items.length ? ` (${items.length})` : ''}</label>
+        {items.length === 0 && <div className={styles.small}>No products added yet.</div>}
         <div>
           {items.map((item) => (
             <div key={item.id} className={styles.mb8}>
@@ -48,14 +51,16 @@ export default function CartList({ items, onAdd, onRemove, onChangeRemark, hasAc
             </div>
           ))}
         </div>
+        {!hideAddButton && (<>
         <CommonButton variant={hasActiveProduct ? 'primary' : 'secondary'} fullWidth onClick={onAdd}>
-          Add This Product to the Quote
+          Add to Quotation
         </CommonButton>
         <div className={styles.small}>
           {hasActiveProduct
-            ? 'Ready to add. Tap the button above, then pick another product to add more.'
-            : 'Fill in the product details above first — this button turns solid red once it’s ready to add.'}
+            ? 'The product is ready. Select Add to Quotation, then choose another category to add more products.'
+            : 'Complete the product configuration above to enable this button.'}
         </div>
+        </>)}
       </div>
     </div>
   );

@@ -60,6 +60,16 @@ export function requestTypesLabel(record: { request_type?: string; request_types
   return requestTypesOf(record).map((t) => MARKETING_REQUEST_TYPE_LABEL[t]).join(', ');
 }
 
+/**
+ * Who may delete a marketing request: ONLY the person who raised it, or an
+ * admin / superadmin. Not managers, not Marketing, not other privileged
+ * roles — a request is the requester's record of what they asked for.
+ */
+export function canDeleteMarketingRequest(viewer: { username: string; role: string }, record: { created_by?: string }): boolean {
+  if (viewer.role === 'admin' || viewer.role === 'superadmin') return true;
+  return !!record.created_by && record.created_by === viewer.username;
+}
+
 export const MARKETING_PRIORITY_META: Record<MarketingRequestPriority, { label: string; hint: string }> = {
   urgent: { label: 'Urgent', hint: 'Needed within a day or two' },
   high: { label: 'High', hint: 'Needed this week' },

@@ -7,6 +7,7 @@ import StatusBadge from './ui/StatusBadge';
 import PriorityBadge from './ui/PriorityBadge';
 import { SkeletonDetail } from './ui/Skeleton';
 import { TmsProjectRecord, TmsTaskRecord } from '@/lib/types';
+import { tmsProjectProgress } from '@/lib/tmsLabels';
 import {
   TMS_PROJECT_STATUS_LABEL, TMS_PROJECT_STATUS_TONE,
   TMS_TASK_STATUS_LABEL, TMS_TASK_STATUS_TONE,
@@ -84,7 +85,7 @@ export default function MySoldProjectDetailView({ id }: { id: string }) {
 
   const { project, tasks } = data;
   const today = new Date().toISOString().slice(0, 10);
-  const progress = Math.max(0, Math.min(100, Number(project.progress_percent) || 0));
+  const progress = tmsProjectProgress(project);
   const open = (t: TmsTaskRecord) => t.status !== 'completed' && t.status !== 'cancelled';
   const done = tasks.filter((t) => t.status === 'completed').length;
   const overdue = tasks.filter((t) => open(t) && !!t.due_date && t.due_date < today).length;

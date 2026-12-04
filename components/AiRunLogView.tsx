@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Activity, AlertTriangle, DollarSign, HelpCircle, ListOrdered, Lock } from 'lucide-react';
+import { Activity, AlertTriangle, IndianRupee, HelpCircle, ListOrdered, Lock } from 'lucide-react';
 import AppShell from './AppShell';
 import AiAdminTabs from './AiAdminTabs';
 import { SkeletonRows } from './ui/Skeleton';
@@ -73,19 +73,36 @@ export default function AiRunLogView() {
   const [runs, setRuns] = useState<Run[] | null>(null);
   const [error, setError] = useState('');
   const [status, setStatus] = useState('');
+  // Rupees per dollar, from AI Settings (display only; cost_usd is stored).
+  const [inrRate, setInrRate] = useState(88);
+  useEffect(() => {
+    fetch('/api/admin/ai/settings')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((s) => { if (s && Number(s.usdToInrRate) > 0) setInrRate(Number(s.usdToInrRate)); })
+      .catch(() => {});
+  }, []);
+  const inr = (usd: number) => `₹${(usd * inrRate).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
   useEffect(() => {
     const query = status ? `?status=${encodeURIComponent(status)}` : '';
     fetch(`/api/admin/ai/runs${query}`)
-      .then((r) => {
-        if (!r.ok) throw new Error(String(r.status));
+      .then(async (r) => {
+        if (!r.ok) {
+          // Say WHY — a bare "Could not load" gave nobody anything to act on.
+          const body = await r.json().catch(() => null);
+          const reason =
+            r.status === 401 ? 'your session has expired, sign in again'
+            : r.status === 403 ? 'only admins can view the AI run log'
+            : body?.error || `server error ${r.status}`;
+          throw new Error(reason);
+        }
         return r.json();
       })
       .then((data) => {
         setRuns(data as Run[]);
         setError('');
       })
-      .catch(() => setError('Could not load the run log.'));
+      .catch((e: unknown) => setError(`Could not load the run log: ${e instanceof Error ? e.message : 'could not reach the server'}.`));
   }, [status]);
 
   const totalCost = (runs ?? []).reduce((sum, r) => sum + toNumber(r.cost_usd), 0);
@@ -101,7 +118,7 @@ export default function AiRunLogView() {
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
         <StatTile label="Runs shown" value={runs.length} icon={<Activity size={18} />} tone="info" />
-        <StatTile label="Cost (USD)" value={`$${totalCost.toFixed(4)}`} icon={<DollarSign size={18} />} tone="brand" />
+        <StatTile label={`Cost (INR) · US$ ${totalCost.toFixed(4)} @ ₹${inrRate}`} value={inr(totalCost)} icon={<IndianRupee size={18} />} tone="brand" />
         <StatTile label="Failures" value={failures} icon={<AlertTriangle size={18} />} tone={failures ? 'danger' : 'success'} />
         <StatTile label="Billed, amount unknown" value={unknownSpend} icon={<HelpCircle size={18} />} tone={unknownSpend ? 'warning' : 'default'} />
       </div>
@@ -166,7 +183,7 @@ export default function AiRunLogView() {
                       <div className={`${aiStyles.muted} ${aiStyles.mono}`}>{run.model}</div>
                     </td>
                     <td className={aiStyles.num}>{run.usage_unknown ? <span className={aiStyles.muted}>unknown</span> : run.total_tokens.toLocaleString('en-IN')}</td>
-                    <td className={aiStyles.num}>${toNumber(run.cost_usd).toFixed(4)}</td>
+                    <td className={aiStyles.num} title={`US$ ${toNumber(run.cost_usd).toFixed(6)}`}>{inr(toNumber(run.cost_usd))}</td>
                     <td className={aiStyles.num}>{(run.latency_ms / 1000).toFixed(1)} s</td>
                     <td className={aiStyles.num}>{run.attempts}</td>
                     <td>{run.retrieval_mode}</td>
