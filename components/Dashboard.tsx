@@ -1119,7 +1119,7 @@ export default function Dashboard({ currentUser }: DashboardProps) {
       {/* 4. NEEDS YOUR ATTENTION + PROJECTS BY DEPARTMENT */}
       <div className={`${styles.topGrid} ${salesLeadership ? styles.topGridPair : ''}`}>
         {/* Needs Your Attention Hub */}
-        <div className={`${styles.attentionPanel} ${styles.topGridPanel} ${urgentAttentionCount > 0 ? styles.attentionPanelUrgent : ''}`}>
+        <div id="needs-attention" className={`${styles.attentionPanel} ${styles.topGridPanel} ${urgentAttentionCount > 0 ? styles.attentionPanelUrgent : ''}`}>
           <div className={styles.attentionHead}>
             <div className={styles.attentionHeadLeft}>
               <span className={styles.attentionHeadIcon}><Zap size={16} /></span>
@@ -1659,6 +1659,16 @@ function KpiRow({
     }
   ];
 
+  function scrollToAttention() {
+    const panel = document.getElementById('needs-attention');
+    if (!panel) return;
+    panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    panel.classList.remove('mx-attention-flash');
+    void panel.offsetWidth; // restart the animation on a repeat click
+    panel.classList.add('mx-attention-flash');
+    window.setTimeout(() => panel.classList.remove('mx-attention-flash'), 1800);
+  }
+
   return (
     <StatCardGrid>
       {cards.map((card) => {
@@ -1681,8 +1691,11 @@ function KpiRow({
           sub: card.alert ? 'Urgent' : card.clear ? 'All Clear' : undefined
         } as const;
 
+        // Pending Actions isn't a page of its own: the items are the "Needs
+        // Your Attention" panel further down this dashboard. Clicking the card
+        // scrolls there and briefly highlights the panel so the eye lands on it.
         return card.key === 'pending' ? (
-          <StatCard key={card.key} {...common} />
+          <StatCard key={card.key} {...common} onClick={scrollToAttention} actionLabel="Show pending actions" />
         ) : (
           <StatCard key={card.key} {...common} href={card.href} actionLabel={`Open ${card.label}`} />
         );

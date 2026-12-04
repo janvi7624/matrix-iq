@@ -1064,3 +1064,14 @@ input[type='date']::selection {
 }
 :where(input[type="file"])::file-selector-button:hover { background: var(--mx-primary-hover); }
 :where(input[type="file"]:disabled)::file-selector-button { cursor: not-allowed; }
+
+/* Dashboard "Pending Actions" card → scrolls to the Needs Your Attention panel
+   (components/Dashboard.tsx). The margin keeps it clear of the sticky header;
+   the flash shows where the eye should land. */
+#needs-attention { scroll-margin-top: calc(var(--mx-header-h, 76px) + 16px); }
+@keyframes mxAttentionFlash {
+  0%, 100% { box-shadow: var(--mx-shadow-sm); }
+  25%, 65% { box-shadow: 0 0 0 3px var(--mx-primary), var(--mx-shadow-lg); }
+}
+.mx-attention-flash { animation: mxAttentionFlash 1.6s ease; }
+@media (prefers-reduced-motion: reduce) { .mx-attention-flash { animation: none; } }

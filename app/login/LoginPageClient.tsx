@@ -8,7 +8,8 @@ import { Eye, EyeOff } from 'lucide-react';
 import base from '@/components/landing/landing.module.css';
 import SiteHeader from '@/components/landing/SiteHeader';
 import visualStyles from '@/components/auth/matrixLoginVisual.module.css';
-import MatrixLoginVisual from '@/components/auth/MatrixLoginVisual';
+import LoginShowcase from '@/components/auth/LoginShowcase';
+import showcaseStyles from '@/components/auth/loginShowcase.module.css';
 import { BRAND } from '@/lib/branding';
 import CommonButton from '@/components/ui/CommonButton';
 import { clearFetchCache } from '@/lib/fetchCached';
@@ -80,11 +81,13 @@ function LoginForm() {
 
   return (
     <div className={`${base.page} ${visualStyles.pageRoot}`}>
-      <MatrixLoginVisual />
       {/* Same header as the public pages (components/landing). */}
-      {/* No headerScrolled here: transparent, so the animated background runs to the top edge. */}
-      <SiteHeader current="login" transparent />
-      <div className={visualStyles.centerWrap}>
+      <SiteHeader current="login" />
+      {/* Split hero: a live glimpse of the product on the left
+          (components/auth/LoginShowcase.tsx), sign-in on the right. */}
+      <div className={showcaseStyles.split}>
+      <LoginShowcase />
+      <div className={showcaseStyles.formSide}>
         <form className={visualStyles.formCard} onSubmit={handleSubmit} noValidate>
           <Image src={BRAND.logoWeb} alt={`${BRAND.companyName} logo`} width={96} height={96} className={visualStyles.formLogo} unoptimized />
           <h1>{BRAND.appName}</h1>
@@ -130,6 +133,7 @@ function LoginForm() {
             Sign in
           </CommonButton>
         </form>
+      </div>
       </div>
     </div>
   );

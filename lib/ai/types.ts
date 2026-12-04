@@ -167,7 +167,7 @@ export interface AiSettings {
 
 export const AI_SETTINGS_DEFAULTS: AiSettings = {
   enabled: false,
-  usdToInrRate: 88,
+  usdToInrRate: 95,
   enabledDepartmentIds: [],
   provider: 'groq',
   model: '',

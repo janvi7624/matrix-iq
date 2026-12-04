@@ -74,7 +74,7 @@ export default function AiRunLogView() {
   const [error, setError] = useState('');
   const [status, setStatus] = useState('');
   // Rupees per dollar, from AI Settings (display only; cost_usd is stored).
-  const [inrRate, setInrRate] = useState(88);
+  const [inrRate, setInrRate] = useState(95);
   useEffect(() => {
     fetch('/api/admin/ai/settings')
       .then((r) => (r.ok ? r.json() : null))

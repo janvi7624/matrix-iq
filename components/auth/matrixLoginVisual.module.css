@@ -301,23 +301,32 @@
    right as someone tries to click it after a failed attempt. Reserving the
    space keeps the form's layout — and the button's position — constant
    whether or not an error is showing. */
+/* Collapsed to nothing while there's no error. Reserving a hidden 36px box
+   (the earlier approach) left a visible blank gap above Username on every
+   load; now it slides open only when an error shows, so the button moves
+   down smoothly once, after the attempt, instead of a permanent gap. */
 .formError {
   box-sizing: border-box;
-  min-height: 36px;
   display: flex;
   align-items: center;
   color: #b91c1c;
   font-size: 13px;
-  margin-bottom: 12px;
   background: rgba(220, 38, 38, 0.06);
-  border: 1px solid rgba(220, 38, 38, 0.25);
+  border: 1px solid transparent;
   border-radius: 8px;
-  padding: 8px 10px;
+  max-height: 0;
+  margin-bottom: 0;
+  padding: 0 10px;
+  overflow: hidden;
   opacity: 0;
   visibility: hidden;
-  transition: opacity 0.15s ease;
+  transition: max-height 0.2s ease, margin 0.2s ease, padding 0.2s ease, opacity 0.15s ease;
 }
 .formErrorVisible {
+  max-height: 120px;
+  margin-bottom: 14px;
+  padding: 8px 10px;
+  border-color: rgba(220, 38, 38, 0.25);
   opacity: 1;
   visibility: visible;
 }
