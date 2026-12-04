@@ -153,3 +153,20 @@
 .detailItem { font-size: 13.5px; color: var(--mx-ink); }
 .detailRemarks { margin: 0; font-size: 14px; color: var(--mx-ink); white-space: pre-line; }
 .detailMeta { margin-top: 14px; font-size: 12px; color: var(--mx-ink-muted); }
+
+/* Billing block: address textarea beside GSTIN / State / PAN. */
+.stack { display: flex; flex-direction: column; gap: 4px; }
+.checkRow { display: inline-flex; align-items: center; gap: 8px; margin: 8px 0 4px; font-size: 13.5px; font-weight: 600; cursor: pointer; color: var(--mx-ink); }
+.checkRow input { width: 16px; height: 16px; accent-color: var(--mx-brand, #dc2626); }
+.amountBox {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px; align-self: end;
+    padding: 12px 14px; margin-bottom: 8px; border-radius: 12px;
+    background: var(--mx-surface-2, #f8fafc); border: 1px solid var(--mx-border, #e5e7eb);
+    font-size: 13px; color: var(--mx-ink-muted);
+}
+.amountBox b { color: var(--mx-ink); font-variant-numeric: tabular-nums; margin-left: 4px; }
+.amountTotal { margin-left: auto; }
+.amountTotal b { color: var(--mx-brand, #dc2626); font-size: 16px; }
+.fieldHint { display: block; margin-top: 4px; font-size: 12px; color: var(--mx-ink-muted); }
+.fieldOk { display: block; margin-top: 4px; font-size: 12px; font-weight: 600; color: var(--mx-success, #15803d); }
+.fieldWarn { display: block; margin-top: 4px; font-size: 12px; font-weight: 600; color: var(--mx-warning-ink, #b45309); }

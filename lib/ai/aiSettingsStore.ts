@@ -17,6 +17,11 @@ function asPositiveInt(value: unknown, fallback: number): number {
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback;
 }
 
+function asPositiveNumber(value: unknown, fallback: number): number {
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : fallback;
+}
+
 function asStringArray(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
 }
@@ -74,7 +79,8 @@ export function normalizeAiSettings(stored: unknown): AiSettings {
     realLeadDataApprovedProviders: Array.isArray(s.realLeadDataApprovedProviders)
       ? asProviderList(s.realLeadDataApprovedProviders)
       : d.realLeadDataApprovedProviders,
-    evalPaidProvidersEnabled: asBool(s.evalPaidProvidersEnabled, d.evalPaidProvidersEnabled)
+    evalPaidProvidersEnabled: asBool(s.evalPaidProvidersEnabled, d.evalPaidProvidersEnabled),
+    usdToInrRate: asPositiveNumber(s.usdToInrRate, d.usdToInrRate)
   };
 }
 

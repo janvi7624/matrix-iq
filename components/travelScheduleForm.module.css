@@ -1,11 +1,13 @@
 /* components/TravelScheduleForm.tsx — was inline style={{}} objects. */
 
-.coTravellerCard { margin-top: 8px; padding: 12px; }
-.rowBetweenMb6 { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+.coTravellerCard { margin-top: 10px; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.coTravellerCard > * { margin-top: 0 !important; margin-bottom: 0 !important; }
+.rowBetweenMb6 { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .smallLabel { font-size: 0.85rem; }
-.checkboxLabelSpaced { display: flex; align-items: center; gap: 6px; font-size: 0.85rem; margin: 8px 0; }
+.checkboxLabelSpaced { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; }
 
-.subPanel { margin-top: 16px; padding: 12px; }
-.subPanelHeading { margin-top: 0; margin-bottom: 8px; font-size: 0.9rem; }
-.checkboxLabelMb8 { display: flex; align-items: center; gap: 6px; font-size: 0.85rem; margin-bottom: 8px; }
-.nightsNote { font-size: 0.8rem; opacity: 0.7; margin-bottom: 8px; }
+.subPanel { padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; }
+.subPanel > * { margin-top: 0 !important; margin-bottom: 0 !important; }
+.subPanelHeading { margin: 0; font-size: 0.9rem; font-weight: 700; color: var(--mx-ink); }
+.checkboxLabelMb8 { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; }
+.nightsNote { font-size: 0.8rem; color: var(--mx-ink-muted); }

@@ -23,6 +23,7 @@ interface Settings {
   retentionDays: number;
   realLeadDataApprovedProviders: string[];
   evalPaidProvidersEnabled: boolean;
+  usdToInrRate: number;
 }
 
 interface Department {
@@ -93,12 +94,13 @@ export default function AiSettingsView() {
   }
 
   // Numeric fields save on blur; Enter does the same.
-  const numberInput = (key: 'retentionDays' | 'knowledgeTokenBudget' | 'maxOutputTokens', suffix?: string) =>
+  const numberInput = (key: 'retentionDays' | 'knowledgeTokenBudget' | 'maxOutputTokens' | 'usdToInrRate', suffix?: string, step?: string) =>
     settings && (
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', justifyContent: 'flex-end' }}>
         <Input
           type="number"
           min={1}
+          step={step}
           value={settings[key]}
           disabled={saving}
           style={{ maxWidth: 160, textAlign: 'right' }}
@@ -210,6 +212,9 @@ export default function AiSettingsView() {
         </AiRow>
         <AiRow label="Retention" help="Stamped onto each run when created — shortening it does not delete existing history.">
           {numberInput('retentionDays', 'days')}
+        </AiRow>
+        <AiRow label="USD → INR rate" help="Providers bill in US dollars. The run log shows spend in rupees at this rate — set it to your card's billing rate.">
+          {numberInput('usdToInrRate', '₹ per $1', '0.01')}
         </AiRow>
       </AiSection>
 

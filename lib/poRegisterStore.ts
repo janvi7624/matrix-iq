@@ -27,6 +27,8 @@ const day = (col: string) => `to_char(${col}, 'YYYY-MM-DD') AS ${col}`;
 const COLUMNS = `id, ${day('po_date')}, po_number, customer_name, item_description,
   po_qty::float8 AS po_qty, ${day('delivery_date')}, order_status, ${day('dispatch_date')},
   dispatch_qty::float8 AS dispatch_qty, invoice_number, ${day('invoice_date')}, remarks,
+  bill_to_address, bill_to_gstin, bill_to_state, bill_to_contact, ship_to_address, ship_to_gstin, ship_to_state, reference_no, payment_terms, delivery_terms, dispatched_through, destination, other_references, item_note, unit, tax_mode, customer_pan, contact_details,
+  unit_rate::float8 AS unit_rate, tax_percent::float8 AS tax_percent,
   created_by, created_by_name, created_at, updated_at`;
 
 // Oldest PO first, so Sr No (the row's position) follows the register's
@@ -49,7 +51,8 @@ export async function findPoRegisterEntry(id: string): Promise<PoRegisterRecord 
 
 const FIELDS = [
   'po_date', 'po_number', 'customer_name', 'item_description', 'po_qty', 'delivery_date', 'order_status',
-  'dispatch_date', 'dispatch_qty', 'invoice_number', 'invoice_date', 'remarks'
+  'dispatch_date', 'dispatch_qty', 'invoice_number', 'invoice_date', 'remarks',
+  'bill_to_address', 'bill_to_gstin', 'bill_to_state', 'bill_to_contact', 'ship_to_address', 'ship_to_gstin', 'ship_to_state', 'reference_no', 'payment_terms', 'delivery_terms', 'dispatched_through', 'destination', 'other_references', 'item_note', 'unit', 'tax_mode', 'customer_pan', 'contact_details', 'unit_rate', 'tax_percent'
 ] as const;
 
 export async function createPoRegisterEntry(input: PoRegisterInput, by: { id: string; name: string }): Promise<PoRegisterRecord> {

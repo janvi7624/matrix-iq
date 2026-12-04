@@ -1,7 +1,6 @@
 /* components/TravelScheduleView.tsx — was inline style={{}} objects. */
 
 .mt16 { margin-top: 16px; }
-.subHeading { margin-top: 12px; margin-bottom: 4px; font-size: 0.85rem; opacity: 0.7; }
 
 .companionPillRow { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .pillBase { padding: 2px 8px; border-radius: 12px; background: var(--mx-border); font-size: 0.85rem; }
@@ -13,7 +12,7 @@
 .mutedDash { opacity: 0.4; }
 
 /* ---------- List (generic table) ---------- */
-.statRow { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.statRow { composes: mx-block from global; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 .tripCell { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .tripRoute { font-weight: 700; color: var(--mx-ink); white-space: nowrap; }
 .tripArrow { color: var(--mx-ink-faint); font-weight: 400; margin: 0 2px; }
@@ -26,4 +25,18 @@
 
 @media (max-width: 900px) {
   .statRow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* ---------- New Travel Request form: one even rhythm ----------
+   The form is a flex column with a single gap, so every block (field rows,
+   section headings, hotel / co-traveller panels, companions, footer) sits the
+   same distance apart instead of each carrying its own top/bottom margin. */
+.form { display: flex; flex-direction: column; gap: 18px; padding: 22px 24px; }
+.form > * { margin-top: 0 !important; margin-bottom: 0 !important; }
+.formTitle { margin: 0; font-size: 1.1rem; font-weight: 800; color: var(--mx-ink); padding-bottom: 14px; border-bottom: 1px solid var(--mx-border); }
+.subHeading { margin: 6px 0 -6px; font-size: 12px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--mx-ink-muted); }
+.formFooter { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; padding-top: 16px; border-top: 1px solid var(--mx-border); }
+@media (max-width: 640px) {
+  .form { padding: 16px; gap: 16px; }
+  .formFooter > * { flex: 1 1 auto; }
 }

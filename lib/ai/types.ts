@@ -157,10 +157,17 @@ export interface AiSettings {
    * on Groq's free tier regardless of what else is configured.
    */
   evalPaidProvidersEnabled: boolean;
+  /**
+   * Rupees per US dollar, for SHOWING AI spend in INR. Providers bill in USD
+   * and cost_usd stays the stored truth; this is display-only, set by an
+   * admin in AI Settings to match the card's billing rate.
+   */
+  usdToInrRate: number;
 }
 
 export const AI_SETTINGS_DEFAULTS: AiSettings = {
   enabled: false,
+  usdToInrRate: 88,
   enabledDepartmentIds: [],
   provider: 'groq',
   model: '',
