@@ -80,6 +80,7 @@ describe('toPartnerVisibleMarketingRequest', () => {
       'project_id',
       'rejection_reason',
       'request_type',
+      'request_types',
       'stage',
       'stage_label',
       'title',
