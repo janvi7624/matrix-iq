@@ -37,6 +37,7 @@ import {
 } from '@/lib/poRegisterShared';
 import { exportPoRegisterXlsx } from '@/lib/poRegisterXlsx';
 import { downloadPoRegisterPdf } from '@/lib/poRegisterPdf';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 import { PO_DEPARTMENTS, PoProductOption, buildPoProductOptions } from '@/lib/poRegisterProducts';
 import { fetchCached, OPTIONS_TTL_MS } from '@/lib/fetchCached';
 import type { CatalogOverrideRow } from '@/lib/catalogOverrides';
@@ -624,7 +625,7 @@ export default function PoRegisterView({ currentUserName = '' }: { currentUserNa
   const confirm = useConfirm();
   const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
-  const [view, setView] = useState<View>('overview');
+  const [view, setView] = usePersistentFilter<View>('poRegister.list.view', 'overview');
   const [editing, setEditing] = useState<Row | null>(null);
   const [creating, setCreating] = useState(false);
   // The PO open in the full-page view (by id, so an edit shows straight away).
@@ -634,8 +635,8 @@ export default function PoRegisterView({ currentUserName = '' }: { currentUserNa
   // The PO whose PDF is being built (id), for the button's spinner.
   const [pdfFor, setPdfFor] = useState<string | null>(null);
 
-  const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('');
+  const [search, setSearch] = usePersistentFilter('poRegister.list.search', '');
+  const [statusFilter, setStatusFilter] = usePersistentFilter<StatusFilter>('poRegister.list.status', '');
 
   // The quotation product catalogs (with catalog-editor changes) for the Item dropdown.
   const [products, setProducts] = useState<PoProductOption[]>([]);
@@ -646,7 +647,7 @@ export default function PoRegisterView({ currentUserName = '' }: { currentUserNa
       .catch(() => setProducts(buildPoProductOptions([])))
       .finally(() => setProductsLoading(false));
   }, []);
-  const [poDateRange, setPoDateRange] = useState<DateRange>({ from: '', to: '' });
+  const [poDateRange, setPoDateRange] = usePersistentFilter<DateRange>('poRegister.list.poDate', { from: '', to: '' });
 
   const today = todayIso();
 

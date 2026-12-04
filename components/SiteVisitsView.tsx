@@ -1,6 +1,7 @@
 'use client';
 
 import { FormEvent, Suspense, useEffect, useMemo, useState } from 'react';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 import Link from '@/components/ui/AppLink';
 import { useSearchParams } from 'next/navigation';
 import { MapPin, Eye, FilePlus2, Plus, Trash2 } from 'lucide-react';
@@ -422,11 +423,11 @@ function SiteVisitsContent({ currentUser }: SiteVisitsViewProps) {
   }
 
   // ---- List: tiles, filters, newest visit first, paged ----
-  const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'open' | 'closed' | 'reminder'>(openOnly ? 'open' : 'all');
-  const [categoryFilter, setCategoryFilter] = useState<string[]>([]);
-  const [stageFilter, setStageFilter] = useState<string[]>([]);
-  const [loggedByFilter, setLoggedByFilter] = useState<string[]>([]);
+  const [search, setSearch] = usePersistentFilter('siteVisits.list.search', '');
+  const [statusFilter, setStatusFilter] = usePersistentFilter<'all' | 'open' | 'closed' | 'reminder'>('siteVisits.list.status', openOnly ? 'open' : 'all');
+  const [categoryFilter, setCategoryFilter] = usePersistentFilter<string[]>('siteVisits.list.category', []);
+  const [stageFilter, setStageFilter] = usePersistentFilter<string[]>('siteVisits.list.stage', []);
+  const [loggedByFilter, setLoggedByFilter] = usePersistentFilter<string[]>('siteVisits.list.loggedBy', []);
 
   const counts = useMemo(
     () => ({

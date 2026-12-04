@@ -1,6 +1,7 @@
 'use client';
 
 import { FormEvent, ReactNode, useEffect, useMemo, useState } from 'react';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 import Link from '@/components/ui/AppLink';
 import { AlertTriangle, CheckCircle2, ClipboardList, ListChecks, Plus, Users } from 'lucide-react';
 import { DepartmentRecord, TmsPriority, TmsProjectRecord, TmsTaskRecord, TmsTaskStatus, UserRole } from '@/lib/types';
@@ -116,17 +117,17 @@ export default function TmsTasksView({ currentUser }: TmsTasksViewProps) {
   });
   const [creating, setCreating] = useState(false);
 
-  const [tab, setTab] = useState<TaskTab>('all');
+  const [tab, setTab] = usePersistentFilter<TaskTab>('tms.tasks.tab', 'all');
   // "All Tasks" opens on everything: no quick filter, no date filter. The
   // quick filters (Active today / Due today / Overdue / …) are one click away.
-  const [quick, setQuick] = useState<QuickKey>('all');
-  const [dueRange, setDueRange] = useState<DateRange>({ from: '', to: '' });
-  const [fProject, setFProject] = useState<string[]>([]);
-  const [fDepartment, setFDepartment] = useState<string[]>([]);
-  const [fAssignee, setFAssignee] = useState<string[]>([]);
-  const [fStatus, setFStatus] = useState<TmsTaskStatus[]>([]);
-  const [fPriority, setFPriority] = useState<TmsPriority[]>([]);
-  const [sortKey, setSortKey] = useState<SortKey>('due_date');
+  const [quick, setQuick] = usePersistentFilter<QuickKey>('tms.tasks.quick', 'all');
+  const [dueRange, setDueRange] = usePersistentFilter<DateRange>('tms.tasks.dueRange', { from: '', to: '' });
+  const [fProject, setFProject] = usePersistentFilter<string[]>('tms.tasks.project', []);
+  const [fDepartment, setFDepartment] = usePersistentFilter<string[]>('tms.tasks.department', []);
+  const [fAssignee, setFAssignee] = usePersistentFilter<string[]>('tms.tasks.assignee', []);
+  const [fStatus, setFStatus] = usePersistentFilter<TmsTaskStatus[]>('tms.tasks.status', []);
+  const [fPriority, setFPriority] = usePersistentFilter<TmsPriority[]>('tms.tasks.priority', []);
+  const [sortKey, setSortKey] = usePersistentFilter<SortKey>('tms.tasks.sort', 'due_date');
 
   const tmsDepartments = useMemo(
     () => departments.filter((d) => (TMS_DEPARTMENTS as readonly string[]).includes(d.name)).sort((a, b) => a.name.localeCompare(b.name)),
@@ -386,7 +387,7 @@ export default function TmsTasksView({ currentUser }: TmsTasksViewProps) {
   };
 
   // ---- My Work list: overdue → due today → upcoming → no date → done ----
-  const [myQuick, setMyQuick] = useState<'all' | 'due_today' | 'overdue' | 'done_week'>('all');
+  const [myQuick, setMyQuick] = usePersistentFilter<'all' | 'due_today' | 'overdue' | 'done_week'>('tms.tasks.myQuick', 'all');
   const myRows = useMemo(() => {
     const date = todayIso();
     const weekAgo = addDays(date, -7);
@@ -406,7 +407,7 @@ export default function TmsTasksView({ currentUser }: TmsTasksViewProps) {
       .sort((a, b) => rank(a) - rank(b) || (a.due_date || '9999').localeCompare(b.due_date || '9999'));
   }, [myTasks, myQuick]);
 
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = usePersistentFilter('tms.tasks.search', '');
   const searchedRows = useMemo(() => {
     const needle = search.trim().toLowerCase();
     if (!needle) return sortedRows;

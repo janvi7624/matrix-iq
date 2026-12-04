@@ -219,7 +219,9 @@ async function listByUserId(userId: string, year: number, month: number): Promis
   const endDate = `${endYear}-${String(endMonth).padStart(2, '0')}-01`;
 
   const rows = await db.Reimbursement.findAll({
-    where: { created_by: userId, date: { [Op.gte]: startDate, [Op.lt]: endDate } } as never,
+    // An Admin Expense DRAFT (approval_status 'draft') hasn't been submitted
+    // yet — it must not show on anyone's sheet or voucher until it is.
+    where: { created_by: userId, date: { [Op.gte]: startDate, [Op.lt]: endDate }, approval_status: { [Op.ne]: 'draft' } } as never,
     include: INCLUDE_CREATOR as never,
     order: [['date', 'ASC'], ['created_at', 'ASC']],
   });

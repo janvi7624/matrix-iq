@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 import Link from '@/components/ui/AppLink';
 import { AlertTriangle, CalendarClock, Check, ChevronRight, ExternalLink, FileText, Layers, Pencil, Plus, ShoppingCart, Trash2, X } from 'lucide-react';
 import { DeadlineExtensionReason, DeadlineExtensionStatus, TmsBomRequestRecord, TmsDeadlineExtensionRecord, TmsPriority, TmsProcurementRecord, TmsProjectPhaseRecord, TmsProjectPhaseStatus, TmsProjectRecord, TmsProjectStatus, TmsTaskRecord, UserRole } from '@/lib/types';
@@ -171,7 +172,7 @@ export default function TmsProjectDetailView({ projectId, currentUser }: TmsProj
   const [data, setData] = useState<DetailResponse | null>(null);
   const [showExtendDeadline, setShowExtendDeadline] = useState(false);
   const [status, setStatus] = useState('Loading...');
-  const [tab, setTab] = useState<TabKey>('overview');
+  const [tab, setTab] = usePersistentFilter<TabKey>('tms.projectDetail.tab', 'overview');
 
   // BOM states where somebody still owes a decision. 'draft' is deliberately
   // out — it is the requester's own unsent work, not a queue anyone is

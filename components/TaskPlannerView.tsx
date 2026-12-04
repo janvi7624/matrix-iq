@@ -1,6 +1,7 @@
 'use client';
 
 import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 import { Plus, Search, KanbanSquare, ChevronDown, List, ListTodo, Circle, Loader, Eye, RotateCcw, AlertTriangle, CalendarClock, CheckCircle2, CalendarDays, type LucideIcon } from 'lucide-react';
 import { DepartmentRecord, GeneralTaskPriority, GeneralTaskRecord, GeneralTaskStatus, ProjectRecord, TmsProjectRecord, UserRole } from '@/lib/types';
 import { GENERAL_TASK_PRIORITY_LABEL, GENERAL_TASK_PRIORITY_TONE, GENERAL_TASK_STATUS_LABEL, GENERAL_TASK_STATUS_TONE, todayIso } from '@/lib/generalTaskLabels';
@@ -169,20 +170,20 @@ export default function TaskPlannerView({ currentUser }: TaskPlannerViewProps) {
   const [departments, setDepartments] = useState<DepartmentRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
-  const [view, setView] = useState<'board' | 'list'>('board');
-  const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
-  const [search, setSearch] = useState('');
-  const [groupBy, setGroupBy] = useState<GroupKey>('none');
+  const [view, setView] = usePersistentFilter<'board' | 'list'>('taskPlanner.board.view', 'board');
+  const [filters, setFilters] = usePersistentFilter<Filters>('taskPlanner.board.filters', EMPTY_FILTERS);
+  const [search, setSearch] = usePersistentFilter('taskPlanner.board.search', '');
+  const [groupBy, setGroupBy] = usePersistentFilter<GroupKey>('taskPlanner.board.groupBy', 'none');
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dragOverColumn, setDragOverColumn] = useState<string | null>(null);
   const [transitionPrompt, setTransitionPrompt] = useState<{ taskId: string; kind: 'submit' | 'approve' | 'rework' | 'reject' | 'start' | 'reopen' } | null>(null);
   const [transitionText, setTransitionText] = useState('');
   const [transitionBusy, setTransitionBusy] = useState(false);
-  const [showCompleted, setShowCompleted] = useState(false);
+  const [showCompleted, setShowCompleted] = usePersistentFilter('taskPlanner.board.showCompleted', false);
   // Inter-department use: the same person both receives tasks and hands them
   // out, so the first cut is "what's on me" vs "what I gave others".
-  const [scope, setScope] = useState<Scope>('all');
+  const [scope, setScope] = usePersistentFilter<Scope>('taskPlanner.board.scope', 'all');
 
   const scopedTasks = useMemo(
     () =>
@@ -245,7 +246,7 @@ export default function TaskPlannerView({ currentUser }: TaskPlannerViewProps) {
     return values;
   }, [scopedTasks, today]);
 
-  const [activeKpi, setActiveKpi] = useState<string | null>(null);
+  const [activeKpi, setActiveKpi] = usePersistentFilter<string | null>('taskPlanner.board.activeKpi', null);
   function toggleKpi(key: string) {
     if (activeKpi === key) {
       setActiveKpi(null);

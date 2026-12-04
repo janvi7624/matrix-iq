@@ -92,8 +92,14 @@ export default function OfficeOperationExpenseForm({ editId }: OfficeOperationEx
   // Blocks the form until an edit's record has actually loaded — otherwise a
   // brand-new emptyForm would flash before the real values arrive.
   const [loadingRecord, setLoadingRecord] = useState(!!editId);
-  const [saving, setSaving] = useState(false);
+  const [saving, setSaving] = useState<'' | 'submit' | 'draft'>('');
   const [form, setForm] = useState(emptyForm);
+  // "Don't notify" — submit without telling Accounts (e.g. back-filling old
+  // entries). Drafts never notify anyway.
+  const [dontNotify, setDontNotify] = useState(false);
+  const isDraftRecord = !!record?.is_draft;
+  // New entries and drafts can be (re)saved as a draft; a submitted one can't go back.
+  const canDraft = !editId || isDraftRecord;
 
   const setField = useCallback(<K extends keyof typeof emptyForm>(key: K, value: string) => {
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -164,24 +170,42 @@ export default function OfficeOperationExpenseForm({ editId }: OfficeOperationEx
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    await save(false);
+  }
 
-    if (!form.date) { toast.error('Select a date'); return; }
-    if (!form.officeLocation) { toast.error('Select the office location'); return; }
-    if (!form.usecase) { toast.error('Select a category'); return; }
-    if (usecaseSubs && !form.usecaseDetail) { toast.error(`Select which ${form.usecase.toLowerCase()} this is`); return; }
-    if (usecaseIsFreeText && !form.usecaseDetail.trim()) { toast.error('Describe the category'); return; }
-    if (!form.itemName) { toast.error('Select an expense head'); return; }
-    if (itemSubs?.length && !form.itemSubNames.length) { toast.error(form.itemName === 'Department' ? 'Select at least one department' : `Select at least one Item Name for ${form.itemName}`); return; }
-    if (form.itemSubNames.includes('Other') && !form.itemSubOther.trim()) { toast.error(`Describe the "Other" ${form.itemName} item`); return; }
-    if (itemIsFreeTextSelected && !form.itemFreeTextDetail.trim()) { toast.error(`Describe the ${form.itemName} expense`); return; }
-    if (!form.remarks) { toast.error('Select who paid'); return; }
-    if (form.remarks === 'Other' && !form.remarksOther.trim()) { toast.error('Enter the name of who paid'); return; }
+  // asDraft: nothing is required yet — the server still checks that what IS
+  // filled in is valid, and runs the full rules when the draft is submitted.
+  async function save(asDraft: boolean) {
+    if (asDraft) {
+      if (form.itemQty.trim() && !(Number(form.itemQty) > 0)) { toast.error('Item Qty must be greater than zero'); return; }
+      if (form.amount.trim() && !(Number(form.amount) >= 0)) { toast.error('Amount must be a positive number'); return; }
+    } else if (!validateForSubmit()) {
+      return;
+    }
+    await send(asDraft);
+  }
+
+  function validateForSubmit(): boolean {
+    if (!form.date) { toast.error('Select a date'); return false; }
+    if (!form.officeLocation) { toast.error('Select the office location'); return false; }
+    if (!form.usecase) { toast.error('Select a category'); return false; }
+    if (usecaseSubs && !form.usecaseDetail) { toast.error(`Select which ${form.usecase.toLowerCase()} this is`); return false; }
+    if (usecaseIsFreeText && !form.usecaseDetail.trim()) { toast.error('Describe the category'); return false; }
+    if (!form.itemName) { toast.error('Select an expense head'); return false; }
+    if (itemSubs?.length && !form.itemSubNames.length) { toast.error(form.itemName === 'Department' ? 'Select at least one department' : `Select at least one Item Name for ${form.itemName}`); return false; }
+    if (form.itemSubNames.includes('Other') && !form.itemSubOther.trim()) { toast.error(`Describe the "Other" ${form.itemName} item`); return false; }
+    if (itemIsFreeTextSelected && !form.itemFreeTextDetail.trim()) { toast.error(`Describe the ${form.itemName} expense`); return false; }
+    if (!form.remarks) { toast.error('Select who paid'); return false; }
+    if (form.remarks === 'Other' && !form.remarksOther.trim()) { toast.error('Enter the name of who paid'); return false; }
     // Qty is optional — only complain when something was typed and it's not a
     // usable number.
-    if (form.itemQty.trim() && !(Number(form.itemQty) > 0)) { toast.error('Item Qty must be greater than zero'); return; }
-    if (!(Number(form.amount) > 0)) { toast.error('Amount must be greater than zero'); return; }
+    if (form.itemQty.trim() && !(Number(form.itemQty) > 0)) { toast.error('Item Qty must be greater than zero'); return false; }
+    if (!(Number(form.amount) > 0)) { toast.error('Amount must be greater than zero'); return false; }
+    return true;
+  }
 
-    setSaving(true);
+  async function send(asDraft: boolean) {
+    setSaving(asDraft ? 'draft' : 'submit');
     try {
       const payload = {
         date: form.date,
@@ -204,7 +228,9 @@ export default function OfficeOperationExpenseForm({ editId }: OfficeOperationEx
         description: form.description,
         // 'Other' itself is never stored — the typed name is what Paid By
         // actually means in that case.
-        remarks: form.remarks === 'Other' ? form.remarksOther.trim() : form.remarks
+        remarks: form.remarks === 'Other' ? form.remarksOther.trim() : form.remarks,
+        draft: asDraft,
+        notify: asDraft ? undefined : !dontNotify
       };
 
       const res = await fetch(
@@ -221,12 +247,14 @@ export default function OfficeOperationExpenseForm({ editId }: OfficeOperationEx
         return;
       }
 
-      toast.success(editId ? 'Expense updated' : 'Expense saved');
+      toast.success(asDraft ? 'Draft saved — nobody has been notified'
+        : isDraftRecord ? 'Expense submitted'
+          : editId ? 'Expense updated' : 'Expense saved');
       router.push('/office-operation-expenses');
     } catch {
       toast.error('Network error');
     } finally {
-      setSaving(false);
+      setSaving('');
     }
   }
 
@@ -247,9 +275,11 @@ export default function OfficeOperationExpenseForm({ editId }: OfficeOperationEx
         <PageBackButton fallbackRoute="/office-operation-expenses" label="Back to register" />
         <span className={rd.pendingPill}>
           <Hash size={13} aria-hidden="true" />
-          {editId
-            ? <>Editing{record?.sr_no ? ` Sr No. ${record.sr_no}` : ''} — the serial never changes once assigned</>
-            : <>Sr No. is assigned automatically when you save</>}
+          {isDraftRecord
+            ? <>Draft — nobody has been notified. Submit it when it&apos;s ready.</>
+            : editId
+              ? <>Editing{record?.sr_no ? ` Sr No. ${record.sr_no}` : ''} — the serial never changes once assigned</>
+              : <>Sr No. is assigned automatically when you save</>}
         </span>
       </div>
 
@@ -425,11 +455,24 @@ export default function OfficeOperationExpenseForm({ editId }: OfficeOperationEx
                 <span>Amount</span>
                 <strong>₹{amountNum.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</strong>
               </div>
+              {/* An ordinary edit never notified anyone, so the option only
+                  appears where a save would: a new entry or a draft's submit. */}
+              {canDraft && (
+                <label className={ae.dontNotify} title="Save without notifying Accounts — e.g. when back-filling old entries">
+                  <input type="checkbox" checked={dontNotify} onChange={(e) => setDontNotify(e.target.checked)} />
+                  <span>Don&apos;t notify anyone</span>
+                </label>
+              )}
               <div className={ae.sumButtons}>
-                <CommonButton type="submit" variant="primary" leadingIcon={<Check />} loading={saving} loadingLabel={editId ? 'Updating…' : 'Saving…'}>
-                  {editId ? 'Update Expense' : 'Save Expense'}
+                <CommonButton type="submit" variant="primary" leadingIcon={<Check />} loading={saving === 'submit'} disabled={!!saving} loadingLabel={editId && !isDraftRecord ? 'Updating…' : 'Saving…'}>
+                  {isDraftRecord ? 'Submit Expense' : editId ? 'Update Expense' : 'Save Expense'}
                 </CommonButton>
-                <CommonButton variant="secondary" onClick={goBack} disabled={saving}>Cancel</CommonButton>
+                {canDraft && (
+                  <CommonButton variant="secondary" onClick={() => save(true)} loading={saving === 'draft'} disabled={!!saving} loadingLabel="Saving…">
+                    Save as draft
+                  </CommonButton>
+                )}
+                <CommonButton variant="secondary" onClick={goBack} disabled={!!saving}>Cancel</CommonButton>
               </div>
             </section>
           </aside>

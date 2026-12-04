@@ -12,6 +12,7 @@ import {
 } from '@/lib/materialCategories';
 import { groupByCategory } from '@/lib/materialGrouping';
 import { MATERIAL_CONFIDENTIALITY_NOTICE } from '@/lib/materialConfidentiality';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 import { CATEGORY_ICON, KIND_ICON, formatWhen } from './materialIcons';
 import PartnerShell from './PartnerShell';
 import CommonButton from './ui/CommonButton';
@@ -69,8 +70,8 @@ export default function PartnerMaterialsView({ partner }: { partner: PartnerReco
   const [materials, setMaterials] = useState<PartnerMaterial[]>([]);
   const [folders, setFolders] = useState<PartnerFolder[]>([]);
   const [status, setStatus] = useState('Loading...');
-  const [search, setSearch] = useState('');
-  const [category, setCategory] = useState<'all' | MaterialCategory>('all');
+  const [search, setSearch] = usePersistentFilter('partner.materials.search', '');
+  const [category, setCategory] = usePersistentFilter<'all' | MaterialCategory>('partner.materials.category', 'all');
   const [folderId, setFolderId] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
 

@@ -1,6 +1,7 @@
 'use client';
 
 import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 import Link from '@/components/ui/AppLink';
 import { ExternalLink, HelpCircle, Layers, Plus } from 'lucide-react';
 import { DepartmentRecord, TmsPriority, TmsProjectRecord, TmsProjectStatus, TmsProjectType, UserRole } from '@/lib/types';
@@ -102,14 +103,14 @@ export default function TmsProjectsView({ currentUser }: TmsProjectsViewProps) {
   const [form, setForm] = useState(EMPTY_FORM);
   const [creating, setCreating] = useState(false);
 
-  const [fDepartment, setFDepartment] = useState<string[]>([]);
-  const [fStatus, setFStatus] = useState<TmsProjectStatus[]>([]);
-  const [fPriority, setFPriority] = useState<TmsPriority[]>([]);
-  const [fProjectType, setFProjectType] = useState<TmsProjectType[]>([]);
-  const [fSearch, setFSearch] = useState('');
+  const [fDepartment, setFDepartment] = usePersistentFilter<string[]>('tms.projects.department', []);
+  const [fStatus, setFStatus] = usePersistentFilter<TmsProjectStatus[]>('tms.projects.status', []);
+  const [fPriority, setFPriority] = usePersistentFilter<TmsPriority[]>('tms.projects.priority', []);
+  const [fProjectType, setFProjectType] = usePersistentFilter<TmsProjectType[]>('tms.projects.projectType', []);
+  const [fSearch, setFSearch] = usePersistentFilter('tms.projects.search', '');
   // A user id, matched against the project manager OR the team members —
   // see the filter itself for why both.
-  const [fEmployee, setFEmployee] = useState<string[]>([]);
+  const [fEmployee, setFEmployee] = usePersistentFilter<string[]>('tms.projects.employee', []);
   // Completed projects pile up and crowd out the active ones (same reasoning
   // as Sales Projects' Won/Lost hiding) — hidden by default, but still fully
   // reachable either by this toggle or by filtering Status to Completed.

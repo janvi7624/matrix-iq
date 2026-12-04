@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 import type { TeamMatrixCell, TeamMatrixEmployee, TeamMatrixResponse } from '@/lib/dailyReportTypes';
 import { formatIstDayShort, formatIstWeekday } from '@/lib/dailyReportTime';
 import CommonButton from './ui/CommonButton';
@@ -137,11 +138,11 @@ function initialsOf(name: string): string {
 }
 
 export default function TeamDailyReportsSheet({ onOpenDay }: { onOpenDay?: (employeeId: string, date: string) => void }) {
-  const [preset, setPreset] = useState<Preset>('fortnight');
-  const [range, setRange] = useState(() => rangeFor('fortnight'));
+  const [preset, setPreset] = usePersistentFilter<Preset>('dailyReports.teamSheet.preset', 'fortnight');
+  const [range, setRange] = usePersistentFilter('dailyReports.teamSheet.range', () => rangeFor('fortnight'));
   // Multi-select: an empty list means every department in the viewer's scope.
-  const [departmentId, setDepartmentId] = useState<string[]>([]);
-  const [search, setSearch] = useState('');
+  const [departmentId, setDepartmentId] = usePersistentFilter<string[]>('dailyReports.teamSheet.department', []);
+  const [search, setSearch] = usePersistentFilter('dailyReports.teamSheet.search', '');
   /** '' is the All-employees grid; otherwise the open person's sheet. */
   const [active, setActive] = useState('');
   const [data, setData] = useState<TeamMatrixResponse | null>(null);

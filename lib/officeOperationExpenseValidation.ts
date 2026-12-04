@@ -97,7 +97,8 @@ export function resolveMonthRange(raw: RawMonthRange, fallback: ExpenseMonth): {
 // Both picklist fields are validated against the same option lists the form
 // renders from (lib/officeOperationExpenseOptions.ts), so a hand-rolled
 // request can't put a value into the register that the UI would never offer.
-export async function parseExpenseBody(body: Record<string, unknown>): Promise<ParseResult> {
+export async function parseExpenseBody(body: Record<string, unknown>, opts: { draft?: boolean; today?: string } = {}): Promise<ParseResult> {
+  if (opts.draft) return parseDraftExpenseBody(body, opts.today || new Date().toISOString().slice(0, 10));
   const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
 
   const date = str(body.date);
@@ -176,6 +177,72 @@ export async function parseExpenseBody(body: Record<string, unknown>): Promise<P
       amount,
       description,
       remarks
+    }
+  };
+}
+
+const DRAFT_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const DRAFT_TEXT_MAX = 255;
+const DRAFT_LONG_TEXT_MAX = 5000;
+
+/**
+ * A DRAFT entry: nothing is required, because a draft is by definition
+ * unfinished — but whatever IS filled in must still be valid (a real date, an
+ * office/category/expense head from the lists, a non-negative amount, text of
+ * a sane length). Submitting the draft runs parseExpenseBody's full rules, so
+ * nothing incomplete ever reaches the register or Accounts.
+ *
+ * The columns a draft must still fill (date, usecase, item_name, amount are
+ * NOT NULL) get placeholders: `today`, '' and 0.
+ */
+async function parseDraftExpenseBody(body: Record<string, unknown>, today: string): Promise<ParseResult> {
+  const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+  const tooLong = [body.usecaseDetail, body.remarks, body.itemName, body.usecase, body.officeLocation]
+    .some((v) => str(v).length > DRAFT_TEXT_MAX) || str(body.description).length > DRAFT_LONG_TEXT_MAX;
+  if (tooLong) return { error: 'One of the fields is too long' };
+
+  const date = str(body.date);
+  if (date && (!DRAFT_DATE.test(date) || Number.isNaN(new Date(`${date}T00:00:00Z`).getTime()))) return { error: 'Date is not a valid date' };
+  const officeLocation = str(body.officeLocation);
+  if (officeLocation && !isValidOfficeLocation(officeLocation)) return { error: `"${officeLocation}" is not a valid office location` };
+
+  const options = await getExpenseOptions();
+  const usecase = str(body.usecase);
+  if (usecase && !options.usecases.includes(usecase)) return { error: `"${usecase}" is not a valid category` };
+  const itemName = str(body.itemName);
+  if (itemName && !options.items.includes(itemName)) return { error: `"${itemName}" is not a valid item` };
+  const usecaseDetail = str(body.usecaseDetail);
+  const usecaseSubs = usecase ? options.usecaseSubOptions[usecase] : undefined;
+  if (usecaseSubs && usecaseDetail && !usecaseSubs.includes(usecaseDetail)) return { error: `"${usecaseDetail}" is not a valid ${usecase} option` };
+
+  const itemSubNames = Array.isArray(body.itemSubNames)
+    ? [...new Set(body.itemSubNames.map((v: unknown) => str(v)).filter(Boolean))]
+    : [];
+  if (itemSubNames.some((n) => n.length > DRAFT_TEXT_MAX)) return { error: 'One of the item names is too long' };
+
+  const rawQty = body.itemQty;
+  let itemQty: number | null = null;
+  if (!(rawQty === undefined || rawQty === null || String(rawQty).trim() === '')) {
+    const parsedQty = Number(rawQty);
+    if (!Number.isFinite(parsedQty) || parsedQty <= 0) return { error: 'Item Qty must be greater than zero when provided' };
+    itemQty = parsedQty;
+  }
+  const rawAmount = body.amount;
+  const amount = rawAmount === undefined || rawAmount === null || String(rawAmount).trim() === '' ? 0 : Number(rawAmount);
+  if (!Number.isFinite(amount) || amount < 0) return { error: 'Amount must be a positive number' };
+
+  return {
+    data: {
+      date: date || today,
+      office_location: officeLocation,
+      usecase,
+      usecase_detail: usecaseDetail,
+      item_name: itemName,
+      item_sub_names: itemSubNames,
+      item_qty: itemQty,
+      amount,
+      description: str(body.description),
+      remarks: str(body.remarks)
     }
   };
 }

@@ -59,6 +59,7 @@ import {
   Library,
   Truck,
   PartyPopper,
+  Trash2,
   type LucideIcon
 } from 'lucide-react';
 
@@ -218,7 +219,9 @@ export const MODULE_ICON_REGISTRY: Record<string, LucideIcon> = {
   // The staff Feedback module's tile ('feedback' + 'admin-feedback' in
   // lib/moduleConfigStore.ts) — same rule. Missing here is exactly why its
   // sidebar icon kept disappearing.
-  'message-square': MessageSquare
+  'message-square': MessageSquare,
+  // Administration → Trash ('trash' in lib/moduleConfigStore.ts) — same rule.
+  trash: Trash2
 };
 
 export const MODULE_ICON_OPTIONS = Object.keys(MODULE_ICON_REGISTRY);

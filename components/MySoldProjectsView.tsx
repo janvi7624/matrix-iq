@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 import { useRouter } from 'next/navigation';
 import { FolderKanban } from 'lucide-react';
 import AppShell from './AppShell';
@@ -39,10 +40,10 @@ export default function MySoldProjectsView({ currentUser }: { currentUser: { nam
   const [loading, setLoading] = useState(true);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState('');
-  const [search, setSearch] = useState('');
-  const [fStatus, setFStatus] = useState<TmsProjectStatus[]>([]);
-  const [fSeller, setFSeller] = useState<string[]>([]);
-  const [bucket, setBucket] = useState<Bucket>('all');
+  const [search, setSearch] = usePersistentFilter('tms.mySoldProjects.search', '');
+  const [fStatus, setFStatus] = usePersistentFilter<TmsProjectStatus[]>('tms.mySoldProjects.status', []);
+  const [fSeller, setFSeller] = usePersistentFilter<string[]>('tms.mySoldProjects.seller', []);
+  const [bucket, setBucket] = usePersistentFilter<Bucket>('tms.mySoldProjects.bucket', 'all');
 
   const load = useCallback(async () => {
     setLoading(true);

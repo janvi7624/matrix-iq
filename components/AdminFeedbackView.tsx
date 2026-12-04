@@ -15,6 +15,7 @@ import ErrorState from './ui/ErrorState';
 import { SkeletonStatCards, SkeletonTable } from './ui/Skeleton';
 import Dropdown, { inSelection } from '@/components/ui/Dropdown';
 import f from './adminFeedback.module.css';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 
 interface ModuleEntry {
   key: string;
@@ -85,9 +86,9 @@ function Shell({ embedded, children }: { embedded: boolean; children: ReactNode 
 export default function AdminFeedbackView({ endpoint = '/api/admin/feedback', embedded = false }: { endpoint?: string; embedded?: boolean } = {}) {
   const [data, setData] = useState<Payload | null>(null);
   const [error, setError] = useState('');
-  const [deptFilter, setDeptFilter] = useState<string[]>([]);
-  const [search, setSearch] = useState('');
-  const [tab, setTab] = useState<Tab>('responses');
+  const [deptFilter, setDeptFilter] = usePersistentFilter<string[]>('admin.feedback.department', []);
+  const [search, setSearch] = usePersistentFilter('admin.feedback.search', '');
+  const [tab, setTab] = usePersistentFilter<Tab>('admin.feedback.tab', 'responses');
   const [openId, setOpenId] = useState<string | null>(null);
 
   const load = useCallback(async () => {

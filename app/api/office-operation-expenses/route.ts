@@ -5,45 +5,11 @@ import { viewerCanAccessOfficeOperationExpenses } from '@/lib/officeOperationExp
 import { numberToIndianWords } from '@/lib/numberToWords';
 import { apiErrorResponse } from '@/lib/apiError';
 import { parseExpenseBody, resolveMonthRange } from '@/lib/officeOperationExpenseValidation';
-import { findUsersByDepartmentName } from '@/lib/userStore';
-import { notifyUsers } from '@/lib/notificationStore';
-import { sendAdminExpenseNoticeEmail } from '@/lib/email/notifications';
-
-// Office Operation Expenses had zero notification of any kind before this —
-// same gap Admin Expenses had until earlier today. Mirrors
-// notifyAccountsOfAdminExpense in app/api/admin-expenses/route.ts exactly,
-// reusing the same email template (its "no manager/HR approval step"
-// wording is equally true here).
-async function notifyAccountsOfOfficeExpense(opts: {
-  addedByName: string;
-  usecase: string;
-  amount: number;
-  date: string;
-  entryId: string;
-}): Promise<void> {
-  const accountsUsers = await findUsersByDepartmentName('Accounts');
-  if (!accountsUsers.length) return;
-
-  const totalStr = `₹${opts.amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
-
-  await notifyUsers(accountsUsers.map((u) => u.username), {
-    title: 'Office operation expense created',
-    body: `${opts.usecase} — ${totalStr} logged by ${opts.addedByName}`,
-    type: 'office_expense_accounts_notice',
-    entityType: 'office_operation_expense',
-    entityId: opts.entryId
-  });
-
-  await Promise.allSettled(
-    accountsUsers.map((u) =>
-      sendAdminExpenseNoticeEmail({
-        email: u.email, name: u.name || u.username, action: 'created',
-        expenseType: opts.usecase, totalAmount: totalStr, employeeNames: [opts.addedByName],
-        addedBy: opts.addedByName, date: opts.date
-      })
-    )
-  );
-}
+import { notifyAccountsOfOfficeExpense } from '@/lib/officeExpenseNotify';
+import { canSeeDraft, isDraftTransition, notifiesOnSave, resolveDraftTransition, shouldNotify, wantsDraft, withSuppressionRemark } from '@/lib/entryDraft';
+import { logAudit } from '@/lib/auditLogStore';
+import { getClientIp } from '@/lib/requestIp';
+import { todayDateInputValue } from '@/lib/dateHelpers';
 
 export async function GET(request: NextRequest) {
   const viewer = await getViewerContext(request);
@@ -71,8 +37,10 @@ export async function GET(request: NextRequest) {
   );
 
   try {
-    const records = await officeOperationExpenseStore.list(from, to);
-    const total = records.reduce((sum, r) => sum + r.amount, 0);
+    // Drafts are shown only to their author (and admins), and never count
+    // toward the register's total or exports until they are submitted.
+    const records = (await officeOperationExpenseStore.list(from, to)).filter((r) => !r.is_draft || canSeeDraft(viewer, r.created_by));
+    const total = records.filter((r) => !r.is_draft).reduce((sum, r) => sum + r.amount, 0);
     return NextResponse.json({
       records,
       total: Math.round(total * 100) / 100,
@@ -101,15 +69,37 @@ export async function POST(request: NextRequest) {
   const body = await request.json().catch(() => null);
   if (!body) return NextResponse.json({ error: 'Invalid request body' }, { status: 400 });
 
+  // Save as draft (draft: true) — held back from Accounts and notifies
+  // nobody. "Don't notify" (notify: false) saves normally, silently.
+  const transitionResult = resolveDraftTransition(null, wantsDraft(body));
+  if (!transitionResult.ok) return NextResponse.json({ error: transitionResult.error }, { status: 400 });
+  const { transition } = transitionResult;
+  const isDraft = isDraftTransition(transition);
+  const notify = shouldNotify(body);
+
   try {
-    const parsed = await parseExpenseBody(body);
+    const parsed = await parseExpenseBody(body, { draft: isDraft, today: todayDateInputValue() });
     if ('error' in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 });
 
-    const record = await officeOperationExpenseStore.create(viewer.username, parsed.data);
+    const record = await officeOperationExpenseStore.create(viewer.username, parsed.data, { draft: isDraft });
 
-    await notifyAccountsOfOfficeExpense({
-      addedByName: record.creator_name, usecase: record.usecase, amount: record.amount,
-      date: record.date, entryId: record.id
+    if (notifiesOnSave(transition, notify)) {
+      await notifyAccountsOfOfficeExpense({
+        addedByName: record.creator_name, usecase: record.usecase, amount: record.amount,
+        date: record.date, entryId: record.id
+      });
+    }
+
+    await logAudit({
+      by: viewer.username,
+      role: viewer.role,
+      entityType: 'office_operation_expense',
+      entityId: record.id,
+      action: isDraft ? 'Office expense saved as draft' : 'Office expense created',
+      previousStatus: '',
+      newStatus: isDraft ? 'draft' : 'payment_required',
+      remarks: withSuppressionRemark(`${record.usecase || '—'} — ₹${record.amount}`, isDraft || notify, viewer.username),
+      ip: getClientIp(request)
     });
 
     return NextResponse.json(record, { status: 201 });

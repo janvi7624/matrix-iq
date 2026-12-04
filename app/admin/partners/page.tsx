@@ -27,6 +27,7 @@ import ErrorState from '@/components/ui/ErrorState';
 import pm from './partnerManagement.module.css';
 import SegmentedToggle from '@/components/ui/SegmentedToggle';
 import PartnerAnalyticsView from '@/components/PartnerAnalyticsView';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 
 const STATUS_LABEL: Record<PartnerStatus, string> = {
   pending: 'Pending setup',
@@ -48,11 +49,11 @@ function statusClass(status: PartnerStatus): string {
 
 export default function PartnerManagementPage() {
   const router = useRouter();
-  const [tab, setTab] = useState<'partners' | 'analytics'>('partners');
+  const [tab, setTab] = usePersistentFilter<'partners' | 'analytics'>('admin.partners.tab', 'partners');
   const [partners, setPartners] = useState<PartnerRecord[]>([]);
   const [status, setStatus] = useState('Loading...');
-  const [q, setQ] = useState('');
-  const [statusFilter, setStatusFilter] = useState<PartnerStatus[]>([]);
+  const [q, setQ] = usePersistentFilter('admin.partners.search', '');
+  const [statusFilter, setStatusFilter] = usePersistentFilter<PartnerStatus[]>('admin.partners.status', []);
   const [users, setUsers] = useState<{ id: string; username: string; name: string }[]>([]);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState('');

@@ -1,6 +1,7 @@
 'use client';
 
 import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 import { Mail, Pencil, Phone, UserPlus, Users } from 'lucide-react';
 import { DepartmentRecord } from '@/lib/types';
 import AppShell from './AppShell';
@@ -80,8 +81,8 @@ export default function HrEmployeesView({ canCreate }: HrEmployeesViewProps) {
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
-  const [search, setSearch] = useState('');
-  const [deptFilter, setDeptFilter] = useState<string[]>([]);
+  const [search, setSearch] = usePersistentFilter('hr.employees.search', '');
+  const [deptFilter, setDeptFilter] = usePersistentFilter<string[]>('hr.employees.department', []);
   const [showForm, setShowForm] = useState(false);
   const [departments, setDepartments] = useState<DepartmentRecord[]>([]);
   const [roles, setRoles] = useState<RoleOption[]>([]);

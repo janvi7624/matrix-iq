@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import AppShell from './AppShell';
 import { useToast } from './ui/ToastProvider';
 import AdminExpenseBulkForm from './AdminExpenseBulkForm';
-import { Plus, Check, Pencil, Trash2, Wallet } from 'lucide-react';
+import { Plus, Check, Pencil, Send, Trash2, Wallet } from 'lucide-react';
 import CommonButton from './ui/CommonButton';
 import historyStyles from './quotationHistory.module.css';
 import styles from './adminExpenses.module.css';
@@ -17,6 +17,7 @@ import FilterBar from './ui/FilterBar';
 import SearchInput from './ui/SearchInput';
 import Dropdown from './ui/Dropdown';
 import EmptyState from './ui/EmptyState';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 
 export interface UserOption { id: string; username: string; name: string }
 
@@ -32,7 +33,9 @@ export interface AdminEntry {
   per_person: number;
   employees: { id: string; name: string }[];
   created_at: string;
-  approval_status: 'pending_approval' | 'approved';
+  // 'draft' — saved but not submitted: not in the approver's or Accounts'
+  // queue, and excluded from the totals below until it is submitted.
+  approval_status: 'draft' | 'pending_approval' | 'approved';
   approved_by_name: string;
   approved_at: string;
 }
@@ -101,10 +104,10 @@ export default function AdminExpensesView({ currentUser }: { currentUser: { user
   const [deleting, setDeleting] = useState<string | null>(null);
   const [approving, setApproving] = useState<string | null>(null);
   const [bulkOpen, setBulkOpen] = useState(false);
-  const [search, setSearch] = useState('');
-  const [monthFilter, setMonthFilter] = useState<string[]>([]);
-  const [typeFilter, setTypeFilter] = useState<string[]>([]);
-  const [statusFilter, setStatusFilter] = useState<string[]>([]);
+  const [search, setSearch] = usePersistentFilter('adminExpenses.list.search', '');
+  const [monthFilter, setMonthFilter] = usePersistentFilter<string[]>('adminExpenses.list.month', []);
+  const [typeFilter, setTypeFilter] = usePersistentFilter<string[]>('adminExpenses.list.type', []);
+  const [statusFilter, setStatusFilter] = usePersistentFilter<string[]>('adminExpenses.list.status', []);
 
   // Month of the expense itself (its date), newest first.
   const monthOptions = useMemo(() => {
@@ -137,12 +140,16 @@ export default function AdminExpensesView({ currentUser }: { currentUser: { user
   const pager = usePagination(filtered, 25);
 
   // Tiles follow the filters, so picking a month shows that month's totals.
+  // Drafts aren't spend yet — they're counted on their own, not in the totals.
   const stats = useMemo(() => {
     const people = new Set<string>();
-    filtered.forEach((e) => e.employees.forEach((x) => people.add(x.id)));
+    const submitted = filtered.filter((e) => e.approval_status !== 'draft');
+    submitted.forEach((e) => e.employees.forEach((x) => people.add(x.id)));
     return {
-      total: filtered.reduce((sum, e) => sum + (e.total_amount || 0), 0),
-      pending: filtered.filter((e) => e.approval_status === 'pending_approval').length,
+      entries: submitted.length,
+      total: submitted.reduce((sum, e) => sum + (e.total_amount || 0), 0),
+      pending: submitted.filter((e) => e.approval_status === 'pending_approval').length,
+      drafts: filtered.length - submitted.length,
       people: people.size
     };
   }, [filtered]);
@@ -194,7 +201,7 @@ export default function AdminExpensesView({ currentUser }: { currentUser: { user
     <AppShell title="Admin Expenses" subtitle="Add hotel & ticket expenses split across employees">
       <div className={`${styles.pageWrap} ${bulkOpen ? '' : 'mx-fill-page'}`}>
         <div className={styles.statRow}>
-          <StatTile value={filtered.length} label="Expense entries" tone="brand" />
+          <StatTile value={stats.entries} label={stats.drafts ? `Expense entries (+${stats.drafts} draft${stats.drafts === 1 ? '' : 's'})` : 'Expense entries'} tone="brand" />
           <StatTile value={formatCurrency(stats.total)} label="Total amount" tone="info" />
           <StatTile value={stats.pending} label="Pending approval" tone={stats.pending ? 'warning' : 'default'} />
           <StatTile value={stats.people} label="Employees covered" />
@@ -209,6 +216,7 @@ export default function AdminExpensesView({ currentUser }: { currentUser: { user
             value={statusFilter}
             onChange={setStatusFilter}
             options={[
+              { value: 'draft', label: 'Draft' },
               { value: 'pending_approval', label: 'Pending Approval' },
               { value: 'approved', label: 'Approved' }
             ]}
@@ -316,7 +324,9 @@ export default function AdminExpensesView({ currentUser }: { currentUser: { user
                       {formatDate(entry.created_at)}
                     </td>
                     <td>
-                      {entry.approval_status === 'pending_approval' ? (
+                      {entry.approval_status === 'draft' ? (
+                        <span className={`${styles.typeBadge} ${styles.statusDraft}`} title="Saved as a draft — nobody has been notified">Draft</span>
+                      ) : entry.approval_status === 'pending_approval' ? (
                         <span className={`${styles.typeBadge} ${styles.statusPending}`}>Pending Approval</span>
                       ) : (
                         <span className={`${styles.typeBadge} ${styles.statusApproved}`} title={entry.approved_by_name ? `Approved by ${entry.approved_by_name}` : undefined}>
@@ -336,6 +346,15 @@ export default function AdminExpensesView({ currentUser }: { currentUser: { user
                             disabled: approving === entry.batchId,
                             variant: 'success',
                             onClick: () => handleApprove(entry.batchId)
+                          },
+                          {
+                            // A draft is submitted from its edit page, where
+                            // the full validation and "Don't notify" live.
+                            key: 'submit', pinned: true,
+                            label: 'Submit',
+                            icon: <Send />,
+                            hidden: entry.approval_status !== 'draft',
+                            onClick: () => router.push(`/admin-expenses/${encodeURIComponent(entry.batchId)}/edit`)
                           },
                           {
                             key: 'edit',

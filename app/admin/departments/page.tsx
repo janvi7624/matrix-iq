@@ -15,11 +15,12 @@ import { fetchCached, invalidatePeopleCaches } from '@/lib/fetchCached';
 import RowActions from '@/components/ui/RowActions';
 import SearchInput from '@/components/ui/SearchInput';
 import Modal from '@/components/ui/Modal';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 
 export default function DepartmentMasterPage() {
   const [departments, setDepartments] = useState<DepartmentRecord[]>([]);
   const [status, setStatus] = useState('Loading...');
-  const [q, setQ] = useState('');
+  const [q, setQ] = usePersistentFilter('admin.departments.search', '');
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [createError, setCreateError] = useState('');

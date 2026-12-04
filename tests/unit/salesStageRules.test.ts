@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   LOST_REASONS,
+  lostReasonLabel,
   NEEDS_RETRIAGE_STAGES,
   PIPELINE_STAGES,
   STAGE_CLOSING_PERCENT,
@@ -285,19 +286,25 @@ describe('stage gates', () => {
   it('rejects a lost reason that is not on the agreed list', () => {
     const failures = stageGateFailures('closed_lost', 'lost', { lost_reason: 'client went quiet' });
     expect(failures.some((f) => f.field === 'lost_reason')).toBe(true);
-    expect(LOST_REASONS).toEqual(['price', 'competitor', 'budget', 'timing', 'no_response', 'other']);
+    expect(LOST_REASONS).toEqual(['not_interested', 'not_applicable', 'cancelled', 'ghosted']);
   });
 
   it('accepts each agreed lost reason', () => {
-    for (const reason of LOST_REASONS.filter((r) => r !== 'other')) {
+    for (const reason of LOST_REASONS) {
       expect(stageGateFailures('closed_lost', 'lost', { lost_reason: reason })).toEqual([]);
     }
   });
 
-  it("accepts 'Other' only with its typed reason", () => {
-    expect(stageGateFailures('closed_lost', 'lost', { lost_reason: 'other: client merged with a competitor' })).toEqual([]);
-    expect(stageGateFailures('closed_lost', 'lost', { lost_reason: 'other' }).some((f) => f.field === 'lost_reason')).toBe(true);
-    expect(stageGateFailures('closed_lost', 'lost', { lost_reason: 'other:   ' }).some((f) => f.field === 'lost_reason')).toBe(true);
+  it('no longer accepts the retired reasons for a new close', () => {
+    for (const legacy of ['price', 'competitor', 'budget', 'timing', 'no_response', 'other: client merged']) {
+      expect(stageGateFailures('closed_lost', 'lost', { lost_reason: legacy }).some((f) => f.field === 'lost_reason')).toBe(true);
+    }
+  });
+
+  it('still labels a retired reason on an already-closed project', () => {
+    expect(lostReasonLabel('budget')).toBe('Budget');
+    expect(lostReasonLabel('other: client merged')).toBe('Other — client merged');
+    expect(lostReasonLabel('ghosted')).toBe('Ghosted');
   });
 
   // Closing a deal answers only to the outcome's gate. Demanding the forward
@@ -305,8 +312,8 @@ describe('stage gates', () => {
   // closing date for a deal that will never close, just to record the loss —
   // so in practice the loss never gets recorded at all.
   it('does not demand the forward gate of the stage a deal dies in', () => {
-    expect(stageGateFailures('negotiation', 'lost', { lost_reason: 'budget' })).toEqual([]);
-    expect(stageGateFailures('quotation', 'lost', { lost_reason: 'competitor' })).toEqual([]);
+    expect(stageGateFailures('negotiation', 'lost', { lost_reason: 'cancelled' })).toEqual([]);
+    expect(stageGateFailures('quotation', 'lost', { lost_reason: 'not_interested' })).toEqual([]);
   });
 
   it('does not demand the forward gate when a PO arrives either', () => {

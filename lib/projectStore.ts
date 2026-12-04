@@ -380,6 +380,7 @@ async function buildProjectWhere(
     and.push({
       [Op.or]: [
         sequelize.where(sequelize.cast(sequelize.col('Project.id'), 'text'), { [Op.iLike]: needle }),
+        { project_name: { [Op.iLike]: needle } },
         { client_name: { [Op.iLike]: needle } },
         { company: { [Op.iLike]: needle } },
         { contact_person: { [Op.iLike]: needle } }
@@ -495,6 +496,8 @@ export interface ProjectFacets {
   hiddenClosedCount: number;
   /** Department-adjusted sum over the FULLY filtered set (status included), same arithmetic the Approx. Price column itself uses. */
   totalValue: number;
+  /** Same sum as totalValue but over OPEN projects only (not Won/Lost) — the Project Dashboard's "Pipeline value". */
+  openValue: number;
   /** Row count of the fully filtered set — same as listProjectsFiltered's `total`, kept here too so the KPI tiles never need a second round trip. */
   total: number;
   /** Every project the viewer can see, no filters at all — "Showing N of GRAND_TOTAL projects". */
@@ -531,20 +534,25 @@ async function getProjectFacets(viewerUsername: string, viewerUserId: string, qu
   const whereFull = await buildProjectWhere(viewerUsername, viewerUserId, query, { includeStatus: true });
   const [total, valueRows] = await Promise.all([
     db.Project.count({ where: whereFull as never }),
-    db.Project.findAll({ where: whereFull as never, attributes: ['approx_price', 'departments', 'department_amounts'] })
+    db.Project.findAll({ where: whereFull as never, attributes: ['status', 'approx_price', 'departments', 'department_amounts'] })
   ]);
-  const totalValue = valueRows.reduce((sum, row) => {
-    const plain = row.get({ plain: true }) as { approx_price: string | number | null; departments: unknown; department_amounts: unknown };
+  let totalValue = 0;
+  let openValue = 0;
+  for (const row of valueRows) {
+    const plain = row.get({ plain: true }) as { status: string; approx_price: string | number | null; departments: unknown; department_amounts: unknown };
     const approx = plain.approx_price === null || plain.approx_price === undefined ? '' : Number(plain.approx_price);
-    return sum + departmentsValueOf(
+    const value = departmentsValueOf(
       { approx_price: approx as number | '', departments: (plain.departments as never) ?? [], department_amounts: (plain.department_amounts as never) ?? {} },
       toFilterList(query.department).filter(isProjectDepartment)
     );
-  }, 0);
+    totalValue += value;
+    // A Won/Lost deal has left the pipeline.
+    if (plain.status !== 'won' && plain.status !== 'lost') openValue += value;
+  }
 
   const grandTotal = await db.Project.count({ where: (await resolveOwnerWhere(viewerUsername)) as never });
 
-  return { statusCounts, hiddenClosedCount, totalValue, total, grandTotal };
+  return { statusCounts, hiddenClosedCount, totalValue, openValue, total, grandTotal };
 }
 
 export interface ProjectFilterOptions {
@@ -588,6 +596,8 @@ export interface ProjectDirectoryEntry {
   alt_contact_phone: string;
   email: string;
   address: string;
+  state: string;
+  city: string;
 }
 
 /**
@@ -602,7 +612,10 @@ async function listClientDirectory(viewerUsername: string): Promise<ProjectDirec
   const where = await resolveOwnerWhere(viewerUsername);
   const rows = await db.Project.findAll({
     where: where as never,
-    attributes: ['id', 'client_name', 'company', 'contact_person', 'phone', 'alt_contact_phone', 'email', 'address']
+    attributes: ['id', 'client_name', 'company', 'contact_person', 'phone', 'alt_contact_phone', 'email', 'address', 'state', 'city'],
+    // Newest first, so "this client's details" means their most recent
+    // project's — a .find() on the client picks the latest address/contact.
+    order: [['created_at', 'DESC']]
   });
   return rows.map((row) => row.get({ plain: true }) as ProjectDirectoryEntry);
 }

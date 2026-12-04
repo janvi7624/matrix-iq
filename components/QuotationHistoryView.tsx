@@ -22,6 +22,7 @@ import ErrorState from './ui/ErrorState';
 import TablePager, { usePagination } from './ui/TablePager';
 import { computeEffectiveStatusClient } from '@/lib/quotationStatus';
 import { formatMoney, formatMoneyCompact } from '@/lib/format';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 import { Download, FileSpreadsheet } from 'lucide-react';
 import mq from './myQuotations.module.css';
 
@@ -46,22 +47,22 @@ export default function QuotationHistoryView({ title, subtitle, showXlsxExport =
   const [rows, setRows] = useState<QuotationRecord[]>([]);
   const [status, setStatus] = useState('Loading...');
   const [loaded, setLoaded] = useState(false);
-  const [searchValue, setSearchValue] = useState('');
+  const [searchValue, setSearchValue] = usePersistentFilter('quotationHistory.list.search', '');
   const [canDelete, setCanDelete] = useState(false);
-  const [followUpOnly, setFollowUpOnly] = useState(false);
+  const [followUpOnly, setFollowUpOnly] = usePersistentFilter('quotationHistory.list.followUpOnly', false);
   const [orgWide, setOrgWide] = useState(true);
 
-  const [fSalesPerson, setFSalesPerson] = useState<string[]>([]);
-  const [fStatus, setFStatus] = useState<QuotationEffectiveStatus[]>([]);
+  const [fSalesPerson, setFSalesPerson] = usePersistentFilter<string[]>('quotationHistory.list.salesPerson', []);
+  const [fStatus, setFStatus] = usePersistentFilter<QuotationEffectiveStatus[]>('quotationHistory.list.status', []);
   // Every sales person seen in any load so far, so narrowing to one never
   // drops the others from the option list.
   const [seenSalesPeople, setSeenSalesPeople] = useState<string[]>([]);
   // No input for this any more (dates replaced the Filters panel); kept so the
   // query shape is unchanged if it comes back.
   const [fProjectId] = useState('');
-  const [fFrom, setFFrom] = useState('');
-  const [fTo, setFTo] = useState('');
-  const [includeClosed, setIncludeClosed] = useState(false);
+  const [fFrom, setFFrom] = usePersistentFilter('quotationHistory.list.from', '');
+  const [fTo, setFTo] = usePersistentFilter('quotationHistory.list.to', '');
+  const [includeClosed, setIncludeClosed] = usePersistentFilter('quotationHistory.list.includeClosed', false);
 
   // Same three ways in as the Projects list: an explicit Status pick, any
   // date range, or the person asking outright.

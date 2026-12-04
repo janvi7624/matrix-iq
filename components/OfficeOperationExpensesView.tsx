@@ -1,13 +1,14 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 import { useRouter } from 'next/navigation';
 import AppShell from './AppShell';
 import { useToast } from './ui/ToastProvider';
 import { SkeletonTable } from './ui/Skeleton';
 import ExpenseCategoryEditor from './ExpenseCategoryEditor';
 import OfficeOperationExpenseBulkForm from './OfficeOperationExpenseBulkForm';
-import { Plus, Pencil, Search, Trash2, X } from 'lucide-react';
+import { Plus, Pencil, Search, Send, Trash2, X } from 'lucide-react';
 import CommonButton from './ui/CommonButton';
 import { OfficeOperationExpenseRecord } from '@/lib/types';
 import { exportOfficeOperationExpensesXlsx } from '@/lib/officeOperationExpenseXlsx';
@@ -49,11 +50,15 @@ export default function OfficeOperationExpensesView({ currentUser }: OfficeOpera
   const now = useMemo(() => new Date(), []);
 
   const [records, setRecords] = useState<OfficeOperationExpenseRecord[]>([]);
+  // Saved drafts (yours, or everyone's for an admin) — kept apart from
+  // `records` so the register, its total, search and the export never
+  // include them until they are submitted.
+  const [drafts, setDrafts] = useState<OfficeOperationExpenseRecord[]>([]);
   // Rows per page + page number for the table footer (components/ui/TablePager).
   // Free-text search over whatever period is loaded (one month or a custom
   // range) — "electri" finds every electricity bill in it. Client-side: the
   // period's rows are already here, so this needs no API change.
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = usePersistentFilter('officeExpenses.list.search', '');
   const query = search.trim().toLowerCase();
   const shown = useMemo(() => {
     if (!query) return records;
@@ -70,8 +75,8 @@ export default function OfficeOperationExpensesView({ currentUser }: OfficeOpera
   const pager = usePagination(shown, 25);
   const [total, setTotal] = useState(0);
   const [totalInWords, setTotalInWords] = useState('');
-  const [year, setYear] = useState(now.getFullYear());
-  const [month, setMonth] = useState(now.getMonth() + 1);
+  const [year, setYear] = usePersistentFilter('officeExpenses.list.year', now.getFullYear());
+  const [month, setMonth] = usePersistentFilter('officeExpenses.list.month', now.getMonth() + 1);
   // Custom range, off by default so the filter opens on the single month it
   // always has and the To selects stay out of the way until asked for.
   //
@@ -79,9 +84,9 @@ export default function OfficeOperationExpensesView({ currentUser }: OfficeOpera
   // rangeToYear/rangeToMonth below. That is deliberate: the query, the total
   // label and the export then have one code path rather than a month path and
   // a range path that can drift apart.
-  const [rangeMode, setRangeMode] = useState(false);
-  const [toYear, setToYear] = useState(now.getFullYear());
-  const [toMonth, setToMonth] = useState(now.getMonth() + 1);
+  const [rangeMode, setRangeMode] = usePersistentFilter('officeExpenses.list.rangeMode', false);
+  const [toYear, setToYear] = usePersistentFilter('officeExpenses.list.toYear', now.getFullYear());
+  const [toMonth, setToMonth] = usePersistentFilter('officeExpenses.list.toMonth', now.getMonth() + 1);
 
   const [loading, setLoading] = useState(true);
   // True once a fetch has completed at least once. Only the very first load
@@ -121,7 +126,9 @@ export default function OfficeOperationExpensesView({ currentUser }: OfficeOpera
         toast.error(data?.error || `Failed to load expenses (${res.status})`);
         return;
       }
-      setRecords(data.records || []);
+      const all: OfficeOperationExpenseRecord[] = data.records || [];
+      setRecords(all.filter((r) => !r.is_draft));
+      setDrafts(all.filter((r) => r.is_draft));
       setTotal(data.total || 0);
       setTotalInWords(data.totalInWords || '');
     } catch {
@@ -163,7 +170,7 @@ export default function OfficeOperationExpensesView({ currentUser }: OfficeOpera
   }, [year, month, rangeToYear, rangeToMonth, fetchRecords]);
 
   async function handleDelete(record: OfficeOperationExpenseRecord) {
-    if (!confirm(`Delete expense Sr No. ${formatSrNo(record.sr_no)}? This cannot be undone.`)) return;
+    if (!confirm(record.is_draft ? 'Delete this draft? This cannot be undone.' : `Delete expense Sr No. ${formatSrNo(record.sr_no)}? This cannot be undone.`)) return;
     setDeleting(record.id);
     try {
       const res = await fetch(`/api/office-operation-expenses/${record.id}`, { method: 'DELETE' });
@@ -286,6 +293,38 @@ export default function OfficeOperationExpensesView({ currentUser }: OfficeOpera
             onClose={() => setBulkOpen(false)}
             onSaved={() => fetchRecords(year, month, rangeToYear, rangeToMonth)}
           />
+        )}
+
+        {drafts.length > 0 && (
+          <section className={styles.draftsPanel} aria-label="Saved drafts">
+            <div className={styles.draftsTitle}>
+              {drafts.length} saved draft{drafts.length === 1 ? '' : 's'}
+              <span className={styles.mutedText}> — not in the register, its total or the export, and nobody has been notified, until submitted</span>
+            </div>
+            <ul className={styles.draftsList}>
+              {drafts.map((d) => (
+                <li key={d.id} className={styles.draftItem}>
+                  <span className={styles.draftBadge}>Draft</span>
+                  <span className={styles.nowrap}>{formatDate(d.date)}</span>
+                  <span className={styles.draftWhat}>{[d.usecase, d.item_name].filter(Boolean).join(' · ') || 'Untitled draft'}</span>
+                  <strong className={styles.nowrap}>{formatCurrency(d.amount)}</strong>
+                  {d.creator_name && <span className={styles.mutedText}>by {d.creator_name}</span>}
+                  <span className={styles.draftActions}>
+                    <RowActions
+                      label="Draft actions"
+                      actions={[
+                        // Submitting happens on the edit page, where the full
+                        // validation and "Don't notify" live.
+                        { key: 'submit', pinned: true, label: 'Submit', icon: <Send />, onClick: () => router.push(`/office-operation-expenses/${d.id}/edit`) },
+                        { key: 'edit', label: 'Edit', icon: <Pencil />, onClick: () => router.push(`/office-operation-expenses/${d.id}/edit`) },
+                        { key: 'delete', label: deleting === d.id ? 'Deleting…' : 'Delete', icon: <Trash2 />, destructive: true, disabled: deleting === d.id, onClick: () => handleDelete(d) }
+                      ]}
+                    />
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
         )}
 
         {records.length > 0 && (

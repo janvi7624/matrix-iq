@@ -7,6 +7,7 @@ import { SkeletonTable } from './ui/Skeleton';
 import { CheckCircle2, Clock, Handshake, Plus } from 'lucide-react';
 import { PartnerRecord } from '@/lib/types';
 import { PARTNER_DOCUMENT_KINDS } from '@/lib/partnerOnboarding';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 import AppShell from './AppShell';
 import Table, { TableColumn } from './ui/Table';
 import TablePager, { usePagination } from './ui/TablePager';
@@ -92,8 +93,8 @@ export default function PartnerWorkspaceView() {
   const [canCreate, setCanCreate] = useState(false);
   const [seesAll, setSeesAll] = useState(false);
   const [status, setStatus] = useState('Loading…');
-  const [search, setSearch] = useState('');
-  const [view, setView] = useState<'all' | 'needsMe' | 'onboarding' | 'done'>('all');
+  const [search, setSearch] = usePersistentFilter('partners.workspace.search', '');
+  const [view, setView] = usePersistentFilter<'all' | 'needsMe' | 'onboarding' | 'done'>('partners.workspace.view', 'all');
 
   const load = useCallback(async () => {
     try {

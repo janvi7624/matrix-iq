@@ -1,31 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { parseRequestTypes } from '@/lib/marketingRequestHelpers';
-import { resolveCategoryDepartmentManager } from '@/lib/marketingTechAutoAssign';
 import { completionPatch, notifyRequesterCompleted } from '@/lib/marketingRequestCompletion';
 import { getViewerContext } from '@/lib/viewerContext';
 import { marketingRequestStore } from '@/lib/marketingRequestStore';
 import { isMarketingManager, isModuleActionAllowed } from '@/lib/permissions';
-import { listDepartmentManagers } from '@/lib/departmentStore';
-import { getAppConfig } from '@/lib/appConfigStore';
 import { logAudit } from '@/lib/auditLogStore';
 import { getClientIp } from '@/lib/requestIp';
 import { apiErrorResponse } from '@/lib/apiError';
-import { notifyUsers } from '@/lib/notificationStore';
-import { sendMarketingRequestLifecycleEmail } from '@/lib/email/notifications';
-import { findUserByUsername } from '@/lib/userStore';
-import { listMarketingRoster } from '@/lib/marketingRoster';
-import { MARKETING_PRODUCT_CATEGORIES, MarketingProductCategory, MarketingRequestPriority, MarketingRequestRecord, MarketingRequestType } from '@/lib/types';
-
-const VALID_TYPES: MarketingRequestType[] = [
-  'brochure_flyer', 'social_media', 'banner_standee', 'video_reel',
-  'email_campaign', 'website_update', 'product_photography', 'event_collateral', 'other'
-];
-const VALID_PRIORITY: MarketingRequestPriority[] = ['low', 'medium', 'high', 'urgent'];
-
-function toStringArray(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  return value.filter((v): v is string => typeof v === 'string' && v.trim().length > 0);
-}
+import { MarketingRequestRecord } from '@/lib/types';
+import { parseMarketingRequestFields } from '@/lib/marketingRequestDraft';
+import { notifyMarketingOfNewRequest, resolveNewRequestRouting } from '@/lib/marketingRequestSubmit';
+import { DRAFT_STATUS, isDraftAdminRole, isDraftTransition, notifiesOnSave, resolveDraftTransition, shouldNotify, wantsDraft, withSuppressionRemark } from '@/lib/entryDraft';
 
 async function canSeeAllRequests(viewer: { role: string; isPrivileged: boolean }): Promise<boolean> {
   if (viewer.isPrivileged) return true;
@@ -38,7 +22,11 @@ export async function GET(request: NextRequest) {
 
   try {
     const seesAll = await isMarketingManager(viewer);
-    const records = await marketingRequestStore.list(viewer.username, seesAll);
+    // The list page is the one place drafts appear: the viewer's own, or
+    // every one for an admin (canSeeDraft). Nothing else ever reads them.
+    const records = await marketingRequestStore.list(viewer.username, seesAll, {
+      includeDrafts: isDraftAdminRole(viewer.role) ? 'all' : 'own'
+    });
 
     // Technical approval now completes a request on the spot. Requests that
     // were approved under the old flow are still parked in
@@ -77,57 +65,46 @@ export async function POST(request: NextRequest) {
   if (!viewer) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   const body = await request.json().catch(() => null);
-
-  const requestTypes = parseRequestTypes(body);
   if (!body) return NextResponse.json({ error: 'Invalid request body' }, { status: 400 });
 
-  const title = typeof body.title === 'string' ? body.title.trim() : '';
-  const description = typeof body.description === 'string' ? body.description.trim() : '';
-  if (!title || !description) {
-    return NextResponse.json({ error: 'Title and description are required' }, { status: 400 });
-  }
+  // Save as draft (draft: true): stored with status 'draft', assigned to
+  // nobody, notifies nobody, and is invisible to everyone but its author
+  // (and admins) until submitted via [id]/draft. "Don't notify"
+  // (notify: false) submits normally but skips this action's notifications.
+  const transitionResult = resolveDraftTransition(null, wantsDraft(body));
+  if (!transitionResult.ok) return NextResponse.json({ error: transitionResult.error }, { status: 400 });
+  const { transition } = transitionResult;
+  const isDraft = isDraftTransition(transition);
+  const notify = shouldNotify(body);
 
-  const rawProductCategory = typeof body.productCategory === 'string' ? body.productCategory.trim() : '';
-  const productCategory: MarketingProductCategory =
-    rawProductCategory && (MARKETING_PRODUCT_CATEGORIES as readonly string[]).includes(rawProductCategory)
-      ? rawProductCategory
-      : rawProductCategory || 'Other';
+  const parsed = parseMarketingRequestFields(body, { draft: isDraft });
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
+  const f = parsed.fields;
 
-  const additionalInfo = typeof body.additionalInfo === 'string' ? body.additionalInfo.trim() : '';
-
-  // New tickets default-route to the configured Marketing Owner
-  const appConfig = await getAppConfig();
-  // With more than one Marketing member, a configured single owner would
-  // funnel every request to one person. Broadcast to the whole team instead
-  // and let whoever is free claim it; the owner only applies to a one-person team.
-  const marketingTeam = await listMarketingRoster();
-  const ownerUsername = marketingTeam.length > 1 ? '' : appConfig.marketingOwnerUsername || '';
-  const ownerId = ownerUsername ? appConfig.marketingOwnerId || '' : '';
-
-  // Technical verifier defaults to the category's department manager.
-  const autoTech = await resolveCategoryDepartmentManager(productCategory);
+  const routing = isDraft ? null : await resolveNewRequestRouting(f.productCategory);
+  const ownerUsername = routing?.ownerUsername || '';
 
   const record: MarketingRequestRecord = {
     id: `${Date.now()}`,
     created_at: new Date().toISOString(),
     created_by: viewer.username,
     assigned_to: ownerUsername,
-    assigned_to_id: ownerId,
-    technical_member_id: autoTech?.id || '',
-    technical_member_username: autoTech?.username || '',
-    technical_member_name: autoTech?.name || autoTech?.username || '',
+    assigned_to_id: routing?.ownerId || '',
+    technical_member_id: routing?.autoTech?.id || '',
+    technical_member_username: routing?.autoTech?.username || '',
+    technical_member_name: routing?.autoTech?.name || routing?.autoTech?.username || '',
     updated_at: new Date().toISOString(),
-    project_id: typeof body.projectId === 'string' ? body.projectId.trim() : '',
-    title,
-    product_category: productCategory,
-    request_type: requestTypes[0],
-    request_types: requestTypes,
-    description,
-    additional_info: additionalInfo,
-    priority: VALID_PRIORITY.includes(body.priority) ? body.priority : 'medium',
-    needed_by_date: typeof body.neededByDate === 'string' ? body.neededByDate : '',
-    attachments: toStringArray(body.attachments),
-    status: 'submitted',
+    project_id: f.projectId,
+    title: f.title,
+    product_category: f.productCategory,
+    request_type: f.requestTypes[0],
+    request_types: f.requestTypes,
+    description: f.description,
+    additional_info: f.additionalInfo,
+    priority: f.priority,
+    needed_by_date: f.neededByDate,
+    attachments: f.attachments,
+    status: isDraft ? DRAFT_STATUS : 'submitted',
     marketing_prepared_content: '',
     marketing_attachments: [],
     marketing_remarks: '',
@@ -155,61 +132,15 @@ export async function POST(request: NextRequest) {
       role: viewer.role,
       entityType: 'marketing_request',
       entityId: created.id,
-      action: 'Marketing request submitted',
+      action: isDraft ? 'Marketing request saved as draft' : 'Marketing request submitted',
       previousStatus: '',
-      newStatus: 'submitted',
-      remarks: `${title} [Category: ${productCategory}]`,
+      newStatus: isDraft ? DRAFT_STATUS : 'submitted',
+      remarks: withSuppressionRemark(`${f.title || '(untitled)'} [Category: ${f.productCategory || '—'}]`, isDraft || notify, viewer.username),
       ip: getClientIp(request)
     });
 
-    if (created.assigned_to && created.assigned_to !== viewer.username) {
-      // An explicit Marketing Owner is still honoured when configured —
-      // single-owner notification, same as before.
-      await notifyUsers([created.assigned_to], {
-        title: 'New marketing request',
-        body: `${viewer.username} submitted "${title}" (${productCategory})`,
-        type: 'marketing_request_created',
-        entityType: 'marketing_request',
-        entityId: created.id
-      });
-      const owner = await findUserByUsername(created.assigned_to);
-      if (owner?.email) {
-        void sendMarketingRequestLifecycleEmail({
-          name: owner.name,
-          email: owner.email,
-          event: 'created',
-          title,
-          detail: `Submitted by ${viewer.username} (${productCategory})`
-        });
-      }
-    } else {
-      // No single owner configured — every new request goes out to the
-      // WHOLE Marketing team at once (e.g. both Divya and Shivam), so
-      // whoever's free picks it up first instead of waiting for a manual
-      // assignment. They can hand it to each other afterward (see
-      // /api/marketing-requests/[id]/exchange).
-      const targets = marketingTeam.filter((m) => m.username.toLowerCase() !== viewer.username.toLowerCase());
-      if (targets.length) {
-        await notifyUsers(targets.map((m) => m.username), {
-          title: 'New marketing request',
-          body: `${viewer.username} submitted "${title}" (${productCategory}) — first to claim it owns it.`,
-          type: 'marketing_request_created',
-          entityType: 'marketing_request',
-          entityId: created.id
-        });
-        for (const member of targets) {
-          const fullUser = await findUserByUsername(member.username);
-          if (fullUser?.email) {
-            void sendMarketingRequestLifecycleEmail({
-              name: fullUser.name,
-              email: fullUser.email,
-              event: 'created',
-              title,
-              detail: `Submitted by ${viewer.username} (${productCategory})`
-            });
-          }
-        }
-      }
+    if (routing && notifiesOnSave(transition, notify)) {
+      await notifyMarketingOfNewRequest(created, viewer.username, routing.marketingTeam);
     }
 
     return NextResponse.json(created, { status: 201 });

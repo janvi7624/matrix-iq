@@ -1,6 +1,7 @@
 'use client';
 
 import { FormEvent, MouseEvent, useEffect, useMemo, useState } from 'react';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 import Link from '@/components/ui/AppLink';
 import { FileText, Plus } from 'lucide-react';
 import { TmsBomRequestRecord, TmsBomRequestStatus, TmsProjectRecord, UserRole } from '@/lib/types';
@@ -72,10 +73,10 @@ export default function TmsBomRequestsView({ currentUser }: TmsBomRequestsViewPr
   });
   const [creating, setCreating] = useState(false);
 
-  const [fProject, setFProject] = useState<string[]>([]);
-  const [fStatus, setFStatus] = useState<TmsBomRequestStatus[]>([]);
-  const [fSearch, setFSearch] = useState('');
-  const [bucket, setBucket] = useState<Bucket>('all');
+  const [fProject, setFProject] = usePersistentFilter<string[]>('tms.bomRequests.project', []);
+  const [fStatus, setFStatus] = usePersistentFilter<TmsBomRequestStatus[]>('tms.bomRequests.status', []);
+  const [fSearch, setFSearch] = usePersistentFilter('tms.bomRequests.search', '');
+  const [bucket, setBucket] = usePersistentFilter<Bucket>('tms.bomRequests.bucket', 'all');
 
   async function load() {
     setStatus('Loading...');

@@ -7,6 +7,7 @@ import { ProjectDepartment, PROJECT_DEPARTMENT_LABEL } from '@/lib/projectDepart
 import { OpportunityType } from '@/lib/projectLeadOptions';
 import { PARTNER_STAGE_LABEL, PARTNER_STAGE_STEPS, PartnerProjectStage } from '@/lib/partnerProjectStages';
 import { todayDateInputValue } from '@/lib/dateHelpers';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 import ProjectIntakeFields, { EMPTY_PROJECT_INTAKE, ProjectLocationFields } from './ui/ProjectIntakeFields';
 import ProjectDepartmentField from './ui/ProjectDepartmentField';
 import OpportunityTypeField from './ui/OpportunityTypeField';
@@ -93,9 +94,9 @@ export default function PartnerProjectsView({ partner }: Props) {
   const [form, setForm] = useState(EMPTY_FORM);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
-  const [search, setSearch] = useState('');
-  const [stageFilter, setStageFilter] = useState<string[]>([]);
-  const [statusFilter, setStatusFilter] = useState<string[]>([]);
+  const [search, setSearch] = usePersistentFilter('partner.projects.search', '');
+  const [stageFilter, setStageFilter] = usePersistentFilter<string[]>('partner.projects.stage', []);
+  const [statusFilter, setStatusFilter] = usePersistentFilter<string[]>('partner.projects.status', []);
 
   // `status` starts as 'Loading...' and is only ever set to that before the first fetch.
   const loading = status === 'Loading...';

@@ -9,6 +9,7 @@ import {
   PartnerVisibleMarketingRequest
 } from '@/lib/partnerMarketingVisibility';
 import { MARKETING_PRIORITY_META, requestTypesLabel } from '@/lib/marketingRequestHelpers';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 import MarketingRequestWizard, { MarketingRequestForm } from './MarketingRequestWizard';
 import PartnerShell from './PartnerShell';
 import CommonHeader from './ui/CommonHeader';
@@ -76,7 +77,7 @@ export default function PartnerMarketingRequestsView({ partner }: { partner: Par
   const [requests, setRequests] = useState<PartnerVisibleMarketingRequest[]>([]);
   const [projects, setProjects] = useState<PartnerProjectOption[]>([]);
   const [status, setStatus] = useState('Loading...');
-  const [tab, setTab] = useState<'list' | 'new'>('list');
+  const [tab, setTab] = usePersistentFilter<'list' | 'new'>('partner.marketingRequests.tab', 'list');
   const [openId, setOpenId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);

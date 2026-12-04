@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 import { Award, Plus } from 'lucide-react';
 import AppShell from './AppShell';
 import CommonButton from './ui/CommonButton';
@@ -116,7 +117,7 @@ export default function HrAppreciationView() {
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
-  const [tab, setTab] = useState<'pending' | 'approved' | 'rejected' | 'all'>('all');
+  const [tab, setTab] = usePersistentFilter<'pending' | 'approved' | 'rejected' | 'all'>('hr.appreciation.tab', 'all');
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
@@ -160,8 +161,8 @@ export default function HrAppreciationView() {
     }),
     [rows]
   );
-  const [search, setSearch] = useState('');
-  const [monthFilter, setMonthFilter] = useState<string[]>([]);
+  const [search, setSearch] = usePersistentFilter('hr.appreciation.search', '');
+  const [monthFilter, setMonthFilter] = usePersistentFilter<string[]>('hr.appreciation.month', []);
   const [openId, setOpenId] = useState<string | null>(null);
 
   // Month of nomination, newest first.
@@ -219,7 +220,6 @@ export default function HrAppreciationView() {
       setForm({ ...EMPTY_FORM, taskGivenDate: today(), taskCompletionDate: today() });
       setShowForm(false);
       setEditingId(null);
-      setTab('pending');
       setOpenId(null);
       load();
     } finally {

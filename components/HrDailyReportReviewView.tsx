@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 import { CalendarOff, CheckCircle2, Paperclip, ShieldAlert, XCircle } from 'lucide-react';
 import { DailyReportLeaveClaimRecord, DailyReportWarningGroup } from '@/lib/dailyReportTypes';
 import { earlierActiveWarnings, finalActiveWarning, finalWarningHeadline } from '@/lib/dailyReportWarningView';
@@ -81,23 +82,23 @@ interface WaiveDialog {
 
 export default function HrDailyReportReviewView({ initialTab }: { initialTab?: string }) {
   const toast = useToast();
-  const [tab, setTab] = useState<Tab>(initialTab === 'warnings' ? 'warnings' : 'leave');
+  const [tab, setTab] = usePersistentFilter<Tab>('hr.dailyReports.tab', initialTab === 'warnings' ? 'warnings' : 'leave');
 
   // Multi-select: an empty list means every status.
-  const [claimStatus, setClaimStatus] = useState<string[]>(['PENDING']);
-  const [claimSearch, setClaimSearch] = useState('');
+  const [claimStatus, setClaimStatus] = usePersistentFilter<string[]>('hr.dailyReports.claimStatus', ['PENDING']);
+  const [claimSearch, setClaimSearch] = usePersistentFilter('hr.dailyReports.claimSearch', '');
   const [claims, setClaims] = useState<DailyReportLeaveClaimRecord[]>([]);
   const [claimTotal, setClaimTotal] = useState(0);
 
-  const [month, setMonth] = useState(istMonth());
+  const [month, setMonth] = usePersistentFilter('hr.dailyReports.warningMonth', istMonth());
   // Defaults to the people who have reached the threshold, because that is
   // the only group this tab can act on. Showing everyone with a single
   // missed report put a person on warning 1 of 4 next to a person who had
   // run out of them, which buried the ones needing a decision.
-  const [warningView, setWarningView] = useState('escalated');
+  const [warningView, setWarningView] = usePersistentFilter('hr.dailyReports.warningView', 'escalated');
   const [actionDialog, setActionDialog] = useState<{ escalationId: string; employeeName: string; monthKey: string } | null>(null);
   const [actionNote, setActionNote] = useState('');
-  const [warningSearch, setWarningSearch] = useState('');
+  const [warningSearch, setWarningSearch] = usePersistentFilter('hr.dailyReports.warningSearch', '');
   const [groups, setGroups] = useState<DailyReportWarningGroup[]>([]);
   const [threshold, setThreshold] = useState(3);
 
@@ -107,7 +108,7 @@ export default function HrDailyReportReviewView({ initialTab }: { initialTab?: s
   const [waiveDialog, setWaiveDialog] = useState<WaiveDialog | null>(null);
   const [reason, setReason] = useState('');
   const [saving, setSaving] = useState(false);
-  const [claimMonth, setClaimMonth] = useState<string[]>([]);
+  const [claimMonth, setClaimMonth] = usePersistentFilter<string[]>('hr.dailyReports.claimMonth', []);
   const [openGroupKey, setOpenGroupKey] = useState<string | null>(null);
 
   // Leave claims: month filter (by reporting date) and newest date first.

@@ -1,6 +1,7 @@
 'use client';
 
 import { ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 import { ChevronDown, Download, IndianRupee, RotateCcw } from 'lucide-react';
 import AppShell from './AppShell';
 import historyStyles from './quotationHistory.module.css';
@@ -106,9 +107,9 @@ export default function HrReportsView() {
   }, []);
   const currentYear = now.year;
 
-  const [year, setYear] = useState(currentYear);
-  const [granularity, setGranularity] = useState<Granularity>('month');
-  const [scope, setScope] = useState<PeriodScope>('all');
+  const [year, setYear] = usePersistentFilter('hr.reports.year', currentYear);
+  const [granularity, setGranularity] = usePersistentFilter<Granularity>('hr.reports.granularity', 'month');
+  const [scope, setScope] = usePersistentFilter<PeriodScope>('hr.reports.scope', 'all');
   // The Group By picker is gone — the report is always by employee, which
   // is what every consumer of it actually wanted. The value is still sent
   // to the API, which keeps supporting department/source grouping for the
@@ -119,7 +120,7 @@ export default function HrReportsView() {
   // just reimbursement + admin expense" etc. Always kept non-empty (toggling
   // off the last remaining one is a no-op) — the API itself would 400 on an
   // empty list, so the UI never offers a selection it knows will fail.
-  const [sourceFilter, setSourceFilter] = useState<SourceKey[]>(ALL_SOURCES);
+  const [sourceFilter, setSourceFilter] = usePersistentFilter<SourceKey[]>('hr.reports.source', ALL_SOURCES);
 
   function toggleSource(key: SourceKey) {
     setSourceFilter((prev) => {
@@ -141,9 +142,9 @@ export default function HrReportsView() {
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
-  const [department, setDepartment] = useState('');
-  const [employeeId, setEmployeeId] = useState('');
-  const [approvedOnly, setApprovedOnly] = useState(false);
+  const [department, setDepartment] = usePersistentFilter('hr.reports.department', '');
+  const [employeeId, setEmployeeId] = usePersistentFilter('hr.reports.employee', '');
+  const [approvedOnly, setApprovedOnly] = usePersistentFilter('hr.reports.approvedOnly', false);
 
   const [options, setOptions] = useState<FilterOptions>({ employees: [], departments: [], bounds: null });
   const [exporting, setExporting] = useState(false);

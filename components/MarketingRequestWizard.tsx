@@ -35,7 +35,7 @@ export interface MarketingRequestForm {
   attachments: string[];
 }
 
-function emptyForm(): MarketingRequestForm {
+export function emptyMarketingRequestForm(): MarketingRequestForm {
   return {
     title: '',
     productCategory: '',
@@ -77,7 +77,18 @@ export interface SubmittedRequestSummary {
 
 interface MarketingRequestWizardProps {
   creating: boolean;
-  onSubmit: (form: MarketingRequestForm) => Promise<SubmittedRequestSummary | null>;
+  /** `notify` is false only when "Don't notify" was ticked (offered when onSaveDraft is given). */
+  onSubmit: (form: MarketingRequestForm, opts?: { notify: boolean }) => Promise<SubmittedRequestSummary | null>;
+  /**
+   * Save as draft — offered only when given (the internal workflow; the
+   * Partner Portal doesn't pass it). Resolves true once saved; the parent
+   * decides where to go next.
+   */
+  onSaveDraft?: (form: MarketingRequestForm) => Promise<boolean>;
+  /** Prefills the form — reopening a saved draft. */
+  initialForm?: MarketingRequestForm;
+  /** The form is a saved draft being continued: the main button reads Submit. */
+  editingDraft?: boolean;
   onViewAllRequests: () => void;
   /**
    * Overrides the project picker. The default, ProjectSelect, self-fetches
@@ -111,9 +122,13 @@ interface MarketingRequestWizardProps {
  * portal's reuse of this component changes — this is the same request, asked
  * for in less work.
  */
-export default function MarketingRequestWizard({ creating, onSubmit, onViewAllRequests, renderProjectPicker }: MarketingRequestWizardProps) {
+export default function MarketingRequestWizard({ creating, onSubmit, onSaveDraft, initialForm, editingDraft = false, onViewAllRequests, renderProjectPicker }: MarketingRequestWizardProps) {
   const toast = useToast();
-  const [form, setForm] = useState<MarketingRequestForm>(emptyForm());
+  const [form, setForm] = useState<MarketingRequestForm>(initialForm ?? emptyMarketingRequestForm());
+  // "Don't notify" — send without telling Marketing (e.g. logging an old
+  // request after the fact). Only offered where the parent supports it.
+  const [dontNotify, setDontNotify] = useState(false);
+  const [savingDraft, setSavingDraft] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
   const [uploading, setUploading] = useState(false);
   const [successRecord, setSuccessRecord] = useState<SubmittedRequestSummary | null>(null);
@@ -154,13 +169,29 @@ export default function MarketingRequestWizard({ creating, onSubmit, onViewAllRe
       return;
     }
     setErrors([]);
-    const created = await onSubmit(form);
+    const created = await onSubmit(form, { notify: !dontNotify });
     if (created) setSuccessRecord(created);
+  }
+
+  // A draft only needs something to recognise it by; the rest is checked on submit.
+  async function handleSaveDraft() {
+    if (!onSaveDraft) return;
+    if (!form.title.trim() && !form.description.trim()) {
+      setErrors(['Add a title or a description to save a draft.']);
+      return;
+    }
+    setErrors([]);
+    setSavingDraft(true);
+    try {
+      await onSaveDraft(form);
+    } finally {
+      setSavingDraft(false);
+    }
   }
 
   function handleRequestAnother() {
     setSuccessRecord(null);
-    setForm(emptyForm());
+    setForm(emptyMarketingRequestForm());
     setErrors([]);
   }
 
@@ -199,9 +230,11 @@ export default function MarketingRequestWizard({ creating, onSubmit, onViewAllRe
 
   return (
     <div className={historyStyles.wizardCard}>
-      <h2 className={historyStyles.wizardCardTitle}><Megaphone size={22} /> Ask Marketing for something</h2>
+      <h2 className={historyStyles.wizardCardTitle}><Megaphone size={22} /> {editingDraft ? 'Continue your draft' : 'Ask Marketing for something'}</h2>
       <div className={historyStyles.wizardCardHint}>
-        Three things to fill in. Everything else is optional.
+        {editingDraft
+          ? 'This draft hasn’t been sent — nobody has seen it yet. Submit it when it’s ready.'
+          : 'Three things to fill in. Everything else is optional.'}
       </div>
 
       {errors.length > 0 && (
@@ -385,10 +418,22 @@ export default function MarketingRequestWizard({ creating, onSubmit, onViewAllRe
       </details>
 
       <div className={`${historyStyles.wizardNav} ${styles.mt24}`}>
-        <span />
-        <CommonButton variant="primary" size="lg" loading={creating} loadingLabel="Sending…" onClick={handleSubmit}>
-          Send to Marketing
-        </CommonButton>
+        {onSaveDraft ? (
+          <label className={styles.dontNotify} title="Send without in-app notifications or emails — e.g. when logging an old request">
+            <input type="checkbox" checked={dontNotify} onChange={(e) => setDontNotify(e.target.checked)} />
+            <span>Don&apos;t notify anyone</span>
+          </label>
+        ) : <span />}
+        <div className={styles.navButtons}>
+          {onSaveDraft && (
+            <CommonButton variant="secondary" size="lg" loading={savingDraft} disabled={creating} loadingLabel="Saving…" onClick={handleSaveDraft}>
+              Save as draft
+            </CommonButton>
+          )}
+          <CommonButton variant="primary" size="lg" loading={creating} disabled={savingDraft} loadingLabel="Sending…" onClick={handleSubmit}>
+            {editingDraft ? 'Submit to Marketing' : 'Send to Marketing'}
+          </CommonButton>
+        </div>
       </div>
     </div>
   );

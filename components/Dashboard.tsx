@@ -67,6 +67,7 @@ import DailyReportAdminBriefWidget from './DailyReportAdminBriefWidget';
 import { useAutoRefresh, DEFAULT_REFRESH_MS } from '@/lib/useAutoRefresh';
 import styles from './dashboard.module.css';
 import { fetchCached, OPTIONS_TTL_MS } from '@/lib/fetchCached';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 
 const DUE_AFTER_SECTION = 'Workspace';
 const DUE_SECTION_LABEL = 'Due';
@@ -193,16 +194,16 @@ export default function Dashboard({ currentUser }: DashboardProps) {
   const [upcomingCelebrations, setUpcomingCelebrations] = useState<UpcomingCelebrations | null>(null);
 
   // Health Section Controls
-  const [healthBandFilter, setHealthBandFilter] = useState<'all' | 'red' | 'yellow' | 'green'>('all');
-  const [healthSortOrder, setHealthSortOrder] = useState<'priority' | 'top' | 'alpha'>('priority');
-  const [healthViewMode, setHealthViewMode] = useState<'cards' | 'leaderboard'>('cards');
-  const [healthSearchQuery, setHealthSearchQuery] = useState('');
+  const [healthBandFilter, setHealthBandFilter] = usePersistentFilter<'all' | 'red' | 'yellow' | 'green'>('dashboard.health.band', 'all');
+  const [healthSortOrder, setHealthSortOrder] = usePersistentFilter<'priority' | 'top' | 'alpha'>('dashboard.health.sort', 'priority');
+  const [healthViewMode, setHealthViewMode] = usePersistentFilter<'cards' | 'leaderboard'>('dashboard.health.viewMode', 'cards');
+  const [healthSearchQuery, setHealthSearchQuery] = usePersistentFilter('dashboard.health.search', '');
   const [copiedHealthToast, setCopiedHealthToast] = useState(false);
 
   // Module Directory Controls
-  const [moduleSearchQuery, setModuleSearchQuery] = useState('');
-  const [selectedCategoryTab, setSelectedCategoryTab] = useState<string>('all');
-  const [moduleViewMode, setModuleViewMode] = useState<'accordion' | 'grid'>('accordion');
+  const [moduleSearchQuery, setModuleSearchQuery] = usePersistentFilter('dashboard.modules.search', '');
+  const [selectedCategoryTab, setSelectedCategoryTab] = usePersistentFilter<string>('dashboard.modules.category', 'all');
+  const [moduleViewMode, setModuleViewMode] = usePersistentFilter<'accordion' | 'grid'>('dashboard.modules.viewMode', 'accordion');
 
   const isPrivileged = currentUser.isPrivileged;
   const isBackOffice = currentUser.role === 'backoffice' || isPrivileged;

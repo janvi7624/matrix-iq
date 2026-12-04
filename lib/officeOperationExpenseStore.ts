@@ -1,6 +1,7 @@
 import { Model, Op } from 'sequelize';
 import { OfficeOperationExpenseRecord } from './types';
 import { db, isUuid } from './db';
+import { DRAFT_STATUS } from './entryDraft';
 // The month-range date maths lives next to the filter parsing, where it is
 // pure and covered by tests without pulling this module's DB layer in.
 import { ExpenseMonth, monthRangeBounds } from './officeOperationExpenseValidation';
@@ -47,7 +48,8 @@ function toRecord(row: Model, position?: number): OfficeOperationExpenseRecord {
     amount: Number(p.amount) || 0,
     description: (p.description as string) ?? '',
     remarks: (p.remarks as string) ?? '',
-    office_location: (p.office_location as string) ?? ''
+    office_location: (p.office_location as string) ?? '',
+    is_draft: p.payment_status === DRAFT_STATUS
   };
 }
 
@@ -107,8 +109,13 @@ async function list(from: ExpenseMonth, to: ExpenseMonth): Promise<OfficeOperati
   // 1, 2, 3 … down the whole range, with no gaps — renumbering itself
   // whenever an entry is added or removed. Across a multi-month range the
   // numbering runs continuously rather than restarting each month, so the
-  // exported sheet reads as one register.
-  return rows.map((row, i) => toRecord(row, i + 1));
+  // exported sheet reads as one register. Drafts aren't in the register yet,
+  // so they take no number (sr_no 0) and leave no gap.
+  let position = 0;
+  return rows.map((row) => {
+    const isDraft = (row.get({ plain: true }) as Record<string, unknown>).payment_status === DRAFT_STATUS;
+    return toRecord(row, isDraft ? 0 : ++position);
+  });
 }
 
 async function findById(id: string): Promise<OfficeOperationExpenseRecord | null> {
@@ -117,7 +124,7 @@ async function findById(id: string): Promise<OfficeOperationExpenseRecord | null
   return row ? toRecord(row) : null;
 }
 
-async function create(viewerUsername: string, data: OfficeOperationExpenseInput): Promise<OfficeOperationExpenseRecord> {
+async function create(viewerUsername: string, data: OfficeOperationExpenseInput, opts: { draft?: boolean } = {}): Promise<OfficeOperationExpenseRecord> {
   const viewer = await db.User.findOne({ where: { username: viewerUsername } as never, attributes: ['id'] });
   if (!viewer) throw new Error('User not found');
   const viewerId = (viewer.get({ plain: true }) as Record<string, unknown>).id as string;
@@ -141,7 +148,9 @@ async function create(viewerUsername: string, data: OfficeOperationExpenseInput)
     // confirmation; historical rows were backfilled to 'paid' by the
     // migration that added this column (see
     // db/migrations/20260912180200-office-expense-payment-fields.js).
-    payment_status: 'payment_required'
+    // A draft is held back as 'draft' — the Accounts queue only reads
+    // payment_required/paid — until it is submitted (see update below).
+    payment_status: opts.draft ? DRAFT_STATUS : 'payment_required'
   } as never);
 
   // Re-read so the response carries the sequence-assigned sr_no and the
@@ -153,7 +162,9 @@ async function create(viewerUsername: string, data: OfficeOperationExpenseInput)
   return toRecord(created!);
 }
 
-async function update(id: string, patch: Record<string, unknown>): Promise<OfficeOperationExpenseRecord | null> {
+// opts.submit turns a draft into a real entry: it enters the Accounts
+// Payment Queue exactly as a fresh create would.
+async function update(id: string, patch: Record<string, unknown>, opts: { submit?: boolean } = {}): Promise<OfficeOperationExpenseRecord | null> {
   if (!isUuid(id)) return null;
   const row = await db.OfficeOperationExpense.findByPk(id);
   if (!row) return null;
@@ -162,6 +173,7 @@ async function update(id: string, patch: Record<string, unknown>): Promise<Offic
   for (const key of EDITABLE_FIELDS) {
     if (patch[key] !== undefined) attrs[key] = patch[key];
   }
+  if (opts.submit && row.get('payment_status') === DRAFT_STATUS) attrs.payment_status = 'payment_required';
   if (Object.keys(attrs).length) await row.update(attrs as never);
 
   const updated = await db.OfficeOperationExpense.findByPk(id, { include: INCLUDE_CREATOR as never });

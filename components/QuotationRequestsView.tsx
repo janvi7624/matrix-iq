@@ -19,6 +19,7 @@ import calcStyles from './calculator.module.css';
 import styles from './quotationRequests.module.css';
 import { RefreshButton } from './ui/ListControls';
 import qr from './quotationRequests.module.css';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 
 // The sales-side queue of partner quotation requests.
 //
@@ -103,7 +104,7 @@ export default function QuotationRequestsView({ embedded }: { embedded?: boolean
 
   const [rows, setRows] = useState<QuotationRequest[]>([]);
   const [status, setStatus] = useState('Loading…');
-  const [openOnly, setOpenOnly] = useState(true);
+  const [openOnly, setOpenOnly] = usePersistentFilter('quotationRequests.list.openOnly', true);
   const [reloadKey, setReloadKey] = useState(0);
   const [acting, setActing] = useState<string | null>(null);
   const [note, setNote] = useState('');

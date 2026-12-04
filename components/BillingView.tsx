@@ -23,6 +23,7 @@ import EmptyState from './ui/EmptyState';
 import ErrorState from './ui/ErrorState';
 import { SkeletonStatCards, SkeletonTable } from './ui/Skeleton';
 import { useToast } from './ui/ToastProvider';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 
 // Won work, and what it is worth.
 //
@@ -66,11 +67,11 @@ export default function BillingView({ currentUser }: Props) {
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState('');
 
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
-  const [owner, setOwner] = useState<string[]>([]);
-  const [query, setQuery] = useState('');
-  const [view, setView] = useState<'overview' | 'list'>('overview');
+  const [from, setFrom] = usePersistentFilter('billing.list.from', '');
+  const [to, setTo] = usePersistentFilter('billing.list.to', '');
+  const [owner, setOwner] = usePersistentFilter<string[]>('billing.list.owner', []);
+  const [query, setQuery] = usePersistentFilter('billing.list.search', '');
+  const [view, setView] = usePersistentFilter<'overview' | 'list'>('billing.list.view', 'overview');
 
   const load = useCallback(async () => {
     setLoading(true);

@@ -1,6 +1,7 @@
 'use client';
 
 import { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 import { CalendarDays, CalendarOff, ClipboardCheck, Download, Eye, FilePlus2, History, Pencil, Table2, Tags } from 'lucide-react';
 import { DailyReportPayloadInput, EMPTY_PAYLOAD, TemplateDefinition } from '@/lib/dailyReportTemplates';
 import {
@@ -148,15 +149,15 @@ export default function TeamDailyReportsView({
   // 'day' is the original dashboard — one date, for chasing a deadline.
   // 'sheet' is the range grid, for the question that dashboard could not
   // answer: what has this person been doing?
-  const [mode, setMode] = useState<'day' | 'sheet'>('day');
+  const [mode, setMode] = usePersistentFilter<'day' | 'sheet'>('dailyReports.team.mode', 'day');
   const [categoriesOpen, setCategoriesOpen] = useState(false);
 
   const [date, setDate] = useState(initialDate ?? istToday());
   // Multi-select filters: an empty list means "all".
-  const [departmentId, setDepartmentId] = useState<string[]>([]);
-  const [status, setStatus] = useState<string[]>([]);
+  const [departmentId, setDepartmentId] = usePersistentFilter<string[]>('dailyReports.team.department', []);
+  const [status, setStatus] = usePersistentFilter<string[]>('dailyReports.team.status', []);
   const [knownDepartments, setKnownDepartments] = useState<DepartmentOption[]>([]);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = usePersistentFilter('dailyReports.team.search', '');
   const [data, setData] = useState<TeamDailyReportResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState('');
@@ -166,17 +167,17 @@ export default function TeamDailyReportsView({
   // one day is in view), so it gets its own state, its own fetch and its own
   // table rather than overloading `date`/`data`. 'day' keeps every existing
   // behaviour on this view completely unchanged.
-  const [period, setPeriod] = useState<Period>('day');
+  const [period, setPeriod] = usePersistentFilter<Period>('dailyReports.team.period', 'day');
   const now = useMemo(() => {
     const d = new Date();
     return { year: d.getFullYear(), month: d.getMonth() + 1 };
   }, []);
   const bounds = useMemo(() => dailyReportBounds(now), [now]);
-  const [rangeYear, setRangeYear] = useState(now.year);
-  const [rangeMonth, setRangeMonth] = useState(now.month);
-  const [rangeQuarter, setRangeQuarter] = useState(Math.ceil(now.month / 3));
-  const [customFrom, setCustomFrom] = useState(istToday());
-  const [customTo, setCustomTo] = useState(istToday());
+  const [rangeYear, setRangeYear] = usePersistentFilter('dailyReports.team.rangeYear', now.year);
+  const [rangeMonth, setRangeMonth] = usePersistentFilter('dailyReports.team.rangeMonth', now.month);
+  const [rangeQuarter, setRangeQuarter] = usePersistentFilter('dailyReports.team.rangeQuarter', Math.ceil(now.month / 3));
+  const [customFrom, setCustomFrom] = usePersistentFilter('dailyReports.team.customFrom', istToday());
+  const [customTo, setCustomTo] = usePersistentFilter('dailyReports.team.customTo', istToday());
   const [rangeData, setRangeData] = useState<TeamDailyReportRangeResponse | null>(null);
 
   const activeRange = useMemo(() => {

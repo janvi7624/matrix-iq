@@ -12,6 +12,7 @@ import { refreshShellData } from '@/lib/shellDataStore';
 import { SkeletonTable } from '@/components/ui/Skeleton';
 import Dropdown from '@/components/ui/Dropdown';
 import SearchInput from '@/components/ui/SearchInput';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 
 function iconOptionLabel(key: string): string {
   return key.split('-').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
@@ -66,7 +67,7 @@ export default function ModuleManagerPage() {
   const [roles, setRoles] = useState<RoleRecord[]>([]);
   const [status, setStatus] = useState('Loading...');
   const [saving, setSaving] = useState(false);
-  const [q, setQ] = useState('');
+  const [q, setQ] = usePersistentFilter('admin.modules.search', '');
   const toast = useToast();
 
   const load = useCallback(async () => {

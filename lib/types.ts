@@ -801,6 +801,9 @@ export type MarketingRequestType =
 export type MarketingRequestPriority = 'low' | 'medium' | 'high' | 'urgent';
 
 export type MarketingRequestStatus =
+  // Saved by the requester but not sent — nobody else sees it, nobody is
+  // assigned or notified until it is submitted (lib/entryDraft.ts).
+  | 'draft'
   | 'submitted'
   | 'approved'
   | 'marketing_in_progress'
@@ -1284,7 +1287,7 @@ export interface AuditLogEntry {
   at: string;
   by: string;
   role: UserRole;
-  entity_type: 'demo' | 'delivery_challan' | 'custom_module' | 'lead' | 'quotation' | 'marketing_request' | 'user_import' | 'bulk_lead_import' | 'project' | 'department' | 'tms_project' | 'tms_task' | 'tms_bom_request' | 'tms_procurement' | 'travel_schedule' | 'reimbursement' | 'reimbursement_sheet' | 'meta_lead' | 'meta_integration' | 'employee_exit' | 'general_task' | 'attendance' | 'leave_request' | 'office_operation_expense' | 'daily_report' | 'daily_report_leave_claim' | 'daily_report_edit_request' | 'daily_report_warning' | 'daily_report_config' | 'back_office_monthly_summary' | 'partner' | 'partner_user' | 'material' | 'support_ticket' | 'partner_quotation_request' | 'festival_campaign' | 'employee_appreciation' | 'vendor_assessment' | 'po_register';
+  entity_type: 'demo' | 'delivery_challan' | 'custom_module' | 'lead' | 'quotation' | 'marketing_request' | 'user_import' | 'bulk_lead_import' | 'project' | 'department' | 'tms_project' | 'tms_task' | 'tms_bom_request' | 'tms_procurement' | 'travel_schedule' | 'reimbursement' | 'reimbursement_sheet' | 'meta_lead' | 'meta_integration' | 'employee_exit' | 'general_task' | 'attendance' | 'leave_request' | 'office_operation_expense' | 'daily_report' | 'daily_report_leave_claim' | 'daily_report_edit_request' | 'daily_report_warning' | 'daily_report_config' | 'back_office_monthly_summary' | 'partner' | 'partner_user' | 'material' | 'support_ticket' | 'partner_quotation_request' | 'festival_campaign' | 'employee_appreciation' | 'vendor_assessment' | 'po_register' | 'follow_up_sheet' | 'trash';
   entity_id: string;
   action: string;
   previous_status: string;
@@ -2258,6 +2261,9 @@ export interface OfficeOperationExpenseRecord {
   // Ahmedabad / Mumbai (lib/officeOperationExpenseOptions.ts). '' on an entry
   // that predates this field.
   office_location: string;
+  // Saved as a draft (payment_status 'draft', see lib/entryDraft.ts): not in
+  // the Accounts queue, the totals or the exports until it is submitted.
+  is_draft?: boolean;
 }
 
 // ---------------------------------------------------------------------------

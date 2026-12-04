@@ -33,6 +33,7 @@ import Popover from './ui/Popover';
 import Drawer from './ui/Drawer';
 import TablePager from './ui/TablePager';
 import SegmentedToggle from './ui/SegmentedToggle';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 
 interface ClientMasterViewProps {
   currentUser: { username: string; role: UserRole };
@@ -131,23 +132,23 @@ export default function ClientMasterView({ currentUser }: ClientMasterViewProps)
   const [addForm, setAddForm] = useState(EMPTY_ADD_FORM);
   const [adding, setAdding] = useState(false);
 
-  const [searchInput, setSearchInput] = useState('');
-  const [search, setSearch] = useState('');
+  const [searchInput, setSearchInput] = usePersistentFilter('clients.list.search', '');
+  const [search, setSearch] = useState(() => searchInput.trim().toLowerCase());
   // Multi-select: an empty list means "no filter", several values are OR-ed.
-  const [companyFilter, setCompanyFilter] = useState<string[]>([]);
-  const [ownerFilter, setOwnerFilter] = useState<string[]>([]);
-  const [handlerNameFilter, setHandlerNameFilter] = useState<string[]>([]);
-  const [activeFilter, setActiveFilter] = useState<ActiveFilter>('');
-  const [typeFilter, setTypeFilter] = useState<TypeFilter[]>([]);
-  const [outcomeFilter, setOutcomeFilter] = useState<OutcomeFilter[]>([]);
-  const [productHandlerFilter, setProductHandlerFilter] = useState<HandlerFilter[]>([]);
-  const [dateFrom, setDateFrom] = useState('');
-  const [dateTo, setDateTo] = useState('');
+  const [companyFilter, setCompanyFilter] = usePersistentFilter<string[]>('clients.list.company', []);
+  const [ownerFilter, setOwnerFilter] = usePersistentFilter<string[]>('clients.list.owner', []);
+  const [handlerNameFilter, setHandlerNameFilter] = usePersistentFilter<string[]>('clients.list.handlerName', []);
+  const [activeFilter, setActiveFilter] = usePersistentFilter<ActiveFilter>('clients.list.active', '');
+  const [typeFilter, setTypeFilter] = usePersistentFilter<TypeFilter[]>('clients.list.type', []);
+  const [outcomeFilter, setOutcomeFilter] = usePersistentFilter<OutcomeFilter[]>('clients.list.outcome', []);
+  const [productHandlerFilter, setProductHandlerFilter] = usePersistentFilter<HandlerFilter[]>('clients.list.productHandler', []);
+  const [dateFrom, setDateFrom] = usePersistentFilter('clients.list.dateFrom', '');
+  const [dateTo, setDateTo] = usePersistentFilter('clients.list.dateTo', '');
 
-  const [sortKey, setSortKey] = useState<SortKey>('updated');
-  const [sortDesc, setSortDesc] = useState(true);
+  const [sortKey, setSortKey] = usePersistentFilter<SortKey>('clients.list.sortKey', 'updated');
+  const [sortDesc, setSortDesc] = usePersistentFilter('clients.list.sortDesc', true);
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(PAGE_SIZE);
+  const [pageSize, setPageSize] = usePersistentFilter<number>('clients.list.pageSize', PAGE_SIZE);
   // `clients` now holds ONLY the current page. The totals, the KPI tiles and
   // the filter dropdowns are answered by the server from the whole directory,
   // because every one of them has to describe all 1343 rows, not the 20 on
@@ -160,7 +161,7 @@ export default function ClientMasterView({ currentUser }: ClientMasterViewProps)
   // the options would invalidate the very callback that fetched them.
   const haveOptions = useRef(false);
   // Overview (counts + ownership) / List (filters + table).
-  const [view, setView] = useState<'overview' | 'list'>('overview');
+  const [view, setView] = usePersistentFilter<'overview' | 'list'>('clients.list.view', 'overview');
   const [drawerKey, setDrawerKey] = useState<string | null>(null);
   const [showColumnMenu, setShowColumnMenu] = useState(false);
   const [visibleColumns, setVisibleColumns] = useState<Set<ColumnKey>>(new Set(COLUMN_KEYS));

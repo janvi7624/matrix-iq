@@ -138,7 +138,7 @@ describe('buildSalesTeamSummary', () => {
     expect(asha.leads).toBe(3);
   });
 
-  it('counts projects as enquiries and splits won/lost off the same pass', () => {
+  it('counts only open projects as enquiries — a Won/Lost project moves to its outcome column', () => {
     const rows = buildSalesTeamSummary(
       ROSTER,
       [],
@@ -151,9 +151,9 @@ describe('buildSalesTeamSummary', () => {
       []
     );
     const asha = rowFor(rows, 'asha');
-    expect([asha.enquiries, asha.won, asha.lost]).toEqual([3, 1, 1]);
+    expect([asha.enquiries, asha.won, asha.lost]).toEqual([1, 1, 1]);
     const vikram = rowFor(rows, 'vikram');
-    expect([vikram.enquiries, vikram.won, vikram.lost]).toEqual([1, 1, 0]);
+    expect([vikram.enquiries, vikram.won, vikram.lost]).toEqual([0, 1, 0]);
   });
 
   it('bills only an approved quotation attached to a won project', () => {
@@ -174,7 +174,9 @@ describe('buildSalesTeamSummary', () => {
       ]
     );
     const asha = rowFor(rows, 'asha');
-    expect(asha.quotations).toBe(4);
+    // Quotation counts what is still in play: the two on the won project
+    // have left the pipeline (one became Billing).
+    expect(asha.quotations).toBe(2);
     expect(asha.billing).toBe(1000);
   });
 

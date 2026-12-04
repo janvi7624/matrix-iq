@@ -158,6 +158,7 @@ export function marketingStageOf(status: MarketingRequestStatus | string): Marke
  * "we declined this" and "you withdrew it" are not the same event.
  */
 export const MARKETING_STATUS_LABEL: Record<MarketingRequestStatus, string> = {
+  draft: 'Draft',
   submitted: 'Submitted',
   approved: 'Submitted',
   timeline_set: 'Submitted',
@@ -182,6 +183,7 @@ export const MARKETING_STATUS_LABEL: Record<MarketingRequestStatus, string> = {
  * Technical or on their own final check. Everyone else gets the six stages.
  */
 export const MARKETING_INTERNAL_STATUS_LABEL: Record<MarketingRequestStatus, string> = {
+  draft: 'Draft (not sent)',
   submitted: 'Submitted / Awaiting Marketing',
   approved: 'Approved',
   marketing_in_progress: 'Marketing In Progress',
@@ -222,7 +224,8 @@ export function getProductCategoryStyle(category: MarketingProductCategory) {
 }
 
 export function isMarketingRequestOverdue(record: Pick<MarketingRequestRecord, 'timeline' | 'needed_by_date' | 'status'>): boolean {
-  if (record.status === 'completed' || record.status === 'rejected' || record.status === 'cancelled') return false;
+  // A draft hasn't been sent to anyone, so it can't be late for them.
+  if (record.status === 'draft' || record.status === 'completed' || record.status === 'rejected' || record.status === 'cancelled') return false;
   const targetDate = record.timeline?.expectedDeliveryDate || record.needed_by_date;
   if (!targetDate) return false;
   const dueTime = new Date(targetDate).getTime();

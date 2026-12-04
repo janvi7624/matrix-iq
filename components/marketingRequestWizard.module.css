@@ -71,3 +71,8 @@
 .moreDetails > *:last-child {
   padding-bottom: 14px;
 }
+
+/* "Don't notify" + the Save as draft / Send pair in the footer. */
+.dontNotify { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--mx-ink-muted); cursor: pointer; }
+.dontNotify input { margin: 0; }
+.navButtons { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }

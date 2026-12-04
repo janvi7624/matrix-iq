@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 import {
   ChevronDown,
   ChevronRight,
@@ -152,8 +153,8 @@ export default function MaterialsView({ canManage: canManageInitial }: { canMana
   const toast = useToast();
   const confirm = useConfirm();
 
-  const [category, setCategory] = useState<MaterialCategory | 'all'>('all');
-  const [search, setSearch] = useState('');
+  const [category, setCategory] = usePersistentFilter<MaterialCategory | 'all'>('materials.library.category', 'all');
+  const [search, setSearch] = usePersistentFilter('materials.library.search', '');
   // Which folder is open. null = the library's top level.
   const [folderId, setFolderId] = useState<string | null>(null);
   const [folderDialog, setFolderDialog] = useState<{ mode: 'new' } | { mode: 'edit'; folder: Subfolder } | null>(null);
@@ -163,7 +164,7 @@ export default function MaterialsView({ canManage: canManageInitial }: { canMana
   const [editing, setEditing] = useState<MaterialDocument | 'new' | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   // List (table) or cards. List is the default: it scans faster and pages.
-  const [view, setView] = useState<'list' | 'grid'>('list');
+  const [view, setView] = usePersistentFilter<'list' | 'grid'>('materials.library.view', 'list');
   // The product whose files are open in the side panel (list view).
   const [filesKey, setFilesKey] = useState<string | null>(null);
 

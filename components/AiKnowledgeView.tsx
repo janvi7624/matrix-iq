@@ -13,6 +13,7 @@ import EmptyState from './ui/EmptyState';
 import { Field, FieldRow } from './ui/Field';
 import { useToast } from './ui/ToastProvider';
 import { AiNotice, AiPill, AiSection, aiStyles } from './ai/AiUi';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 
 interface Entry {
   id: string;
@@ -66,7 +67,7 @@ export default function AiKnowledgeView() {
   const [departments, setDepartments] = useState<Department[]>([]);
   const [loadError, setLoadError] = useState('');
   const [busyId, setBusyId] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
+  const [statusFilter, setStatusFilter] = usePersistentFilter('ai.knowledge.status', '');
 
   const [newDept, setNewDept] = useState('');
   const [newTitle, setNewTitle] = useState('');

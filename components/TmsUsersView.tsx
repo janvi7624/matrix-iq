@@ -1,6 +1,7 @@
 'use client';
 
 import { FormEvent, ReactNode, useEffect, useMemo, useState } from 'react';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 import { Plus, Power, Trash2, User as UserIcon } from 'lucide-react';
 import { PublicUser, UserRole } from '@/lib/types';
 import { TMS_DEPARTMENTS, TMS_ROLE_KEYS } from '@/lib/tmsConstants';
@@ -174,10 +175,10 @@ export default function TmsUsersView({ currentUser, embedded, tabs }: TmsUsersVi
     }
   }
 
-  const [search, setSearch] = useState('');
-  const [fDept, setFDept] = useState<string[]>([]);
-  const [fRole, setFRole] = useState<string[]>([]);
-  const [quick, setQuick] = useState<'all' | 'active' | 'inactive' | 'leads'>('all');
+  const [search, setSearch] = usePersistentFilter('tms.users.search', '');
+  const [fDept, setFDept] = usePersistentFilter<string[]>('tms.users.department', []);
+  const [fRole, setFRole] = usePersistentFilter<string[]>('tms.users.role', []);
+  const [quick, setQuick] = usePersistentFilter<'all' | 'active' | 'inactive' | 'leads'>('tms.users.quick', 'all');
 
   const counts = useMemo(() => ({
     all: users.length,

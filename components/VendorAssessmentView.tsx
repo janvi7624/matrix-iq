@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 import { useSearchParams } from 'next/navigation';
 import { Check, ChevronLeft, ChevronRight, HelpCircle, Plus, X } from 'lucide-react';
 import AppShell from './AppShell';
@@ -104,8 +105,8 @@ export default function VendorAssessmentView({ currentUserId }: { currentUserId:
   const [team, setTeam] = useState<{ id: string; name: string }[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [tab, setTab] = useState<Tab | null>(null);
-  const [query, setQuery] = useState('');
+  const [tab, setTab] = usePersistentFilter<Tab | null>('vendorAssessment.list.tab', null);
+  const [query, setQuery] = usePersistentFilter('vendorAssessment.list.search', '');
   const [openId, setOpenId] = useState<string | null>(params.get('open'));
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);

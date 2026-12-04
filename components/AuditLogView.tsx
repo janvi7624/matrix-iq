@@ -16,6 +16,7 @@ import TablePager from './ui/TablePager';
 import { Skeleton, SkeletonTable } from './ui/Skeleton';
 import { RefreshButton } from './ui/ListControls';
 import Modal from './ui/Modal';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 
 const ENTITY_OPTIONS: { value: string; label: string }[] = [
   { value: 'demo', label: 'Demo requests' },
@@ -35,7 +36,9 @@ const ENTITY_OPTIONS: { value: string; label: string }[] = [
   { value: 'general_task', label: 'Tasks' },
   { value: 'attendance', label: 'Attendance' },
   { value: 'leave_request', label: 'Leave Requests' },
-  { value: 'employee_exit', label: 'Employee Exits' }
+  { value: 'employee_exit', label: 'Employee Exits' },
+  // Restores and permanent deletions from Administration → Trash.
+  { value: 'trash', label: 'Trash (restore / purge)' }
 ];
 
 const DEFAULT_PAGE_SIZE = 50;
@@ -75,15 +78,15 @@ export default function AuditLogView() {
   const [openEntry, setOpenEntry] = useState<AuditLogEntry | null>(null);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
+  const [pageSize, setPageSize] = usePersistentFilter('admin.auditLog.pageSize', DEFAULT_PAGE_SIZE);
   const [facets, setFacets] = useState<{ users: string[]; roles: string[] }>({ users: [], roles: [] });
   const [failed, setFailed] = useState(false);
   const [loadedKey, setLoadedKey] = useState('');
-  const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
+  const [filters, setFilters] = usePersistentFilter<Filters>('admin.auditLog.filters', EMPTY_FILTERS);
 
   // Typing filters server-side, so the query is debounced rather than fired
   // per keystroke against a table with thousands of rows.
-  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState(filters.search);
   useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedSearch(filters.search);

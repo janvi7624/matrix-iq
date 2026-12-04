@@ -38,6 +38,7 @@ import Dropdown from './ui/Dropdown';
 import EmptyState from './ui/EmptyState';
 import ErrorState from './ui/ErrorState';
 import Select from '@/components/ui/Select';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const DC_STATUS_LABEL: Record<DcStatus, string> = { prepared: 'Prepared', dispatched: 'Dispatched', returned: 'Returned', closed: 'Closed' };
@@ -1089,10 +1090,10 @@ function expenseCell(costRecordedCount: number, demoCount: number, totalExpense:
 // DC list. Reads the same aggregation (lib/backOfficeDemoSummary.ts) the
 // monthly email job sends, so the two can never disagree.
 function DemoExpenseSummaryPanel() {
-  const [period, setPeriod] = useState<SummaryPeriod>('this_month');
+  const [period, setPeriod] = usePersistentFilter<SummaryPeriod>('backoffice.summary.period', 'this_month');
   const monthOptions = useMemo(() => recentMonthOptions(), []);
   // Clicking an outcome tile narrows the portfolio table to it; again clears.
-  const [outcomeFilter, setOutcomeFilter] = useState<'won' | 'lost' | 'open' | 'unlinked' | ''>('');
+  const [outcomeFilter, setOutcomeFilter] = usePersistentFilter<'won' | 'lost' | 'open' | 'unlinked' | ''>('backoffice.summary.outcome', '');
   const toast = useToast();
   const [exporting, setExporting] = useState<'' | 'xlsx' | 'pdf'>('');
   const viewer = useShellData().sidebar?.viewer;
@@ -1426,7 +1427,10 @@ function BackOfficeContent({ canManage }: { canManage: boolean }) {
   // Challans tab open regardless of which tab was last active — otherwise a
   // drilldown link (e.g. from the Person Performance Dashboard) could land
   // on the Summary tab with nothing visibly happening.
-  const [view, setView] = useState<'challans' | 'summary'>('challans');
+  const [view, setView] = usePersistentFilter<'challans' | 'summary'>('backoffice.page.view', 'challans');
+  useEffect(() => {
+    if (dcIdParam) setView('challans');
+  }, [dcIdParam, setView]);
 
   const [dcs, setDcs] = useState<DeliveryChallanRecord[]>([]);
   const [demos, setDemos] = useState<DemoScheduleRecord[]>([]);
@@ -1575,9 +1579,9 @@ function BackOfficeContent({ canManage }: { canManage: boolean }) {
   ];
 
   // ---- List: search, status and month filters, newest first, paged ----
-  const [dcSearch, setDcSearch] = useState('');
-  const [dcStatusFilter, setDcStatusFilter] = useState<string[]>([]);
-  const [dcMonthFilter, setDcMonthFilter] = useState<string[]>([]);
+  const [dcSearch, setDcSearch] = usePersistentFilter('backoffice.dc.search', '');
+  const [dcStatusFilter, setDcStatusFilter] = usePersistentFilter<string[]>('backoffice.dc.status', []);
+  const [dcMonthFilter, setDcMonthFilter] = usePersistentFilter<string[]>('backoffice.dc.month', []);
 
   const dcMonthOptions = useMemo(() => {
     const keys = [...new Set(dcs.map((d) => (d.issued_date || '').slice(0, 7)).filter(Boolean))].sort().reverse();

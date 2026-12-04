@@ -1,6 +1,7 @@
 'use client';
 
 import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 import { FolderKanban, Plus, Eye, ExternalLink, Trash2, Download, Printer, RefreshCw, BellRing, MapPin, CalendarClock, FileText, Presentation, Clock, Handshake, ClipboardCheck } from 'lucide-react';
 import { ProjectPriority, ProjectRecord, ProjectStage, ProjectStatus, UserRole } from '@/lib/types';
 import { closingProbabilityStyle, FORWARD_STAGES, STAGE_LABEL, projectProgressPercent } from '@/lib/projectStages';
@@ -148,11 +149,22 @@ function formatDateTime(iso: string): string {
   }
 }
 
-interface ProjectsViewProps {
-  currentUser: { username: string; role: UserRole; isPrivileged: boolean };
+export interface NewProjectClientHandoff {
+  name: string;
+  key: string;
+  clientName: string;
+  phone: string;
+  altContactPhone: string;
+  email: string;
 }
 
-export default function ProjectsView({ currentUser }: ProjectsViewProps) {
+interface ProjectsViewProps {
+  currentUser: { username: string; role: UserRole; isPrivileged: boolean };
+  /** Client Master's "New Project" hand-off, parsed server-side from ?newForClient=… (app/projects/page.tsx). */
+  newClient?: NewProjectClientHandoff | null;
+}
+
+export default function ProjectsView({ currentUser, newClient = null }: ProjectsViewProps) {
   const toast = useToast();
   const confirm = useConfirm();
   // Role Management's isPrivileged flag, resolved server-side — NOT
@@ -224,14 +236,14 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
   // `filtered` below).
   const leadsLoaded = useProjectLeads();
   const leadOptions = useMemo(() => leadsLoaded ?? [], [leadsLoaded]);
-  const [fLead, setFLead] = useState<string[]>([]);
-  const [fType, setFType] = useState<OpportunityType[]>([]);
+  const [fLead, setFLead] = usePersistentFilter<string[]>('projects.list.lead', []);
+  const [fType, setFType] = usePersistentFilter<OpportunityType[]>('projects.list.opportunityType', []);
   // AI / AV / Robotics — any of the picked ones; empty for all — see matchesDepartmentFilter in
   // lib/projectDepartmentOptions.ts.
   // Seeded from ?department= so the Dashboard's "Projects by Department"
   // card can link straight into a filtered list — read once on mount, same
   // approach (and same reason) as fConfirmation's ?filter= deep link below.
-  const [fDepartment, setFDepartment] = useState<ProjectDepartment[]>(() => {
+  const [fDepartment, setFDepartment] = usePersistentFilter<ProjectDepartment[]>('projects.list.department', () => {
     if (typeof window === 'undefined') return [];
     // getAll: one ?department= (the Dashboard's link) or several.
     return Array.from(new Set(new URLSearchParams(window.location.search).getAll('department').filter(isProjectDepartment)));
@@ -245,20 +257,20 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
     setForm((f) => ({ ...f, opportunityType: next, projectLeadId: nextLeadOnTypeChange(f.projectLeadId, leadTouched, next, leadOptions) }));
   }
 
-  const [fSalesPerson, setFSalesPerson] = useState<string[]>([]);
-  const [fSource, setFSource] = useState<string[]>([]);
-  const [fStage, setFStage] = useState<ProjectStage[]>([]);
-  const [fStatus, setFStatus] = useState<ProjectStatus[]>([]);
-  const [fPriority, setFPriority] = useState<ProjectPriority[]>([]);
-  const [fFrom, setFFrom] = useState('');
-  const [fTo, setFTo] = useState('');
+  const [fSalesPerson, setFSalesPerson] = usePersistentFilter<string[]>('projects.list.salesPerson', []);
+  const [fSource, setFSource] = usePersistentFilter<string[]>('projects.list.source', []);
+  const [fStage, setFStage] = usePersistentFilter<ProjectStage[]>('projects.list.stage', []);
+  const [fStatus, setFStatus] = usePersistentFilter<ProjectStatus[]>('projects.list.status', []);
+  const [fPriority, setFPriority] = usePersistentFilter<ProjectPriority[]>('projects.list.priority', []);
+  const [fFrom, setFFrom] = usePersistentFilter('projects.list.createdFrom', '');
+  const [fTo, setFTo] = usePersistentFilter('projects.list.createdTo', '');
   // An explicit "show me the finished ones too", independent of the other
   // filters, so the hidden-count notice has something to offer.
-  const [includeClosed, setIncludeClosed] = useState(false);
-  const [fSearch, setFSearch] = useState('');
-  const [fClosingPreset, setFClosingPreset] = useState<ClosingDatePreset>('all');
-  const [fClosingFrom, setFClosingFrom] = useState('');
-  const [fClosingTo, setFClosingTo] = useState('');
+  const [includeClosed, setIncludeClosed] = usePersistentFilter('projects.list.includeClosed', false);
+  const [fSearch, setFSearch] = usePersistentFilter('projects.list.search', '');
+  const [fClosingPreset, setFClosingPreset] = usePersistentFilter<ClosingDatePreset>('projects.list.closingPreset', 'all');
+  const [fClosingFrom, setFClosingFrom] = usePersistentFilter('projects.list.closingFrom', '');
+  const [fClosingTo, setFClosingTo] = usePersistentFilter('projects.list.closingTo', '');
   // ?newForClient=<name> — Client Master's "New Project" action, so adding a
   // second project for an existing client starts from that client instead of
   // an empty form. Read once on mount, same shape as the filter deep-links
@@ -268,7 +280,8 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
   // Held until `projects` has loaded, because the contact details are copied
   // from that client's most recent project — the name in the URL alone would
   // leave the phone, email and address to be retyped.
-  const [pendingClient, setPendingClient] = useState(() => {
+  const [pendingClient, setPendingClient] = useState<NewProjectClientHandoff | null>(() => {
+    if (newClient) return newClient;
     if (typeof window === 'undefined') return null;
     const params = new URLSearchParams(window.location.search);
     const name = params.get('newForClient') || '';
@@ -291,7 +304,7 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
   // read once on mount rather than via useSearchParams() (which would force
   // this whole view behind a Suspense boundary just for one-time deep-link
   // support).
-  const [fConfirmation, setFConfirmation] = useState<string[]>(() => {
+  const [fConfirmation, setFConfirmation] = usePersistentFilter<string[]>('projects.list.confirmation', () => {
     if (typeof window === 'undefined') return [];
     const params = new URLSearchParams(window.location.search);
     return params.get('filter') === 'pending_confirmation' ? ['pending_confirmation'] : [];
@@ -301,14 +314,14 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
   // pending project in view. Without this a manager landed on 19 projects
   // and could act on none of them, because only the creator is shown the
   // confirm banner (components/ProjectDetailView.tsx).
-  const [fAwaitingMine, setFAwaitingMine] = useState(() => {
+  const [fAwaitingMine, setFAwaitingMine] = usePersistentFilter('projects.list.awaitingMine', () => {
     if (typeof window === 'undefined') return false;
     return new URLSearchParams(window.location.search).get('filter') === 'pending_confirmation';
   });
   // The counterpart link: everything pending that is somebody ELSE's to
   // confirm. Shown to whoever sees more than their own projects, so a
   // manager keeps sight of the backlog without being told it is theirs.
-  const [fAwaitingTeam, setFAwaitingTeam] = useState(() => {
+  const [fAwaitingTeam, setFAwaitingTeam] = usePersistentFilter('projects.list.awaitingTeam', () => {
     if (typeof window === 'undefined') return false;
     return new URLSearchParams(window.location.search).get('filter') === 'team_pending_confirmation';
   });
@@ -316,7 +329,7 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
   // when a deep link arrived with one of those already applied (Dashboard's
   // department cards and its "awaiting your confirmation" item both do), so
   // the panel never starts collapsed over a filter the user did not set.
-  const [showFilters, setShowFilters] = useState(() => {
+  const [showFilters, setShowFilters] = usePersistentFilter('projects.list.showFilters', () => {
     if (typeof window === 'undefined') return false;
     const params = new URLSearchParams(window.location.search);
     const filter = params.get('filter');
@@ -354,12 +367,13 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
   // Rows-per-page choices — the API clamps pageSize to 200 (MAX_PROJECT_PAGE_SIZE).
   const PROJECTS_PAGE_SIZE_CHOICES = [10, 20, 50, 100] as const;
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(PROJECTS_PAGE_SIZE);
+  const [pageSize, setPageSize] = usePersistentFilter<number>('projects.list.pageSize', PROJECTS_PAGE_SIZE);
   const [total, setTotal] = useState(0);
   const [facets, setFacets] = useState<{
     statusCounts: Record<ProjectStatus, number>;
     hiddenClosedCount: number;
     totalValue: number;
+    openValue?: number;
     total: number;
     grandTotal: number;
   } | null>(null);
@@ -370,7 +384,7 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
   // come from their own lightweight endpoints now rather than being derived
   // from `projects` (which is just the current page).
   const [filterOptions, setFilterOptions] = useState<{ salesPeople: { username: string; name: string }[]; sources: string[] }>({ salesPeople: [], sources: [] });
-  const [clientDirectory, setClientDirectory] = useState<{ id: string; client_name: string; company: string; contact_person: string; phone: string; alt_contact_phone: string; email: string; address: string }[]>([]);
+  const [clientDirectory, setClientDirectory] = useState<{ id: string; client_name: string; company: string; contact_person: string; phone: string; alt_contact_phone: string; email: string; address: string; state?: string; city?: string }[]>([]);
   // Debounced the same way components/LeadsView.tsx's search is — filtering
   // moved server-side, so a request per keystroke would be a network round
   // trip where the old in-browser .filter() cost nothing.
@@ -585,7 +599,7 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
   const hiddenClosedCount = facets?.hiddenClosedCount ?? 0;
 
   // Overview / List. Opens on Overview; filter deep links (any ?query) land on List.
-  const [view, setView] = useState<'overview' | 'list'>(() =>
+  const [view, setView] = usePersistentFilter<'overview' | 'list'>('projects.list.view', () =>
     typeof window !== 'undefined' && window.location.search.length > 1 ? 'list' : 'overview'
   );
   const [pipeline, setPipeline] = useState<{
@@ -605,7 +619,12 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
     lost: facets?.statusCounts.lost ?? 0,
     active: facets?.statusCounts.active ?? 0,
     onHold: facets?.statusCounts.on_hold ?? 0,
-    totalValue: facets?.totalValue ?? 0
+    totalValue: facets?.totalValue ?? 0,
+    // Pipeline value: open deals only — a Won/Lost project drops out of it.
+    openValue: facets?.openValue ?? facets?.totalValue ?? 0,
+    // Every project across all four statuses (Won/Lost included) — the
+    // overview's Total tile, and the base for each status percentage.
+    allStatuses: Object.values(facets?.statusCounts ?? {}).reduce((a, b) => a + b, 0)
   };
   // First load only — the facets stay on screen through any refetch.
   const kpiPending = !facets && (loading || !loaded);
@@ -639,6 +658,8 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
     if (!pendingClient) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setShowForm(true);
+    // The form lives in the List view — a remembered Overview must not hide it.
+    setView('list');
     setForm((f) => ({
       ...f,
       company: pendingClient.name,
@@ -668,7 +689,9 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
         phone: f.phone || match.phone,
         altContactPhone: f.altContactPhone || match.alt_contact_phone,
         email: f.email || match.email,
-        address: f.address || match.address
+        address: f.address || match.address,
+        state: f.state || match.state || '',
+        city: f.city || match.city || ''
       }));
     }
     setPendingClient(null);
@@ -699,7 +722,9 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
       phone: source.phone || f.phone,
       altContactPhone: source.alt_contact_phone || f.altContactPhone,
       email: source.email || f.email,
-      address: source.address || f.address
+      address: source.address || f.address,
+      state: source.state || f.state,
+      city: source.city || f.city
     }));
     // Quiet when the form was opened FROM Client Master: the person asked for
     // this client, so confirming it back at them is noise. The toast matters
@@ -908,14 +933,29 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
   const columns: TableColumn<ProjectRecord>[] = [
     {
       key: 'client',
-      header: 'Client',
+      header: 'Project / Client',
       headerClassName: historyStyles.colClient,
-      render: (p) => (
-        <div className={pv.twoLine}>
-          <span className={pv.lineMain}>{p.client_name || p.company || '-'}</span>
-          {p.company && p.client_name && <span className={pv.lineSub}>{p.company}</span>}
-        </div>
-      )
+      // Project name leads (it's what Sales and Technical call the deal);
+      // the client and company sit under it. A project that predates the
+      // name field falls back to the client as before.
+      render: (p) => {
+        const client = [p.client_name, p.company].filter(Boolean).join(' · ');
+        return (
+          <div className={pv.twoLine} title={[p.project_name, client].filter(Boolean).join(' — ')}>
+            <span className={pv.lineMain}>{p.project_name || p.client_name || p.company || '-'}</span>
+            {p.project_name ? (
+              (p.client_name || p.company) && (
+                <span className={pv.lineSub}>
+                  {/* Client name is just as important as the project — highlighted, company muted after it. */}
+                  {p.client_name && <span className={pv.lineClient}>{p.client_name}</span>}
+                  {p.client_name && p.company && ' · '}
+                  {p.company}
+                </span>
+              )
+            ) : (p.company && p.client_name && <span className={pv.lineSub}>{p.company}</span>)}
+          </div>
+        );
+      }
     },
     { key: 'salesPerson', header: 'Sales Person', headerClassName: historyStyles.colSalesPerson, render: (p) => p.sales_person_name || p.sales_person },
     { key: 'department', header: 'Department', headerClassName: historyStyles.colDepartment, render: (p) => formatProjectDepartments(p.departments) },
@@ -1091,7 +1131,7 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
             <section className={pv.ovPanel}>
               <header className={pv.ovHead}>
                 <h3 className={pv.ovTitle}>Projects by status</h3>
-                <span className={pv.ovMeta}>{kpiPending ? '…' : `${dashboardKpis.total} in view · ${formatMoneyCompact(dashboardKpis.totalValue)}`}</span>
+                <span className={pv.ovMeta}>{kpiPending ? '…' : `${dashboardKpis.allStatuses} total · ${dashboardKpis.active + dashboardKpis.onHold} open · ${formatMoneyCompact(dashboardKpis.openValue)} in pipeline`}</span>
               </header>
               <div className={pv.statusBar} aria-hidden="true">
                 {([
@@ -1104,6 +1144,11 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
                 )}
               </div>
               <div className={pv.statRow}>
+                <StatTile
+                  label="Total"
+                  value={kpiPending ? '…' : dashboardKpis.allStatuses}
+                  onClick={() => { setFStatus(['active', 'on_hold', 'won', 'lost']); setView('list'); }}
+                />
                 {([
                   ['active', 'Active', dashboardKpis.active, 'info'],
                   ['on_hold', 'On Hold', dashboardKpis.onHold, 'warning'],
@@ -1112,7 +1157,7 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
                 ] as [ProjectStatus, string, number, 'info' | 'warning' | 'success' | 'danger'][]).map(([status, label, value, tone]) => (
                   <StatTile
                     key={status}
-                    label={dashboardKpis.total ? `${label} · ${Math.round((value / dashboardKpis.total) * 100)}%` : label}
+                    label={dashboardKpis.allStatuses ? `${label} · ${Math.round((value / dashboardKpis.allStatuses) * 100)}%` : label}
                     value={kpiPending ? '…' : value}
                     tone={tone}
                     onClick={() => { setFStatus([status]); setView('list'); }}
@@ -1151,10 +1196,10 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
                 <header className={pv.ovHead}>
                   <h3 className={pv.ovTitle}>Pipeline value</h3>
                 </header>
-                <span className={pv.ovValue} title={formatMoney(dashboardKpis.totalValue)}>
-                  {kpiPending ? '…' : formatMoney(dashboardKpis.totalValue)}
+                <span className={pv.ovValue} title={formatMoney(dashboardKpis.openValue)}>
+                  {kpiPending ? '…' : formatMoney(dashboardKpis.openValue)}
                 </span>
-                <span className={pv.ovMeta}>Approx. value of the {dashboardKpis.total} projects in view</span>
+                <span className={pv.ovMeta}>Approx. value of the {dashboardKpis.active + dashboardKpis.onHold} open projects (Won/Lost excluded)</span>
               </section>
             </div>
 
@@ -1216,6 +1261,7 @@ export default function ProjectsView({ currentUser }: ProjectsViewProps) {
             }
           >
             <dl className={historyStyles.quickFacts}>
+              <div><dt>Project</dt><dd>{quickView.project_name || '-'}</dd></div>
               <div><dt>Company</dt><dd>{quickView.company || '-'}</dd></div>
               <div><dt>Sales Person</dt><dd>{quickView.sales_person_name || quickView.sales_person || '-'}</dd></div>
               <div><dt>Department</dt><dd>{formatProjectDepartments(quickView.departments) || '-'}</dd></div>

@@ -25,6 +25,7 @@ import calcStyles from './calculator.module.css';
 import historyStyles from './quotationHistory.module.css';
 import { useAutoRefresh } from '@/lib/useAutoRefresh';
 import { setListParam } from '@/lib/listParam';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 
 interface Props {
   currentUser: { username: string; name: string; role: UserRole; isPrivileged: boolean };
@@ -82,7 +83,7 @@ const PAGE_SIZE_CHOICES = [10, 20, 50, 100] as const;
 
 export default function AccountsPaymentsView({ currentUser }: Props) {
   const toast = useToast();
-  const [tab, setTab] = useState<'queue' | 'history' | 'reimbursement-report'>('queue');
+  const [tab, setTab] = usePersistentFilter<'queue' | 'history' | 'reimbursement-report'>('accounts.payments.tab', 'queue');
   const [pivot, setPivot] = useState<ReimbursementPivot | null>(null);
   const [pivotLoading, setPivotLoading] = useState(false);
   const [summary, setSummary] = useState<PaymentSummary | null>(null);
@@ -90,31 +91,31 @@ export default function AccountsPaymentsView({ currentUser }: Props) {
   const [items, setItems] = useState<PaymentQueueItem[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
+  const [pageSize, setPageSize] = usePersistentFilter<number>('accounts.payments.pageSize', DEFAULT_PAGE_SIZE);
   const [loading, setLoading] = useState(true);
 
   // Multi-select filters: an empty list means "all".
-  const [source, setSource] = useState<string[]>([]);
-  const [status, setStatus] = useState<string[]>([]);
-  const [search, setSearch] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [source, setSource] = usePersistentFilter<string[]>('accounts.payments.source', []);
+  const [status, setStatus] = usePersistentFilter<string[]>('accounts.payments.status', []);
+  const [search, setSearch] = usePersistentFilter('accounts.payments.search', '');
+  const [debouncedSearch, setDebouncedSearch] = useState(search);
 
   // Period filter — the same fiscal calendar the Targets module uses
   // (lib/targetPeriod.ts), so "Q2" means the same three months everywhere in
   // MatrixIQ. 'none' is the default: a date filter nobody asked for would
   // hide payments on first load.
-  const [periodType, setPeriodType] = useState<TargetPeriodType | 'none'>('none');
-  const [fiscalYear, setFiscalYear] = useState(currentFiscalYear());
-  const [periodKey, setPeriodKey] = useState(() => periodContainingDate('monthly').periodKey);
-  const [department, setDepartment] = useState<string[]>([]);
-  const [employee, setEmployee] = useState<string[]>([]);
-  const [minAmount, setMinAmount] = useState('');
-  const [maxAmount, setMaxAmount] = useState('');
-  const [overdueOnly, setOverdueOnly] = useState(false);
+  const [periodType, setPeriodType] = usePersistentFilter<TargetPeriodType | 'none'>('accounts.payments.periodType', 'none');
+  const [fiscalYear, setFiscalYear] = usePersistentFilter('accounts.payments.fiscalYear', currentFiscalYear());
+  const [periodKey, setPeriodKey] = usePersistentFilter('accounts.payments.periodKey', () => periodContainingDate('monthly').periodKey);
+  const [department, setDepartment] = usePersistentFilter<string[]>('accounts.payments.department', []);
+  const [employee, setEmployee] = usePersistentFilter<string[]>('accounts.payments.employee', []);
+  const [minAmount, setMinAmount] = usePersistentFilter('accounts.payments.minAmount', '');
+  const [maxAmount, setMaxAmount] = usePersistentFilter('accounts.payments.maxAmount', '');
+  const [overdueOnly, setOverdueOnly] = usePersistentFilter('accounts.payments.overdueOnly', false);
   // The secondary filters stay folded away until asked for — source and
   // search cover most days, and eight controls on permanent display is a
   // wall, not a toolbar.
-  const [showFilters, setShowFilters] = useState(false);
+  const [showFilters, setShowFilters] = usePersistentFilter('accounts.payments.showFilters', false);
   const [totals, setTotals] = useState<{ count: number; amount: number; overdueCount: number; overdueAmount: number } | null>(null);
   const [facets, setFacets] = useState<{ departments: string[]; employees: string[] }>({ departments: [], employees: [] });
 

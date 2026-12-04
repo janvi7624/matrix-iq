@@ -1,6 +1,7 @@
 'use client';
 
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 import Link from '@/components/ui/AppLink';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { CalendarClock, Megaphone, CheckCircle2, AlertTriangle, Send, UserCheck, ShieldAlert, Clock, FileText, Paperclip, ChevronRight, Trash2, Lock, ArrowRight, MessageSquare, Wrench, Sparkles, Check, X, ExternalLink, Layers, Handshake, Plus, SquarePen } from 'lucide-react';
@@ -69,6 +70,7 @@ interface MarketingRequestsViewProps {
 }
 
 const STATUS_TONE: Record<MarketingRequestStatus, StatusTone> = {
+  draft: 'not_started',
   submitted: 'pending',
   approved: 'confirmed',
   marketing_in_progress: 'done',
@@ -1590,6 +1592,21 @@ function MarketingRequestRow({
 
 type FilterTab = 'all' | 'marketing_queue' | 'technical_review' | 'ready_delivery' | 'completed' | 'my_requests';
 
+/** Reopens a saved draft as the wizard's form. */
+function draftToForm(r: MarketingRequestRecord): MarketingRequestForm {
+  return {
+    title: r.title || '',
+    productCategory: r.product_category || '',
+    requestTypes: requestTypesOf(r),
+    description: r.description || '',
+    additionalInfo: r.additional_info || '',
+    priority: r.priority || 'medium',
+    neededByDate: r.needed_by_date || '',
+    projectId: r.project_id || '',
+    attachments: r.attachments || []
+  };
+}
+
 function MarketingRequestsViewContent({ currentUser, isReviewer, isMarketingTeamMember = false, detailId }: MarketingRequestsViewProps) {
   const toast = useToast();
   const router = useRouter();
@@ -1598,7 +1615,10 @@ function MarketingRequestsViewContent({ currentUser, isReviewer, isMarketingTeam
   const startFilter = searchParams.get('filter');
 
   const [mode, setMode] = useState<'new' | 'list'>('list');
-  const [tab, setTab] = useState<FilterTab>(startFilter === 'submitted' ? 'marketing_queue' : 'all');
+  // The saved draft being continued in the wizard, or null for a fresh request.
+  const [draftEditing, setDraftEditing] = useState<MarketingRequestRecord | null>(null);
+  const [submittingDraftId, setSubmittingDraftId] = useState<string | null>(null);
+  const [tab, setTab] = usePersistentFilter<FilterTab>('marketingRequests.list.tab', startFilter === 'submitted' ? 'marketing_queue' : 'all');
   const [requests, setRequests] = useState<MarketingRequestRecord[]>([]);
   const [technicalRoster, setTechnicalRoster] = useState<TechnicalRosterEntry[]>([]);
   const [marketingRoster, setMarketingRoster] = useState<MarketingRosterEntry[]>([]);
@@ -1609,12 +1629,12 @@ function MarketingRequestsViewContent({ currentUser, isReviewer, isMarketingTeam
   // Stat values only skeleton on the very first load — a refresh keeps the counts.
   const statsLoading = loading && requests.length === 0;
   const [creating, setCreating] = useState(false);
-  const [q, setQ] = useState('');
-  const [categoryFilter, setCategoryFilter] = useState<string[]>([]);
-  const [priorityFilter, setPriorityFilter] = useState<string[]>([]);
+  const [q, setQ] = usePersistentFilter('marketingRequests.list.search', '');
+  const [categoryFilter, setCategoryFilter] = usePersistentFilter<string[]>('marketingRequests.list.category', []);
+  const [priorityFilter, setPriorityFilter] = usePersistentFilter<string[]>('marketingRequests.list.priority', []);
   // Deep-linked from the Dashboard/sidebar's "due today or overdue" count (?filter=due).
-  const [dueOnly, setDueOnly] = useState(startFilter === 'due');
-  const [partnerOnly, setPartnerOnly] = useState(false);
+  const [dueOnly, setDueOnly] = usePersistentFilter('marketingRequests.list.dueOnly', startFilter === 'due');
+  const [partnerOnly, setPartnerOnly] = usePersistentFilter('marketingRequests.list.partnerOnly', false);
 
   async function loadRequests() {
     setLoading(true);
@@ -1639,19 +1659,24 @@ function MarketingRequestsViewContent({ currentUser, isReviewer, isMarketingTeam
     fetchCached<{ id: string; username: string; name: string; department: string }[]>('/api/marketing-requests/my-team').then(setMyTeam).catch(() => setMyTeam([]));
   }, []);
 
+  // Saved drafts are kept off the workflow board entirely — no tab, count,
+  // tile or filter sees them — and listed on their own above it.
+  const liveRequests = useMemo(() => requests.filter((r) => r.status !== 'draft'), [requests]);
+  const drafts = useMemo(() => requests.filter((r) => r.status === 'draft'), [requests]);
+
   const counts = useMemo(() => {
     return {
-      all: requests.length,
-      marketingQueue: requests.filter((r) => r.status === 'submitted' || r.status === 'marketing_in_progress' || r.status === 'tech_changes_requested').length,
-      technicalReview: requests.filter((r) => r.status === 'pending_technical_review').length,
-      readyDelivery: requests.filter((r) => r.status === 'technical_approved' || r.status === 'marketing_final_review').length,
-      completed: requests.filter((r) => r.status === 'completed').length,
-      myRequests: requests.filter((r) => r.created_by === currentUser.username).length
+      all: liveRequests.length,
+      marketingQueue: liveRequests.filter((r) => r.status === 'submitted' || r.status === 'marketing_in_progress' || r.status === 'tech_changes_requested').length,
+      technicalReview: liveRequests.filter((r) => r.status === 'pending_technical_review').length,
+      readyDelivery: liveRequests.filter((r) => r.status === 'technical_approved' || r.status === 'marketing_final_review').length,
+      completed: liveRequests.filter((r) => r.status === 'completed').length,
+      myRequests: liveRequests.filter((r) => r.created_by === currentUser.username).length
     };
-  }, [requests, currentUser.username]);
+  }, [liveRequests, currentUser.username]);
 
   const visible = useMemo(() => {
-    let rows = requests;
+    let rows = liveRequests;
 
     // Tab filter
     if (tab === 'marketing_queue') {
@@ -1702,43 +1727,54 @@ function MarketingRequestsViewContent({ currentUser, isReviewer, isMarketingTeam
     }
 
     return [...rows].sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
-  }, [requests, tab, categoryFilter, priorityFilter, dueOnly, partnerOnly, q, currentUser.username]);
+  }, [liveRequests, tab, categoryFilter, priorityFilter, dueOnly, partnerOnly, q, currentUser.username]);
 
   const pager = usePagination(visible, 25);
 
   // Attention tiles — counted across every request, not just the open tab.
   const attention = useMemo(
     () => ({
-      due: requests.filter((r) => {
+      due: liveRequests.filter((r) => {
         const band = marketingReminderBand(r);
         return band === 'due_today' || band === 'overdue';
       }).length,
-      urgent: requests.filter((r) => r.status !== 'completed' && (r.priority === 'urgent' || r.priority === 'high')).length,
-      partner: requests.filter((r) => Boolean(r.partner_id)).length
+      urgent: liveRequests.filter((r) => r.status !== 'completed' && (r.priority === 'urgent' || r.priority === 'high')).length,
+      partner: liveRequests.filter((r) => Boolean(r.partner_id)).length
     }),
-    [requests]
+    [liveRequests]
   );
 
   function replaceRecord(updated: MarketingRequestRecord) {
     setRequests((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
   }
 
-  async function handleSubmitRequest(form: MarketingRequestForm): Promise<MarketingRequestRecord | null> {
+  // Create (POST) or, when continuing a draft, save/submit it ([id]/draft).
+  async function sendRequest(form: MarketingRequestForm, draftId: string | null, extra: { draft: boolean; notify?: boolean }) {
+    return fetch(draftId ? `/api/marketing-requests/${draftId}/draft` : '/api/marketing-requests', {
+      method: draftId ? 'PUT' : 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...form, ...extra })
+    });
+  }
+
+  function upsertRecord(record: MarketingRequestRecord) {
+    setRequests((prev) => (prev.some((r) => r.id === record.id) ? prev.map((r) => (r.id === record.id ? record : r)) : [record, ...prev]));
+  }
+
+  async function handleSubmitRequest(form: MarketingRequestForm, opts?: { notify: boolean }): Promise<MarketingRequestRecord | null> {
     setCreating(true);
     try {
-      const response = await fetch('/api/marketing-requests', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(form)
-      });
+      const notify = opts?.notify ?? true;
+      const response = await sendRequest(form, draftEditing?.id ?? null, { draft: false, notify });
       if (!response.ok) {
         const body = await response.json().catch(() => null);
         toast.error(body?.error || 'Could not submit request.');
         return null;
       }
       const created: MarketingRequestRecord = await response.json();
-      setRequests((prev) => [created, ...prev]);
-      toast.success('Marketing request submitted!');
+      upsertRecord(created);
+      setDraftEditing(null);
+      toast.success(notify ? 'Marketing request submitted!' : 'Marketing request submitted — nobody was notified.');
       return created;
     } catch {
       toast.error('Could not reach the server.');
@@ -1746,6 +1782,53 @@ function MarketingRequestsViewContent({ currentUser, isReviewer, isMarketingTeam
     } finally {
       setCreating(false);
     }
+  }
+
+  // Saves (or re-saves) a draft: nobody is notified or assigned.
+  async function handleSaveDraft(form: MarketingRequestForm): Promise<boolean> {
+    try {
+      const response = await sendRequest(form, draftEditing?.id ?? null, { draft: true });
+      if (!response.ok) {
+        const body = await response.json().catch(() => null);
+        toast.error(body?.error || 'Could not save the draft.');
+        return false;
+      }
+      upsertRecord(await response.json());
+      toast.success('Draft saved — nobody has been notified.');
+      setDraftEditing(null);
+      setMode('list');
+      return true;
+    } catch {
+      toast.error('Could not reach the server.');
+      return false;
+    }
+  }
+
+  // One-click Submit from the drafts list: the server runs the full
+  // validation, so an incomplete draft is refused and reopened instead.
+  async function handleSubmitDraft(record: MarketingRequestRecord) {
+    setSubmittingDraftId(record.id);
+    try {
+      const response = await sendRequest(draftToForm(record), record.id, { draft: false, notify: true });
+      if (!response.ok) {
+        const body = await response.json().catch(() => null);
+        toast.error(`${body?.error || 'Could not submit the draft.'} — finish it first.`);
+        openDraft(record);
+        return;
+      }
+      upsertRecord(await response.json());
+      toast.success('Draft submitted to Marketing.');
+    } catch {
+      toast.error('Could not reach the server.');
+    } finally {
+      setSubmittingDraftId(null);
+    }
+  }
+
+  function openDraft(record: MarketingRequestRecord) {
+    setDraftEditing(record);
+    setMode('new');
+    if (detailId) router.push('/marketing-requests');
   }
 
   async function postAction(url: string, body: unknown, successMessage?: string) {
@@ -1867,6 +1950,13 @@ function MarketingRequestsViewContent({ currentUser, isReviewer, isMarketingTeam
               message="It may have been deleted, or you don't have access to it."
               action={<CommonButton variant="primary" size="md" onClick={back}>Back to Marketing Requests</CommonButton>}
             />
+          ) : record.status === 'draft' ? (
+            <EmptyState
+              icon={Megaphone}
+              title="This request is a draft"
+              message="It hasn't been sent to Marketing yet, and nobody has been notified. Continue it from the Marketing Requests page."
+              action={<CommonButton variant="primary" size="md" onClick={back}>Back to Marketing Requests</CommonButton>}
+            />
           ) : (
             <MarketingRequestRow
               asPage
@@ -1907,11 +1997,15 @@ function MarketingRequestsViewContent({ currentUser, isReviewer, isMarketingTeam
       {mode === 'new' && (
         <>
           <div className={styles.newTopBar}>
-            <PageBackButton onBack={() => { setMode('list'); loadRequests(); }} label="Back to workflow board" />
+            <PageBackButton onBack={() => { setMode('list'); setDraftEditing(null); loadRequests(); }} label="Back to workflow board" />
           </div>
           <MarketingRequestWizard
+            key={draftEditing?.id || 'new'}
             creating={creating}
             onSubmit={handleSubmitRequest}
+            onSaveDraft={handleSaveDraft}
+            initialForm={draftEditing ? draftToForm(draftEditing) : undefined}
+            editingDraft={!!draftEditing}
             onViewAllRequests={() => setMode('list')}
           />
         </>
@@ -1934,6 +2028,36 @@ function MarketingRequestsViewContent({ currentUser, isReviewer, isMarketingTeam
               ]}
             />
           </div>
+
+          {/* Saved drafts — the viewer's own (every one, for an admin). Not on
+              the board, in any count, or seen by Marketing until submitted. */}
+          {drafts.length > 0 && (
+            <section className={styles.draftsPanel} aria-label="Saved drafts">
+              <div className={styles.draftsTitle}>
+                {drafts.length} saved draft{drafts.length === 1 ? '' : 's'}
+                <span className={styles.draftsHint}> — not sent to Marketing, nobody has been notified</span>
+              </div>
+              <ul className={styles.draftsList}>
+                {drafts.map((d) => (
+                  <li key={d.id} className={styles.draftItem}>
+                    <StatusBadge status="draft" />
+                    <span className={styles.draftTitle}>{d.title || 'Untitled draft'}</span>
+                    {d.product_category && <span className={styles.draftsHint}>{d.product_category}</span>}
+                    {d.created_by !== currentUser.username && <span className={styles.draftsHint}>by {d.creator_name || d.created_by}</span>}
+                    <span className={styles.draftActions}>
+                      {d.created_by === currentUser.username && (
+                        <>
+                          <CommonButton size="sm" variant="primary" leadingIcon={<Send />} loading={submittingDraftId === d.id} loadingLabel="Submitting…" onClick={() => handleSubmitDraft(d)}>Submit</CommonButton>
+                          <CommonButton size="sm" variant="secondary" leadingIcon={<SquarePen />} onClick={() => openDraft(d)}>Continue</CommonButton>
+                        </>
+                      )}
+                      <CommonButton size="sm" variant="ghost" leadingIcon={<Trash2 />} onClick={() => handleDelete(d)} aria-label={`Delete draft ${d.title || ''}`}>Delete</CommonButton>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
           {/* What needs attention right now, across every stage. */}
           <div className={styles.statRow}>
@@ -2004,7 +2128,7 @@ function MarketingRequestsViewContent({ currentUser, isReviewer, isMarketingTeam
               </CommonButton>
             )}
             <RefreshButton onRefresh={loadRequests} loading={loading} label="Refresh requests" pushRight />
-            <CommonButton variant="primary" size="md" leadingIcon={<Plus />} onClick={() => setMode('new')}>
+            <CommonButton variant="primary" size="md" leadingIcon={<Plus />} onClick={() => { setDraftEditing(null); setMode('new'); }}>
               New Marketing Request
             </CommonButton>
           </FilterBar>
@@ -2072,14 +2196,14 @@ function MarketingRequestsViewContent({ currentUser, isReviewer, isMarketingTeam
                         <td colSpan={7}>
                           <EmptyState
                             icon={Megaphone}
-                            title={requests.length === 0 ? 'No marketing requests yet' : 'No requests match your current filter'}
+                            title={liveRequests.length === 0 ? 'No marketing requests yet' : 'No requests match your current filter'}
                             message={
-                              requests.length === 0
+                              liveRequests.length === 0
                                 ? 'Submit a marketing collateral request to get started.'
                                 : 'Try changing your search term, filters or tab.'
                             }
                             action={
-                              requests.length === 0 ? (
+                              liveRequests.length === 0 ? (
                                 <CommonButton variant="primary" size="md" leadingIcon={<Plus />} onClick={() => setMode('new')}>
                                   New Marketing Request
                                 </CommonButton>

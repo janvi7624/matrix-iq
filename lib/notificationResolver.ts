@@ -56,6 +56,7 @@ const RESOLVERS: Record<string, EntityResolver> = {
   vendor_assessment: { href: (id) => `/vendor-assessment?open=${id}`, exists: async () => true },
   employee_appreciation_received: { href: () => '/profile', exists: appreciationExists },
   project: { href: (id) => `/projects/${id}`, exists: (id) => existsIn('Project', id) },
+  follow_up_sheet: { href: () => '/follow-ups', exists: async () => true },
   reimbursement_sheet: { href: () => '/reimbursement', exists: (id) => existsIn('ReimbursementSheet', id) },
   // "Please upload your bills again" (lib/missingBills.ts) — entity_id is one of
   // the affected claims; it opens the Reimbursement page, where the panel lists them all.

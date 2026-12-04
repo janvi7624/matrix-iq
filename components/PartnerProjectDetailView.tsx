@@ -6,6 +6,7 @@ import { PARTNER_STAGE_LABEL, PARTNER_STAGE_STEPS, PartnerProjectStage } from '@
 import { PROJECT_DEPARTMENT_LABEL } from '@/lib/projectDepartmentOptions';
 import { OPPORTUNITY_TYPE_LABEL, OpportunityType } from '@/lib/projectLeadOptions';
 import { awaitingSide, buildPartnerReviewThread } from '@/lib/partnerReviewThread';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 import PartnerReviewThread from './PartnerReviewThread';
 import PartnerShell from './PartnerShell';
 import CommonButton from './ui/CommonButton';
@@ -140,7 +141,7 @@ export default function PartnerProjectDetailView({ projectId, partner }: { proje
   const [project, setProject] = useState<PartnerProjectDetail | null>(null);
   const [quotations, setQuotations] = useState<SharedQuotation[]>([]);
   const [demos, setDemos] = useState<PartnerDemo[]>([]);
-  const [tab, setTab] = useState<Tab>('overview');
+  const [tab, setTab] = usePersistentFilter<Tab>('partner.projectDetail.tab', 'overview');
   const [status, setStatus] = useState('Loading...');
   const [reply, setReply] = useState('');
   const [sending, setSending] = useState(false);

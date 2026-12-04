@@ -56,8 +56,14 @@ export default function AdminExpenseForm({ editBatchId }: AdminExpenseFormProps)
   const toast = useToast();
 
   const [users, setUsers] = useState<UserOption[]>([]);
-  const [saving, setSaving] = useState(false);
+  const [saving, setSaving] = useState<'' | 'submit' | 'draft'>('');
   const [loadingEntry, setLoadingEntry] = useState(!!editBatchId);
+  // The batch being edited is still a draft — it can be saved again as a
+  // draft, or submitted (which is when the approver / Accounts are told).
+  const [isDraftEntry, setIsDraftEntry] = useState(false);
+  // "Don't notify" — submit silently (e.g. back-filling old entries). Applies
+  // to this one save only; drafts never notify anyway.
+  const [dontNotify, setDontNotify] = useState(false);
 
   const [type, setType] = useState('');
   const [date, setDate] = useState('');
@@ -125,8 +131,11 @@ export default function AdminExpenseForm({ editBatchId }: AdminExpenseFormProps)
 
   function applyEntry(entry: AdminEntry) {
     const known = KNOWN_TYPES.includes(entry.description);
+    setIsDraftEntry(entry.approval_status === 'draft');
     setType(known ? entry.description : 'Other Expense');
-    setOtherType(known ? '' : entry.description);
+    // A draft saved before its label was typed is stored under the generic
+    // name — reopen it with the label still empty.
+    setOtherType(known || entry.description === 'Other Expense' ? '' : entry.description);
     setTotalAmount(String(entry.total_amount));
     setSelectedEmployees(entry.employees.map((e) => e.id));
     if (entry.description === 'Hotel') {
@@ -192,8 +201,16 @@ export default function AdminExpenseForm({ editBatchId }: AdminExpenseFormProps)
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    await save(false);
+  }
+
+  // asDraft: only the type and the employees are needed (they decide how the
+  // batch is stored); everything else is checked when the draft is submitted.
+  async function save(asDraft: boolean) {
     if (!type) { toast.error('Select expense type'); return; }
-    if (isHotel) {
+    if (asDraft) {
+      if (!selectedEmployees.length) { toast.error('Select at least one employee, or tick Other / Unallocated'); return; }
+    } else if (isHotel) {
       if (!checkInDate || !checkOutDate) { toast.error('Select check-in and check-out dates'); return; }
       if (checkOutDate <= checkInDate) { toast.error('Check-out date must be after check-in date'); return; }
       if (!location.trim()) { toast.error('Enter location for hotel'); return; }
@@ -208,10 +225,12 @@ export default function AdminExpenseForm({ editBatchId }: AdminExpenseFormProps)
         if (checkOutDate < date) { toast.error('Return date cannot be before the departure date'); return; }
       }
     }
-    if (!totalAmount || amt <= 0) { toast.error('Enter valid amount'); return; }
-    if (!selectedEmployees.length) { toast.error('Select at least one employee, or tick Other / Unallocated'); return; }
+    if (!asDraft) {
+      if (!totalAmount || amt <= 0) { toast.error('Enter valid amount'); return; }
+      if (!selectedEmployees.length) { toast.error('Select at least one employee, or tick Other / Unallocated'); return; }
+    }
 
-    setSaving(true);
+    setSaving(asDraft ? 'draft' : 'submit');
     try {
       const payload: Record<string, unknown> = {
         type,
@@ -224,6 +243,8 @@ export default function AdminExpenseForm({ editBatchId }: AdminExpenseFormProps)
         toLocation: isTicket ? toLocation : undefined,
         totalAmount: amt,
         employeeIds: selectedEmployees,
+        draft: asDraft,
+        notify: asDraft ? undefined : !dontNotify,
       };
 
       let res: Response;
@@ -244,15 +265,19 @@ export default function AdminExpenseForm({ editBatchId }: AdminExpenseFormProps)
 
       const data = await res.json().catch(() => null);
       if (!res.ok) { toast.error(data?.error || `Failed (${res.status})`); return; }
-      toast.success(data?.message || (editBatchId ? 'Updated' : 'Expense added'));
+      toast.success(data?.message || (asDraft ? 'Draft saved' : editBatchId ? 'Updated' : 'Expense added'));
       router.push('/admin-expenses');
     } catch (err) {
       console.error('Submit error:', err);
       toast.error('Network error');
     } finally {
-      setSaving(false);
+      setSaving('');
     }
   }
+
+  // New entries and drafts can be (re)saved as a draft; a submitted batch can't go back.
+  const canDraft = !editBatchId || isDraftEntry;
+  const submitLabel = isDraftEntry ? 'Submit Expense' : editBatchId ? 'Update Expense' : 'Add Expense';
 
   const TYPE_ICON: Record<string, LucideIcon> = {
     Hotel: Hotel,
@@ -272,7 +297,8 @@ export default function AdminExpenseForm({ editBatchId }: AdminExpenseFormProps)
     <AppShell title={editBatchId ? 'Edit Expense' : 'Add Expense'} subtitle="Add hotel & ticket expenses split across employees">
       <div className={rd.topBar}>
         <PageBackButton fallbackRoute="/admin-expenses" />
-        {editBatchId && <span className={rd.pendingPill}><Pencil size={13} aria-hidden="true" /> Editing — changes update every employee row in this batch</span>}
+        {editBatchId && !isDraftEntry && <span className={rd.pendingPill}><Pencil size={13} aria-hidden="true" /> Editing — changes update every employee row in this batch</span>}
+        {isDraftEntry && <span className={rd.pendingPill}><Pencil size={13} aria-hidden="true" /> Draft — nobody has been notified. Submit it when it&apos;s ready.</span>}
       </div>
 
       {loadingEntry ? (
@@ -446,11 +472,20 @@ export default function AdminExpenseForm({ editBatchId }: AdminExpenseFormProps)
                   {formatCurrency(amt)} ÷ {splitCount} = <strong>{formatCurrency(perPerson)}</strong> each
                 </div>
               )}
+              <label className={ae.dontNotify} title="Save without in-app notifications or emails — e.g. when back-filling old entries">
+                <input type="checkbox" checked={dontNotify} onChange={(e) => setDontNotify(e.target.checked)} />
+                <span>Don&apos;t notify anyone</span>
+              </label>
               <div className={ae.sumButtons}>
-                <CommonButton type="submit" variant="primary" leadingIcon={<Check />} loading={saving} loadingLabel={editBatchId ? 'Updating…' : 'Adding…'}>
-                  {editBatchId ? 'Update Expense' : 'Add Expense'}
+                <CommonButton type="submit" variant="primary" leadingIcon={<Check />} loading={saving === 'submit'} disabled={!!saving} loadingLabel={editBatchId && !isDraftEntry ? 'Updating…' : 'Saving…'}>
+                  {submitLabel}
                 </CommonButton>
-                <CommonButton variant="secondary" onClick={goBack} disabled={saving}>Cancel</CommonButton>
+                {canDraft && (
+                  <CommonButton variant="secondary" onClick={() => save(true)} loading={saving === 'draft'} disabled={!!saving} loadingLabel="Saving…">
+                    Save as draft
+                  </CommonButton>
+                )}
+                <CommonButton variant="secondary" onClick={goBack} disabled={!!saving}>Cancel</CommonButton>
               </div>
             </section>
           </aside>

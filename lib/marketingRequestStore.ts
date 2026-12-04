@@ -114,32 +114,59 @@ function toRecord(row: Model): MarketingRequestRecord {
   return record as unknown as MarketingRequestRecord;
 }
 
+// A draft (status 'draft', see lib/entryDraft.ts) belongs to its author
+// alone until it is submitted, so every read here leaves drafts out unless
+// the caller explicitly asks for them — the dashboards, counts, queues,
+// scoring and every [id] action route then never see one.
+const NOT_DRAFT = { status: { [Op.ne]: 'draft' } };
+
 async function readAll(): Promise<MarketingRequestRecord[]> {
-  const rows = await db.MarketingRequest.findAll({ include: ALL_INCLUDES, order: [['created_at', 'DESC']] });
+  const rows = await db.MarketingRequest.findAll({ where: NOT_DRAFT as never, include: ALL_INCLUDES, order: [['created_at', 'DESC']] });
   return rows.map(toRecord);
 }
 
-async function list(viewerUsername: string, viewerIsPrivilegedOrReviewer: boolean): Promise<MarketingRequestRecord[]> {
+/**
+ * includeDrafts: 'own' adds the viewer's own drafts, 'all' every draft (for
+ * admins). Only the list page asks; everything else gets submitted requests.
+ */
+async function list(viewerUsername: string, viewerIsPrivilegedOrReviewer: boolean, opts: { includeDrafts?: 'own' | 'all' } = {}): Promise<MarketingRequestRecord[]> {
+  const user = await db.User.findOne({ where: { username: viewerUsername } as never });
+  const userId = user ? (user.get('id') as string) : '00000000-0000-0000-0000-000000000000';
+  const draftScope = opts.includeDrafts === 'all'
+    ? {}
+    : opts.includeDrafts === 'own'
+      ? { [Op.or]: [NOT_DRAFT, { created_by: userId }] }
+      : NOT_DRAFT;
+
   if (viewerIsPrivilegedOrReviewer) {
-    const rows = await db.MarketingRequest.findAll({ include: ALL_INCLUDES, order: [['created_at', 'DESC']] });
+    const rows = await db.MarketingRequest.findAll({ where: draftScope as never, include: ALL_INCLUDES, order: [['created_at', 'DESC']] });
     return rows.map(toRecord);
   }
 
-  const user = await db.User.findOne({ where: { username: viewerUsername } as never });
-  const userId = user ? (user.get('id') as string) : '00000000-0000-0000-0000-000000000000';
-
   const rows = await db.MarketingRequest.findAll({
     where: {
-      [Op.or]: [
-        { created_by: userId },
-        { assigned_to_id: userId },
-        { technical_assigned_to_id: userId }
+      [Op.and]: [
+        {
+          [Op.or]: [
+            { created_by: userId },
+            { assigned_to_id: userId },
+            { technical_assigned_to_id: userId }
+          ]
+        },
+        draftScope
       ]
     } as never,
     include: ALL_INCLUDES,
     order: [['created_at', 'DESC']]
   });
   return rows.map(toRecord);
+}
+
+/** One request by id, drafts included — callers decide who may see it. */
+async function findById(id: string): Promise<MarketingRequestRecord | null> {
+  if (!isUuid(id)) return null;
+  const row = await db.MarketingRequest.findByPk(id, { include: ALL_INCLUDES });
+  return row ? toRecord(row) : null;
 }
 
 async function create(record: MarketingRequestRecord): Promise<MarketingRequestRecord> {
@@ -295,4 +322,4 @@ async function findForPartner(id: string, partnerId: string): Promise<MarketingR
   return row ? toRecord(row) : null;
 }
 
-export const marketingRequestStore = { list, create, update, updateGuarded, remove, readAll, assign, listForPartner, findForPartner };
+export const marketingRequestStore = { list, findById, create, update, updateGuarded, remove, readAll, assign, listForPartner, findForPartner };

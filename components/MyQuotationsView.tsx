@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 import { useSearchParams } from 'next/navigation';
 import { QuotationEffectiveStatus, QuotationRecord } from '@/lib/types';
 import { needsFollowUp } from '@/lib/followUp';
@@ -71,16 +72,16 @@ export default function MyQuotationsView({ embedded }: MyQuotationsViewProps = {
   const [loaded, setLoaded] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
-  const [searchValue, setSearchValue] = useState('');
-  const [fSalesPerson, setFSalesPerson] = useState<string[]>([]);
-  const [fStatus, setFStatus] = useState<QuotationEffectiveStatus[]>([]);
+  const [searchValue, setSearchValue] = usePersistentFilter('quotation.mine.search', '');
+  const [fSalesPerson, setFSalesPerson] = usePersistentFilter<string[]>('quotation.mine.salesPerson', []);
+  const [fStatus, setFStatus] = usePersistentFilter<QuotationEffectiveStatus[]>('quotation.mine.status', []);
   // Every sales person seen in any load so far. The option list used to come
   // from the current results alone, so once one person was picked the list
   // shrank to just them and a second could never be added.
   const [seenSalesPeople, setSeenSalesPeople] = useState<string[]>([]);
-  const [fProjectId, setFProjectId] = useState('');
-  const [fFrom, setFFrom] = useState('');
-  const [fTo, setFTo] = useState('');
+  const [fProjectId, setFProjectId] = usePersistentFilter('quotation.mine.projectId', '');
+  const [fFrom, setFFrom] = usePersistentFilter('quotation.mine.from', '');
+  const [fTo, setFTo] = usePersistentFilter('quotation.mine.to', '');
   const toast = useToast();
 
   useEffect(() => {
@@ -282,7 +283,7 @@ export default function MyQuotationsView({ embedded }: MyQuotationsViewProps = {
       ? 'Quotations across your department — with versions, status, and follow-ups.'
       : "Quotations you've created — with versions, status, and follow-ups.";
 
-  const [showMoreFilters, setShowMoreFilters] = useState(false);
+  const [showMoreFilters, setShowMoreFilters] = usePersistentFilter('quotation.mine.moreFiltersOpen', false);
   const [showTeam, setShowTeam] = useState(false);
   const moreFilterCount = (fProjectId.trim() ? 1 : 0) + (fFrom ? 1 : 0) + (fTo ? 1 : 0);
 

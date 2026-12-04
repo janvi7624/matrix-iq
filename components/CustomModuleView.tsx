@@ -23,6 +23,7 @@ import { useConfirm } from './ui/ConfirmDialog';
 import { SkeletonPage } from './ui/Skeleton';
 import RowActions from './ui/RowActions';
 import { RefreshButton } from './ui/ListControls';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 
 const STATUS_LABEL: Record<CustomModuleRecord['status'], string> = {
   active: 'Active',
@@ -42,7 +43,7 @@ export default function CustomModuleView({ moduleKey }: CustomModuleViewProps) {
   const [loadError, setLoadError] = useState(false);
   const [currentRole, setCurrentRole] = useState<UserRole | null>(null);
   const [currentUsername, setCurrentUsername] = useState('');
-  const [q, setQ] = useState('');
+  const [q, setQ] = usePersistentFilter(`customModule.${moduleKey}.search`, '');
   const [formOpen, setFormOpen] = useState(false);
   const [editingRecordId, setEditingRecordId] = useState<string | null>(null);
   const [formValues, setFormValues] = useState<Record<string, unknown>>({});
@@ -160,7 +161,7 @@ export default function CustomModuleView({ moduleKey }: CustomModuleViewProps) {
     await load();
   }
 
-  const [bucket, setBucket] = useState<'all' | 'mine' | 'pending_approval' | 'approved' | 'rejected'>('all');
+  const [bucket, setBucket] = usePersistentFilter<'all' | 'mine' | 'pending_approval' | 'approved' | 'rejected'>(`customModule.${moduleKey}.bucket`, 'all');
   const bucketRows = useMemo(
     () =>
       visibleRecords.filter((r) =>

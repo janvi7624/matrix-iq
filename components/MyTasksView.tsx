@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 import { useRouter } from 'next/navigation';
 import { ListChecks } from 'lucide-react';
 import { GeneralTaskPriority, GeneralTaskRecord, GeneralTaskSourceModule, GeneralTaskStatus } from '@/lib/types';
@@ -44,12 +45,12 @@ export default function MyTasksView({ currentUser }: MyTasksViewProps) {
   const [loading, setLoading] = useState(true);
   const [loaded, setLoaded] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
-  const [search, setSearch] = useState('');
-  const [fStatus, setFStatus] = useState<GeneralTaskStatus[]>([]);
-  const [fPriority, setFPriority] = useState<GeneralTaskPriority[]>([]);
-  const [fSource, setFSource] = useState<GeneralTaskSourceModule[]>([]);
+  const [search, setSearch] = usePersistentFilter('myTasks.list.search', '');
+  const [fStatus, setFStatus] = usePersistentFilter<GeneralTaskStatus[]>('myTasks.list.status', []);
+  const [fPriority, setFPriority] = usePersistentFilter<GeneralTaskPriority[]>('myTasks.list.priority', []);
+  const [fSource, setFSource] = usePersistentFilter<GeneralTaskSourceModule[]>('myTasks.list.source', []);
   // Opens on what needs doing; "All" is one click away.
-  const [bucket, setBucket] = useState<Bucket>('all');
+  const [bucket, setBucket] = usePersistentFilter<Bucket>('myTasks.list.bucket', 'all');
 
   const today = useMemo(() => todayIso(), []);
 

@@ -1,6 +1,7 @@
 'use client';
 
 import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 import Link from '@/components/ui/AppLink';
 import { Plus, ShoppingCart } from 'lucide-react';
 import { TmsProcurementRecord, TmsProjectRecord, TmsPurchaseStatus, UserRole } from '@/lib/types';
@@ -60,10 +61,10 @@ export default function TmsProcurementView({ currentUser }: TmsProcurementViewPr
   });
   const [creating, setCreating] = useState(false);
 
-  const [fProject, setFProject] = useState<string[]>([]);
-  const [fStatus, setFStatus] = useState<TmsPurchaseStatus[]>([]);
-  const [fSearch, setFSearch] = useState('');
-  const [bucket, setBucket] = useState<Bucket>('all');
+  const [fProject, setFProject] = usePersistentFilter<string[]>('tms.procurement.project', []);
+  const [fStatus, setFStatus] = usePersistentFilter<TmsPurchaseStatus[]>('tms.procurement.status', []);
+  const [fSearch, setFSearch] = usePersistentFilter('tms.procurement.search', '');
+  const [bucket, setBucket] = usePersistentFilter<Bucket>('tms.procurement.bucket', 'all');
 
   async function load() {
     setStatus('Loading...');

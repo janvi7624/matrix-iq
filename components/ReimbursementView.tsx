@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 import { UserRole, ReimbursementRecord, ReimbursementSheetRecord, ReimbursementSheetStatus, ReimbursementDeadlineInfo } from '@/lib/types';
 import { numberToIndianWords } from '@/lib/numberToWords';
 import { checkSubmittablePeriod, lastClaimableMonth, isWithinAddWindow } from '@/lib/reimbursementPeriod';
@@ -240,8 +241,8 @@ export default function ReimbursementView({ currentUser }: Props) {
   // The selector below can still navigate elsewhere to review or correct an
   // older sheet.
   const claimableMonth = useMemo(() => lastClaimableMonth(now), [now]);
-  const [year, setYear] = useState(now.getFullYear());
-  const [month, setMonth] = useState(now.getMonth() + 1);
+  const [year, setYear] = usePersistentFilter('reimbursement.my.year', now.getFullYear());
+  const [month, setMonth] = usePersistentFilter('reimbursement.my.month', now.getMonth() + 1);
   // Guards the "new entries locked to {month}" hint below, which renders
   // now/claimableMonth directly as text — `now` is a fresh Date on every
   // render pass (the useMemo above still runs once during SSR and again
@@ -283,7 +284,7 @@ export default function ReimbursementView({ currentUser }: Props) {
   const [actionRemarks, setActionRemarks] = useState('');
   const [paymentRef, setPaymentRef] = useState('');
 
-  const [tab, setTab] = useState<'my' | 'pending' | 'approved'>('my');
+  const [tab, setTab] = usePersistentFilter<'my' | 'pending' | 'approved'>('reimbursement.main.tab', 'my');
   const [pendingSheets, setPendingSheets] = useState<ReimbursementSheetRecord[]>([]);
   const [pendingLoading, setPendingLoading] = useState(false);
   const [selectedPending, setSelectedPending] = useState<ReimbursementSheetRecord | null>(null);
@@ -427,9 +428,9 @@ export default function ReimbursementView({ currentUser }: Props) {
   useEffect(() => { if (isReviewer && tab === 'pending') fetchPending(); }, [tab, fetchPending, isReviewer]);
 
   // Pending Approvals tab — search, filters and paging over the queue.
-  const [pendingSearch, setPendingSearch] = useState('');
-  const [pendingStatusFilter, setPendingStatusFilter] = useState<string[]>([]);
-  const [pendingPeriodFilter, setPendingPeriodFilter] = useState<string[]>([]);
+  const [pendingSearch, setPendingSearch] = usePersistentFilter('reimbursement.pending.search', '');
+  const [pendingStatusFilter, setPendingStatusFilter] = usePersistentFilter<string[]>('reimbursement.pending.status', []);
+  const [pendingPeriodFilter, setPendingPeriodFilter] = usePersistentFilter<string[]>('reimbursement.pending.period', []);
 
   const pendingStatusOptions = useMemo(
     () =>
@@ -587,9 +588,9 @@ export default function ReimbursementView({ currentUser }: Props) {
   }, [showForm, editId]);
 
   // Approved tab — search, filters and paging over the approved sheet list.
-  const [approvedSearch, setApprovedSearch] = useState('');
-  const [approvedStatusFilter, setApprovedStatusFilter] = useState<string[]>([]);
-  const [approvedPeriodFilter, setApprovedPeriodFilter] = useState<string[]>([]);
+  const [approvedSearch, setApprovedSearch] = usePersistentFilter('reimbursement.approved.search', '');
+  const [approvedStatusFilter, setApprovedStatusFilter] = usePersistentFilter<string[]>('reimbursement.approved.status', []);
+  const [approvedPeriodFilter, setApprovedPeriodFilter] = usePersistentFilter<string[]>('reimbursement.approved.period', []);
 
   const approvedStatusOptions = useMemo(
     () =>

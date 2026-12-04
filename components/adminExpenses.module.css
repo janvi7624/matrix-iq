@@ -262,6 +262,8 @@ tr:hover .employeeExpanded { display: flex; }
 
 .statusPending { background: var(--mx-warning-subtle); color: var(--mx-warning); }
 .statusApproved { background: var(--mx-success-subtle); color: var(--mx-success); }
+/* Saved but not submitted — nobody has been told about it yet. */
+.statusDraft { background: var(--mx-surface-sunken); color: var(--mx-ink-muted); border: 1px dashed var(--mx-border-strong); }
 
 .routeCell { display: flex; flex-direction: column; min-width: 0; }
 .routeMain { font-weight: 600; color: var(--mx-ink); }

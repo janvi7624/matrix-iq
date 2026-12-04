@@ -4,6 +4,7 @@ import { ReactNode, useEffect, useMemo, useState } from 'react';
 import { CATALOGS, CatalogDef, CreateFieldDef, findCatalog, PriceFieldDef } from '@/lib/catalogRegistry';
 import { AI_SLAB_LABELS } from '@/lib/data/aiAnalytics';
 import { CatalogOverrideRow } from '@/lib/catalogOverrides';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 import { Plus } from 'lucide-react';
 import AppShell from '@/components/AppShell';
 import CommonButton from '@/components/ui/CommonButton';
@@ -353,13 +354,13 @@ function PagedCatalogTable({ items, head, renderRow, empty }: { items: string[];
 
 export default function ProductCatalogView({ embedded, tabs }: ProductCatalogViewProps = {}) {
   const toast = useToast();
-  const [activeId, setActiveId] = useState(TAB_CATALOGS[0].id);
+  const [activeId, setActiveId] = usePersistentFilter('products.catalog.catalog', TAB_CATALOGS[0].id);
   const [overrides, setOverrides] = useState<OverrideRecord[]>([]);
   const [status, setStatus] = useState('Loading…');
   // First-load flag: until the overrides arrive the tables would show base
   // catalog values, so a skeleton stands in. Reloads after a save keep the table.
   const [loaded, setLoaded] = useState(false);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = usePersistentFilter('products.catalog.search', '');
   const [addingTo, setAddingTo] = useState<string | null>(null);
 
   async function load() {

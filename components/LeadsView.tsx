@@ -1,6 +1,7 @@
 'use client';
 
 import { Suspense, useEffect, useMemo, useState } from 'react';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 import { useSearchParams } from 'next/navigation';
 import { DomainKey, LeadCallOutcome, LeadHandoverOutcome, LeadOrigin, LeadPriority, LeadRecord, LeadSource, UserRole, LEAD_CALL_OUTCOMES } from '@/lib/types';
 import { LEAD_ORIGIN_OPTIONS, LEAD_ORIGIN_UNSET_LABEL, leadOriginLabel } from '@/lib/leadSources';
@@ -207,7 +208,19 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
   // link now carries the scope its count was calculated with.
   const startMine = searchParams.get('assignee') === 'me';
   // Deep links to a filtered list (Dashboard counts) land on All Leads; otherwise Overview.
-  const [mode, setMode] = useState<Mode>(startUnattended || startAssignedToMe || startToCall ? 'list' : 'overview');
+  // Only the Overview / List choice is remembered — the Add Lead and Bulk
+  // Import screens are forms, and coming Back to Leads must not reopen one.
+  const [savedMode, setSavedMode] = usePersistentFilter<'overview' | 'list'>('leads.list.mode', startUnattended || startAssignedToMe || startToCall ? 'list' : 'overview');
+  const [formMode, setFormMode] = useState<'bulk' | 'capture' | null>(null);
+  const mode: Mode = formMode ?? (savedMode === 'list' ? 'list' : 'overview');
+  function setMode(next: Mode) {
+    if (next === 'bulk' || next === 'capture') {
+      setFormMode(next);
+    } else {
+      setFormMode(null);
+      setSavedMode(next);
+    }
+  }
   const [leads, setLeads] = useState<LeadRecord[]>([]);
   const [status, setStatus] = useState('Loading...');
   const [loading, setLoading] = useState(true);
@@ -223,34 +236,34 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
   const [convertLeadTouched, setConvertLeadTouched] = useState(false);
   const [converting, setConverting] = useState(false);
   const projectLeads = useProjectLeads();
-  const [q, setQ] = useState('');
+  const [q, setQ] = usePersistentFilter('leads.list.search', '');
   // Filtering moved server-side (see loadLeads below) — a request per
   // keystroke would be a network round-trip where the old in-browser
   // .filter() cost nothing, so the text search is debounced and only the
   // settled value drives a fetch.
-  const [debouncedQ, setDebouncedQ] = useState('');
+  const [debouncedQ, setDebouncedQ] = useState(q);
   useEffect(() => {
     const t = setTimeout(() => setDebouncedQ(q), 300);
     return () => clearTimeout(t);
   }, [q]);
   // Multi-select: an empty list means "no filter", several values are OR-ed.
-  const [priorityFilter, setPriorityFilter] = useState<LeadPriority[]>([]);
-  const [interestFilter, setInterestFilter] = useState<DomainKey[]>([]);
-  const [sourceFilter, setSourceFilter] = useState<LeadSource[]>([]);
+  const [priorityFilter, setPriorityFilter] = usePersistentFilter<LeadPriority[]>('leads.list.priority', []);
+  const [interestFilter, setInterestFilter] = usePersistentFilter<DomainKey[]>('leads.list.interest', []);
+  const [sourceFilter, setSourceFilter] = usePersistentFilter<LeadSource[]>('leads.list.source', []);
   // Meta Lead Ads attribution. Both only ever narrow Meta leads, so they are
   // offered and applied only while the capture-method filter is on Meta (and
   // only Meta) — see changeSourceFilter below.
-  const [metaFormFilter, setMetaFormFilter] = useState<string[]>([]);
-  const [metaCampaignFilter, setMetaCampaignFilter] = useState<string[]>([]);
+  const [metaFormFilter, setMetaFormFilter] = usePersistentFilter<string[]>('leads.list.metaForm', []);
+  const [metaCampaignFilter, setMetaCampaignFilter] = usePersistentFilter<string[]>('leads.list.metaCampaign', []);
   // Where leads came from — the category row above the table. FILTER_UNSET
   // selects the leads captured before the field existed, which is a real
   // queue to clean up rather than a blank to ignore.
-  const [originFilter, setOriginFilter] = useState<string>('');
-  const [unattendedOnly, setUnattendedOnly] = useState(startUnattended);
-  const [callFilter, setCallFilter] = useState<CallFilter[]>(startToCall ? ['to-call'] : []);
-  const [sortBy, setSortBy] = useState<'newest' | 'oldest' | 'name'>('newest');
+  const [originFilter, setOriginFilter] = usePersistentFilter<string>('leads.list.origin', '');
+  const [unattendedOnly, setUnattendedOnly] = usePersistentFilter('leads.list.unattendedOnly', startUnattended);
+  const [callFilter, setCallFilter] = usePersistentFilter<CallFilter[]>('leads.list.callOutcome', startToCall ? ['to-call'] : []);
+  const [sortBy, setSortBy] = usePersistentFilter<'newest' | 'oldest' | 'name'>('leads.list.sort', 'newest');
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(PAGE_SIZE);
+  const [pageSize, setPageSize] = usePersistentFilter<number>('leads.list.pageSize', PAGE_SIZE);
   const [total, setTotal] = useState(0);
   const [stats, setStats] = useState<{
     total: number; today: number; hot: number; unattended: number; metaTotal: number; metaToday: number; unassigned: number; assignedToMe: number;
@@ -265,7 +278,7 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
   // Captured By) plus the actions that used to clutter every row
   // regardless of state (View Project / To Project / Delete) now live here.
   const [viewLead, setViewLead] = useState<LeadRecord | null>(null);
-  const [showMoreFilters, setShowMoreFilters] = useState(false);
+  const [showMoreFilters, setShowMoreFilters] = usePersistentFilter('leads.list.moreFiltersOpen', false);
   const [editingLead, setEditingLead] = useState<LeadRecord | null>(null);
   const [editForm, setEditForm] = useState({
     name: '', company: '', designation: '', mobile: '', alt_mobile: '', email: '', city: '', company_address: '', reference: '' as LeadReference, budget: '', priority: '' as LeadPriority, notes: '',
@@ -291,7 +304,7 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
   // /api/leads/assignees 403s for anyone who can't, so one fetch decides both
   // whether to render the assignment controls and what to put in them.
   const [assignees, setAssignees] = useState<Assignee[] | null>(null);
-  const [assigneeFilter, setAssigneeFilter] = useState<string[]>(startAssignedToMe || startMine ? [FILTER_MINE] : []);
+  const [assigneeFilter, setAssigneeFilter] = usePersistentFilter<string[]>('leads.list.assignee', startAssignedToMe || startMine ? [FILTER_MINE] : []);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [bulkAssigneeId, setBulkAssigneeId] = useState('');
   const [assigningId, setAssigningId] = useState<string | null>(null);

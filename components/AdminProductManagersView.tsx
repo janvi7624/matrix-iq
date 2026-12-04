@@ -14,6 +14,7 @@ import EmptyState from './ui/EmptyState';
 import ErrorState from './ui/ErrorState';
 import { ProductManagerRollup } from '@/lib/types';
 import p from './adminProductManagers.module.css';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 
 function money(n: number): string {
   return `₹${n.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
@@ -43,8 +44,8 @@ const SORTS: { key: SortKey; label: string }[] = [
 export default function AdminProductManagersView() {
   const [rows, setRows] = useState<ProductManagerRollup[] | null>(null);
   const [loadError, setLoadError] = useState('');
-  const [search, setSearch] = useState('');
-  const [sort, setSort] = useState<SortKey>('won');
+  const [search, setSearch] = usePersistentFilter('admin.productManagers.search', '');
+  const [sort, setSort] = usePersistentFilter<SortKey>('admin.productManagers.sort', 'won');
 
   const load = useCallback(() => {
     setLoadError('');

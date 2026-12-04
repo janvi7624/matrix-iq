@@ -1,6 +1,6 @@
 'use client';
 
-import { FormEvent, ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { FormEvent, ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { ProductRecord, ProductStatus } from '@/lib/types';
 import { selectAllOnFocusIfZero } from '@/lib/numberInputHelpers';
 import { Download, Plus, Pencil, Copy, Power, Trash2, Upload, UserRoundPen, X } from 'lucide-react';
@@ -16,6 +16,7 @@ import RowActions from './ui/RowActions';
 import SearchInput from './ui/SearchInput';
 import Dropdown from './ui/Dropdown';
 import { setListParam } from '@/lib/listParam';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 import Select from '@/components/ui/Select';
 import TablePager, { usePagination } from '@/components/ui/TablePager';
 
@@ -60,6 +61,8 @@ function initialsOf(name: string): string {
   return ((parts[0]?.[0] ?? '') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase() || '?';
 }
 
+const noopSubscribe = () => () => {};
+
 export default function ProductMasterView({ embedded, tabs }: ProductMasterViewProps = {}) {
   const toast = useToast();
   const confirm = useConfirm();
@@ -70,11 +73,11 @@ export default function ProductMasterView({ embedded, tabs }: ProductMasterViewP
   const [createError, setCreateError] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editState, setEditState] = useState<ProductForm | null>(null);
-  const [q, setQ] = useState('');
+  const [q, setQ] = usePersistentFilter('products.master.search', '');
   const [panel, setPanel] = useState<'' | 'add' | 'import'>('');
   // Multi-select filters: an empty list means "all".
-  const [categoryFilter, setCategoryFilter] = useState<string[]>([]);
-  const [statusFilter, setStatusFilter] = useState<ProductStatus[]>([]);
+  const [categoryFilter, setCategoryFilter] = usePersistentFilter<string[]>('products.master.category', []);
+  const [statusFilter, setStatusFilter] = usePersistentFilter<ProductStatus[]>('products.master.status', []);
   // Every category seen in any load, so filtering by one category doesn't
   // shrink the Category options to just that one (the list is filtered
   // server-side) and strand a multi-select with nothing else to add.
@@ -123,10 +126,14 @@ export default function ProductMasterView({ embedded, tabs }: ProductMasterViewP
     }
   }
 
+  // The saved filters only take over after hydration (the server render uses
+  // the defaults), so the first load waits for the client render — a refresh
+  // would otherwise fetch unfiltered rows under the restored filters.
+  const hydrated = useSyncExternalStore(noopSubscribe, () => true, () => false);
   useEffect(() => {
-    load();
+    if (hydrated) load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [hydrated]);
 
   const productPager = usePagination(products, 20);
   const categories = useMemo(() => Array.from(new Set([...seenCategories, ...products.map((p) => p.category)].filter(Boolean))).sort(), [seenCategories, products]);

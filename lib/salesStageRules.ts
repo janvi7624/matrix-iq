@@ -302,37 +302,45 @@ export function commitMissingPoDate(
 
 // ------------------------------------------------------------- stage gates
 
-export const LOST_REASONS = ['price', 'competitor', 'budget', 'timing', 'no_response', 'other'] as const;
+export const LOST_REASONS = ['not_interested', 'not_applicable', 'cancelled', 'ghosted'] as const;
 export type LostReason = (typeof LOST_REASONS)[number];
 
 export const LOST_REASON_LABEL: Record<LostReason, string> = {
+  not_interested: 'Not Interested',
+  not_applicable: 'Not Applicable',
+  cancelled: 'Cancelled',
+  ghosted: 'Ghosted'
+};
+
+/** One line on what each reason means — shown under the choice in the Close dialog. */
+export const LOST_REASON_HINT: Record<LostReason, string> = {
+  not_interested: 'Client decided not to go ahead',
+  not_applicable: 'Requirement does not fit what we offer',
+  cancelled: 'Client cancelled the requirement',
+  ghosted: 'Client stopped responding'
+};
+
+// Reasons recorded before the current four were agreed. No longer offered
+// or accepted for a new close, but projects already closed with one still
+// show it in words rather than as a raw key.
+const LEGACY_LOST_REASON_LABEL: Record<string, string> = {
   price: 'Price',
   competitor: 'Competitor',
   budget: 'Budget',
   timing: 'Timing',
-  no_response: 'No Response',
-  other: 'Other'
+  no_response: 'No Response'
 };
-
-// "Other" carries its own typed reason, stored as "other: <text>" in the
-// same lost_reason column (VARCHAR 255), so no migration is needed.
+// Legacy "Other" — stored as "other: <text>" in the same column.
 export const LOST_OTHER_PREFIX = 'other: ';
-export const LOST_OTHER_MAX = 200;
 
 export function isLostReason(value: unknown): value is LostReason {
-  if (typeof value !== 'string') return false;
-  if (value.startsWith(LOST_OTHER_PREFIX)) {
-    const text = value.slice(LOST_OTHER_PREFIX.length).trim();
-    return text.length > 0 && text.length <= LOST_OTHER_MAX;
-  }
-  // Bare 'other' is not enough — it must say what the reason was.
-  return value !== 'other' && (LOST_REASONS as readonly string[]).includes(value);
+  return typeof value === 'string' && (LOST_REASONS as readonly string[]).includes(value);
 }
 
-/** Human label for a stored lost_reason, including "Other: <typed text>". */
+/** Human label for a stored lost_reason, including the legacy values. */
 export function lostReasonLabel(value: string): string {
   if (value.startsWith(LOST_OTHER_PREFIX)) return `Other — ${value.slice(LOST_OTHER_PREFIX.length).trim()}`;
-  return (LOST_REASON_LABEL as Record<string, string>)[value] ?? value;
+  return (LOST_REASON_LABEL as Record<string, string>)[value] ?? LEGACY_LOST_REASON_LABEL[value] ?? value;
 }
 
 /** The project fields a stage gate can demand, and how each reads to a human. */

@@ -134,14 +134,20 @@ export function buildSalesTeamSummary(
   // opportunity. Credited to created_by, which IS a sales project's sales
   // person (see lib/projectSalesOwner.ts's header: the sales_person column
   // is only a label). Won/Lost come off the same pass.
+  //
+  // A project that is Won or Lost has left the pipeline: it moves out of
+  // Enquiry into the Won / Lost column, so the funnel shrinks as deals
+  // close instead of every closed deal being counted twice.
   const wonProjectIds = new Set<string>();
+  const closedProjectIds = new Set<string>();
   for (const project of projects) {
     if (project.status === 'won') wonProjectIds.add(project.id);
+    if (project.status === 'won' || project.status === 'lost') closedProjectIds.add(project.id);
     const row = byUsername.get(project.created_by);
     if (!row) continue;
-    row.enquiries += 1;
     if (project.status === 'won') row.won += 1;
     else if (project.status === 'lost') row.lost += 1;
+    else row.enquiries += 1;
   }
 
   // Billing: lib/salesAchievement.ts's qualifying rule re-applied to rows
@@ -164,7 +170,9 @@ export function buildSalesTeamSummary(
       quotation.created_by;
     const row = byUsername.get(owner);
     if (!row) continue;
-    row.quotations += 1;
+    // Quotation = still in play. One on a Won project becomes Billing (when
+    // approved); one on a Lost project is gone from the pipeline.
+    if (!quotation.project_id || !closedProjectIds.has(quotation.project_id)) row.quotations += 1;
     if (quotation.status === 'approved' && quotation.project_id && wonProjectIds.has(quotation.project_id)) {
       row.billing += Number(quotation.total) || 0;
     }

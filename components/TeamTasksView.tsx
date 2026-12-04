@@ -1,6 +1,7 @@
 'use client';
 
 import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 import { useRouter } from 'next/navigation';
 import { ClipboardList, Plus } from 'lucide-react';
 import { DepartmentRecord, GeneralTaskPriority, GeneralTaskRecord, GeneralTaskStatus } from '@/lib/types';
@@ -88,15 +89,15 @@ interface TeamTasksViewProps {
 export default function TeamTasksView({ currentUser }: TeamTasksViewProps) {
   const toast = useToast();
   const router = useRouter();
-  const [tab, setTab] = useState<TabKey>('all');
+  const [tab, setTab] = usePersistentFilter<TabKey>('teamTasks.list.tab', 'all');
   const [showAssign, setShowAssign] = useState(false);
   const [loaded, setLoaded] = useState(false);
-  const [search, setSearch] = useState('');
-  const [quick, setQuick] = useState<QuickKey>('all');
-  const [fDept, setFDept] = useState<string[]>([]);
-  const [fAssignee, setFAssignee] = useState<string[]>([]);
-  const [fStatus, setFStatus] = useState<GeneralTaskStatus[]>([]);
-  const [fPriority, setFPriority] = useState<GeneralTaskPriority[]>([]);
+  const [search, setSearch] = usePersistentFilter('teamTasks.list.search', '');
+  const [quick, setQuick] = usePersistentFilter<QuickKey>('teamTasks.list.quick', 'all');
+  const [fDept, setFDept] = usePersistentFilter<string[]>('teamTasks.list.department', []);
+  const [fAssignee, setFAssignee] = usePersistentFilter<string[]>('teamTasks.list.assignee', []);
+  const [fStatus, setFStatus] = usePersistentFilter<GeneralTaskStatus[]>('teamTasks.list.status', []);
+  const [fPriority, setFPriority] = usePersistentFilter<GeneralTaskPriority[]>('teamTasks.list.priority', []);
   const [tasks, setTasks] = useState<GeneralTaskRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -185,7 +186,6 @@ export default function TeamTasksView({ currentUser }: TeamTasksViewProps) {
       setForm((f) => ({ ...EMPTY_FORM, departmentId: manageableDepartments.length === 1 ? manageableDepartments[0].id : f.departmentId }));
       setShowAssign(false);
       await load();
-      setTab('all');
       toast.success('Task assigned.');
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Could not assign this task.');

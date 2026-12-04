@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 import { useRouter } from 'next/navigation';
 import { LifeBuoy } from 'lucide-react';
 import { SUPPORT_STATUS_LABEL, SupportTicketStatus } from '@/lib/supportTicketWorkflow';
@@ -75,12 +76,12 @@ interface SupportTicketsViewProps {
 export default function SupportTicketsView({ canWorkQueue }: SupportTicketsViewProps) {
   const router = useRouter();
   const [tickets, setTickets] = useState<Ticket[]>([]);
-  const [queue, setQueue] = useState('open');
+  const [queue, setQueue] = usePersistentFilter('support.tickets.queue', 'open');
   const [status, setStatus] = useState(canWorkQueue ? 'Loading...' : 'You do not have access to the support queue.');
-  const [search, setSearch] = useState('');
-  const [priorityFilter, setPriorityFilter] = useState<string[]>([]);
+  const [search, setSearch] = usePersistentFilter('support.tickets.search', '');
+  const [priorityFilter, setPriorityFilter] = usePersistentFilter<string[]>('support.tickets.priority', []);
   // Tile quick-filters, applied on top of the queue.
-  const [quick, setQuick] = useState<'' | 'breached' | 'dueSoon' | 'unassigned' | 'high'>('');
+  const [quick, setQuick] = usePersistentFilter<'' | 'breached' | 'dueSoon' | 'unassigned' | 'high'>('support.tickets.quick', '');
 
   const load = useCallback(async () => {
     try {

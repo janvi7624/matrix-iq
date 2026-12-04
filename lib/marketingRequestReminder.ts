@@ -57,6 +57,8 @@ function daysUntil(dateOnly: string): number {
 // function, so a request can never show as overdue in one place and not
 // the other.
 export function marketingReminderBand(record: ReminderInput): MarketingReminderBand {
+  // Drafts are never reminded or escalated — nobody has been asked yet.
+  if (record.status === 'draft') return 'none';
   if (isMarketingRequestOverdue(record)) return 'overdue';
   if (record.status === 'completed' || record.status === 'rejected' || record.status === 'cancelled') return 'none';
   const due = targetDate(record);

@@ -5,7 +5,7 @@ import { findUserById } from '@/lib/userStore';
 import { resolveIsPrivileged } from '@/lib/permissions';
 import ProjectsView from '@/components/ProjectsView';
 
-export default async function ProjectsPage() {
+export default async function ProjectsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const cookieStore = await cookies();
   const session = await verifySessionToken(cookieStore.get(SESSION_COOKIE)?.value);
   if (!session) redirect('/login');
@@ -15,5 +15,25 @@ export default async function ProjectsPage() {
 
   const isPrivileged = await resolveIsPrivileged(user.role);
 
-  return <ProjectsView currentUser={{ username: user.username, role: user.role, isPrivileged }} />;
+  // Client Master's "New Project" hand-off (?newForClient=…), read here on
+  // the server and passed down, so the form is pre-filled however the page
+  // was reached — a client-side link click included, where reading
+  // window.location during the first render can still see the old URL.
+  const sp = await searchParams;
+  const one = (key: string) => {
+    const v = sp[key];
+    return (Array.isArray(v) ? v[0] : v) || '';
+  };
+  const newClient = one('newForClient')
+    ? {
+        name: one('newForClient'),
+        key: one('newClientKey'),
+        clientName: one('ncClient'),
+        phone: one('ncPhone'),
+        altContactPhone: one('ncAltPhone'),
+        email: one('ncEmail')
+      }
+    : null;
+
+  return <ProjectsView currentUser={{ username: user.username, role: user.role, isPrivileged }} newClient={newClient} />;
 }

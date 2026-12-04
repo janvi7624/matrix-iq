@@ -3,29 +3,36 @@ import { COMPANY, fetchLogo, toDataUrl } from './demoSummaryExport';
 import { numberToIndianWords } from './numberToWords';
 import { addLogoWatermark } from './pdfWatermark';
 
-// One PO from the Regular PO Register as a PDF, in the standard Indian
-// purchase-order layout (the same one customers send us, e.g. a Tally PO):
+// One PO from the Regular PO Register as a formal A4 purchase order:
 //
-//   PURCHASE ORDER
-//   ┌ Invoice To ───────────┬ Voucher No. │ Dated ────────┐
-//   │ Consignee (Ship to)   │ Reference   │ Payment terms │
-//   │ Supplier (Bill from)  │ Dispatched  │ Destination   │
-//   │                       │ Terms of delivery           │
-//   ├ Sl │ Description │ Due on │ Qty │ Rate │ per │ Disc │ Amount ┤
-//   ├ Amount in words …                              E. & O.E ┤
-//   └ PAN / Declaration                 for <customer> / Signatory ┘
+//   [NANTA logo]                                   PURCHASE ORDER
+//   supplier address / GSTIN                       No. … · Dated …
+//   ══════════════════════════════════════════════════════════════
+//   │ Voucher No. │ Dated │ Delivery Due │ Terms of Delivery │ …   (details strip)
+//   ┌ INVOICE TO ─────┐ ┌ CONSIGNEE (SHIP TO) ┐ ┌ SUPPLIER (BILL FROM) ┐
+//   ┌ Sl │ Description of Goods │ Quantity │ Rate │ per │ Amount ┐ (dark head)
+//   │ … item area stretches to fill the page …                    │
+//   ┌ Amount in words / PAN ──────────┐ ┌ Total qty / Taxable / Tax ┐
+//   └─────────────────────────────────┘ └ GRAND TOTAL (red band) ───┘
+//   ┌ Declaration ────────────────────┐ ┌ for CUSTOMER / Signatory ─┐
+//   computer-generated footer
 //
-// Every optional field prints as blank rather than "-", so a PO with only
-// the register basics still produces a clean document. Built in the
-// browser; jspdf loads only on click.
+// Every optional field is simply left out when empty, so a PO with only
+// the register basics still prints cleanly. Built in the browser; jspdf
+// loads only on click.
 
 type RGB = [number, number, number];
-const INK: RGB = [17, 17, 17];
-const LINE: RGB = [60, 60, 60];
+const INK: RGB = [15, 23, 42];
+const BODY: RGB = [51, 65, 85];
+const MUTED: RGB = [100, 116, 139];
+const BORDER: RGB = [203, 213, 225];
+const HEAD: RGB = [30, 41, 59];
+const SOFT: RGB = [248, 250, 252];
+const ACCENT: RGB = [185, 28, 28]; // NANTA red
+const TINT: RGB = [254, 242, 242];
+const WHITE: RGB = [255, 255, 255];
 const M = 12;
 const LW = 0.25;
-const ACCENT: RGB = [185, 28, 28]; // NANTA red
-const MUTED: RGB = [100, 100, 100];
 
 // The supplier on a customer's PO is us.
 const SUPPLIER = {
@@ -48,6 +55,15 @@ export function poRegisterPdfFileName(r: PoRegisterRecord): string {
   return `PO_${r.po_number.replace(/[^A-Za-z0-9_-]+/g, '_')}.pdf`;
 }
 
+interface Party {
+  title: string;
+  name: string;
+  address: string;
+  contact: string;
+  gstin: string;
+  state: string;
+}
+
 export async function downloadPoRegisterPdf(r: PoRegisterRecord, ctx: { srNo?: number; generatedBy?: string } = {}): Promise<void> {
   void ctx;
   const { jsPDF } = await import('jspdf');
@@ -59,290 +75,300 @@ export async function downloadPoRegisterPdf(r: PoRegisterRecord, ctx: { srNo?: n
   const H = doc.internal.pageSize.getHeight();
   const X2 = W - M;
   const IW = X2 - M;
-  const SPLIT = M + IW * 0.5; // left block | right particulars
-  const RMID = SPLIT + (X2 - SPLIT) / 2;
   const unit = r.unit || 'NOS';
   const { base, tax, total, pct } = poAmounts(r);
+  const hasRate = r.unit_rate !== null && r.unit_rate !== undefined;
 
-  doc.setLineWidth(LW);
-  doc.setDrawColor(...LINE);
-  doc.setTextColor(...INK);
-
-  const font = (style: 'normal' | 'bold' | 'italic', size: number) => {
+  const font = (style: 'normal' | 'bold' | 'italic' | 'bolditalic', size: number, color: RGB = INK) => {
     doc.setFont('helvetica', style);
     doc.setFontSize(size);
+    doc.setTextColor(...color);
   };
-  /** Writes wrapped lines at (x, y) within width w; returns the y after them. */
-  const write = (text: string, x: number, y: number, w: number, lh: number): number => {
-    if (!text) return y;
-    const lines = doc.splitTextToSize(text, w) as string[];
-    doc.text(lines, x, y);
-    return y + lines.length * lh;
+  const split = (text: string, w: number): string[] => (text ? (doc.splitTextToSize(text, w) as string[]) : []);
+  const stroke = (c: RGB, w = LW) => {
+    doc.setDrawColor(...c);
+    doc.setLineWidth(w);
+  };
+  const box = (x: number, y: number, w: number, h: number, fill?: RGB, border: RGB | null = BORDER) => {
+    if (fill) doc.setFillColor(...fill);
+    if (border) stroke(border);
+    doc.rect(x, y, w, h, fill && border ? 'FD' : fill ? 'F' : 'S');
   };
 
-  // ── Letterhead: NANTA logo left, document title right, red rule ──
+  // ── Letterhead ──
   const logoBuf = await fetchLogo();
   const logoUrl = logoBuf ? toDataUrl(logoBuf) : null;
   if (logoUrl) {
     // NANTA.png is 935x267 (3.5:1).
-    doc.addImage(logoUrl, 'PNG', M, 8, 38, 10.9, undefined, 'FAST');
+    doc.addImage(logoUrl, 'PNG', M, 9, 40, 11.4, undefined, 'FAST');
   } else {
-    font('bold', 14);
-    doc.text(SUPPLIER.name, M, 15);
+    font('bold', 15);
+    doc.text(SUPPLIER.name, M, 17);
   }
-  doc.setFont('times', 'bold');
-  doc.setFontSize(17);
-  doc.setTextColor(...ACCENT);
-  doc.text('PURCHASE ORDER', X2, 14, { align: 'right' });
-  font('normal', 8);
-  doc.setTextColor(...MUTED);
-  doc.text(`No. ${r.po_number}   |   Dated ${tallyDate(r.po_date)}`, X2, 18.6, { align: 'right' });
-  doc.setDrawColor(...ACCENT);
-  doc.setLineWidth(0.8);
-  doc.line(M, 22, X2, 22);
-  doc.setDrawColor(...LINE);
-  doc.setLineWidth(LW);
-  doc.setTextColor(...INK);
-  const top = 25;
+  font('bold', 7.6, INK);
+  doc.text(SUPPLIER.name, M, 25.2);
+  font('normal', 7, MUTED);
+  doc.text(`${SUPPLIER.lines[0]}, ${SUPPLIER.lines[1]}`, M, 28.6);
+  doc.text(`${SUPPLIER.lines[2]}, ${SUPPLIER.lines[3]}  ·  GSTIN ${SUPPLIER.gstin}`, M, 31.8);
 
-  // ── Left block: Invoice To / Consignee / Supplier ──
-  const pad = 1.6;
-  const LX = M + pad;
-  const LWD = SPLIT - M - 2 * pad;
-  const partyBlock = (heading: string, name: string, address: string, gstin: string, state: string, y0: number, compact: boolean): number => {
-    let y = y0 + 3.6;
-    font('normal', 7.5);
-    doc.text(heading, LX, y);
-    y += 4;
-    font('bold', 9.5);
-    y = write(name, LX, y, LWD, 4);
-    font('normal', compact ? 7 : 8);
-    const lh = compact ? 3 : 3.5;
-    y = write(address, LX, y - 0.6, LWD, lh);
-    if (gstin) {
-      doc.text('GSTIN/UIN', LX, y + 0.4);
-      doc.text(`: ${gstin}`, LX + 20, y + 0.4);
-      y += lh + 0.4;
-    }
-    if (state) {
-      doc.text('State Name', LX, y + 0.4);
-      doc.text(`: ${state}`, LX + 20, y + 0.4);
-      y += lh + 0.4;
-    }
-    return y + 1;
-  };
+  font('bold', 19, INK);
+  doc.text('PURCHASE ORDER', X2, 16.5, { align: 'right' });
+  doc.setFillColor(...ACCENT);
+  doc.rect(X2 - 22, 19, 22, 0.9, 'F');
+  font('bold', 9, INK);
+  doc.text(`No. ${r.po_number}`, X2, 26, { align: 'right' });
+  font('normal', 8, MUTED);
+  doc.text(`Dated ${tallyDate(r.po_date)}`, X2, 30.2, { align: 'right' });
 
+  stroke(ACCENT, 0.9);
+  doc.line(M, 35, X2, 35);
+  stroke(BORDER, 0.2);
+  doc.line(M, 36.3, X2, 36.3);
+
+  // ── Details strip: only particulars that carry a value, up to 4 a row ──
+  const facts = (
+    [
+      ['Voucher No.', r.po_number],
+      ['Dated', tallyDate(r.po_date)],
+      ['Delivery Due', tallyDate(r.delivery_date)],
+      ['Terms of Delivery', r.delivery_terms],
+      ['Dispatched through', r.dispatched_through],
+      ['Other References', r.other_references],
+      ['Reference No. & Date', r.reference_no && r.reference_no !== r.po_number ? r.reference_no : '']
+    ] as [string, string][]
+  ).filter(([, v]) => !!v);
+  let y = 40;
+  const cellH = 11.5;
+  for (let i = 0; i < facts.length; i += 4) {
+    const rowFacts = facts.slice(i, i + 4);
+    const cw = IW / rowFacts.length;
+    rowFacts.forEach(([label, value], j) => {
+      const x = M + j * cw;
+      box(x, y, cw, cellH, SOFT);
+      font('normal', 6.6, MUTED);
+      doc.text(label.toUpperCase(), x + 2.5, y + 4.2);
+      font('bold', 9, INK);
+      doc.text(split(value, cw - 5)[0] || '', x + 2.5, y + 9);
+    });
+    y += cellH;
+  }
+
+  // ── Parties: three equal columns ──
   const billAddr = r.bill_to_address || '';
   const shipSame = !r.ship_to_address;
-  let ly = partyBlock('Invoice To', r.customer_name, billAddr, r.bill_to_gstin, r.bill_to_state, top, false);
-  doc.line(M, ly, SPLIT, ly);
-  ly = partyBlock(
-    'Consignee (Ship to)',
-    r.customer_name,
-    shipSame ? billAddr : r.ship_to_address,
-    shipSame ? r.bill_to_gstin : r.ship_to_gstin,
-    shipSame ? r.bill_to_state : r.ship_to_state,
-    ly,
-    false
-  );
-  doc.line(M, ly, SPLIT, ly);
-  ly = partyBlock('Supplier (Bill from)', SUPPLIER.name, SUPPLIER.lines.join('\n'), SUPPLIER.gstin, SUPPLIER.state, ly, false);
-
-  // ── Right block: particulars grid ──
-  const cell = (label: string, value: string, x: number, y: number, w: number, h: number) => {
-    doc.rect(x, y, w, h);
-    font('normal', 7.5);
-    doc.text(label, x + pad, y + 3.4);
-    font('bold', 9);
-    if (value) write(value, x + pad, y + 7.6, w - 2 * pad, 3.8);
+  const parties: Party[] = [
+    { title: 'Invoice To', name: r.customer_name, address: billAddr, contact: r.bill_to_contact, gstin: r.bill_to_gstin, state: r.bill_to_state },
+    {
+      title: 'Consignee (Ship To)',
+      name: r.customer_name,
+      address: shipSame ? billAddr : r.ship_to_address,
+      contact: shipSame ? r.bill_to_contact : '',
+      gstin: shipSame ? r.bill_to_gstin : r.ship_to_gstin,
+      state: shipSame ? r.bill_to_state : r.ship_to_state
+    },
+    { title: 'Supplier (Bill From)', name: SUPPLIER.name, address: SUPPLIER.lines.join('\n'), contact: '', gstin: SUPPLIER.gstin, state: SUPPLIER.state }
+  ];
+  const gap = 4;
+  const pw = (IW - 2 * gap) / 3;
+  const ptxt = pw - 5;
+  const headH = 6.5;
+  const measure = (p: Party) => {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9);
+    const nameL = split(p.name, ptxt);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.4);
+    const addrL = split(p.address, ptxt);
+    const contactL = split(p.contact, ptxt);
+    const h = headH + 3 + nameL.length * 4 + (addrL.length + contactL.length) * 3.3 + (p.gstin ? 3.8 : 0) + (p.state ? 3.8 : 0) + 3.5;
+    return { nameL, addrL, contactL, h };
   };
-  // Only particulars that have a value are printed — two per row, the
-  // last one full width when the count is odd — so there is never an
-  // empty box. (Payment terms and Destination are not printed.)
-  const ch = 9.5;
-  const rw = (X2 - SPLIT) / 2;
-  const facts: [string, string][] = [
-    ['Voucher No.', r.po_number],
-    ['Dated', tallyDate(r.po_date)],
-    ['Reference No. & Date.', r.reference_no && r.reference_no !== r.po_number ? r.reference_no : ''],
-    ['Other References', r.other_references],
-    ['Dispatched through', r.dispatched_through],
-    ['Delivery Due', tallyDate(r.delivery_date)],
-    ['Terms of Delivery', r.delivery_terms]
-  ].filter(([, v]) => !!v) as [string, string][];
-  let ry = top;
-  for (let i = 0; i < facts.length; i += 2) {
-    const [a, b] = [facts[i], facts[i + 1]];
-    if (b) {
-      cell(a[0], a[1], SPLIT, ry, rw, ch);
-      cell(b[0], b[1], RMID, ry, rw, ch);
-    } else {
-      cell(a[0], a[1], SPLIT, ry, X2 - SPLIT, ch);
+  const measured = parties.map(measure);
+  const partyTop = y + 5;
+  const partyH = Math.max(...measured.map((m) => m.h));
+  parties.forEach((p, i) => {
+    const x = M + i * (pw + gap);
+    const m = measured[i];
+    box(x, partyTop, pw, partyH);
+    box(x, partyTop, pw, headH, TINT);
+    doc.setFillColor(...ACCENT);
+    doc.rect(x, partyTop, 1.1, headH, 'F');
+    font('bold', 7.2, ACCENT);
+    doc.text(p.title.toUpperCase(), x + 3, partyTop + 4.4);
+    let py = partyTop + headH + 4.6;
+    font('bold', 9, INK);
+    doc.text(m.nameL, x + 2.5, py);
+    py += m.nameL.length * 4;
+    font('normal', 7.4, BODY);
+    if (m.addrL.length) doc.text(m.addrL, x + 2.5, py - 0.4);
+    py += m.addrL.length * 3.3;
+    if (m.contactL.length) doc.text(m.contactL, x + 2.5, py - 0.4);
+    py += m.contactL.length * 3.3;
+    const kv = (k: string, v: string) => {
+      font('normal', 7, MUTED);
+      doc.text(k, x + 2.5, py + 0.6);
+      font('bold', 7.4, INK);
+      doc.text(split(v, ptxt - 17)[0] || '', x + 19.5, py + 0.6);
+      py += 3.8;
+    };
+    if (p.gstin) kv('GSTIN/UIN', p.gstin);
+    if (p.state) kv('State', p.state);
+  });
+
+  // ── Bottom blocks are anchored to the page foot; the item area fills
+  //    everything between the parties and them, like a printed PO. ──
+  const footRule = H - 12;
+  const declH = 27;
+  const declTop = footRule - 3 - declH;
+  type TotRow = [string, string];
+  const totRows: TotRow[] = [['Total Quantity', qtyText(r.po_qty, unit) || '-']];
+  if (hasRate) {
+    totRows.push(['Taxable Value', `Rs. ${inr(base)}`]);
+    if (pct && r.tax_mode === 'igst') totRows.push([`IGST @ ${pct}%`, `Rs. ${inr(tax)}`]);
+    if (pct && r.tax_mode === 'cgst_sgst') {
+      const half = Math.round((tax / 2) * 100) / 100;
+      totRows.push([`CGST @ ${pct / 2}%`, `Rs. ${inr(half)}`]);
+      totRows.push([`SGST @ ${pct / 2}%`, `Rs. ${inr(Math.round((tax - half) * 100) / 100)}`]);
     }
-    ry += ch;
   }
-
-  // Order summary in the space under the particulars, so the right column
-  // carries the key figures instead of an empty area.
-  if (r.unit_rate !== null && r.unit_rate !== undefined) {
-    const sx = SPLIT + 4;
-    const sw = X2 - SPLIT - 8;
-    let sy = ry + 6;
-    font('bold', 8);
-    doc.setTextColor(...ACCENT);
-    doc.text('ORDER SUMMARY', sx, sy);
-    doc.setTextColor(...INK);
-    sy += 3;
-    const lines: [string, string, boolean][] = [
-      ['Quantity', qtyText(r.po_qty, r.unit || 'NOS'), false],
-      ['Taxable value', `Rs. ${inr(base)}`, false],
-      ...(pct ? [[r.tax_mode === 'cgst_sgst' ? `CGST + SGST @ ${pct}%` : `IGST @ ${pct}%`, `Rs. ${inr(tax)}`, false] as [string, string, boolean]] : []),
-      ['Order total', `Rs. ${inr(total)}`, true]
-    ];
-    lines.forEach(([label, value, strong]) => {
-      if (strong) {
-        doc.setFillColor(243, 244, 246);
-        doc.rect(sx - 1.5, sy + 0.6, sw + 3, 7, 'F');
-      }
-      font(strong ? 'bold' : 'normal', strong ? 9.5 : 8.5);
-      doc.text(label, sx, sy + 5.2);
-      doc.text(value, sx + sw, sy + 5.2, { align: 'right' });
-      if (!strong) {
-        doc.setDrawColor(225, 225, 225);
-        doc.line(sx, sy + 7.4, sx + sw, sy + 7.4);
-        doc.setDrawColor(...LINE);
-      }
-      sy += 7.6;
-    });
-    ry = sy + 2;
-  }
-
-  const headerBottom = Math.max(ly, ry) + 1;
-  doc.line(SPLIT, top, SPLIT, headerBottom);
-  doc.rect(M, top, IW, headerBottom - top);
+  const trH = 6.6;
+  const grandH = hasRate ? 9 : 0;
+  const totH = totRows.length * trH + grandH;
+  const sumH = Math.max(totH, 24);
+  const sumTop = declTop - 4 - sumH;
 
   // ── Items table ──
-  const items = r.item_description.split('\n').map((l) => l.trim()).filter(Boolean);
-  const desc = items.length ? items.join('\n') : '';
-  const hasRate = r.unit_rate !== null && r.unit_rate !== undefined;
-  // Columns are only printed when they carry data — no blank Disc./Rate/per.
-  type Col = { key: string; head: string; width: number | 'auto'; halign?: 'right' | 'center'; style?: string };
+  const itemTop = partyTop + partyH + 6;
+  const itemBottom = sumTop - 4;
+  type Col = { key: string; head: string; width: number | 'auto'; halign?: 'right' | 'center' };
   const cols: Col[] = [
-    { key: 'sl', head: 'Sl\nNo.', width: 9, halign: 'center' },
+    { key: 'sl', head: 'Sl No.', width: 12, halign: 'center' },
     { key: 'desc', head: 'Description of Goods', width: 'auto' },
-    { key: 'qty', head: 'Quantity', width: 24, halign: 'right' },
-    ...(hasRate ? [{ key: 'rate', head: 'Rate', width: 22, halign: 'right' as const }, { key: 'per', head: 'per', width: 11, halign: 'center' as const }] : []),
-    ...(hasRate ? [{ key: 'amount', head: 'Amount', width: 32, halign: 'right' as const }] : [])
+    { key: 'qty', head: 'Quantity', width: 26, halign: 'right' },
+    ...(hasRate
+      ? [
+          { key: 'rate', head: 'Rate', width: 24, halign: 'right' as const },
+          { key: 'per', head: 'per', width: 12, halign: 'center' as const },
+          { key: 'amount', head: 'Amount', width: 30, halign: 'right' as const }
+        ]
+      : [])
   ];
   type Cell = string | { content: string; styles: Record<string, unknown> };
   const row = (vals: Record<string, Cell>): Cell[] => cols.map((c) => vals[c.key] ?? '');
-  const taxRows: Cell[][] = [];
-  const taxRow = (label: string, amount: number) =>
-    row({ desc: { content: `${label} @ ${pct / (r.tax_mode === 'cgst_sgst' ? 2 : 1)}%`, styles: { halign: 'right', fontStyle: 'bolditalic' } }, amount: { content: inr(amount), styles: { fontStyle: 'bold' } } });
-  if (hasRate && r.tax_mode === 'igst' && pct) taxRows.push(taxRow('IGST', tax));
-  if (hasRate && r.tax_mode === 'cgst_sgst' && pct) {
-    const half = Math.round((tax / 2) * 100) / 100;
-    taxRows.push(taxRow('CGST', half));
-    taxRows.push(taxRow('SGST', Math.round((tax - half) * 100) / 100));
-  }
+  const desc = r.item_description
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .join('\n');
   const body: Cell[][] = [
     row({
       sl: '1',
-      desc: { content: desc || '-', styles: { fontStyle: 'bold' } },
-      qty: { content: qtyText(r.po_qty, unit), styles: { fontStyle: 'bold' } },
+      desc: { content: desc || '-', styles: { fontStyle: 'bold', textColor: INK } },
+      qty: { content: qtyText(r.po_qty, unit), styles: { fontStyle: 'bold', textColor: INK } },
       rate: hasRate ? inr(Number(r.unit_rate)) : '',
       per: hasRate ? unit : '',
-      amount: { content: hasRate ? inr(base) : '', styles: { fontStyle: 'bold' } }
+      amount: { content: hasRate ? inr(base) : '', styles: { fontStyle: 'bold', textColor: INK } }
     }),
-    // The note ("Warranty 3 Year OEM") sits under the item in italic, indented.
-    ...(r.item_note ? [row({ desc: { content: r.item_note, styles: { fontStyle: 'italic', cellPadding: { top: 0, bottom: 1.6, left: 5, right: 1.4 } } } })] : []),
-    // Breathing room before the tax line, as on a printed PO.
-    ...(taxRows.length ? [row({ desc: { content: ' ', styles: { minCellHeight: 14 } } })] : []),
-    ...taxRows
+    ...(r.item_note
+      ? [row({ desc: { content: r.item_note, styles: { fontStyle: 'italic', textColor: MUTED, cellPadding: { top: 0, bottom: 2, left: 6, right: 2 } } } })]
+      : [])
   ];
-
-  // Fill the page like a printed PO: the item area stretches down, the
-  // totals and declaration sit at the bottom.
-  const footerH = 62;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   (doc as any).autoTable({
-    startY: headerBottom,
+    startY: itemTop,
     margin: { left: M, right: M },
     theme: 'plain',
     head: [cols.map((c) => c.head)],
     body,
-    styles: { font: 'helvetica', fontSize: 8.5, textColor: INK, cellPadding: { top: 1.6, bottom: 1.6, left: 1.4, right: 1.4 }, valign: 'top', lineWidth: 0 },
-    headStyles: { fontStyle: 'bold', fontSize: 8, halign: 'center', valign: 'middle', fillColor: [243, 244, 246] },
+    styles: { font: 'helvetica', fontSize: 8.6, textColor: BODY, cellPadding: { top: 2.2, bottom: 2.2, left: 2, right: 2 }, valign: 'top', lineWidth: 0 },
+    headStyles: { fontStyle: 'bold', fontSize: 8, halign: 'center', valign: 'middle', fillColor: HEAD, textColor: WHITE, minCellHeight: 8 },
     columnStyles: Object.fromEntries(cols.map((c, i) => [i, { cellWidth: c.width, ...(c.halign ? { halign: c.halign } : {}) }]))
   });
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const tableEnd = (doc as any).lastAutoTable.finalY as number;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const colX: number[] = ((doc as any).lastAutoTable.columns as { width: number }[]).reduce(
-    (acc: number[], c) => [...acc, acc[acc.length - 1] + c.width],
-    [M]
-  );
+  const lastTable = (doc as any).lastAutoTable;
+  const colX: number[] = (lastTable.columns as { width: number }[]).reduce((acc: number[], c) => [...acc, acc[acc.length - 1] + c.width], [M]);
+  const headBottom = itemTop + (lastTable.head[0].height as number);
+  const frameBottom = Math.max(itemBottom, (lastTable.finalY as number) + 2);
+  stroke(BORDER);
+  colX.slice(1, -1).forEach((x) => doc.line(x, headBottom, x, frameBottom));
+  doc.rect(M, itemTop, IW, frameBottom - itemTop);
 
-  const totalTop = Math.max(tableEnd + 4, H - M - footerH - 7);
-  const totalBottom = totalTop + 7;
-  // Column rules through the item area, header rule, total row.
-  colX.slice(1, -1).forEach((x) => doc.line(x, headerBottom, x, totalBottom));
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const headBottom = headerBottom + ((doc as any).lastAutoTable.head[0].height as number);
-  doc.line(M, headBottom, X2, headBottom);
-  doc.line(M, totalTop, X2, totalTop);
-  font('normal', 8.5);
-  const qi = cols.findIndex((c) => c.key === 'qty');
-  doc.text('Total', colX[qi] - 1.5, totalTop + 4.8, { align: 'right' });
-  font('bold', 8.5);
-  doc.text(qtyText(r.po_qty, unit), colX[qi + 1] - 1.4, totalTop + 4.8, { align: 'right' });
-  font('bold', 10);
-  doc.text(hasRate ? `Rs. ${inr(total)}` : '', X2 - 1.4, totalTop + 4.9, { align: 'right' });
-  doc.rect(M, headerBottom, IW, totalBottom - headerBottom);
-
-  // ── Amount in words + footer block ──
-  const fTop = totalBottom;
-  const fBottom = H - M - 6;
-  doc.rect(M, fTop, IW, fBottom - fTop);
-  font('normal', 7.5);
-  doc.text('Amount Chargeable (in words)', M + pad, fTop + 3.6);
-  font('italic', 8);
-  doc.text('E. & O.E', X2 - pad, fTop + 3.6, { align: 'right' });
-  font('bold', 9);
-  if (hasRate) write(`INR ${numberToIndianWords(Math.round(total)).replace(/^\s*rupees\s*/i, '').replace(/\s*only\s*$/i, '')} Only`, M + pad, fTop + 8, IW * 0.6, 4);
-
-  const sigTop = fBottom - 22;
-  const sigX = M + IW * 0.5;
-  let dy = sigTop - 8;
-  if (r.customer_pan) {
-    font('normal', 8.5);
-    doc.text("Company's PAN", M + pad, dy);
-    font('bold', 8.5);
-    doc.text(`:  ${r.customer_pan}`, M + pad + 30, dy);
+  // ── Amount in words (left) + totals (right) ──
+  const totW = 78;
+  const totX = X2 - totW;
+  const wordsW = totX - 4 - M;
+  box(M, sumTop, wordsW, sumH);
+  font('normal', 6.8, MUTED);
+  doc.text('AMOUNT CHARGEABLE (IN WORDS)', M + 2.5, sumTop + 4.4);
+  font('italic', 7, MUTED);
+  doc.text('E. & O.E', M + wordsW - 2.5, sumTop + 4.4, { align: 'right' });
+  if (hasRate) {
+    font('bold', 9, INK);
+    const words = `INR ${numberToIndianWords(Math.round(total)).replace(/^\s*rupees\s*/i, '').replace(/\s*only\s*$/i, '')} Only`;
+    doc.text(split(words, wordsW - 5), M + 2.5, sumTop + 9.4);
+  } else {
+    font('italic', 8, MUTED);
+    doc.text('Rate not specified on this order.', M + 2.5, sumTop + 9.4);
   }
-  dy = sigTop + 3.6;
-  font('normal', 7.5);
-  doc.text('Declaration', M + pad, dy);
-  doc.line(M + pad, dy + 0.6, M + pad + doc.getTextWidth('Declaration'), dy + 0.6);
-  font('normal', 7.5);
-  write(
-    `For queries about this order, please contact${r.contact_details ? `\n${r.contact_details}` : ''}`,
-    M + pad,
-    dy + 3.6,
-    sigX - M - 2 * pad,
-    3.2
+  if (r.customer_pan) {
+    font('normal', 7.4, MUTED);
+    doc.text("Company's PAN", M + 2.5, sumTop + sumH - 3);
+    font('bold', 8, INK);
+    doc.text(r.customer_pan, M + 24, sumTop + sumH - 3);
+  }
+
+  box(totX, sumTop, totW, sumH);
+  let ty = sumTop;
+  totRows.forEach(([label, value], i) => {
+    if (i > 0) {
+      stroke(BORDER, 0.15);
+      doc.line(totX + 2, ty, X2 - 2, ty);
+    }
+    font('normal', 8, BODY);
+    doc.text(label, totX + 3, ty + 4.4);
+    font('bold', 8.4, INK);
+    doc.text(value, X2 - 3, ty + 4.4, { align: 'right' });
+    ty += trH;
+  });
+  if (hasRate) {
+    const gy = sumTop + sumH - grandH;
+    doc.setFillColor(...ACCENT);
+    doc.rect(totX, gy, totW, grandH, 'F');
+    font('bold', 9, WHITE);
+    doc.text('GRAND TOTAL', totX + 3, gy + 5.9);
+    font('bold', 10.5, WHITE);
+    doc.text(`Rs. ${inr(total)}`, X2 - 3, gy + 6, { align: 'right' });
+  }
+
+  // ── Declaration (left) + signatory (right) ──
+  const sigW = 78;
+  const sigX = X2 - sigW;
+  const decW = sigX - 4 - M;
+  box(M, declTop, decW, declH, SOFT);
+  font('bold', 7.2, ACCENT);
+  doc.text('DECLARATION', M + 2.5, declTop + 4.6);
+  font('normal', 7.4, BODY);
+  doc.text(
+    split(`For queries about this order, please contact${r.contact_details ? `\n${r.contact_details}` : '.'}`, decW - 5).slice(0, 5),
+    M + 2.5,
+    declTop + 9
   );
-  doc.rect(sigX, sigTop, X2 - sigX, fBottom - sigTop);
-  font('bold', 8);
-  doc.text(doc.splitTextToSize(`for ${r.customer_name.toUpperCase()}`, X2 - sigX - 2 * pad), X2 - pad, sigTop + 4, { align: 'right' });
-  font('normal', 7.5);
-  doc.text('Authorised Signatory', X2 - pad, fBottom - 2, { align: 'right' });
 
-  font('normal', 7.5);
-  doc.setTextColor(...MUTED);
-  doc.text(`This is a Computer Generated Document  ·  ${SUPPLIER.name}, Ahmedabad  ·  GSTIN ${SUPPLIER.gstin}`, W / 2, fBottom + 4, { align: 'center' });
-  doc.setTextColor(...INK);
+  box(sigX, declTop, sigW, declH);
+  font('bold', 8.2, INK);
+  doc.text(split(`for ${r.customer_name.toUpperCase()}`, sigW - 6).slice(0, 2), X2 - 3, declTop + 5, { align: 'right' });
+  stroke(MUTED, 0.2);
+  doc.line(sigX + 10, declTop + declH - 7, X2 - 6, declTop + declH - 7);
+  font('normal', 7.2, MUTED);
+  doc.text('Authorised Signatory', X2 - 6, declTop + declH - 3, { align: 'right' });
 
-  addLogoWatermark(doc, logoUrl);
+  // ── Footer ──
+  stroke(BORDER, 0.2);
+  doc.line(M, footRule, X2, footRule);
+  font('normal', 6.8, MUTED);
+  doc.text('This is a computer generated document.', M, footRule + 4);
+  doc.text(`${SUPPLIER.name}, Ahmedabad  ·  GSTIN ${SUPPLIER.gstin}`, X2, footRule + 4, { align: 'right' });
+
+  addLogoWatermark(doc, logoUrl, 0.045);
   doc.save(poRegisterPdfFileName(r));
 }

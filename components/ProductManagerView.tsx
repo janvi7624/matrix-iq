@@ -9,6 +9,7 @@ import CommonButton from './ui/CommonButton';
 import calcStyles from './calculator.module.css';
 import pm from './productManager.module.css';
 import { ProductFeedbackFormRecord, ProductFeedbackQuestion, ProductFeedbackQuestionType, ProductFeedbackResponseRecord, ProductManagerNoteRecord, ProductManagerNoteType, ProductManagerRollup, ProductRecord } from '@/lib/types';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 import RowActions from './ui/RowActions';
 import Table, { TableColumn } from './ui/Table';
 import StatTile from './ui/StatTile';
@@ -43,10 +44,10 @@ function money(n: number): string {
 
 export default function ProductManagerView() {
   const [data, setData] = useState<MyData | null>(null);
-  const [tab, setTab] = useState<Tab>('overview');
+  const [tab, setTab] = usePersistentFilter<Tab>('productManager.main.tab', 'overview');
   const [showNote, setShowNote] = useState(false);
-  const [noteFilter, setNoteFilter] = useState<'all' | ProductManagerNoteType>('all');
-  const [productSearch, setProductSearch] = useState('');
+  const [noteFilter, setNoteFilter] = usePersistentFilter<'all' | ProductManagerNoteType>('productManager.log.noteType', 'all');
+  const [productSearch, setProductSearch] = usePersistentFilter('productManager.overview.productSearch', '');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [loadError, setLoadError] = useState('');
   const [noteType, setNoteType] = useState<ProductManagerNoteType>('feedback');

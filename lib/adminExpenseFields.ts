@@ -68,3 +68,55 @@ export function resolveExpenseFields(body: Record<string, unknown>): ResolvedExp
 
   return { error: 'Invalid type' };
 }
+
+const ADMIN_EXPENSE_TYPES = ['Hotel', 'Visa Expense', 'Bus Ticket', 'Train Ticket', 'Flight Ticket', 'Other Expense'];
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * The DRAFT counterpart of resolveExpenseFields: a draft may be half-filled,
+ * so nothing beyond the expense type is required — but what IS supplied must
+ * still be well-formed (a real type, real YYYY-MM-DD dates, strings of a sane
+ * length). Submitting the draft later runs resolveExpenseFields, so every rule
+ * skipped here is applied before the entry reaches anyone.
+ *
+ * `today` stands in for a missing date: reimbursements.date is NOT NULL, and
+ * the draft is re-validated on submit anyway.
+ */
+export function resolveDraftExpenseFields(body: Record<string, unknown>, today: string): ResolvedExpenseFields | { error: string } {
+  const { type, date, checkInDate, checkOutDate, location, fromLocation, toLocation, otherType } = body;
+  if (typeof type !== 'string' || !ADMIN_EXPENSE_TYPES.includes(type)) return { error: 'Select an expense type to save a draft' };
+
+  const text = (v: unknown, max = 255): string | { error: string } => {
+    if (v === undefined || v === null) return '';
+    if (typeof v !== 'string') return { error: 'Invalid text value' };
+    const t = v.trim();
+    return t.length > max ? { error: `Text is too long (max ${max} characters)` } : t;
+  };
+  const day = (v: unknown, label: string): string | null | { error: string } => {
+    if (v === undefined || v === null || v === '') return null;
+    if (typeof v !== 'string' || !DATE_ONLY.test(v) || Number.isNaN(new Date(`${v}T00:00:00Z`).getTime())) return { error: `${label} is not a valid date` };
+    return v;
+  };
+
+  const loc = text(location);
+  const fromLoc = text(fromLocation);
+  const toLoc = text(toLocation);
+  const other = text(otherType);
+  for (const v of [loc, fromLoc, toLoc, other]) if (typeof v !== 'string') return v;
+  const start = day(type === 'Hotel' ? checkInDate : date, type === 'Hotel' ? 'Check-in date' : 'Date');
+  if (start && typeof start === 'object') return start;
+  const end = day(checkOutDate, type === 'Hotel' ? 'Check-out date' : 'Return date');
+  if (end && typeof end === 'object') return end;
+
+  const isTicket = type === 'Bus Ticket' || type === 'Train Ticket' || type === 'Flight Ticket';
+  return {
+    // An 'Other Expense' draft with no label yet is stored under the generic
+    // name, which reopens as 'Other Expense' with an empty label to fill in.
+    description: type === 'Other Expense' ? ((other as string) || 'Other Expense') : type,
+    from: isTicket ? (fromLoc as string) : (loc as string),
+    to: isTicket ? (toLoc as string) : '',
+    resolvedDate: (start as string | null) || today,
+    // Only Hotel and a Flight's return leg use check_out_date — same as resolveExpenseFields.
+    checkOut: type === 'Hotel' || type === 'Flight Ticket' ? (end as string | null) : null
+  };
+}

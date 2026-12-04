@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 import { FileText, Pencil, Plus, Save, Target as TargetIcon } from 'lucide-react';
 import AppShell from './AppShell';
 import Table from './ui/Table';
@@ -86,11 +87,11 @@ interface WeeklyQuotation {
 
 export default function TargetDetailsView() {
   const toast = useToast();
-  const [tab, setTab] = useState<'overview' | 'weekly'>('overview');
+  const [tab, setTab] = usePersistentFilter<'overview' | 'weekly'>('targets.main.tab', 'overview');
 
-  const [periodType, setPeriodType] = useState<TargetPeriodType>('monthly');
-  const [fiscalYear, setFiscalYear] = useState(currentFiscalYear());
-  const [periodKey, setPeriodKey] = useState(() => periodContainingDate('monthly').periodKey);
+  const [periodType, setPeriodType] = usePersistentFilter<TargetPeriodType>('targets.main.periodType', 'monthly');
+  const [fiscalYear, setFiscalYear] = usePersistentFilter('targets.main.fiscalYear', currentFiscalYear());
+  const [periodKey, setPeriodKey] = usePersistentFilter('targets.main.periodKey', () => periodContainingDate('monthly').periodKey);
 
   const [data, setData] = useState<TargetsPayload | null>(null);
   const [loading, setLoading] = useState(true);
@@ -269,8 +270,8 @@ function OverviewTab({
   onOpenForm: (row: EmployeeRow) => void;
 }) {
   const { summary } = data;
-  const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<string[]>([]);
+  const [search, setSearch] = usePersistentFilter('targets.overview.search', '');
+  const [statusFilter, setStatusFilter] = usePersistentFilter<string[]>('targets.overview.status', []);
 
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase();

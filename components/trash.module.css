@@ -1,0 +1,77 @@
+/* components/TrashView.tsx — Administration → Trash. Layout reuses
+   auditLog.module.css's filter panel; these are the bits that page lacks. */
+
+.warning {
+    border: 1px solid var(--mx-warning);
+    background: var(--mx-warning-subtle);
+    color: var(--mx-ink);
+    border-radius: 10px;
+    padding: 10px 14px;
+    margin-bottom: 14px;
+    font-size: 13px;
+    line-height: 1.45;
+}
+
+.bulkRow {
+    display: flex;
+    align-items: flex-end;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.daysInput {
+    width: 110px;
+}
+
+.actions {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+}
+
+.cName {
+    width: 38%;
+}
+
+.cActions {
+    width: 220px;
+    text-align: right;
+}
+
+.skipped {
+    border: 1px solid var(--mx-border);
+    background: var(--mx-surface);
+    border-radius: 10px;
+    padding: 10px 14px;
+    margin-bottom: 14px;
+    font-size: 13px;
+}
+
+.skipped ul {
+    margin: 6px 0 0;
+    padding-left: 18px;
+}
+
+.skipped li {
+    margin: 3px 0;
+    color: var(--mx-ink-muted);
+}
+
+.skippedHead {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-weight: 600;
+}
+
+@media (max-width: 560px) {
+    .cActions {
+        width: auto;
+    }
+
+    .actions {
+        justify-content: flex-start;
+    }
+}

@@ -325,3 +325,12 @@
 /* Full-page request detail (/marketing-requests/[id]). */
 .detailPage { display: flex; flex-direction: column; gap: 16px; max-width: 1180px; }
 .detailPage > .newTopBar { margin-bottom: 0; }
+
+/* Saved drafts — listed apart from the workflow board they aren't on yet. */
+.draftsPanel { border: 1px dashed var(--mx-border-strong); border-radius: 10px; background: var(--mx-surface); padding: 10px 14px; margin-bottom: 12px; }
+.draftsTitle { font-size: 13px; font-weight: 600; color: var(--mx-ink); margin-bottom: 6px; }
+.draftsHint { font-weight: 400; font-size: 12.5px; color: var(--mx-ink-muted); }
+.draftsList { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.draftItem { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13px; color: var(--mx-ink); }
+.draftTitle { flex: 1 1 180px; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.draftActions { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }

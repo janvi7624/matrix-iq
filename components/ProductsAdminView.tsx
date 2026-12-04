@@ -1,11 +1,11 @@
 'use client';
 
-import { useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import AppShell from './AppShell';
 import SegmentedToggle from './ui/SegmentedToggle';
 import ProductMasterView from './ProductMasterView';
 import ProductCatalogView from './ProductCatalogView';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 
 const TABS = [
   { key: 'master' as const, label: 'Product Master' },
@@ -22,7 +22,7 @@ type ProductsTab = (typeof TABS)[number]['key'];
 // of its action row with that tab's buttons on the right.
 export default function ProductsAdminView() {
   const initialTab = useSearchParams().get('tab') === 'catalog' ? 'catalog' : 'master';
-  const [tab, setTab] = useState<ProductsTab>(initialTab);
+  const [tab, setTab] = usePersistentFilter<ProductsTab>('products.admin.tab', initialTab);
 
   const tabs = (
     <SegmentedToggle<ProductsTab>

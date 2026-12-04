@@ -1,0 +1,76 @@
+/* components/UserSetupIssuesPanel.tsx — "N users need attention" warning
+   panel at the top of the Employee Directory. */
+
+.panel {
+  margin-bottom: var(--mx-space-4);
+  border: 1px solid var(--mx-warning-subtle);
+  border-left: 4px solid var(--mx-warning);
+  border-radius: var(--mx-radius-sm);
+  background: var(--mx-surface);
+  overflow: hidden;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--mx-space-2);
+  width: 100%;
+  padding: var(--mx-space-3) var(--mx-space-4);
+  border: 0;
+  background: var(--mx-warning-subtle);
+  color: var(--mx-text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.header:focus-visible {
+  outline: 2px solid var(--mx-warning);
+  outline-offset: -2px;
+}
+
+.icon { color: var(--mx-warning); flex-shrink: 0; }
+
+.title { font-weight: 600; font-size: var(--mx-text-control); }
+
+.hint {
+  flex: 1 1 220px;
+  color: var(--mx-text-secondary);
+  font-size: var(--mx-text-meta);
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--mx-space-2) var(--mx-space-3);
+  padding: var(--mx-space-2) var(--mx-space-4);
+  border-top: 1px solid var(--mx-border);
+  font-size: var(--mx-text-body);
+}
+
+.who {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1 1 200px;
+}
+
+.name { font-weight: 600; color: var(--mx-text-primary); }
+
+.meta {
+  color: var(--mx-text-secondary);
+  font-size: var(--mx-text-meta);
+  overflow-wrap: anywhere;
+}
+
+.issues { display: flex; flex-wrap: wrap; gap: var(--mx-space-1); }
+
+.action { margin-left: auto; }

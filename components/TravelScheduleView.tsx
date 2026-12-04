@@ -1,6 +1,7 @@
 'use client';
 
 import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 import { useRouter } from 'next/navigation';
 import Link from '@/components/ui/AppLink';
 import { ProjectRecord, TravelScheduleRecord, UserRole } from '@/lib/types';
@@ -95,9 +96,9 @@ export default function TravelScheduleView({ currentUser }: TravelScheduleViewPr
     fetchCached('/api/projects', OPTIONS_TTL_MS).then(setProjects).catch(() => setProjects([]));
   }, []);
 
-  const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<string[]>([]);
-  const [monthFilter, setMonthFilter] = useState<string[]>([]);
+  const [search, setSearch] = usePersistentFilter('travel.list.search', '');
+  const [statusFilter, setStatusFilter] = usePersistentFilter<string[]>('travel.list.status', []);
+  const [monthFilter, setMonthFilter] = usePersistentFilter<string[]>('travel.list.month', []);
 
   const monthOptions = useMemo(() => {
     const keys = [...new Set(records.map((r) => (r.start_date || '').slice(0, 7)).filter(Boolean))].sort().reverse();

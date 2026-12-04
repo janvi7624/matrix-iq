@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 import { useSearchParams } from 'next/navigation';
 import { UserRole } from '@/lib/types';
 import AppShell from './AppShell';
@@ -30,7 +30,7 @@ export default function TmsTeamView({ currentUser, canSeeTabAccess }: TmsTeamVie
   // /tms/tab-access URL (?tab=tab-access) lands on that tab; switching tabs
   // afterward is plain client state, same as every other in-page tab bar here.
   const initialTab = useSearchParams().get('tab') === 'tab-access' ? 'tab-access' : 'users';
-  const [tab, setTab] = useState<'users' | 'tab-access'>(initialTab);
+  const [tab, setTab] = usePersistentFilter<'users' | 'tab-access'>('tms.team.tab', initialTab);
   // Handed to the active tab, which shows it left of its own buttons.
   const tabs = canSeeTabAccess ? (
     <SegmentedToggle<'users' | 'tab-access'>

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Download, Eye, File, FileImage, FileSpreadsheet, FileText, Loader2, Lock, Receipt, UploadCloud } from 'lucide-react';
 import { QuotationRecord } from '@/lib/types';
 import { downloadQuotationFromRecord } from '@/lib/quotationPdfFromRecord';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 import { useToast } from './ui/ToastProvider';
 import CommonButton from './ui/CommonButton';
 import CommonChip from './ui/CommonChip';
@@ -51,8 +52,8 @@ export default function ProjectDocuments({
   const [items, setItems] = useState<DocItem[]>([]);
   const [quotations, setQuotations] = useState<QuotationRecord[]>([]);
   const [state, setState] = useState<'loading' | 'ok' | 'forbidden' | 'error'>('loading');
-  const [source, setSource] = useState('All');
-  const [query, setQuery] = useState('');
+  const [source, setSource] = usePersistentFilter('tmsProjects.documents.source', 'All');
+  const [query, setQuery] = usePersistentFilter('tmsProjects.documents.search', '');
   const [downloading, setDownloading] = useState<string | null>(null);
 
   const load = useCallback(async () => {

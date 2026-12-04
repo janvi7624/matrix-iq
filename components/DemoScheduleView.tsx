@@ -43,6 +43,7 @@ import ErrorState from './ui/ErrorState';
 import TablePager, { usePagination } from './ui/TablePager';
 import { RefreshButton } from './ui/ListControls';
 import dm from './demoSchedule.module.css';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 
 
 const EMPTY_FORM = {
@@ -630,7 +631,7 @@ function DemoScheduleContent({ currentUser }: { currentUser: { username: string;
   const [editing, setEditing] = useState<DemoScheduleRecord | null>(null);
   const toast = useToast();
   const confirm = useConfirm();
-  const [view, setView] = useState<'action' | 'upcoming' | 'done' | 'all'>('all');
+  const [view, setView] = usePersistentFilter<'action' | 'upcoming' | 'done' | 'all'>('demoSchedule.list.view', 'all');
 
   const actionOf = (r: DemoScheduleRecord) => pendingActionFor(r, currentUser, technicalRoster, managersByDepartment);
   const actionCount = records.filter((r) => actionOf(r)).length;
@@ -843,7 +844,7 @@ function DemoScheduleContent({ currentUser }: { currentUser: { username: string;
   }
 
   // ---- List: counts as tiles, search, paged ----
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = usePersistentFilter('demoSchedule.list.search', '');
   // Arriving with ?projectId= (from a project or site visit) opens the form.
   const [showForm, setShowForm] = useState(() => canCreate && Boolean(searchParams.get('projectId')));
   const upcomingCount = records.filter((r) => !DONE.includes(r.status) && r.status !== 'draft').length;

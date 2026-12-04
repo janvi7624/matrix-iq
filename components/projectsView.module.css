@@ -32,6 +32,9 @@
 .twoLine { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .lineMain { font-weight: 600; color: var(--mx-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lineSub { font-size: 12px; color: var(--mx-ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The client's name inside the sub-line — brand red and semi-bold so it
+   reads as a second headline, not small print. */
+.lineClient { font-weight: 600; color: var(--mx-primary, #b91c1c); }
 
 .remarkCell { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .remarkCell > :first-child { flex: 1 1 auto; min-width: 0; }

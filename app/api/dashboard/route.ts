@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getViewerContext } from '@/lib/viewerContext';
+import { belongsToClosedProject, closedProjectIds, isProjectClosed } from '@/lib/projectPipeline';
 import { apiErrorResponse } from '@/lib/apiError';
 import { listVisibleModules, isModuleAccessAllowed } from '@/lib/moduleConfigStore';
 import { isProductManager } from '@/lib/productManagerStore';
@@ -170,7 +171,8 @@ export async function GET(request: NextRequest) {
     // particular is a multi-join query, not cheap to pay for twice removed
     // from parallel).
     const [quotationsCount, pendingHandovers, travelRecords, pendingTechnicalApprovals, salesRoster] = await Promise.all([
-      countQuotationsForProjects(projectsLight.map((p) => p.id)),
+      // Quotations still in play — not those on deals already Won/Lost.
+      countQuotationsForProjects(projectsLight.filter((p) => !isProjectClosed(p)).map((p) => p.id)),
       projectHandoverStore.listPendingForUser(viewer.userId),
       travelScheduleStore.list(viewer.username, viewer.isPrivileged),
       // Technical-person requests waiting on this viewer, as the engineer or
@@ -187,17 +189,23 @@ export async function GET(request: NextRequest) {
 
     const today = new Date().toISOString().slice(0, 10);
     const now = Date.now();
-    const siteVisitsToday = siteVisits.filter((v) => v.visit_date === today).length;
+    // Won/Lost projects have left the pipeline (lib/projectPipeline.ts):
+    // their stage is left as it was, so stage counts check status too, and
+    // their visits/demos no longer count as upcoming.
+    const closedIds = closedProjectIds(projectsLight);
+    const openProjects = projectsLight.filter((p) => !isProjectClosed(p));
+    const openVisits = siteVisits.filter((v) => !belongsToClosedProject(v, closedIds));
+    const siteVisitsToday = openVisits.filter((v) => v.visit_date === today).length;
     const nonFinalDemoStatuses = new Set(['pending_technical', 'pending_manager', 'pending_backoffice', 'ready_for_demo', 'dc_generated', 'material_dispatched']);
-    const upcomingDemos = demosForKpis.filter((d) => nonFinalDemoStatuses.has(d.status) && d.scheduled_at && new Date(d.scheduled_at).getTime() > now).length;
-    const pendingResponses = projectsLight.filter((p) => p.stage === 'customer_response').length;
-    const negotiations = projectsLight.filter((p) => p.stage === 'negotiation').length;
+    const upcomingDemos = demosForKpis.filter((d) => !belongsToClosedProject(d, closedIds) && nonFinalDemoStatuses.has(d.status) && d.scheduled_at && new Date(d.scheduled_at).getTime() > now).length;
+    const pendingResponses = openProjects.filter((p) => p.stage === 'customer_response').length;
+    const negotiations = openProjects.filter((p) => p.stage === 'negotiation').length;
     const wonDeals = projectsLight.filter((p) => p.status === 'won').length;
     const lostDeals = projectsLight.filter((p) => p.status === 'lost').length;
     const decided = wonDeals + lostDeals;
     const conversionRate = decided > 0 ? Math.round((wonDeals / decided) * 100) : 0;
-    const upcomingSiteVisits = siteVisits.filter((v) => v.status === 'open').length;
-    const pendingApprovals = demosForKpis.filter((d) => d.status === 'pending_technical' || d.status === 'pending_manager').length;
+    const upcomingSiteVisits = openVisits.filter((v) => v.status === 'open').length;
+    const pendingApprovals = demosForKpis.filter((d) => !belongsToClosedProject(d, closedIds) && (d.status === 'pending_technical' || d.status === 'pending_manager')).length;
     const activeProjects = projectsLight.filter((p) => p.status === 'active').length;
     // Lead -> Project automation — projectsLight is already scoped to what
     // this viewer can see (their own projects, per resolveOwnerWhere), so an

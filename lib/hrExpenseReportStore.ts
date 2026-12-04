@@ -271,7 +271,8 @@ export async function getHrExpenseReport(params: HrExpenseReportParams): Promise
   if (wantReimbursement || wantAdmin) {
     const isAdminEntry = wantReimbursement && wantAdmin ? undefined : wantAdmin;
     const rows = await db.Reimbursement.findAll({
-      where: { ...dateWhere, ...(isAdminEntry === undefined ? {} : { is_admin_entry: isAdminEntry }) } as never,
+      // Drafts (Admin Expense approval_status 'draft') are not spend yet.
+      where: { ...dateWhere, approval_status: { [Op.ne]: 'draft' }, ...(isAdminEntry === undefined ? {} : { is_admin_entry: isAdminEntry }) } as never,
       include: CREATOR_INCLUDE as never,
       order: [['date', 'ASC']]
     });
@@ -316,7 +317,9 @@ export async function getHrExpenseReport(params: HrExpenseReportParams): Promise
 
   if (wantOffice) {
     const rows = await db.OfficeOperationExpense.findAll({
-      where: dateWhere as never,
+      // An Office Operation draft (payment_status 'draft') is not spend yet.
+      // The OR keeps any row with a NULL payment_status counted, as before.
+      where: { ...dateWhere, [Op.or]: [{ payment_status: { [Op.ne]: 'draft' } }, { payment_status: null }] } as never,
       include: CREATOR_INCLUDE as never,
       order: [['date', 'ASC']]
     });

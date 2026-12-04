@@ -17,6 +17,7 @@ import historyStyles from './quotationHistory.module.css';
 import calcStyles from './calculator.module.css';
 import pageStyles from './partnerDetail.module.css';
 import { fetchCached } from '@/lib/fetchCached';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 import RowActions from './ui/RowActions';
 import Select from './ui/Select';
 import Modal from './ui/Modal';
@@ -77,7 +78,7 @@ export default function PartnerDetailView({ id }: { id: string }) {
   const [editing, setEditing] = useState(false);
   const [edit, setEdit] = useState<Partial<PartnerRecord>>({});
   const [showUserForm, setShowUserForm] = useState(false);
-  const [tab, setTab] = useState<'details' | 'approval' | 'logins'>('details');
+  const [tab, setTab] = usePersistentFilter<'details' | 'approval' | 'logins'>('partners.detail.tab', 'details');
   const [userForm, setUserForm] = useState({ username: '', name: '', email: '', phone: '', role: 'partner-admin' });
   const [issuing, setIssuing] = useState(false);
   // Surfaced once, never stored — see the credentialBox comment in the CSS.

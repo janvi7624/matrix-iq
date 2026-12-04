@@ -9,6 +9,7 @@ import { BRAND_ASSETS } from '@/lib/brandAssets';
 import { PARTNER_HOME } from '@/lib/partnerRoles';
 import NotificationBell from './NotificationBell';
 import SessionTimeoutWatcher from './SessionTimeoutWatcher';
+import FilterModuleWatcher from './FilterModuleWatcher';
 import Sidebar from './Sidebar';
 import CommonHeader, { CommonHeaderAction } from './ui/CommonHeader';
 import CommonButton from './ui/CommonButton';
@@ -63,6 +64,8 @@ export default function PartnerShell({
   return (
     <div className={`${historyStyles.body} ${shellStyles.shell}`}>
       <SessionTimeoutWatcher />
+      {/* Clears saved list filters when a different module opens. */}
+      <FilterModuleWatcher />
       <CommonHeader
         ref={headerRef}
         title={title}

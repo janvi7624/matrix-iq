@@ -1,6 +1,7 @@
 'use client';
 
 import { Fragment, useMemo, useState } from 'react';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 import Link from '@/components/ui/AppLink';
 import { ChevronDown, ChevronUp, ChevronsUpDown, Download, Users } from 'lucide-react';
 import TablePager from './ui/TablePager';
@@ -114,15 +115,15 @@ export default function EmployeeDirectory({
   activityOpenId,
   renderRowMenu
 }: EmployeeDirectoryProps) {
-  const [q, setQ] = useState('');
-  const [departmentFilter, setDepartmentFilter] = useState<string[]>([]);
-  const [roleFilter, setRoleFilter] = useState<string[]>([]);
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('');
-  const [designationFilter, setDesignationFilter] = useState<string[]>([]);
-  const [sortKey, setSortKey] = useState<SortKey>('name');
-  const [sortDir, setSortDir] = useState<SortDir>('asc');
+  const [q, setQ] = usePersistentFilter('admin.users.search', '');
+  const [departmentFilter, setDepartmentFilter] = usePersistentFilter<string[]>('admin.users.department', []);
+  const [roleFilter, setRoleFilter] = usePersistentFilter<string[]>('admin.users.role', []);
+  const [statusFilter, setStatusFilter] = usePersistentFilter<StatusFilter>('admin.users.status', '');
+  const [designationFilter, setDesignationFilter] = usePersistentFilter<string[]>('admin.users.designation', []);
+  const [sortKey, setSortKey] = usePersistentFilter<SortKey>('admin.users.sortKey', 'name');
+  const [sortDir, setSortDir] = usePersistentFilter<SortDir>('admin.users.sortDir', 'asc');
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(PAGE_SIZE_OPTIONS[0]);
+  const [pageSize, setPageSize] = usePersistentFilter('admin.users.pageSize', PAGE_SIZE_OPTIONS[0]);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
 

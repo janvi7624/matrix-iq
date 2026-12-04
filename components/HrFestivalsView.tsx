@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 import { CalendarHeart, Pencil, Plus, Trash2 } from 'lucide-react';
 import AppShell from './AppShell';
 import CommonButton from './ui/CommonButton';
@@ -60,7 +61,7 @@ function daysAway(date: string): number {
 // greet for, without needing a code change or a deploy. The second tab is
 // the client festival email review (components/FestivalCampaignsView.tsx).
 export default function HrFestivalsView() {
-  const [tab, setTab] = useState<Tab>('calendar');
+  const [tab, setTab] = usePersistentFilter<Tab>('hr.festivals.tab', 'calendar');
   const [festivals, setFestivals] = useState<FestivalRecord[]>([]);
   const [status, setStatus] = useState('Loading…');
   const [showForm, setShowForm] = useState(false);
@@ -68,9 +69,9 @@ export default function HrFestivalsView() {
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const [search, setSearch] = useState('');
-  const [when, setWhen] = useState<When>('upcoming');
-  const [yearFilter, setYearFilter] = useState<string[]>([]);
+  const [search, setSearch] = usePersistentFilter('hr.festivals.search', '');
+  const [when, setWhen] = usePersistentFilter<When>('hr.festivals.when', 'upcoming');
+  const [yearFilter, setYearFilter] = usePersistentFilter<string[]>('hr.festivals.year', []);
 
   const load = useCallback(async () => {
     try {

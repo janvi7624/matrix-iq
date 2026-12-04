@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 import { FileText, Handshake } from 'lucide-react';
 import Link from '@/components/ui/AppLink';
 import type { PartnerKpis } from '@/lib/partnerAnalyticsCompute';
@@ -58,11 +59,11 @@ export default function PartnerAnalyticsView({ embedded = false }: { embedded?: 
   const [rows, setRows] = useState<ComparisonRow[]>([]);
   const [materials, setMaterials] = useState<MaterialUsage[]>([]);
   const [status, setStatus] = useState('Loading...');
-  const [tab, setTab] = useState<Tab>('partners');
-  const [sort, setSort] = useState<SortKey>('wonValue');
-  const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<string[]>([]);
-  const [materialSearch, setMaterialSearch] = useState('');
+  const [tab, setTab] = usePersistentFilter<Tab>('admin.partnerAnalytics.tab', 'partners');
+  const [sort, setSort] = usePersistentFilter<SortKey>('admin.partnerAnalytics.sort', 'wonValue');
+  const [search, setSearch] = usePersistentFilter('admin.partnerAnalytics.search', '');
+  const [statusFilter, setStatusFilter] = usePersistentFilter<string[]>('admin.partnerAnalytics.status', []);
+  const [materialSearch, setMaterialSearch] = usePersistentFilter('admin.partnerAnalytics.materialSearch', '');
 
   const load = useCallback(async () => {
     try {

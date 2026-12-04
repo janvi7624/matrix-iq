@@ -1,5 +1,6 @@
 import PortalHeader from './PortalHeader';
 import SessionTimeoutWatcher from './SessionTimeoutWatcher';
+import FilterModuleWatcher from './FilterModuleWatcher';
 import Sidebar from './Sidebar';
 import type { CommonHeaderAction, CommonHeaderMenuItem } from './ui/CommonHeader';
 import historyStyles from './quotationHistory.module.css';
@@ -34,6 +35,8 @@ export default function AppShell({ title, subtitle, headerActions, headerMenu, f
           not — so this is exactly the set of pages an idle-timeout warning
           belongs on. */}
       <SessionTimeoutWatcher />
+      {/* Clears saved list filters when a different module opens. */}
+      <FilterModuleWatcher />
       <PortalHeader title={title} subtitle={subtitle} headerActions={headerActions} headerMenu={headerMenu} />
       <div className={shellStyles.layout}>
         <Sidebar />

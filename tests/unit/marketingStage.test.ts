@@ -18,8 +18,9 @@ import type { MarketingRequestStatus } from '../../lib/types';
 const ALL_STATUSES = Object.keys(MARKETING_INTERNAL_STATUS_LABEL) as MarketingRequestStatus[];
 
 describe('every stored status maps to a stage', () => {
-  it('covers all fourteen with no gaps', () => {
-    expect(ALL_STATUSES).toHaveLength(14);
+  // Fifteen since 'draft' (a saved, unsent request — lib/entryDraft.ts).
+  it('covers all fifteen with no gaps', () => {
+    expect(ALL_STATUSES).toHaveLength(15);
     for (const status of ALL_STATUSES) {
       const stage = marketingStageOf(status);
       expect(MARKETING_STAGE_LABEL[stage]).toBeTruthy();

@@ -2,7 +2,7 @@
 
 import { FormEvent, KeyboardEvent, useEffect, useMemo, useState } from 'react';
 import Link from '@/components/ui/AppLink';
-import { AlertTriangle, ArrowRightLeft, FileText, Handshake, Lock, MapPin, MessageSquare, Monitor, Package, Paperclip, Receipt, StickyNote, UserPlus, Users, Wrench, Clock, Hourglass, Download, Pencil, CheckCircle2, XCircle, Check, X, Printer, MoreVertical } from 'lucide-react';
+import { AlertTriangle, ArrowRightLeft, FileText, Handshake, Lock, MapPin, MessageSquare, Monitor, Package, Paperclip, Receipt, StickyNote, UserPlus, Users, Wrench, Clock, Hourglass, Download, Pencil, CheckCircle2, XCircle, Check, X, Printer, MoreVertical, PlayCircle, PauseCircle, Trophy, Ban, CircleSlash, Ghost, ThumbsDown } from 'lucide-react';
 import {
   CustomerResponseRecord,
   DeadlineExtensionReason,
@@ -52,13 +52,15 @@ import StatusBadge, { StatusTone } from './ui/StatusBadge';
 import ProjectDeadlineExtendModal from './ProjectDeadlineExtendModal';
 import PartnerSubmissionReviewPanel from './PartnerSubmissionReviewPanel';
 import Modal, { ModalCancelButton, ModalOkButton } from './ui/Modal';
-import { LOST_OTHER_MAX, LOST_OTHER_PREFIX, LOST_REASONS, LOST_REASON_LABEL, LostReason, lostReasonLabel } from '@/lib/salesStageRules';
+import { LOST_REASONS, LOST_REASON_HINT, LOST_REASON_LABEL, LostReason, lostReasonLabel } from '@/lib/salesStageRules';
+import ChoiceCards from './ui/ChoiceCards';
 import ProjectSourceField from './ui/ProjectSourceField';
 import ProjectLeadField from './ui/ProjectLeadField';
 import OpportunityTypeField from './ui/OpportunityTypeField';
 import { useProjectLeads } from './ui/useProjectLeads';
 import { OPPORTUNITY_TYPE_LABEL, OpportunityType, nextLeadOnTypeChange } from '@/lib/projectLeadOptions';
 import { fetchCached, invalidateProjectCaches } from '@/lib/fetchCached';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 import RowActions from './ui/RowActions';
 import Select from './ui/Select';
 
@@ -295,7 +297,7 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
   const isTechnical = isTechnicalRole(currentUser.role);
   const [data, setData] = useState<DetailResponse | null>(null);
   const [status, setStatus] = useState('Loading...');
-  const [tab, setTab] = useState<TabKey>('overview');
+  const [tab, setTab] = usePersistentFilter<TabKey>('projects.detail.tab', 'overview');
   const [showMoreActions, setShowMoreActions] = useState(false);
   const [remarkText, setRemarkText] = useState('');
   const [savingRemark, setSavingRemark] = useState(false);
@@ -1015,12 +1017,14 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
     }
   }
 
-  // The Lost reason dialog. A select rather than free text, because the
-  // server validates against a fixed five-value vocabulary and would reject
-  // anything else.
+  // The Close Project dialog — one place to set the outcome: Active, On Hold,
+  // Won or Lost. Lost then asks why (lib/salesStageRules.ts LOST_REASONS —
+  // the server rejects any other value). The Status dropdown opens the same
+  // dialog with Lost pre-picked, so the two are always in step.
   const [closeLostOpen, setCloseLostOpen] = useState(false);
+  const [closeChoice, setCloseChoice] = useState<ProjectStatus | ''>('');
   const [lostReason, setLostReason] = useState<LostReason | ''>('');
-  const [lostOtherText, setLostOtherText] = useState('');
+  const [savingClose, setSavingClose] = useState(false);
 
   // The Won checklist dialog. The server has always demanded project_name,
   // company, a quotation, and PO details before allowing Won (see
@@ -1056,9 +1060,15 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
 
   async function handleCloseProject() {
     if (!data) return;
-    const won = await confirm({ title: 'Close project', message: 'Close this project as won or lost?', confirmLabel: 'Won', cancelLabel: 'Lost' });
+    setCloseChoice('');
+    setLostReason('');
+    setCloseLostOpen(true);
+  }
 
-    if (won) {
+  async function handleConfirmClose() {
+    if (!data || !closeChoice) return;
+    if (closeChoice === 'won') {
+      setCloseLostOpen(false);
       // The API enforces this regardless; checked here so the person gets a
       // useful instruction instead of a rejected request. Deliberately
       // points at the existing Technical Person picker rather than asking
@@ -1070,22 +1080,19 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
       openCloseWon();
       return;
     }
-
-    // Lost needs a reason: the Lost gate rejects the transition without one
-    // (lib/salesStageRules.ts). This dialog IS the confirmation step, so
-    // there is no second confirm — a reason has to be chosen before the
-    // button does anything, which makes the intent explicit on its own.
-    setLostReason('');
-    setLostOtherText('');
-    setCloseLostOpen(true);
-  }
-
-  async function handleConfirmCloseLost() {
-    if (!lostReason) return;
-    if (lostReason === 'other' && !lostOtherText.trim()) return;
-    const reason = lostReason === 'other' ? `${LOST_OTHER_PREFIX}${lostOtherText.trim()}` : lostReason;
-    const saved = await patchProject({ stage: 'closed_lost', lostReason: reason });
-    if (saved) setCloseLostOpen(false);
+    setSavingClose(true);
+    try {
+      // Lost needs a reason: the Lost gate rejects the transition without one.
+      const saved =
+        closeChoice === 'lost'
+          ? lostReason
+            ? await patchProject({ stage: 'closed_lost', lostReason })
+            : false
+          : await patchProject({ status: closeChoice });
+      if (saved) setCloseLostOpen(false);
+    } finally {
+      setSavingClose(false);
+    }
   }
 
   async function handleConfirmCloseWon() {
@@ -1908,8 +1915,8 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
                         return;
                       }
                       if (e.target.value === 'lost' && project.status !== 'lost') {
+                        setCloseChoice('lost');
                         setLostReason('');
-    setLostOtherText('');
                         setCloseLostOpen(true);
                         return;
                       }
@@ -2447,56 +2454,68 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
           );
         })()}
 
-        {/* Closing a deal as Lost needs a reason, and this is where it is
-            asked for. A select, not free text: the server validates against a
-            fixed five-value vocabulary (LOST_REASONS) and rejects anything
-            else, so a text box would only invite a value that fails. */}
-        {closeLostOpen && (
-          <Modal
-            title="Close project as Lost"
-            ariaLabel="Close project as Lost"
-            onClose={() => setCloseLostOpen(false)}
-            footer={
-              <>
-                <ModalCancelButton onClick={() => setCloseLostOpen(false)}>Cancel</ModalCancelButton>
-                <ModalOkButton disabled={!lostReason || (lostReason === 'other' && !lostOtherText.trim())} onClick={handleConfirmCloseLost}>Close as Lost</ModalOkButton>
-              </>
-            }
-          >
-            <p className={calcStyles.small}>
-              This finalises the project as lost and cannot be undone from here. The reason is recorded on the project and feeds the pipeline reporting.
-            </p>
-            <div className={calcStyles.field}>
-              <label className={calcStyles.label} htmlFor="lost-reason">Lost Reason</label>
-              <Select
-                id="lost-reason"
-                value={lostReason}
-                onChange={(e) => setLostReason(e.target.value as LostReason | '')}
-              >
-                <option value="">Select a reason…</option>
-                {LOST_REASONS.map((reason) => (
-                  <option key={reason} value={reason}>{LOST_REASON_LABEL[reason]}</option>
-                ))}
-              </Select>
-            </div>
-            {lostReason === 'other' && (
-              <div className={calcStyles.field}>
-                <label className={calcStyles.label} htmlFor="lost-reason-other">Write the reason</label>
-                <textarea
-                  id="lost-reason-other"
-                  className={calcStyles.formControl}
-                  rows={3}
-                  maxLength={LOST_OTHER_MAX}
-                  placeholder="e.g. Client cancelled the project / merged with another vendor's scope"
-                  value={lostOtherText}
-                  onChange={(e) => setLostOtherText(e.target.value)}
-                  autoFocus
+        {/* Close Project: pick the outcome — Active, On Hold, Won or Lost —
+            and, for Lost, why. Won hands over to the Won checklist dialog
+            below; the rest save straight from here. */}
+        {closeLostOpen && (() => {
+          const current = project.status;
+          const okLabel =
+            closeChoice === 'won' ? 'Continue to Won checklist'
+              : closeChoice === 'lost' ? 'Close as Lost'
+                : closeChoice === 'on_hold' ? 'Put on Hold'
+                  : closeChoice === 'active' ? 'Mark Active'
+                    : 'Save';
+          const ready = !!closeChoice && closeChoice !== current && (closeChoice !== 'lost' || !!lostReason);
+          return (
+            <Modal
+              title="Close Project"
+              ariaLabel="Close project"
+              onClose={() => setCloseLostOpen(false)}
+              dismissible={!savingClose}
+              footer={
+                <>
+                  <ModalCancelButton disabled={savingClose} onClick={() => setCloseLostOpen(false)}>Cancel</ModalCancelButton>
+                  <ModalOkButton disabled={!ready || savingClose} onClick={handleConfirmClose}>{savingClose ? 'Saving…' : okLabel}</ModalOkButton>
+                </>
+              }
+            >
+              <ChoiceCards<ProjectStatus>
+                step={1}
+                title="Project status"
+                subtitle={`Currently ${STATUS_LABEL[current]}. The Status field on the Overview changes with it.`}
+                value={closeChoice}
+                onChange={(v) => {
+                  setCloseChoice(v);
+                  if (v !== 'lost') setLostReason('');
+                }}
+                options={[
+                  { value: 'active', label: 'Active', hint: current === 'active' ? 'Current status' : 'Deal is being worked on', icon: PlayCircle },
+                  { value: 'on_hold', label: 'Hold', hint: current === 'on_hold' ? 'Current status' : 'Paused for now', icon: PauseCircle },
+                  { value: 'won', label: 'Won', hint: 'Order received — opens the Won checklist', icon: Trophy },
+                  { value: 'lost', label: 'Lost', hint: 'Deal will not go ahead', icon: XCircle }
+                ]}
+              />
+              {closeChoice === 'lost' && (
+                <ChoiceCards<LostReason>
+                  step={2}
+                  title="Why was it lost?"
+                  subtitle="Recorded on the project and used in pipeline reporting."
+                  value={lostReason}
+                  onChange={setLostReason}
+                  options={LOST_REASONS.map((reason) => ({
+                    value: reason,
+                    label: LOST_REASON_LABEL[reason],
+                    hint: LOST_REASON_HINT[reason],
+                    icon: reason === 'not_interested' ? ThumbsDown : reason === 'not_applicable' ? CircleSlash : reason === 'cancelled' ? Ban : Ghost
+                  }))}
                 />
-                <div className={calcStyles.small}>{lostOtherText.trim().length}/{LOST_OTHER_MAX}</div>
-              </div>
-            )}
-          </Modal>
-        )}
+              )}
+              {closeChoice && closeChoice === current && (
+                <p className={calcStyles.small}>The project is already {STATUS_LABEL[current]}.</p>
+              )}
+            </Modal>
+          );
+        })()}
 
         {/* "Close as Won" checklist. Every row here is already enforced
             server-side (lib/salesStageRules.ts's STATUS_GATES, plus the

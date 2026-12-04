@@ -2,6 +2,8 @@ import { runDailyReportSweep } from './dailyReportScheduler';
 import { getDailyReportConfig } from './dailyReportConfigStore';
 import { runMonthlySummaries } from './monthlySummaryJobs';
 import { runPartnerOnboardingReminders } from './partnerOnboardingReminderJob';
+import { runProjectFollowUpReminders } from './projectFollowUpReminderJob';
+import { runSalesFollowUpSheets } from './salesFollowUpSheetJob';
 import { addDays, formatIst, istDate, istInstant } from './dailyReportTime';
 
 // Runs the Daily Report sweep inside the server process, so the module works
@@ -191,6 +193,20 @@ async function tick(reason: 'boot' | 'scheduled'): Promise<void> {
     if (sent) console.info(`[partner-onboarding-reminder] (${reason}) sent for ${sent} partner(s).`);
   } catch (error) {
     console.error("[partner-onboarding-reminder] failed; the sweep continues.", error);
+  }
+  // Deals with no update for 7+ days -> their sales person, daily from 10:00 IST.
+  try {
+    const { people, deals } = await runProjectFollowUpReminders();
+    if (people) console.info(`[deal-follow-up] (${reason}) reminded ${people} sales person(s) about ${deals} deal(s).`);
+  } catch (error) {
+    console.error('[deal-follow-up] failed; the sweep continues.', error);
+  }
+  // Sales' everyday follow-up sheet, emailed each morning from 10:00 IST.
+  try {
+    const { sent } = await runSalesFollowUpSheets();
+    if (sent) console.info(`[follow-up-sheet] (${reason}) emailed ${sent} sales person(s).`);
+  } catch (error) {
+    console.error('[follow-up-sheet] failed; the sweep continues.', error);
   }
 }
 
