@@ -15,6 +15,7 @@ import Dropdown from '@/components/ui/Dropdown';
 import SegmentedToggle from '@/components/ui/SegmentedToggle';
 import EmptyState from '@/components/ui/EmptyState';
 import ErrorState from '@/components/ui/ErrorState';
+import { addPoweredByFooter } from '@/lib/documentBranding';
 import { Download, FileText, FolderKanban, Info, ListChecks, LucideIcon, MapPin, Megaphone, MessageSquare, PhoneCall, Presentation, Printer, Target, Truck, UserSearch, Wrench } from 'lucide-react';
 
 interface PerformanceReview {
@@ -198,6 +199,7 @@ async function exportReviewPdf(review: PerformanceReview) {
     styles: { fontSize: 8 }
   });
 
+  addPoweredByFooter(doc);
   doc.save(`performance-review-${review.user.username}.pdf`);
 }
 

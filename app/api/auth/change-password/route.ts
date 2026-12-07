@@ -61,6 +61,8 @@ export async function POST(request: NextRequest) {
       partnerCreator,
       departmentHead,
       partnerId: partnerBinding?.partnerId,
+      organizationId: partnerBinding?.organizationId,
+      organizationSlug: session.orgSlug,
       sessionEpoch: sessionEpochDate?.getTime() ?? Date.now()
     });
     const response = NextResponse.json({ ok: true });

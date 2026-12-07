@@ -1135,6 +1135,22 @@ div.shell > .layout {
     display: none;
 }
 
+/* "Powered by MatrixIQ" under the profile card — small and muted, it must
+   never compete with the menu. Hidden when collapsed: it does not fit. */
+.poweredBy {
+    flex-shrink: 0;
+    margin: -4px 8px 8px;
+    font-size: 10px;
+    font-weight: 500;
+    color: #94a3b8;
+    text-align: center;
+    letter-spacing: 0.01em;
+}
+
+.sidebarCollapsed .poweredBy {
+    display: none;
+}
+
 .sidebarCollapsed .profileLink {
     padding: 2px;
     justify-content: center;

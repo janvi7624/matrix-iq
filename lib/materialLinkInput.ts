@@ -1,4 +1,5 @@
 import { isDriveLink, parseDriveLink } from './driveLink';
+import { stripOrgPrefix } from './storageKeyPrefix';
 import { parseCustomLink } from './customLink';
 import { filesExist } from './fileStorage';
 import { MaterialSource } from './materialStore';
@@ -35,7 +36,7 @@ function uploadStoragePathname(url: string): string | null {
       .split('/')
       .map(decodeURIComponent)
       .join('/');
-    return pathname.startsWith(UPLOAD_PATH_PREFIX) ? pathname : null;
+    return stripOrgPrefix(pathname).startsWith(UPLOAD_PATH_PREFIX) ? pathname : null;
   } catch {
     return null;
   }

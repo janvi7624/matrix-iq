@@ -1,4 +1,6 @@
 import { Model } from 'sequelize';
+import { getTenantContext, runUnscoped, tenantScopingMode } from './tenant/context';
+import { NANTA_ORG_ID } from './tenant/organizations';
 import { PublicUser, UserRecord, UserRole } from './types';
 import { hashPassword, verifyPassword } from './passwords';
 import { db, isUuid, sequelize } from './db';
@@ -60,6 +62,10 @@ function toPublicUser(user: UserRecord): PublicUser {
 // from ADMIN_USERNAME / ADMIN_PASSWORD so there's always a way in. Once any
 // user exists, accounts are managed entirely through the /admin/users UI.
 async function ensureSeedAdmin(): Promise<void> {
+  // The env bootstrap admin is NANTA's. A new organization gets its first
+  // Super Admin from the Platform panel (lib/platform/createOrganization.ts).
+  const ctxOrg = getTenantContext()?.orgId;
+  if (ctxOrg && ctxOrg !== NANTA_ORG_ID) return;
   const count = await db.User.count();
   if (count > 0) return;
   const username = process.env.ADMIN_USERNAME;
@@ -170,9 +176,15 @@ export async function findAdminUsers(): Promise<{ id: string; username: string; 
 // lookup is free, a second round trip is not.
 export async function findUserStatusById(
   id: string
-): Promise<{ id: string; status: string; name: string; partnerId: string; sessionEpoch: number | null } | undefined> {
+): Promise<{ id: string; status: string; name: string; partnerId: string; sessionEpoch: number | null; organizationId: string } | undefined> {
   if (!isUuid(id)) return undefined;
-  const row = await db.User.findByPk(id, { attributes: ['id', 'status', 'name', 'partnerId', 'sessionEpoch'] });
+  // Looked up by its globally-unique id BEFORE the request's organization is
+  // known — this row is what tells us the organization — so it runs unscoped
+  // on purpose (lib/tenant/context.ts).
+  const scoped = tenantScopingMode() !== 'off';
+  const row = await runUnscoped(() =>
+    db.User.findByPk(id, { attributes: ['id', 'status', 'name', 'partnerId', 'sessionEpoch', ...(scoped ? ['organization_id'] : [])] })
+  );
   if (!row) return undefined;
   const sessionEpoch = row.get('sessionEpoch') as Date | null;
   return {
@@ -180,7 +192,9 @@ export async function findUserStatusById(
     status: row.get('status') as string,
     name: (row.get('name') as string) || '',
     partnerId: (row.get('partnerId') as string) || '',
-    sessionEpoch: sessionEpoch ? sessionEpoch.getTime() : null
+    sessionEpoch: sessionEpoch ? sessionEpoch.getTime() : null,
+    // Before the tenancy migration (scoping off) every user is NANTA's.
+    organizationId: (scoped && (row.get('organization_id') as string)) || NANTA_ORG_ID
   };
 }
 
@@ -287,6 +301,8 @@ export async function touchSessionEpoch(id: string): Promise<Date | undefined> {
 }
 
 export interface CreateUserInput {
+  /** Welcome-email login link, when the user signs in somewhere other than the default address. */
+  loginUrl?: string;
   username: string;
   password: string;
   name: string;
@@ -362,7 +378,7 @@ export async function createUser(input: CreateUserInput): Promise<PublicUser> {
   // importantly, keeps the Excel bulk-import loop (which calls createUser
   // once per row, sequentially) from paying SES latency on every row. The
   // function itself never throws — see lib/email/notifications.ts.
-  void sendUserCreatedEmail({ name: publicUser.name, username: publicUser.username, email: publicUser.email, password: input.password });
+  void sendUserCreatedEmail({ name: publicUser.name, username: publicUser.username, email: publicUser.email, password: input.password, loginUrl: input.loginUrl });
 
   return publicUser;
 }

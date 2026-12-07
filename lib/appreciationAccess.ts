@@ -2,6 +2,7 @@ import { QueryTypes } from 'sequelize';
 import { sequelize } from './db';
 import { directReportIdsFor } from './reportingManagers';
 import { listDepartmentManagers, findHrManagers, departmentsManagedBy } from './departmentStore';
+import { sqlOrgId } from './tenant/scoping';
 
 // Who may do what in Employee Appreciation.
 //
@@ -39,11 +40,12 @@ export async function pickableEmployees(viewer: ViewerLike): Promise<PickableEmp
   // Everyone else — including roles that see every department elsewhere — is
   // limited to the departments they manage and their direct reports.
   const orgWide = await isAppreciationDecider(viewer);
+  const orgId = await sqlOrgId('appreciation pickable employees');
   let ids: string[] | null = null;
   if (!orgWide) {
     const [managed, direct] = await Promise.all([departmentsManagedBy(viewer.username), directReportIdsFor(viewer.userId)]);
     const members = managed.length
-      ? await sequelize.query<{ id: string }>('SELECT id FROM users WHERE "departmentId" = ANY($d::uuid[])', { bind: { d: managed.map((m) => m.id) }, type: QueryTypes.SELECT })
+      ? await sequelize.query<{ id: string }>('SELECT id FROM users WHERE organization_id = $orgId AND "departmentId" = ANY($d::uuid[])', { bind: { orgId, d: managed.map((m) => m.id) }, type: QueryTypes.SELECT })
       : [];
     ids = [...new Set([...members.map((m) => m.id), ...direct])].filter((id) => id !== viewer.userId);
   }
@@ -52,10 +54,10 @@ export async function pickableEmployees(viewer: ViewerLike): Promise<PickableEmp
   return sequelize.query<PickableEmployee>(
     `SELECT id, COALESCE(name, username) AS name, COALESCE(department, '') AS department, COALESCE(designation, '') AS designation
      FROM users
-     WHERE status = 'active' AND "deletedAt" IS NULL AND "partnerId" IS NULL AND id <> $self
+     WHERE organization_id = $orgId AND status = 'active' AND "deletedAt" IS NULL AND "partnerId" IS NULL AND id <> $self
        ${ids ? 'AND id = ANY($ids::uuid[])' : ''}
      ORDER BY name`,
-    { bind: { self: viewer.userId, ...(ids ? { ids } : {}) }, type: QueryTypes.SELECT }
+    { bind: { orgId, self: viewer.userId, ...(ids ? { ids } : {}) }, type: QueryTypes.SELECT }
   );
 }
 

@@ -12,6 +12,7 @@ import { Plus, Pencil, Search, Send, Trash2, X } from 'lucide-react';
 import CommonButton from './ui/CommonButton';
 import { OfficeOperationExpenseRecord } from '@/lib/types';
 import { exportOfficeOperationExpensesXlsx } from '@/lib/officeOperationExpenseXlsx';
+import { useOrgBranding } from '@/lib/shellDataStore';
 import historyStyles from './quotationHistory.module.css';
 import styles from './officeOperationExpenses.module.css';
 import RowActions from './ui/RowActions';
@@ -45,6 +46,8 @@ interface OfficeOperationExpensesViewProps {
 }
 
 export default function OfficeOperationExpensesView({ currentUser }: OfficeOperationExpensesViewProps) {
+  // The organization's logo for the Excel export.
+  const branding = useOrgBranding();
   const toast = useToast();
   const router = useRouter();
   const now = useMemo(() => new Date(), []);
@@ -196,7 +199,8 @@ export default function OfficeOperationExpensesView({ currentUser }: OfficeOpera
         // Equal to year/month on a single month, which the sheet treats as
         // exactly the month export it has always produced.
         toYear: rangeToYear, toMonth: rangeToMonth,
-        preparedBy: currentUser.name
+        preparedBy: currentUser.name,
+        branding
       });
     } catch (err) {
       console.error('Export error:', err);

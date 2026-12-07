@@ -72,8 +72,9 @@ describe('the allowlist stays minimal', () => {
   // Every entry must be a route the portal actually calls. The guard against
   // drift is enumerating them: adding a prefix without adding it here fails,
   // which forces the question "does anything actually request this?".
-  it('contains exactly the eight route areas the portal uses', () => {
+  it('contains exactly the nine route areas the portal uses', () => {
     expect([...PARTNER_ALLOWED_PREFIXES].sort()).toEqual([
+      '/api/announcements',
       '/api/auth',
       '/api/config/public',
       '/api/notifications',

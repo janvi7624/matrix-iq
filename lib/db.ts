@@ -1,4 +1,5 @@
 import type { Model, ModelStatic, Sequelize } from 'sequelize';
+import { installTenantScoping } from './tenant/scoping';
 
 // db/models/*.js build up their exports object with dynamic `db[model.name] =
 // model` assignments (sequelize-cli's standard layout), so TypeScript can't
@@ -25,6 +26,21 @@ function loadDb(): NantaDb {
 }
 
 const rawDb = loadDb();
+
+declare global {
+  var __nantaTenantScopingInstalled: boolean | undefined;
+}
+
+// Per-organization query scoping (lib/tenant/scoping.ts), installed once per
+// process. A no-op while TENANT_SCOPING is off (the default).
+if (!global.__nantaTenantScopingInstalled) {
+  global.__nantaTenantScopingInstalled = true;
+  installTenantScoping(
+    Object.entries(rawDb)
+      .filter(([key, v]) => key !== 'sequelize' && key !== 'Sequelize' && typeof v === 'function' && 'getTableName' in v)
+      .map(([, v]) => v as ModelStatic<Model>)
+  );
+}
 
 // Re-typed so `db.User`, `db.Role`, etc. resolve to ModelStatic<Model> without
 // a cast at every call site.

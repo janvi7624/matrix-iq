@@ -1,5 +1,8 @@
 import type { Alignment, Fill, Font, Row, Worksheet } from 'exceljs';
 import { OfficeOperationExpenseRecord } from './types';
+import { fetchLogo } from './demoSummaryExport';
+import { POWERED_BY, docCreator, fitLogo } from './documentBranding';
+import type { OrgBranding } from './orgBrandingShared';
 
 // Office Operation Expense sheet — styling conventions originally borrowed
 // from the Reimbursement voucher's own Excel export (since replaced by
@@ -152,10 +155,12 @@ export async function exportOfficeOperationExpensesXlsx(data: {
   toYear?: number;
   toMonth?: number;
   preparedBy?: string;
+  /** The organization's branding (its logo); NANTA's when absent. */
+  branding?: OrgBranding | null;
 }): Promise<void> {
   const ExcelJS = (await import('exceljs')).default;
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = 'NANTA MatrixIQ';
+  workbook.creator = docCreator(data.branding);
   workbook.created = new Date();
 
   const ws: Worksheet = workbook.addWorksheet('Office Operation Expense', {
@@ -189,13 +194,13 @@ export async function exportOfficeOperationExpensesXlsx(data: {
     if (c2 > c1) ws.mergeCells(rowIndex, c1, rowIndex, c2);
   }
 
+  // The organization's logo (NANTA.png for NANTA). A missing/unreachable logo
+  // must never block the export — fetchLogo returns null then.
+  const logo = await fetchLogo(data.branding);
   let logoId: number | null = null;
   try {
-    const resp = await fetch('/NANTA.png');
-    const buf = await resp.arrayBuffer();
-    logoId = workbook.addImage({ buffer: buf, extension: 'png' });
+    logoId = logo ? workbook.addImage({ buffer: logo.buffer, extension: 'png' }) : null;
   } catch {
-    // A missing/unreachable logo must never block the export.
     logoId = null;
   }
 
@@ -208,8 +213,7 @@ export async function exportOfficeOperationExpensesXlsx(data: {
   if (logoId !== null) {
     const colAWidth = COLUMNS[0].width * 7.5;
     const colBWidth = COLUMNS[1].width * 7.5;
-    const logoWidth = 120;
-    const logoHeight = 34;
+    const { w: logoWidth, h: logoHeight } = fitLogo(120, 34, logo, logo?.isDefault ?? true);
     const rowHeight = 36;
     const xPx = (colAWidth + colBWidth - logoWidth) / 2;
     const colFraction = xPx < colAWidth ? xPx / colAWidth : 1 + (xPx - colAWidth) / colBWidth;
@@ -385,6 +389,13 @@ export async function exportOfficeOperationExpensesXlsx(data: {
       };
     }
   }
+
+  // "Powered by MatrixIQ" — one quiet line under the bordered sheet.
+  const poweredRow = ws.getRow(lastRow + 2);
+  merge(lastRow + 2, 1, LAST_COL);
+  poweredRow.getCell(1).value = POWERED_BY;
+  poweredRow.getCell(1).font = { size: 8, name: 'Calibri', color: { argb: 'FF9CA3AF' } };
+  poweredRow.getCell(1).alignment = { horizontal: 'right', vertical: 'middle' };
 
   const fileName = `Office_Operation_Expense_${fileLabel(data)}.xlsx`;
   const buffer = await workbook.xlsx.writeBuffer();

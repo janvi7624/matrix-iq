@@ -1,5 +1,5 @@
-import { BRAND } from '@/lib/branding';
-import { escapeHtml, escapeHtmlAttr, RenderedEmail } from './layout';
+import { POWERED_BY } from '@/lib/orgBrandingShared';
+import { emailCompanyName, emailLegalName, escapeHtml, escapeHtmlAttr, RenderedEmail } from './layout';
 
 // The CLIENT-facing festival greeting — deliberately separate from
 // festival.ts (the internal staff greeting). It comes from the company, not
@@ -60,8 +60,10 @@ function paragraphs(text: string, color: string): string {
 
 export function renderFestivalClientEmail(data: FestivalClientEmailData): RenderedEmail {
   const palette = festivalPalette(data.festivalName);
-  const company = BRAND.companyName;
-  const legal = BRAND.companyLegalName;
+  // The sending organization (lib/festivalCampaignStore.ts renders this
+  // inside withEmailBranding); NANTA's names when none is known.
+  const company = emailCompanyName();
+  const legal = emailLegalName();
   const subject = `${palette.emoji} ${data.headline || `Happy ${data.festivalName}`} — ${company}`;
   const salutation = data.recipientName ? `Dear ${data.recipientName},` : 'Dear Valued Partner,';
   const year = new Date().getFullYear();
@@ -130,6 +132,7 @@ export function renderFestivalClientEmail(data: FestivalClientEmailData): Render
             <tr><td style="padding:16px 24px; text-align:center;">
               ${unsubscribe}
               <p style="margin:6px 0 0; font-size:11px; color:#9ca3af;">&copy; ${year} ${escapeHtml(legal)}</p>
+              <p style="margin:6px 0 0; font-size:10px; color:#c3c8d1;">${escapeHtml(POWERED_BY)}</p>
             </td></tr>
           </table>
         </td>

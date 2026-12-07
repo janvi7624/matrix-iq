@@ -64,6 +64,8 @@ export const PARTNER_ALLOWED_PREFIXES = [
   '/api/sidebar',
   '/api/uploads',
   '/api/config/public',
+  // Read-only platform announcements for the partner's organization (components/AnnouncementBanner.tsx).
+  '/api/announcements',
   '/change-password'
 ] as const;
 

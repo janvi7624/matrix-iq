@@ -1,5 +1,6 @@
 import { QueryTypes } from 'sequelize';
 import { sequelize } from './db';
+import { sqlOrgId } from './tenant/scoping';
 import { listTemplateAssignments } from './dailyReportTemplateStore';
 import { getDailyReportConfig } from './dailyReportConfigStore';
 import { DailyReportTemplateKey } from './dailyReportTemplates';
@@ -116,6 +117,7 @@ export async function listEligibleEmployees(departmentIds?: string[], extraUserI
   // keeps the scope narrow; this map is only the lookup.
   const byId = new Map(configured.map((a) => [a.departmentId, a]));
   const allowedDepartmentIds = allowed.map((a) => a.departmentId);
+  const orgId = await sqlOrgId('daily report eligible employees');
 
   // Raw SQL rather than db.User.findAll because the users table is
   // `underscored: false` for most columns but the migration-added
@@ -126,11 +128,12 @@ export async function listEligibleEmployees(departmentIds?: string[], extraUserI
     `SELECT u.id, u.username, u.name, u.email, u."departmentId" AS department_id, u."dateOfJoining" AS date_of_joining,
             u."createdAt" AS account_created_on
        FROM users u
-      WHERE u."deletedAt" IS NULL
+      WHERE u.organization_id = $orgId
+        AND u."deletedAt" IS NULL
         AND u.status = 'active'
         AND (u."departmentId" = ANY($departmentIds) OR u.id = ANY($extraUserIds))
       ORDER BY u.name NULLS LAST, u.username`,
-    { bind: { departmentIds: allowedDepartmentIds, extraUserIds: extraIds }, type: QueryTypes.SELECT }
+    { bind: { orgId, departmentIds: allowedDepartmentIds, extraUserIds: extraIds }, type: QueryTypes.SELECT }
   );
 
   // Filtered here, at the single source of "who owes a report", so the

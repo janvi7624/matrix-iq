@@ -63,6 +63,7 @@ import { fetchCached, invalidateProjectCaches } from '@/lib/fetchCached';
 import { usePersistentFilter } from '@/lib/persistentFilter';
 import RowActions from './ui/RowActions';
 import Select from './ui/Select';
+import { useOrgBranding } from '@/lib/shellDataStore';
 
 // Every editable field on the Overview card, named as PATCH /api/projects/[id]
 // names it, so the save below is a straight copy of what changed.
@@ -243,12 +244,14 @@ interface ProjectDetailViewProps {
  */
 function ProjectQuotationRow({ quotation }: { quotation: QuotationRecord }) {
   const toast = useToast();
+  // The organization's logo/letterhead for the quotation PDF.
+  const branding = useOrgBranding();
   const [busy, setBusy] = useState(false);
 
   async function handleDownload() {
     setBusy(true);
     try {
-      const outcome = await downloadQuotationFromRecord(quotation);
+      const outcome = await downloadQuotationFromRecord(quotation, branding);
       if (outcome === 'nothing-to-download') {
         toast.error('This quotation has no PDF and no uploaded file to open.');
       }

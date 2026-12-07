@@ -36,6 +36,8 @@ export async function POST(request: NextRequest) {
       partnerCreator: session.partnerCreator,
       departmentHead: session.departmentHead,
       partnerId: session.partnerId,
+      organizationId: session.orgId,
+      organizationSlug: session.orgSlug,
       // Carried forward unchanged, same as every other claim here — heartbeat
       // never re-reads the user, so it must not mint a fresh epoch of its own.
       // A revoked token (logout/password-change on another request) stays

@@ -42,6 +42,14 @@ const encoder = new TextEncoder();
 
 export interface SessionPayload {
   sub: string;
+  /**
+   * The organization this session belongs to (docs/platform-multi-tenancy-design.md).
+   * Absent on tokens issued before multi-organization support: those are
+   * NANTA's (lib/tenant/requestOrg.ts falls back to NANTA_ORG_ID).
+   */
+  orgId?: string;
+  /** That organization's slug — proxy.ts checks it against the address (lib/tenant/hostSlug.ts). */
+  orgSlug?: string;
   username: string;
   role: UserRole;
   exp: number;
@@ -157,6 +165,9 @@ export async function createSessionToken(user: {
   partnerCreator?: boolean;
   departmentHead?: boolean;
   partnerId?: string | null;
+  /** users.organization_id — omitted while only NANTA exists. */
+  organizationId?: string | null;
+  organizationSlug?: string | null;
   // The live users.sessionEpoch value (as epoch ms) at the moment of
   // issuance — see SessionPayload.sessionEpoch. Every caller of this
   // function must pass the value it just wrote/read from the DB, not a
@@ -181,7 +192,9 @@ export async function createSessionToken(user: {
     // `|| undefined` so an internal account's token carries no partner key at
     // all, rather than an explicit null — keeps existing tokens and internal
     // ones byte-identical in shape to what this app already issued.
-    partnerId: user.partnerId || undefined
+    partnerId: user.partnerId || undefined,
+    orgId: user.organizationId || undefined,
+    orgSlug: user.organizationSlug || undefined
   };
   const payloadJson = toBase64Url(encoder.encode(JSON.stringify(payload)).buffer as ArrayBuffer);
   const key = await getSigningKey(secret);

@@ -18,6 +18,20 @@ import { PARTNER_ROLE_KEYS } from '@/lib/partnerRoles';
 import { travelScheduleStore } from '@/lib/travelScheduleStore';
 import { listDepartmentManagers } from '@/lib/departmentStore';
 import { marketingReminderBand } from '@/lib/marketingRequestReminder';
+import { getCurrentOrgBranding } from '@/lib/orgBranding';
+import type { OrgBranding } from '@/lib/orgBrandingShared';
+
+// The organization's branding rides on this payload (lib/shellDataStore.ts),
+// so the header logo and the browser-built documents get it with no request
+// of their own. Cached 60s server-side, so it adds no query to most calls.
+// Never fails the menu: without it the chrome falls back to its defaults.
+async function brandingOrNull(): Promise<OrgBranding | null> {
+  try {
+    return await getCurrentOrgBranding();
+  } catch {
+    return null;
+  }
+}
 
 // Sidebar renders on every authenticated page and used to pay for its own
 // /api/auth/me call, then — only once that resolved — up to 4 more
@@ -54,7 +68,7 @@ export async function GET(request: NextRequest) {
       // (lib/partnerPageGuard.ts), and a full sidebar whose every link
       // bounces is the opposite of "not full access yet" — it reads as a
       // broken portal rather than an incomplete signup.
-      const partner = await findPartnerById(viewer.partnerId);
+      const [partner, branding] = await Promise.all([findPartnerById(viewer.partnerId), brandingOrNull()]);
       const modules = partner && !partnerOnboardingComplete(partner)
         ? [{
             key: 'partner-onboarding',
@@ -73,7 +87,8 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({
         modules,
         viewer: { username: viewer.username, name: viewer.name, role: viewer.role, isPartner: true },
-        badges: {}
+        badges: {},
+        branding
       });
     }
 
@@ -85,13 +100,14 @@ export async function GET(request: NextRequest) {
     // resolved into a boolean BEFORE it's called (team-tasks visibility), and
     // the travel-schedule badge logic further down already needed deptManagers
     // anyway — resolving it here once avoids fetching it a second time there.
-    const [user, deptManagers, isPartnerStakeholder] = await Promise.all([
+    const [user, deptManagers, isPartnerStakeholder, branding] = await Promise.all([
       findUserNameAndDeptByUsername(viewer.username),
       listDepartmentManagers(),
       // The Partner tile is granted by involvement, not role — resolved here
       // because listVisibleModules is synchronous. See
       // lib/partnerWorkspaceAccess.ts.
-      resolvePartnerStakeholder(viewer.userId)
+      resolvePartnerStakeholder(viewer.userId),
+      brandingOrNull()
     ]);
     const isDeptManager = Object.values(deptManagers).some((list) => list.some((m) => m.username === viewer.username));
 
@@ -187,7 +203,8 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       modules,
       viewer: user ? { username: viewer.username, name: user.name, role: viewer.role, department: user.department, designation: user.designation, isPartner: false, isPrivileged: viewer.isPrivileged } : null,
-      badges
+      badges,
+      branding
     });
   } catch (error) {
     return apiErrorResponse(error);

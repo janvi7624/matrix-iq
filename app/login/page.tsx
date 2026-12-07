@@ -15,8 +15,26 @@
 // in LoginPageClient instead of directly in this file.
 export const dynamic = 'force-dynamic';
 
+import { headers } from 'next/headers';
 import LoginPageClient from './LoginPageClient';
+import { resolveHostOrganization } from '@/lib/tenant/hostOrg';
+import { getOrgBranding } from '@/lib/orgBranding';
+import { NANTA_ORG_ID } from '@/lib/tenant/organizations';
+import type { OrgBranding } from '@/lib/orgBrandingShared';
 
-export default function LoginPage() {
-  return <LoginPageClient />;
+// Which organization's sign-in this is comes from the address — there is no
+// session yet. An unknown address, or any lookup failure, shows NANTA's page
+// (exactly as before multi-organization support) rather than an error: the
+// login API makes its own decision about the address, this is only the look.
+async function loginBranding(): Promise<OrgBranding> {
+  try {
+    const org = await resolveHostOrganization((await headers()).get('host'));
+    return await getOrgBranding(org?.id ?? NANTA_ORG_ID);
+  } catch {
+    return getOrgBranding(NANTA_ORG_ID);
+  }
+}
+
+export default async function LoginPage() {
+  return <LoginPageClient branding={await loginBranding()} />;
 }

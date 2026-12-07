@@ -1,5 +1,6 @@
 import { Model, ModelStatic, Op, QueryTypes, Transaction } from 'sequelize';
 import { db, isUuid, sequelize } from './db';
+import { sqlOrgId } from './tenant/scoping';
 import { LogAuditInput, logAudit, logAuditMany } from './auditLogStore';
 import { UserRole } from './types';
 import {
@@ -207,11 +208,14 @@ interface FkRow {
   child_column: string;
   rule: FkDeleteRule;
   has_deleted_at: string | null;
+  /** Whether the child table carries organization_id (tenant table) — global tables don't. */
+  has_org: boolean;
 }
 
 // Every single-column foreign key in the schema that points at this table,
 // straight from pg_constraint — so a table added later is guarded without
-// anyone remembering to list it here.
+// anyone remembering to list it here. Catalog metadata, not tenant data, so
+// this query is deliberately not organization-scoped.
 async function referencingKeys(table: string, transaction?: Transaction): Promise<FkRow[]> {
   return sequelize.query<FkRow>(
     `SELECT cl.relname AS child_table,
@@ -219,7 +223,10 @@ async function referencingKeys(table: string, transaction?: Transaction): Promis
             con.confdeltype AS rule,
             (SELECT c.column_name FROM information_schema.columns c
               WHERE c.table_schema = :schema AND c.table_name = cl.relname
-                AND c.column_name IN ('deleted_at', 'deletedAt') LIMIT 1) AS has_deleted_at
+                AND c.column_name IN ('deleted_at', 'deletedAt') LIMIT 1) AS has_deleted_at,
+            EXISTS (SELECT 1 FROM information_schema.columns c
+              WHERE c.table_schema = :schema AND c.table_name = cl.relname
+                AND c.column_name = 'organization_id') AS has_org
        FROM pg_constraint con
        JOIN pg_class ct ON ct.oid = con.confrelid
        JOIN pg_namespace n ON n.oid = ct.relnamespace
@@ -230,20 +237,33 @@ async function referencingKeys(table: string, transaction?: Transaction): Promis
   );
 }
 
-async function countReferences(table: string, id: string, transaction?: Transaction): Promise<ReferenceCount[]> {
+// Child rows are counted (and, on purge, deleted) only within the current
+// organization — orgFilter() for a tenant child table, nothing for a global
+// one (no organization_id column there).
+const orgFilter = (hasOrg: boolean): string => (hasOrg ? ' AND organization_id = :orgId' : '');
+
+async function countReferences(
+  table: string,
+  id: string,
+  orgId: string,
+  transaction?: Transaction
+): Promise<{ refs: ReferenceCount[]; orgScoped: Set<string> }> {
   const keys = await referencingKeys(table, transaction);
   const out: ReferenceCount[] = [];
+  const orgScoped = new Set<string>();
   for (const k of keys) {
+    if (k.has_org) orgScoped.add(k.child_table);
     const deletedCol = k.has_deleted_at;
+    const where = `${quoteIdent(k.child_column)} = :id${orgFilter(k.has_org)}`;
     const sql = deletedCol
       ? `SELECT COUNT(*) FILTER (WHERE ${quoteIdent(deletedCol)} IS NULL)::int AS live,
                 COUNT(*) FILTER (WHERE ${quoteIdent(deletedCol)} IS NOT NULL)::int AS soft
-           FROM ${qualified(k.child_table)} WHERE ${quoteIdent(k.child_column)} = :id`
-      : `SELECT COUNT(*)::int AS live, 0 AS soft FROM ${qualified(k.child_table)} WHERE ${quoteIdent(k.child_column)} = :id`;
-    const [row] = await sequelize.query<{ live: number; soft: number }>(sql, { replacements: { id }, type: QueryTypes.SELECT, transaction });
+           FROM ${qualified(k.child_table)} WHERE ${where}`
+      : `SELECT COUNT(*)::int AS live, 0 AS soft FROM ${qualified(k.child_table)} WHERE ${where}`;
+    const [row] = await sequelize.query<{ live: number; soft: number }>(sql, { replacements: { id, orgId }, type: QueryTypes.SELECT, transaction });
     out.push({ table: k.child_table, column: k.child_column, rule: k.rule, live: Number(row?.live ?? 0), softDeleted: Number(row?.soft ?? 0) });
   }
-  return out;
+  return { refs: out, orgScoped };
 }
 
 export interface PurgeResult extends TrashActionResult {
@@ -268,15 +288,21 @@ export async function purgeTrash(config: TrashTypeConfig, id: string): Promise<P
 }
 
 async function purgeInTransaction(config: TrashTypeConfig, id: string): Promise<PurgeResult> {
+  const orgId = await sqlOrgId('trash purge');
   return sequelize.transaction(async (transaction) => {
+    // findDeleted goes through the model, so the tenant hooks already limit it
+    // to this organization's rows — another org's id reads as not found.
     const row = await findDeleted(config, id, transaction);
     const name = trashDisplayName(config, row.get({ plain: true }) as Record<string, unknown>);
-    const refs = await countReferences(config.table, id, transaction);
+    const { refs, orgScoped } = await countReferences(config.table, id, orgId, transaction);
     const plan = planPurge(config, refs);
     if (!plan.ok) throw trashError(`Cannot permanently delete "${name}": ${plan.blockers.join(' ')}`);
 
     for (const child of plan.cascade) {
-      await sequelize.query(`DELETE FROM ${qualified(child.table)} WHERE ${quoteIdent(child.column)} = :id`, { replacements: { id }, transaction });
+      await sequelize.query(`DELETE FROM ${qualified(child.table)} WHERE ${quoteIdent(child.column)} = :id${orgFilter(orgScoped.has(child.table))}`, {
+        replacements: { id, orgId },
+        transaction
+      });
     }
     await row.destroy({ force: true, transaction });
     return { id, name, cascaded: plan.cascade.map((c) => `${c.table.replace(/_/g, ' ')} (${c.rows})`) };

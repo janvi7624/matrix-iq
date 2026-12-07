@@ -3,6 +3,7 @@ import { logAudit } from './auditLogStore';
 import { notifyUsers } from './notificationStore';
 import { sendEmail } from './email/emailService';
 import { escapeHtml, renderEmailShell, renderHeadline, renderInfoBox } from './email/templates/layout';
+import { safeCurrentOrgBranding } from './safeOrgBranding';
 import { onboardingProgress, PARTNER_DOCUMENT_LABEL } from './partnerOnboarding';
 import { PARTNER_APPROVAL_LABEL, isPartnerApprovalStage } from './partnerApprovalChain';
 import { stageApprovers } from './partnerApprovalStore';
@@ -64,6 +65,8 @@ export async function sendPartnerOnboardingReminder(partnerId: string): Promise<
     .map((r) => ({ username: r.get('username') as string, email: (r.get('email') as string) || '', name: (r.get('name') as string) || '' }));
 
   const emails = (list: { email: string }[]) => [...new Set(list.map((u) => u.email).filter(Boolean))];
+  // The organization the partner onboards with — its name and logo on the mail.
+  const branding = await safeCurrentOrgBranding();
 
   if (isPartnerApprovalStage(stage)) {
     const approvers = await stageApprovers(stage);
@@ -75,7 +78,10 @@ export async function sendPartnerOnboardingReminder(partnerId: string): Promise<
       subject,
       `${renderHeadline('Your approval is pending')}<p><strong>${escapeHtml(company)}</strong> has submitted all onboarding documents. They are waiting for your sign-off as <strong>${escapeHtml(label)}</strong>.</p>` +
         `${renderInfoBox('Order of approval: Sales Manager → Accounts Manager → Admin Manager. The partner gets full portal access only after all three approve.')}` +
-        `<p><a href="${link}">Review and approve</a></p><p>You will be reminded every Monday and Thursday until this step is done.</p>`
+        `<p><a href="${link}">Review and approve</a></p><p>You will be reminded every Monday and Thursday until this step is done.</p>`,
+      undefined,
+      undefined,
+      branding
     );
     const text = `${company} partner onboarding is waiting for your approval as ${label}.\nReview: ${link}`;
     if (emails(approverUsers).length) await sendEmail({ to: [...new Set([...emails(approverUsers), ...emails(owners)])], subject, html, text });
@@ -107,7 +113,10 @@ export async function sendPartnerOnboardingReminder(partnerId: string): Promise<
   const html = renderEmailShell(
     subject,
     `${renderHeadline('Documents pending')}<p>Hello ${escapeHtml(company)} team,</p><p>To complete your partner onboarding, please upload the following:</p>${renderInfoBox(list)}` +
-      `<p><a href="${link}">Upload documents</a></p><p>After upload, the documents are approved by our Sales, Accounts and Admin managers. You will receive this reminder every Monday and Thursday until it is complete.</p>`
+      `<p><a href="${link}">Upload documents</a></p><p>After upload, the documents are approved by our Sales, Accounts and Admin managers. You will receive this reminder every Monday and Thursday until it is complete.</p>`,
+    undefined,
+    undefined,
+    branding
   );
   const text = `Onboarding documents pending for ${company}:\n- ${pending.join('\n- ')}\nUpload: ${link}`;
   const to = emails(partnerUsers);

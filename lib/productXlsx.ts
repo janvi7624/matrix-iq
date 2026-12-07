@@ -1,6 +1,7 @@
 import ExcelJS from 'exceljs';
 import { ProductRecord } from './types';
-import { BRAND } from './branding';
+import { docCreator } from './documentBranding';
+import type { OrgBranding } from './orgBrandingShared';
 
 const COLUMNS: { header: string; key: keyof ProductRecord; width: number }[] = [
   { header: 'SKU', key: 'sku', width: 16 },
@@ -18,9 +19,11 @@ const COLUMNS: { header: string; key: keyof ProductRecord; width: number }[] = [
   { header: 'Status', key: 'status', width: 10 }
 ];
 
-export async function buildProductsXlsxBuffer(records: ProductRecord[]): Promise<Buffer> {
+export async function buildProductsXlsxBuffer(records: ProductRecord[], branding?: OrgBranding | null): Promise<Buffer> {
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = `${BRAND.companyName} ${BRAND.appName}`;
+  // The organization in the file's properties. A raw data table (it can be
+  // filtered, sorted and re-imported), so no "Powered by" row is added to it.
+  workbook.creator = docCreator(branding);
   workbook.created = new Date();
 
   const sheet = workbook.addWorksheet('Products');

@@ -3,6 +3,8 @@ import path from 'path';
 import { DailyReportFieldDef, TemplateDefinition, computeMatrixTotals, isFieldVisible } from './dailyReportTemplates';
 import { DailyReportRecord, TeamDailyReportRangeRow } from './dailyReportTypes';
 import { formatIstClock, formatIstDate, formatIstDateTime, formatIstWeekday } from './dailyReportTime';
+import { addPoweredByFooter, customLetterhead, docLogoSource } from './documentBranding';
+import type { OrgBranding } from './orgBrandingShared';
 
 // The CONTENT of daily reports as a formal PDF — what each person actually
 // wrote, day by day — as opposed to the compliance count table the Team page's
@@ -38,6 +40,8 @@ export interface DailyReportPdfInput {
    * warnings — drives both summary tables so they always match the screen.
    */
   summary: TeamDailyReportRangeRow[];
+  /** The organization's branding (letterhead); NANTA's when absent. */
+  branding?: OrgBranding | null;
 }
 
 const COMPANY = 'NANTA TECH LIMITED';
@@ -86,7 +90,11 @@ function fieldText(field: DailyReportFieldDef, value: unknown, derived: object |
   return text;
 }
 
-async function loadLogo(): Promise<string | null> {
+// Built on the server, where an uploaded logo cannot be re-encoded to PNG
+// (no canvas) — so only NANTA's PNG is embedded; another organization's
+// letterhead prints its name and address without a logo.
+async function loadLogo(branding?: OrgBranding | null): Promise<string | null> {
+  if (!docLogoSource(branding)?.isDefault) return null;
   try {
     const bytes = await readFile(path.join(process.cwd(), 'public', 'NANTA.png'));
     return `data:image/png;base64,${bytes.toString('base64')}`;
@@ -185,7 +193,10 @@ class Writer {
   }
 }
 
-function drawLetterheads(doc: Doc, logo: string | null, period: string, stamp: string): void {
+function drawLetterheads(doc: Doc, logo: string | null, period: string, stamp: string, branding?: OrgBranding | null): void {
+  const lh = customLetterhead(branding);
+  const company = lh ? lh.legalName : COMPANY;
+  const address = lh ? lh.addressLines.join(', ') : ADDRESS;
   const pages = doc.getNumberOfPages();
   const w = doc.internal.pageSize.getWidth();
   const h = doc.internal.pageSize.getHeight();
@@ -201,11 +212,11 @@ function drawLetterheads(doc: Doc, logo: string | null, period: string, stamp: s
     doc.setFont('times', 'bold');
     doc.setFontSize(13);
     doc.setTextColor(...INK);
-    doc.text(COMPANY, textX, 14);
+    doc.text(company, textX, 14);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7);
     doc.setTextColor(...MUTED);
-    doc.text(doc.splitTextToSize(ADDRESS, 95), textX, 18.5);
+    doc.text(doc.splitTextToSize(address, 95), textX, 18.5);
 
     doc.setFont('times', 'bold');
     doc.setFontSize(12);
@@ -419,7 +430,7 @@ export async function buildDailyReportPdf(input: DailyReportPdfInput): Promise<U
   const { autoTable } = (await import('jspdf-autotable')) as unknown as { autoTable: AutoTable };
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const wr = new Writer(doc, autoTable);
-  const logo = await loadLogo();
+  const logo = await loadLogo(input.branding);
 
   const period = `${formatIstDate(input.from)} to ${formatIstDate(input.to)}`;
   const generatedAt = formatIstDateTime(new Date());
@@ -638,6 +649,7 @@ export async function buildDailyReportPdf(input: DailyReportPdfInput): Promise<U
     });
   }
 
-  drawLetterheads(doc, logo, `Period: ${period}`, `Generated ${generatedAt}`);
+  drawLetterheads(doc, logo, `Period: ${period}`, `Generated ${generatedAt}`, input.branding);
+  addPoweredByFooter(doc);
   return new Uint8Array(doc.output('arraybuffer') as ArrayBuffer);
 }

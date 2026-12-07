@@ -1,5 +1,7 @@
 import { LineItem, ProductGroup, Totals } from './types';
 import { GST_RATE_PERCENT, formatMoneyPdf, formatNumberPdf } from './format';
+import { addPoweredByFooter, customLetterhead, docLogoSource, effectiveCompanyOverride, fitLogo, loadImageAsPng } from './documentBranding';
+import type { OrgBranding } from './orgBrandingShared';
 
 const QUOTATION_TERMS = [
   '1. Any items other than mentioned in the above BOQ will be charged additional as per the feasibility of the solution.',
@@ -105,6 +107,11 @@ export interface QuotationPdfInput {
   deliveryPeriod?: string;
   /** Replaces the entire standard warranty T&C line with this text when set. */
   warrantyTerms?: string;
+  /**
+   * The organization's branding (logo, letterhead) — under companyOverride,
+   * over the NANTA defaults below. NANTA's when absent.
+   */
+  branding?: OrgBranding | null;
 }
 
 export async function generateQuotationPdf(input: QuotationPdfInput): Promise<void> {
@@ -120,9 +127,19 @@ export async function generateQuotationPdf(input: QuotationPdfInput): Promise<vo
   const marginX = 14;
   const rightX = pageWidth - marginX;
 
+  // NANTA.png keeps its long-standing 26x18 box; another organization's
+  // logo keeps its own shape inside that box; none -> no logo.
+  const logoSource = docLogoSource(input.branding);
   let logoDataUrl: string | null = null;
+  let logoBox = { w: 26, h: 18 };
   try {
-    logoDataUrl = await loadImageAsDataURL('/NANTA.png');
+    if (logoSource?.isDefault) {
+      logoDataUrl = await loadImageAsDataURL(logoSource.url);
+    } else if (logoSource) {
+      const png = await loadImageAsPng(logoSource.url);
+      logoDataUrl = png.dataUrl;
+      logoBox = fitLogo(26, 18, png, false);
+    }
   } catch {
     logoDataUrl = null;
   }
@@ -131,7 +148,7 @@ export async function generateQuotationPdf(input: QuotationPdfInput): Promise<vo
   const dateStr = new Date().toLocaleDateString('en-IN');
 
   if (logoDataUrl) {
-    doc.addImage(logoDataUrl, 'PNG', marginX, 9, 26, 18, undefined, 'FAST');
+    doc.addImage(logoDataUrl, 'PNG', marginX, 9, logoBox.w, logoBox.h, undefined, 'FAST');
   }
 
   doc.setFont('times', 'bold');
@@ -154,18 +171,22 @@ export async function generateQuotationPdf(input: QuotationPdfInput): Promise<vo
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
-  const companyLegalName = input.companyOverride?.legalName || 'NANTA TECH LIMITED';
-  const companyAddressLines = input.companyOverride?.addressLines?.length
-    ? input.companyOverride.addressLines
-    : ['205, F Block, Shivalik Sharda Harmony,', 'Panjarapole Cross Rd, Ambawadi,', 'Ahmedabad, Gujarat - 380015'];
-  const companyContactEmail = input.companyOverride?.contactEmail || 'sales@nantatech.com';
+  const override = effectiveCompanyOverride(input.companyOverride, input.branding);
+  const letterhead = customLetterhead(input.branding);
+  const companyLegalName = override?.legalName || letterhead?.legalName || 'NANTA TECH LIMITED';
+  const companyAddressLines = override?.addressLines?.length
+    ? override.addressLines
+    : letterhead
+      ? letterhead.addressLines
+      : ['205, F Block, Shivalik Sharda Harmony,', 'Panjarapole Cross Rd, Ambawadi,', 'Ahmedabad, Gujarat - 380015'];
+  const companyContactEmail = override?.contactEmail || (letterhead ? letterhead.email : 'sales@nantatech.com');
 
   const fromLines = [
     companyLegalName,
     ...companyAddressLines,
     `Prepared by: ${input.preparedBy || '-'}`,
     input.preparedByPhone ? `Mobile number: ${input.preparedByPhone}` : '',
-    input.preparedByEmail ? `Email ID: ${input.preparedByEmail}` : `Email ID: ${companyContactEmail}`
+    input.preparedByEmail ? `Email ID: ${input.preparedByEmail}` : companyContactEmail ? `Email ID: ${companyContactEmail}` : ''
   ].filter(Boolean);
 
   const toLines = [
@@ -360,6 +381,7 @@ export async function generateQuotationPdf(input: QuotationPdfInput): Promise<vo
     doc.text(`Page ${p} of ${pageCount}`, rightX, pageHeight - 8, { align: 'right' });
   }
 
+  addPoweredByFooter(doc);
   const fileDate = new Date().toISOString().slice(0, 10);
   doc.save(`quotation-${quotationNumber.replace(/[^a-z0-9-]+/gi, '_')}-${fileDate}.pdf`);
 }

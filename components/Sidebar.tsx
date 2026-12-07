@@ -1,12 +1,12 @@
 'use client';
 
 import { useEffect, useLayoutEffect, useMemo, useState, useRef, useCallback } from 'react';
-import Image from 'next/image';
 import Link from '@/components/ui/AppLink';
 import { useRouter, usePathname } from 'next/navigation';
 import { ModuleConfigRecord, UserRole } from '@/lib/types';
 import { BRAND } from '@/lib/branding';
-import { BRAND_ASSETS } from '@/lib/brandAssets';
+import { POWERED_BY } from '@/lib/orgBrandingShared';
+import OrgBrandMark from './OrgBrandMark';
 import { useModuleSections } from '@/lib/useModuleSections';
 import { useCollapsibleSections } from '@/lib/useCollapsibleSections';
 import { primarySectionForDepartment } from '@/lib/departmentCategoryMap';
@@ -18,7 +18,7 @@ import CommonButton from './ui/CommonButton';
 import styles from './sidebar.module.css';
 import { forgetCelebrationPopups } from '@/lib/celebrationPopupSeen';
 import { clearFetchCache } from '@/lib/fetchCached';
-import { loadQuickActions, loadSidebarData, setQuickActionKeys, useShellData } from '@/lib/shellDataStore';
+import { loadQuickActions, loadSidebarData, setQuickActionKeys, useOrgBranding, useShellData } from '@/lib/shellDataStore';
 
 interface Viewer {
   name: string;
@@ -73,6 +73,7 @@ export default function Sidebar() {
   const router = useRouter();
   const pathname = usePathname();
   const shell = useShellData();
+  const branding = useOrgBranding();
   // null = still loading (skeleton); [] = loaded but failed/empty.
   const modules: ModuleConfigRecord[] | null = shell.sidebar ? shell.sidebar.modules : shell.sidebarSettled ? EMPTY_MODULES : null;
   const viewer = (shell.sidebar?.viewer ?? null) as Viewer | null;
@@ -368,7 +369,7 @@ export default function Sidebar() {
         {/* Brand Header */}
         <div className={styles.brand}>
           <div className={styles.brandLogoWrapper}>
-            <Image src={BRAND_ASSETS.iconMark} alt={`${BRAND.companyName} logo`} width={34} height={34} className={styles.brandLogo} loading="eager" unoptimized />
+            <OrgBrandMark branding={branding} variant="mark" width={34} height={34} className={styles.brandLogo} />
           </div>
           <div className={styles.brandText}>
             <div className={styles.brandNameRow}>
@@ -628,6 +629,8 @@ export default function Sidebar() {
             <CHROME_ICON.logout size={15} />
           </button>
         </div>
+        {/* Every organization's app is ours underneath — said once, quietly. */}
+        <div className={styles.poweredBy}>{POWERED_BY}</div>
       </aside>
     </>
   );

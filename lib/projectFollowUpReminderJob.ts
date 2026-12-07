@@ -1,10 +1,12 @@
 import { Op } from 'sequelize';
 import { db, sequelize } from './db';
+import { sqlOrgId } from './tenant/scoping';
 import { logAudit } from './auditLogStore';
 import { notifyUsers } from './notificationStore';
 import { sendEmail } from './email/emailService';
 import { BRAND } from './branding';
-import { escapeHtml, renderButton, renderEmailShell, renderHeadline, renderInfoBox } from './email/templates/layout';
+import { escapeHtml, renderButton, renderEmailShell, renderHeadline, renderInfoBox, withEmailBranding } from './email/templates/layout';
+import { safeCurrentOrgBranding } from './safeOrgBranding';
 import { istClock } from './dailyReportTime';
 import { STAGE_LABEL } from './projectStages';
 import type { ProjectStage } from './types';
@@ -48,8 +50,9 @@ interface OpenDeal {
 async function maxAtByProject(table: 'project_timeline_events' | 'project_notes', ids: string[]): Promise<Map<string, Date>> {
   const out = new Map<string, Date>();
   if (!ids.length) return out;
-  const rows = (await sequelize.query(`SELECT project_id, MAX("at") AS last_at FROM ${table} WHERE project_id IN (:ids) GROUP BY project_id`, {
-    replacements: { ids },
+  const orgId = await sqlOrgId('project follow-up last activity');
+  const rows = (await sequelize.query(`SELECT project_id, MAX("at") AS last_at FROM ${table} WHERE organization_id = :orgId AND project_id IN (:ids) GROUP BY project_id`, {
+    replacements: { orgId, ids },
     type: 'SELECT'
   })) as { project_id: string; last_at: string | Date | null }[];
   for (const r of rows) if (r.last_at) out.set(r.project_id, new Date(r.last_at));
@@ -146,6 +149,8 @@ export async function runProjectFollowUpReminders(now = new Date()): Promise<{ p
 
   let people = 0;
   let mailed = 0;
+  // The organization this sweep runs for (one lookup, not per person).
+  const branding = await safeCurrentOrgBranding();
   for (const owner of owners) {
     if (owner.get('status') === 'inactive') continue;
     const due = plan.get(owner.get('id') as string);
@@ -168,7 +173,7 @@ export async function runProjectFollowUpReminders(now = new Date()): Promise<{ p
       });
     }
 
-    const digest = renderDigest(name, due.map(({ project, idleDays }) => ({ deal: project, idleDays })));
+    const digest = withEmailBranding(branding, () => renderDigest(name, due.map(({ project, idleDays }) => ({ deal: project, idleDays }))));
     try {
       if (email) await sendEmail({ to: [email], subject: digest.subject, html: digest.html, text: digest.text });
     } catch (error) {

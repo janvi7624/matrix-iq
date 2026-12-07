@@ -1,4 +1,5 @@
 import { generateQuotationPdf } from './pdf';
+import type { OrgBranding } from './orgBrandingShared';
 import type { PublicAppConfig, QuotationRecord } from './types';
 
 // Re-downloading a quotation that was saved earlier.
@@ -61,7 +62,8 @@ export type DownloadOutcome = 'pdf' | 'attachment' | 'nothing-to-download';
 // One entry point for "give me this quotation again", so the Quotation list
 // and anywhere else that offers it cannot drift apart on what a download means
 // for each kind.
-export async function downloadQuotationFromRecord(record: QuotationRecord): Promise<DownloadOutcome> {
+// branding: the organization's logo/letterhead (useOrgBranding); NANTA's when absent.
+export async function downloadQuotationFromRecord(record: QuotationRecord, branding?: OrgBranding | null): Promise<DownloadOutcome> {
   if (isProposalQuotation(record)) {
     const url = proposalAttachmentUrl(record);
     if (!url) return 'nothing-to-download';
@@ -108,7 +110,8 @@ export async function downloadQuotationFromRecord(record: QuotationRecord): Prom
           contactEmail: config.contactEmail
         }
       : undefined,
-    termsOverride: config?.quotationTerms
+    termsOverride: config?.quotationTerms,
+    branding
   });
   return 'pdf';
 }

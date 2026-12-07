@@ -7,6 +7,8 @@ import { apiErrorResponse } from '@/lib/apiError';
 import { resolveIsPrivileged } from '@/lib/permissions';
 import { isConfiguredPartnerCreator } from '@/lib/partnerAccess';
 import { isUserADepartmentManager } from '@/lib/departmentStore';
+import { runAsOrg } from '@/lib/tenant/context';
+import { orgAllowsLogin, resolveHostOrganization } from '@/lib/tenant/hostOrg';
 
 export async function POST(request: NextRequest) {
   const body = await request.json().catch(() => null);
@@ -22,6 +24,18 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Username and password are required' }, { status: 400 });
   }
 
+  // Which organization this sign-in is for comes from the address
+  // (acme.matrixiq.app -> "acme"; NANTA's own address -> NANTA). Usernames are
+  // unique per organization, so everything below runs inside it.
+  const org = await resolveHostOrganization(request.headers.get('host'));
+  if (!org || !orgAllowsLogin(org.status)) {
+    return NextResponse.json({ error: 'There is no organization at this address.' }, { status: 404 });
+  }
+
+  return runAsOrg(org.id, () => login(username, password, ip, org));
+}
+
+async function login(username: string, password: string, ip: string, org: { id: string; slug: string }) {
   try {
     // Checked BEFORE touching the password at all, and rejected with the
     // exact same status/message as a wrong password below — an attacker
@@ -71,6 +85,8 @@ export async function POST(request: NextRequest) {
       partnerCreator,
       departmentHead,
       partnerId: viewerStatus?.partnerId,
+      organizationId: viewerStatus?.organizationId || org.id,
+      organizationSlug: org.slug,
       // The live value this user's row holds right now — see
       // SessionPayload.sessionEpoch. The fallback is unreachable in practice
       // (verifyLogin just confirmed this user row exists), kept only so the

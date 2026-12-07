@@ -22,7 +22,7 @@ import CommonChip from './ui/CommonChip';
 import StatusBadge, { StatusTone } from './ui/StatusBadge';
 import pv from './projectsView.module.css';
 import { downloadDemoSummaryPdf, downloadDemoSummaryXlsx } from '@/lib/demoSummaryExport';
-import { useShellData } from '@/lib/shellDataStore';
+import { useOrgBranding, useShellData } from '@/lib/shellDataStore';
 import Modal, { ModalCancelButton, ModalOkButton } from './ui/Modal';
 import { todayDateInputValue } from '@/lib/dateHelpers';
 import { formatMoney } from '@/lib/format';
@@ -445,6 +445,8 @@ function DcDetail({ dc, canManage, employees, onUpdated, onDelete, onClose }: { 
   const [items, setItems] = useState<DcLineItem[]>(dc.items);
   const [assignedEngineer, setAssignedEngineer] = useState(dc.assigned_engineer);
   const [expectedReturnDate, setExpectedReturnDate] = useState(dc.expected_return_date);
+  // The organization's logo/letterhead for the challan PDF.
+  const branding = useOrgBranding();
   const [busy, setBusy] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
@@ -545,11 +547,11 @@ function DcDetail({ dc, canManage, employees, onUpdated, onDelete, onClose }: { 
   }
 
   function handleExportPdf() {
-    generateDeliveryChallanPdf(dc, { companyOverride: dcCompanyOverride() });
+    generateDeliveryChallanPdf(dc, { companyOverride: dcCompanyOverride(), branding });
   }
 
   function handlePrintPdf() {
-    generateDeliveryChallanPdf(dc, { companyOverride: dcCompanyOverride(), mode: 'print' });
+    generateDeliveryChallanPdf(dc, { companyOverride: dcCompanyOverride(), mode: 'print', branding });
   }
 
   async function handleDeleteClick() {
@@ -1097,6 +1099,8 @@ function DemoExpenseSummaryPanel() {
   const toast = useToast();
   const [exporting, setExporting] = useState<'' | 'xlsx' | 'pdf'>('');
   const viewer = useShellData().sidebar?.viewer;
+  // The organization's logo/letterhead for the downloads.
+  const branding = useOrgBranding();
 
   // Download asks which period first (ExportPeriodDialog); the on-screen
   // period is only the default.
@@ -1111,7 +1115,7 @@ function DemoExpenseSummaryPanel() {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         report = (await res.json()) as DemoSummaryReport;
       }
-      const ctx = { generatedBy: viewer ? viewer.name || viewer.username : undefined };
+      const ctx = { generatedBy: viewer ? viewer.name || viewer.username : undefined, branding };
       await (kind === 'xlsx' ? downloadDemoSummaryXlsx(report, ctx) : downloadDemoSummaryPdf(report, ctx));
       setExportAsk('');
     } catch (err) {

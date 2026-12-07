@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { forEachJobOrganization } from '@/lib/tenant/jobs';
 import { runDailyReportSweep } from '@/lib/dailyReportScheduler';
 import { timingSafeEqualString } from '@/lib/dailyReportCronAuth';
 
@@ -67,7 +68,13 @@ async function sweep(request: NextRequest): Promise<NextResponse> {
   // runDailyReportSweep never throws — every failure is recorded on the run
   // row and returned in `stats.failures`, because the caller is a cron
   // process with nowhere to put an exception.
-  const result = await runDailyReportSweep({ trigger: 'cron' });
+  // Once per organization (lib/tenant/jobs.ts); the status reflects the worst one.
+  const results = await forEachJobOrganization('daily-report', () => runDailyReportSweep({ trigger: 'cron' }));
+  if (results.length !== 1 || results[0].error || !results[0].result) {
+    const worst = results.some((r) => r.error || r.result?.status === 'failed') ? 500 : results.some((r) => r.result?.status === 'partial') ? 207 : 200;
+    return NextResponse.json({ organizations: results }, { status: worst });
+  }
+  const result = results[0].result;
 
   // The HTTP status is chosen so an uptime monitor pointed at this URL is
   // actually useful: a sweep that could not finish is a 500, one that

@@ -13,10 +13,21 @@ import showcaseStyles from '@/components/auth/loginShowcase.module.css';
 import { BRAND } from '@/lib/branding';
 import CommonButton from '@/components/ui/CommonButton';
 import { clearFetchCache } from '@/lib/fetchCached';
-// Registers the shell-data store's sign-out hook, so clearFetchCache() below
-// also clears its sessionStorage copy (the store module isn't otherwise
+import { POWERED_BY, type OrgBranding } from '@/lib/orgBrandingShared';
+// Also registers the shell-data store's sign-out hook, so clearFetchCache()
+// below clears its sessionStorage copy (the store module isn't otherwise
 // loaded on the login page).
-import '@/lib/shellDataStore';
+import { rememberOrgBranding } from '@/lib/shellDataStore';
+
+/**
+ * The form card's logo: the organization this address belongs to (resolved
+ * on the server, app/login/page.tsx). NANTA's is the same image as always;
+ * an organization without a logo shows its name in the logo's place.
+ */
+function FormLogo({ branding }: { branding: OrgBranding }) {
+  if (!branding.logoUrl) return <div className={visualStyles.formLogoText}>{branding.displayName}</div>;
+  return <Image src={branding.logoUrl} alt={`${branding.displayName} logo`} width={96} height={96} className={visualStyles.formLogo} unoptimized />;
+}
 
 // The form's fields/ids/validation/error handling/auth call are untouched
 // from the original pre-redesign version — only the surrounding shell (now
@@ -24,7 +35,7 @@ import '@/lib/shellDataStore';
 // transparent on top of it, instead of a side-by-side split) and the class
 // names feeding its transparent/glassmorphic look are new. See
 // components/auth/MatrixLoginVisual.tsx for the animated background.
-function LoginForm() {
+function LoginForm({ branding }: { branding: OrgBranding }) {
   const searchParams = useSearchParams();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -71,6 +82,9 @@ function LoginForm() {
       // previous session in this tab left behind (an expired session never
       // ran sign-out). The sidebar then loads once for THIS user.
       clearFetchCache();
+      // The app's header then paints this organization's logo on its first
+      // frame instead of waiting for /api/sidebar.
+      rememberOrgBranding(branding);
       window.location.href = next;
     } catch {
       setError('Could not reach the login API.');
@@ -89,7 +103,7 @@ function LoginForm() {
       <LoginShowcase />
       <div className={showcaseStyles.formSide}>
         <form className={visualStyles.formCard} onSubmit={handleSubmit} noValidate>
-          <Image src={BRAND.logoWeb} alt={`${BRAND.companyName} logo`} width={96} height={96} className={visualStyles.formLogo} unoptimized />
+          <FormLogo branding={branding} />
           <h1>{BRAND.appName}</h1>
           <span className={visualStyles.formSub}>
             {BRAND.tagline}
@@ -132,6 +146,7 @@ function LoginForm() {
           <CommonButton type="submit" variant="primary" fullWidth style={{ marginTop: 6 }} loading={busy} loadingLabel="Signing in...">
             Sign in
           </CommonButton>
+          <p className={visualStyles.formPoweredBy}>{POWERED_BY}</p>
         </form>
       </div>
       </div>
@@ -139,10 +154,10 @@ function LoginForm() {
   );
 }
 
-export default function LoginPageClient() {
+export default function LoginPageClient({ branding }: { branding: OrgBranding }) {
   return (
     <Suspense fallback={<div className={visualStyles.pageRoot} />}>
-      <LoginForm />
+      <LoginForm branding={branding} />
     </Suspense>
   );
 }

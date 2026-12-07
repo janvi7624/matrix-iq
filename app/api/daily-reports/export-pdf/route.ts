@@ -5,6 +5,7 @@ import { listFiledReportsForExport } from '@/lib/dailyReportStore';
 import { buildDailyReportPdf } from '@/lib/dailyReportPdf';
 import { computeDailyReportRangeSummary } from '@/lib/dailyReportService';
 import { listActiveDepartments } from '@/lib/departmentStore';
+import { safeCurrentOrgBranding } from '@/lib/safeOrgBranding';
 
 // GET /api/daily-reports/export-pdf?from=&to=[&employeeId=][&departmentId=][&mine=1]
 //
@@ -97,7 +98,9 @@ export async function GET(request: NextRequest) {
     const summaryRows = onlyEmployees ? range.rows.filter((r) => onlyEmployees.has(r.employee_id)) : range.rows;
     const pdf = await buildDailyReportPdf({
       title, scopeLabel, from, to, generatedBy: viewer.name || viewer.username, reports, templates, truncated,
-      summary: summaryRows
+      summary: summaryRows,
+      // This organization's letterhead (never throws; NANTA's if unknown).
+      branding: await safeCurrentOrgBranding()
     });
     const filename = `${slug(title)}-${from}-to-${to}.pdf`;
     return new NextResponse(Buffer.from(pdf), {

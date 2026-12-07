@@ -4,6 +4,8 @@
 // means a brand tweak (logo, colors, footer text) or an escaping fix is a
 // one-file change instead of editing all ~10 templates identically.
 import { BRAND } from '@/lib/branding';
+import { POWERED_BY, type OrgBranding } from '@/lib/orgBrandingShared';
+import { NANTA_ORG_ID } from '@/lib/tenant/organizations';
 
 export interface RenderedEmail {
   subject: string;
@@ -25,6 +27,60 @@ export function escapeHtml(value: string): string {
 // because the implementation differs.
 export const escapeHtmlAttr = escapeHtml;
 
+// The organization an email is sent for. Templates render synchronously and
+// are called from ~25 senders, so rather than thread a branding argument
+// through every template's data, a sender resolves the branding (async) and
+// renders inside withEmailBranding(); renderEmailShell and the few templates
+// that name the company read it from here. Safe because rendering is fully
+// synchronous: nothing else can run between the set and the reset.
+let ambientBranding: OrgBranding | undefined;
+
+export function withEmailBranding<T>(branding: OrgBranding | undefined, render: () => T): T {
+  const previous = ambientBranding;
+  ambientBranding = branding;
+  try {
+    return render();
+  } finally {
+    ambientBranding = previous;
+  }
+}
+
+/** The branding of the email being rendered, if its sender resolved one. */
+export function currentEmailBranding(): OrgBranding | undefined {
+  return ambientBranding;
+}
+
+/** NANTA (or no organization known): emails keep exactly their long-standing look. */
+function isDefaultOrg(branding: OrgBranding | undefined): boolean {
+  return !branding || branding.orgId === NANTA_ORG_ID;
+}
+
+/** The company's short name in email copy ("Everyone at NANTA ..."). */
+export function emailCompanyName(branding: OrgBranding | undefined = ambientBranding): string {
+  return branding?.displayName || BRAND.companyName;
+}
+
+/** The company's legal name in email footers. */
+export function emailLegalName(branding: OrgBranding | undefined = ambientBranding): string {
+  return branding?.letterhead.legalName || BRAND.companyLegalName;
+}
+
+/**
+ * Absolute URL of the logo an email shows, resolved against `base` (the app's
+ * origin). NANTA's is the PNG every mail client renders (the WebP the screens
+ * use is not universally supported); an organization without a logo gets ''.
+ */
+export function emailLogoUrl(base: string, branding: OrgBranding | undefined = ambientBranding): string {
+  if (!base) return '';
+  const path = !branding || branding.logoUrl === BRAND.logoWeb ? BRAND.logo : branding.logoUrl;
+  if (!path) return '';
+  try {
+    return new URL(path, base).toString();
+  } catch {
+    return '';
+  }
+}
+
 // bodyHtml is trusted, pre-built HTML — every value interpolated into it by
 // a caller must already be escapeHtml()'d.
 //
@@ -33,8 +89,21 @@ export const escapeHtmlAttr = escapeHtml;
 // match the mail's own mood (e.g. gold for a festival, pink for a birthday)
 // without every template re-implementing the shell. Defaults to the brand's
 // own accent so every other template is unaffected.
-export function renderEmailShell(subject: string, bodyHtml: string, logoUrl?: string, accentColor: string = BRAND.accentColor): string {
-  const appName = BRAND.appName;
+//
+// branding (default: the one the sender rendered under, withEmailBranding)
+// names the organization: NANTA's mail reads exactly as it always has; any
+// other organization's header carries its own logo and name and its footer
+// its own legal name. Every organization's footer says "Powered by MatrixIQ".
+export function renderEmailShell(
+  subject: string,
+  bodyHtml: string,
+  logoUrl?: string,
+  accentColor: string = BRAND.accentColor,
+  branding: OrgBranding | undefined = ambientBranding
+): string {
+  const defaultOrg = isDefaultOrg(branding);
+  const appName = defaultOrg ? BRAND.appName : branding!.displayName;
+  const headerLogo = logoUrl || (defaultOrg ? '' : emailLogoUrl(process.env.APP_URL || '', branding));
   return `
 <!DOCTYPE html>
 <html lang="en">
@@ -53,7 +122,7 @@ export function renderEmailShell(subject: string, bodyHtml: string, logoUrl?: st
             </tr>
             <tr>
               <td style="background-color:${BRAND.themeColor}; background-image:linear-gradient(135deg, ${BRAND.themeColor} 0%, #1f2937 100%); padding:28px 32px; text-align:center;">
-                ${logoUrl ? `<img src="${escapeHtmlAttr(logoUrl)}" alt="${escapeHtml(BRAND.companyName)}" height="34" style="height:34px; margin-bottom:10px;" />` : ''}
+                ${headerLogo ? `<img src="${escapeHtmlAttr(headerLogo)}" alt="${escapeHtml(emailCompanyName(branding))}" height="34" style="height:34px; margin-bottom:10px;" />` : ''}
                 <div style="color:#ffffff; font-size:20px; font-weight:700; letter-spacing:0.3px;">${escapeHtml(appName)}</div>
                 <div style="color:#9ca3af; font-size:12px; margin-top:4px; letter-spacing:0.2px;">${escapeHtml(BRAND.tagline)}</div>
               </td>
@@ -65,8 +134,9 @@ export function renderEmailShell(subject: string, bodyHtml: string, logoUrl?: st
             </tr>
             <tr>
               <td style="padding:18px 32px 22px; background-color:#f9fafb; border-top:1px solid #e5e7eb; text-align:center;">
-                <p style="margin:0; font-size:12px; color:#9ca3af; line-height:1.6;">Regards,<br /><strong style="color:#6b7280;">${escapeHtml(appName)} Team</strong> &middot; ${escapeHtml(BRAND.companyLegalName)}</p>
+                <p style="margin:0; font-size:12px; color:#9ca3af; line-height:1.6;">Regards,<br /><strong style="color:#6b7280;">${escapeHtml(appName)} Team</strong> &middot; ${escapeHtml(emailLegalName(branding))}</p>
                 <p style="margin:10px 0 0; font-size:11px; color:#c3c8d1;">This is an automated message — please do not reply directly to this email.</p>
+                <p style="margin:6px 0 0; font-size:11px; color:#c3c8d1;">${escapeHtml(POWERED_BY)}</p>
               </td>
             </tr>
           </table>

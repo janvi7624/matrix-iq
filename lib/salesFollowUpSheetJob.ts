@@ -3,7 +3,8 @@ import { logAudit } from './auditLogStore';
 import { notifyUsers } from './notificationStore';
 import { sendEmail } from './email/emailService';
 import { BRAND } from './branding';
-import { escapeHtml, renderButton, renderEmailShell, renderHeadline, renderInfoBox } from './email/templates/layout';
+import { escapeHtml, renderButton, renderEmailShell, renderHeadline, renderInfoBox, withEmailBranding } from './email/templates/layout';
+import { safeCurrentOrgBranding } from './safeOrgBranding';
 import { istClock, istDate } from './dailyReportTime';
 import { buildFollowUpSheet, FollowUpSheet, listSalesTeam, sheetItemCount } from './salesFollowUpSheet';
 
@@ -111,6 +112,8 @@ export async function runSalesFollowUpSheets(now = new Date()): Promise<{ sent: 
   const today = istDate(now);
   const team = await listSalesTeam();
   let sent = 0;
+  // The organization this sweep runs for (one lookup, not per person).
+  const branding = team.length ? await safeCurrentOrgBranding() : undefined;
   for (const person of team) {
     try {
       if (await alreadySent(person.id, today)) continue;
@@ -120,7 +123,7 @@ export async function runSalesFollowUpSheets(now = new Date()): Promise<{ sent: 
       // Claim first, so an overlapping wake-up cannot double-mail.
       await logAudit({ by: 'system', role: 'system', entityType: 'follow_up_sheet', entityId: person.id, action: CLAIM_ACTION, previousStatus: '', newStatus: '', remarks: today });
       if (person.email) {
-        const mail = renderFollowUpSheetEmail(person.name, sheet);
+        const mail = withEmailBranding(branding, () => renderFollowUpSheetEmail(person.name, sheet));
         await sendEmail({ to: [person.email], subject: mail.subject, html: mail.html, text: mail.text });
       }
       await notifyUsers([person.username], {

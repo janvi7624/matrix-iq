@@ -2,6 +2,7 @@ import { Model, Op, QueryTypes, Transaction } from 'sequelize';
 import { ProjectNote, ProjectRecord, ProjectStage, ProjectStatus, ProjectTimelineEvent } from './types';
 import { clearOverrideOnStageChange, clampPercent, resolveClosingPercent } from './salesStageRules';
 import { db, isUuid, sequelize } from './db';
+import { sqlOrgId } from './tenant/scoping';
 import { resolveVisibilityScope } from './departmentScope';
 import { isUserADepartmentManager, departmentsManagedBy } from './departmentStore';
 import { projectLabel } from './projectLabel';
@@ -881,13 +882,14 @@ function normalizeProject(project: ProjectRecord): ProjectRecord {
 export async function listLastRemarks(projectIds: string[]): Promise<Record<string, { remark: string; at: string; by: string }>> {
   const ids = projectIds.filter(isUuid);
   if (!ids.length) return {};
+  const orgId = await sqlOrgId('project last remarks');
 
   const rows = (await sequelize.query(
     `SELECT DISTINCT ON (project_id) project_id, remarks, at, "by"
      FROM project_timeline_events
-     WHERE project_id IN (:ids) AND remarks IS NOT NULL AND remarks <> ''
+     WHERE organization_id = :orgId AND project_id IN (:ids) AND remarks IS NOT NULL AND remarks <> ''
      ORDER BY project_id, at DESC`,
-    { replacements: { ids }, type: QueryTypes.SELECT }
+    { replacements: { orgId, ids }, type: QueryTypes.SELECT }
   )) as { project_id: string; remarks: string; at: Date; by: string }[];
 
   const result: Record<string, { remark: string; at: string; by: string }> = {};
@@ -945,12 +947,14 @@ export async function canAccessProject(viewerUsername: string, project: { id: st
 async function isOnProjectRequirement(viewerUsername: string, projectId: string): Promise<boolean> {
   const viewer = await db.User.findOne({ where: { username: viewerUsername } as never, attributes: ['id', 'name'] });
   if (!viewer) return false;
+  const orgId = await sqlOrgId('project requirement membership');
   const rows = (await sequelize.query(
     `SELECT 1 FROM demo_schedule
-     WHERE project_id = :projectId
+     WHERE organization_id = :orgId
+       AND project_id = :projectId
        AND (assigned_technical_person_id = :id OR technical_members @> to_jsonb(ARRAY[:name]::text[]))
      LIMIT 1`,
-    { replacements: { projectId, id: viewer.get('id') as string, name: (viewer.get('name') as string) || '' }, type: QueryTypes.SELECT }
+    { replacements: { orgId, projectId, id: viewer.get('id') as string, name: (viewer.get('name') as string) || '' }, type: QueryTypes.SELECT }
   )) as unknown[];
   return rows.length > 0;
 }

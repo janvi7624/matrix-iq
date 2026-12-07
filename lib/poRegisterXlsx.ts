@@ -1,6 +1,7 @@
 import { PO_STATUS_LABEL, PoRegisterRecord } from './poRegisterShared';
-import { ColumnSpec, fetchLogo, generatedOn, writeNantaSheet } from './demoSummaryExport';
-import { BRAND } from './branding';
+import { ColumnSpec, generatedOn, sheetBrand, writeNantaSheet } from './demoSummaryExport';
+import { docCreator } from './documentBranding';
+import type { OrgBranding } from './orgBrandingShared';
 
 // "Regular PO Register" Excel — the same 13 columns, in the same order, as
 // the register template, laid out in NANTA's standard sheet format (the one
@@ -35,23 +36,24 @@ export interface PoRegisterExportContext {
   generatedBy?: string;
   /** What the rows are, e.g. "All POs" or "Filtered: Overdue deliveries". */
   scope?: string;
+  /** The organization's branding (logo, letterhead); NANTA's when absent. */
+  branding?: OrgBranding | null;
 }
 
 export async function exportPoRegisterXlsx(rows: PoRegisterRecord[], ctx: PoRegisterExportContext = {}): Promise<void> {
   const ExcelJS = (await import('exceljs')).default;
   const wb = new ExcelJS.Workbook();
-  wb.creator = `${BRAND.companyName} ${BRAND.appName}`;
+  wb.creator = docCreator(ctx.branding);
   wb.created = new Date();
 
-  const logo = await fetchLogo();
-  const logoId = logo ? wb.addImage({ buffer: logo, extension: 'png' }) : null;
+  const brand = await sheetBrand(wb, ctx.branding);
 
   const poQty = rows.reduce((n, r) => n + (Number(r.po_qty) || 0), 0);
   const sentQty = rows.reduce((n, r) => n + (Number(r.dispatch_qty) || 0), 0);
 
   writeNantaSheet(
     wb,
-    logoId,
+    brand,
     'Regular PO Register',
     'Regular PO Register',
     [

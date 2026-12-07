@@ -1,6 +1,9 @@
 import { S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand } from '@aws-sdk/client-s3';
 import { QueryTypes } from 'sequelize';
 import { sequelize } from './db';
+import { sqlOrgId } from './tenant/scoping';
+import { tenantScopingMode } from './tenant/context';
+import { NANTA_ORG_ID } from './tenant/organizations';
 
 // Attachment storage — bills, business cards, PO documents, demo reports.
 //
@@ -117,27 +120,68 @@ function unavailable(message: string): never {
   throw new StorageUnavailableError(message);
 }
 
+/* ---------------------------- organizations ---------------------------- */
+
+// Multi-organization (docs/platform-multi-tenancy-design.md §5, "Files"): new
+// uploads go under orgs/<orgId>/…, so a key says which organization owns it.
+// Keys written before that (no orgs/ prefix) are NANTA's and are read exactly
+// as stored — stored keys are never rewritten.
+const ORG_KEY_PREFIX = 'orgs/';
+
+/** The org-prefixed key a NEW upload is stored under. Idempotent on an already org-prefixed key. Pure. */
+export function orgStorageKey(pathname: string, orgId: string): string {
+  if (pathname.startsWith(ORG_KEY_PREFIX)) return pathname;
+  return `${ORG_KEY_PREFIX}${orgId}/${pathname.replace(/^\/+/, '')}`;
+}
+
+/** The org a stored key belongs to, from the key alone: orgs/<id>/… → <id>; a legacy key → NANTA. Pure. */
+export function storageKeyOrgId(pathname: string): string | null {
+  if (!pathname.startsWith(ORG_KEY_PREFIX)) return NANTA_ORG_ID;
+  const id = pathname.slice(ORG_KEY_PREFIX.length).split('/')[0];
+  return id ? id : null;
+}
+
+/** The key without its orgs/<id>/ prefix, for path-shape checks (folder, owner). A legacy key is returned as-is. Pure. */
+export function unprefixedStorageKey(pathname: string): string {
+  if (!pathname.startsWith(ORG_KEY_PREFIX)) return pathname;
+  const rest = pathname.slice(ORG_KEY_PREFIX.length);
+  const slash = rest.indexOf('/');
+  return slash === -1 ? '' : rest.slice(slash + 1);
+}
+
+/** May the current organization read this key? Used for s3, which has no row to check. Pure. */
+export function storageKeyVisibleToOrg(pathname: string, orgId: string): boolean {
+  return storageKeyOrgId(pathname) === orgId;
+}
+
 /* ------------------------------ database ------------------------------ */
 
 // Raw SQL rather than a Sequelize model on purpose: this is the one table
 // whose rows are multi-megabyte binaries, and a model would invite the rest
 // of the app to SELECT it by accident.
-async function dbPut(pathname: string, bytes: Buffer, contentType: string, uploadedBy: string): Promise<void> {
+async function dbPut(pathname: string, bytes: Buffer, contentType: string, uploadedBy: string, orgId: string): Promise<void> {
+  let written = true;
   try {
-    await sequelize.query(
-      `INSERT INTO file_objects (path, content_type, size_bytes, data, uploaded_by)
-       VALUES ($path, $contentType, $size, $data, $uploadedBy)
+    // path stays the conflict key (it is the storage key, globally unique —
+    // new keys carry the org prefix), but the replace only ever touches a row
+    // of the same organization.
+    const rows = await sequelize.query<{ path: string }>(
+      `INSERT INTO file_objects (path, content_type, size_bytes, data, uploaded_by, organization_id)
+       VALUES ($path, $contentType, $size, $data, $uploadedBy, $orgId)
        ON CONFLICT (path) DO UPDATE
          SET data = EXCLUDED.data,
              content_type = EXCLUDED.content_type,
-             size_bytes = EXCLUDED.size_bytes`,
+             size_bytes = EXCLUDED.size_bytes
+         WHERE file_objects.organization_id = EXCLUDED.organization_id
+       RETURNING path`,
       {
         // Upsert mirrors the previous backend's upsert:true, so a retried
         // upload replaces rather than colliding.
-        bind: { path: pathname, contentType, size: bytes.byteLength, data: bytes, uploadedBy: uploadedBy || null },
-        type: QueryTypes.INSERT
+        bind: { path: pathname, contentType, size: bytes.byteLength, data: bytes, uploadedBy: uploadedBy || null, orgId },
+        type: QueryTypes.SELECT
       }
     );
+    written = rows.length > 0;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     console.error(`[storage] database write failed for ${pathname}: ${message}`, error);
@@ -146,13 +190,19 @@ async function dbPut(pathname: string, bytes: Buffer, contentType: string, uploa
     }
     unavailable('Attachments cannot be saved right now — the database rejected the file. Please report this to IT.');
   }
+  // The key exists but belongs to another organization: never overwrite it.
+  if (!written) {
+    console.error(`[storage] refused to overwrite ${pathname}: owned by another organization`);
+    unavailable('Attachments cannot be saved right now — the database rejected the file. Please report this to IT.');
+  }
 }
 
-async function dbGet(pathname: string): Promise<{ blob: Blob; contentType: string } | null> {
+async function dbGet(pathname: string, orgId: string): Promise<{ blob: Blob; contentType: string } | null> {
   try {
+    // Another organization's file reads as not found.
     const rows = await sequelize.query<{ data: Buffer; content_type: string }>(
-      `SELECT data, content_type FROM file_objects WHERE path = $path LIMIT 1`,
-      { bind: { path: pathname }, type: QueryTypes.SELECT }
+      `SELECT data, content_type FROM file_objects WHERE path = $path AND organization_id = $orgId LIMIT 1`,
+      { bind: { path: pathname, orgId }, type: QueryTypes.SELECT }
     );
     const row = rows[0];
     // A file that genuinely is not here stays a 404 for the caller.
@@ -248,11 +298,11 @@ async function s3Get(pathname: string): Promise<{ blob: Blob; contentType: strin
 // One round trip for the database backend; a HEAD per key for s3. Unlike
 // getFile these never download the bytes, so it is cheap enough to ask "which
 // of these bills can still be opened?" across a whole claims list.
-async function dbExisting(pathnames: string[]): Promise<Set<string>> {
+async function dbExisting(pathnames: string[], orgId: string): Promise<Set<string>> {
   try {
     const rows = await sequelize.query<{ path: string }>(
-      `SELECT path FROM file_objects WHERE path = ANY($paths)`,
-      { bind: { paths: pathnames }, type: QueryTypes.SELECT }
+      `SELECT path FROM file_objects WHERE path = ANY($paths) AND organization_id = $orgId`,
+      { bind: { paths: pathnames, orgId }, type: QueryTypes.SELECT }
     );
     return new Set(rows.map((r) => r.path));
   } catch (error) {
@@ -301,12 +351,15 @@ async function s3Existing(pathnames: string[]): Promise<Set<string>> {
 export async function filesExist(pathnames: string[]): Promise<Set<string>> {
   const unique = Array.from(new Set(pathnames.filter(Boolean)));
   if (!unique.length) return new Set();
+  const orgId = await sqlOrgId('file storage exists');
   const primaryIsS3 = storageBackend() === 's3';
-  const found = await (primaryIsS3 ? s3Existing(unique) : dbExisting(unique));
+  // s3 keys have no row: an s3 key counts only when its prefix is this org's.
+  const s3Keys = (keys: string[]) => keys.filter((k) => storageKeyVisibleToOrg(k, orgId));
+  const found = await (primaryIsS3 ? s3Existing(s3Keys(unique)) : dbExisting(unique, orgId));
   const remaining = unique.filter((p) => !found.has(p));
   if (!remaining.length) return found;
   try {
-    const fromOther = await (primaryIsS3 ? dbExisting(remaining) : s3Existing(remaining));
+    const fromOther = await (primaryIsS3 ? dbExisting(remaining, orgId) : s3Existing(s3Keys(remaining)));
     fromOther.forEach((p) => found.add(p));
   } catch {
     // Other backend not configured/reachable — primary's result stands.
@@ -316,7 +369,14 @@ export async function filesExist(pathnames: string[]): Promise<Set<string>> {
 
 // `uploadedBy` is optional so existing call sites keep working unchanged; the
 // database backend records it when given.
+//
+// The key actually stored — and returned — is org-prefixed (orgStorageKey)
+// once tenant scoping is on; callers already use the returned pathname. With
+// TENANT_SCOPING=off nothing changes, because path-shape checks elsewhere
+// (partner prefix, material and bill folders) still expect the bare key.
 export async function putFile(pathname: string, file: File, uploadedBy = ''): Promise<{ pathname: string }> {
+  const orgId = await sqlOrgId('file storage put');
+  const key = tenantScopingMode() === 'off' ? pathname : orgStorageKey(pathname, orgId);
   // Buffered rather than streamed on purpose: the routes cap uploads at 10MB,
   // and both backends want a known length.
   const bytes = Buffer.from(await file.arrayBuffer());
@@ -326,9 +386,9 @@ export async function putFile(pathname: string, file: File, uploadedBy = ''): Pr
   if (!contentType) {
     throw new UnsupportedFileTypeError(`${file.name || 'This file'} is not a supported file type.`);
   }
-  if (storageBackend() === 's3') await s3Put(pathname, bytes, contentType);
-  else await dbPut(pathname, bytes, contentType, uploadedBy);
-  return { pathname };
+  if (storageBackend() === 's3') await s3Put(key, bytes, contentType);
+  else await dbPut(key, bytes, contentType, uploadedBy, orgId);
+  return { pathname: key };
 }
 
 // Same other-backend fallback as filesExist, and for the same reason: a file
@@ -336,11 +396,14 @@ export async function putFile(pathname: string, file: File, uploadedBy = ''): Pr
 // on a clean "not found" from the primary — an outage there (StorageUnavailableError)
 // still propagates immediately rather than being masked by a fallback miss.
 export async function getFile(pathname: string): Promise<{ blob: Blob; contentType: string } | null> {
+  const orgId = await sqlOrgId('file storage get');
   const primaryIsS3 = storageBackend() === 's3';
-  const result = await (primaryIsS3 ? s3Get(pathname) : dbGet(pathname));
+  // s3 has no row to check, so ownership comes from the key's org prefix.
+  const s3GetOwn = async (key: string) => (storageKeyVisibleToOrg(key, orgId) ? s3Get(key) : null);
+  const result = await (primaryIsS3 ? s3GetOwn(pathname) : dbGet(pathname, orgId));
   if (result) return result;
   try {
-    return await (primaryIsS3 ? dbGet(pathname) : s3Get(pathname));
+    return await (primaryIsS3 ? dbGet(pathname, orgId) : s3GetOwn(pathname));
   } catch {
     return null;
   }

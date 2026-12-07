@@ -93,7 +93,12 @@ function getReducedMotion(): boolean {
   return window.matchMedia(REDUCED_MOTION_QUERY).matches;
 }
 
-export default function MatrixLoginVisual() {
+/**
+ * mark: the organization's mark drawn as the centerpiece and the drifting
+ * background marks. Defaults to NANTA's (as always); null draws none — for an
+ * organization without a logo, rather than showing another company's.
+ */
+export default function MatrixLoginVisual({ mark = { src: MARK_SRC, alt: `${BRAND.companyName} logo` } }: { mark?: { src: string; alt: string } | null } = {}) {
   // The server can't know the visitor's motion preference. useSyncExternalStore
   // renders the server snapshot (false) on the server AND during hydration, so
   // the first client render matches the HTML, then re-renders with the real
@@ -332,10 +337,10 @@ export default function MatrixLoginVisual() {
       </div>
 
       <div className={styles.backgroundMarks}>
-        {BACKGROUND_MARKS.map((m, i) => (
+        {mark && BACKGROUND_MARKS.map((m, i) => (
           <Image
             key={i}
-            src={MARK_SRC}
+            src={mark.src}
             alt=""
             width={240}
             height={240}
@@ -362,7 +367,7 @@ export default function MatrixLoginVisual() {
       <div className={styles.stage}>
         <div className={styles.logoGlow} ref={markGlowRef} />
         <div className={styles.markGroup} ref={markGroupRef}>
-          <Image ref={markImgRef} src={MARK_SRC} alt={`${BRAND.companyName} logo`} width={240} height={240} unoptimized priority className={styles.markImg} />
+          {mark && <Image ref={markImgRef} src={mark.src} alt={mark.alt} width={240} height={240} unoptimized priority className={styles.markImg} />}
         </div>
       </div>
 

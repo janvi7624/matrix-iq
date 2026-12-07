@@ -3,6 +3,7 @@ import { QuotationEffectiveStatus, QuotationRecord, QuotationStatus } from './ty
 import { computeQuotationPrefix, formatQuotationNumber } from './quotationNumber';
 import { DomainKey } from './types';
 import { db, isUuid, sequelize } from './db';
+import { sqlOrgId } from './tenant/scoping';
 import type { ProposalDetails } from './quotationProposal';
 import { resolveVisibilityScope } from './departmentScope';
 import { findUserByUsername } from './userStore';
@@ -124,14 +125,19 @@ export interface CreateQuotationInput {
 // every quotation_number, take max+1" approach, which was both wrong (reset
 // per prefix, not just per day) and race-prone (read-then-write with no
 // locking at all).
+//
+// Per organization: each org has its own daily counter, keyed
+// (organization_id, sequence_date) — see
+// db/migrations/20261205110000-quotation-sequences-per-org.js.
 async function nextSequenceForDay(dateOnly: string): Promise<number> {
+  const orgId = await sqlOrgId('quotation sequence');
   const rows = await sequelize.query<{ last_value: number }>(
-    `INSERT INTO quotation_sequences (sequence_date, last_value, updated_at)
-     VALUES (:d, 1, NOW())
-     ON CONFLICT (sequence_date)
+    `INSERT INTO quotation_sequences (organization_id, sequence_date, last_value, updated_at)
+     VALUES (:orgId, :d, 1, NOW())
+     ON CONFLICT (organization_id, sequence_date)
      DO UPDATE SET last_value = quotation_sequences.last_value + 1, updated_at = NOW()
      RETURNING last_value`,
-    { replacements: { d: dateOnly }, type: QueryTypes.SELECT }
+    { replacements: { orgId, d: dateOnly }, type: QueryTypes.SELECT }
   );
   return rows[0].last_value;
 }

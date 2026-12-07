@@ -1,4 +1,6 @@
 import { Op } from 'sequelize';
+import { runUnscoped, tenantScopingMode } from './tenant/context';
+import { NANTA_ORG_ID } from './tenant/organizations';
 import { db } from './db';
 import { BRAND } from './branding';
 import { marketingRequestStore } from './marketingRequestStore';
@@ -11,6 +13,9 @@ import { requireHrModule } from './hrAccess';
 import { ViewerContext } from './viewerContext';
 import { sendEmail, isEmailConfigured } from './email/emailService';
 import { renderFestivalClientEmail } from './email/templates/festivalClient';
+import { emailLogoUrl, withEmailBranding } from './email/templates/layout';
+import { safeCurrentOrgBranding } from './safeOrgBranding';
+import type { OrgBranding } from './orgBrandingShared';
 import { buildUnsubscribeUrl } from './unsubscribeToken';
 import { MarketingRequestRecord } from './types';
 import {
@@ -235,6 +240,8 @@ export async function raiseCampaign(festival: FestivalRow, now: Date = new Date(
   const today = istDateOnly(now);
   const due = creativeDueDate(festival.date, today);
   const appConfig = await getAppConfig();
+  // The banner carries the organization's own logo, so the brief names it.
+  const companyName = (await safeCurrentOrgBranding())?.displayName || BRAND.companyName;
   const nowIso = now.toISOString();
 
   const record: MarketingRequestRecord = {
@@ -262,7 +269,7 @@ export async function raiseCampaign(festival: FestivalRow, now: Date = new Date(
       'Deliverable: ONE banner image for the client email.',
       '• Format: JPG or PNG (upload the file itself — Drive links cannot be embedded in email)',
       '• Size: 1200 × 600 px (2:1), under 1 MB',
-      `• Include the ${BRAND.companyName} logo and a "${festival.name}" greeting`,
+      `• Include the ${companyName} logo and a "${festival.name}" greeting`,
       '',
       'Optional: put suggested email wording in "Prepared content".',
       '',
@@ -438,24 +445,28 @@ function bannerPublicUrl(campaignId: string): string {
   return base ? `${base}/api/public/festival-banner/${campaignId}` : '';
 }
 
-function renderFor(campaign: FestivalCampaignRecord, recipient: CampaignRecipient, bannerUrl: string) {
+// branding: the sending organization's (its logo, names and legal footer);
+// undefined keeps NANTA's long-standing mail.
+function renderFor(campaign: FestivalCampaignRecord, recipient: CampaignRecipient, bannerUrl: string, branding?: OrgBranding) {
   const base = appUrl();
-  return renderFestivalClientEmail({
-    recipientName: recipient.name,
-    company: recipient.company,
-    festivalName: campaign.festival_name,
-    headline: campaign.headline || defaultHeadline(campaign.festival_name),
-    message: campaign.message || campaign.festival_greeting,
-    bannerUrl,
-    logoUrl: base ? `${base}${BRAND.logo}` : '',
-    unsubscribeUrl: buildUnsubscribeUrl(base, recipient.email),
-    websiteUrl: process.env.COMPANY_WEBSITE_URL || ''
-  });
+  return withEmailBranding(branding, () =>
+    renderFestivalClientEmail({
+      recipientName: recipient.name,
+      company: recipient.company,
+      festivalName: campaign.festival_name,
+      headline: campaign.headline || defaultHeadline(campaign.festival_name),
+      message: campaign.message || campaign.festival_greeting,
+      bannerUrl,
+      logoUrl: emailLogoUrl(base, branding),
+      unsubscribeUrl: buildUnsubscribeUrl(base, recipient.email),
+      websiteUrl: process.env.COMPANY_WEBSITE_URL || ''
+    })
+  );
 }
 
 /** HTML preview for the review screen. The banner uses the in-app URL since it isn't public yet. */
-export function previewCampaign(campaign: FestivalCampaignRecord): { subject: string; html: string } {
-  const { subject, html } = renderFor(campaign, { email: 'client@example.com', name: 'Mr. Sharma', company: 'Example Industries' }, campaign.banner_preview_url);
+export function previewCampaign(campaign: FestivalCampaignRecord, branding?: OrgBranding): { subject: string; html: string } {
+  const { subject, html } = renderFor(campaign, { email: 'client@example.com', name: 'Mr. Sharma', company: 'Example Industries' }, campaign.banner_preview_url, branding);
   return { subject, html };
 }
 
@@ -491,7 +502,7 @@ export async function sendTestEmail(id: string, viewer: ViewerContext): Promise<
   // The banner route only serves APPROVED campaigns, so a pre-approval test
   // shows the coloured header in place of the banner — said in the subject.
   const bannerUrl = campaign.has_banner && ['approved', 'sending', 'sent'].includes(campaign.status) ? bannerPublicUrl(id) : '';
-  const rendered = renderFor(campaign, { email: me.email, name: me.name || me.username, company: '' }, bannerUrl);
+  const rendered = renderFor(campaign, { email: me.email, name: me.name || me.username, company: '' }, bannerUrl, await safeCurrentOrgBranding());
   const note = campaign.has_banner && !bannerUrl ? ' (banner appears after approval)' : '';
   await sendEmail({ to: me.email, subject: `[TEST${note}] ${rendered.subject}`, html: rendered.html, text: rendered.text });
   return { ok: true, to: me.email };
@@ -527,6 +538,8 @@ export async function executeCampaignSend(id: string, now: Date = new Date()): P
   const live = isClientMailLive() && isEmailConfigured();
   const plan = await loadRecipientPlan();
   const bannerUrl = campaign.has_banner ? bannerPublicUrl(id) : '';
+  // Resolved once for the whole send, not per recipient.
+  const branding = await safeCurrentOrgBranding();
 
   await db.FestivalCampaign.update({ recipient_count: plan.recipients.length, dry_run: !live } as never, { where: { id } as never });
 
@@ -554,7 +567,7 @@ export async function executeCampaignSend(id: string, now: Date = new Date()): P
       }
       if (!live) { sent++; return; }
       try {
-        const { subject, html, text } = renderFor(campaign, recipient, bannerUrl);
+        const { subject, html, text } = renderFor(campaign, recipient, bannerUrl, branding);
         await sendEmail({ to: recipient.email, subject, html, text });
         await sendRow.update({ status: 'sent' } as never);
         sent++;
@@ -706,6 +719,24 @@ export async function approvedBannerPath(id: string): Promise<string | null> {
   if (!row) return null;
   if (!['approved', 'sending', 'sent'].includes(row.get('status') as string)) return null;
   return (row.get('banner_path') as string) || null;
+}
+
+/**
+ * The public banner route (app/api/public/festival-banner/[id]) has no
+ * session, so it can't know the organization from a login — it reads it off
+ * the campaign itself (looked up by its globally unique id, unscoped on
+ * purpose) and then serves the file as that organization.
+ */
+export async function approvedBannerSource(id: string): Promise<{ path: string; orgId: string } | null> {
+  const scoped = tenantScopingMode() !== 'off';
+  const row = await runUnscoped(() =>
+    db.FestivalCampaign.findByPk(id, { attributes: ['banner_path', 'status', ...(scoped ? ['organization_id'] : [])] })
+  );
+  if (!row) return null;
+  if (!['approved', 'sending', 'sent'].includes(row.get('status') as string)) return null;
+  const path = (row.get('banner_path') as string) || '';
+  if (!path) return null;
+  return { path, orgId: (scoped && (row.get('organization_id') as string)) || NANTA_ORG_ID };
 }
 
 export async function recordUnsubscribe(email: string): Promise<void> {

@@ -43,6 +43,7 @@ import historyStyles from './quotationHistory.module.css';
 import pro from './quotePro.module.css';
 import { fetchCached, OPTIONS_TTL_MS, invalidateProjectCaches } from '@/lib/fetchCached';
 import Select from '@/components/ui/Select';
+import { useOrgBranding } from '@/lib/shellDataStore';
 
 const DEFAULT_COST_INPUTS: CostInputs = { installationCost: 0, fabricationCost: 0, scaffoldingCost: 0, markupPercent: 0 };
 
@@ -132,6 +133,8 @@ interface QuotationCalculatorProps {
 
 function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged, embedded }: QuotationCalculatorProps) {
   const router = useRouter();
+  // The organization's logo/letterhead for the quotation PDF.
+  const branding = useOrgBranding();
   const searchParams = useSearchParams();
   // Nothing is pre-selected — on login and again after every "Add to Quote",
   // the domain/product-type pickers start blank so a sales rep always has to
@@ -657,7 +660,8 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
         companyOverride: publicConfig
           ? { legalName: publicConfig.companyLegalName, addressLines: [publicConfig.addressLine1, publicConfig.addressLine2, publicConfig.addressLine3].filter(Boolean), contactEmail: publicConfig.contactEmail }
           : undefined,
-        termsOverride: publicConfig?.quotationTerms
+        termsOverride: publicConfig?.quotationTerms,
+        branding
       });
     } catch (error) {
       toast.error('PDF library failed to load or generate. Check your internet connection and try again.');

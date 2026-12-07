@@ -27,6 +27,7 @@ import FilterBar from './ui/FilterBar';
 import SearchInput from './ui/SearchInput';
 import EmptyState from './ui/EmptyState';
 import Dropdown from './ui/Dropdown';
+import { useOrgBranding } from '@/lib/shellDataStore';
 
 interface Props {
   currentUser: { username: string; role: UserRole; isPrivileged: boolean; isReviewer: boolean };
@@ -234,6 +235,8 @@ function ApprovalTrail({ sheet }: { sheet: ReimbursementSheetRecord }) {
 
 export default function ReimbursementView({ currentUser }: Props) {
   const now = useMemo(() => new Date(), []);
+  // The organization's logo for the expense voucher PDF.
+  const branding = useOrgBranding();
   const toast = useToast();
   // Opens on the current, still-running month by default — bills get logged
   // as they happen. New entries can also go against the month right before
@@ -896,7 +899,7 @@ export default function ReimbursementView({ currentUser }: Props) {
       const data = await res.json();
       if (!data.records?.length) { toast.error('No entries to export.'); return; }
       const { generateExpenseVoucherPdf } = await import('@/lib/expenseVoucherPdf');
-      await generateExpenseVoucherPdf(data);
+      await generateExpenseVoucherPdf(data, branding);
       toast.success('Expense Voucher downloaded.');
     } catch (error) {
       console.error('Voucher export error:', error);

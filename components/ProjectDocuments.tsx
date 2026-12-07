@@ -12,6 +12,7 @@ import SearchInput from './ui/SearchInput';
 import { SkeletonList } from './ui/Skeleton';
 import styles from './taskAttachments.module.css';
 import docs from './projectDocuments.module.css';
+import { useOrgBranding } from '@/lib/shellDataStore';
 
 interface DocItem {
   url: string;
@@ -47,6 +48,8 @@ export default function ProjectDocuments({
   refreshKey: number;
 }) {
   const toast = useToast();
+  // The organization's logo/letterhead for the quotation PDF.
+  const branding = useOrgBranding();
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragOver, setDragOver] = useState(false);
   const [items, setItems] = useState<DocItem[]>([]);
@@ -83,7 +86,7 @@ export default function ProjectDocuments({
   async function downloadQuote(q: QuotationRecord) {
     setDownloading(q.id);
     try {
-      const outcome = await downloadQuotationFromRecord(q);
+      const outcome = await downloadQuotationFromRecord(q, branding);
       if (outcome === 'nothing-to-download') toast.error('This quotation has no document to download.');
     } catch {
       toast.error('Could not build the quotation PDF.');

@@ -84,7 +84,10 @@ describe('model attributes match the database columns', () => {
         declared.add(attr.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`));
       }
 
-      const undeclared = rows.map((r) => r.column_name).filter((col) => !declared.has(col));
+      // organization_id is declared at runtime by the tenancy layer
+      // (lib/tenant/scoping.ts installTenantScoping, when TENANT_SCOPING is on),
+      // not in the model files — so it is expected to be missing from them here.
+      const undeclared = rows.map((r) => r.column_name).filter((col) => !declared.has(col) && col !== 'organization_id');
       expect(
         undeclared,
         `${table} has columns that ${model} does not declare, so Sequelize will drop them on write and read them as undefined: ${undeclared.join(', ')}`

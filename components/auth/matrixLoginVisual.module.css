@@ -231,6 +231,32 @@
   padding: 10px;
 }
 
+/* An organization without a logo: its name in the logo's place, the same
+   height so the card does not jump between organizations. */
+.formLogoText {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 88px;
+  margin: 0 auto 18px;
+  font-size: 24px;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  color: #0f172a;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+/* "Powered by MatrixIQ" at the foot of the card — present on every
+   organization's sign-in, deliberately quiet. */
+.formPoweredBy {
+  margin: 14px 0 0;
+  text-align: center;
+  font-size: 11px;
+  color: #94a3b8;
+  letter-spacing: 0.01em;
+}
+
 .formCard h1 {
   font-size: 19px;
   margin: 0 0 4px;

@@ -2,12 +2,11 @@
 
 import { useMemo } from 'react';
 import Link from '@/components/ui/AppLink';
-import Image from 'next/image';
 import { useRouter, usePathname } from 'next/navigation';
 import { LogOut } from 'lucide-react';
 import { BRAND } from '@/lib/branding';
-import { BRAND_ASSETS } from '@/lib/brandAssets';
-import { useShellData } from '@/lib/shellDataStore';
+import { useOrgBranding, useShellData } from '@/lib/shellDataStore';
+import OrgBrandMark from './OrgBrandMark';
 import GlobalSearch from './GlobalSearch';
 import NotificationBell from './NotificationBell';
 import CommonHeader, { CommonHeaderAction, CommonHeaderMenuItem } from './ui/CommonHeader';
@@ -42,6 +41,8 @@ export default function PortalHeader({ title, subtitle, headerActions, headerMen
   // matches the section the current page sits under in the sidebar, and a
   // page change no longer re-requests /api/modules just for this label.
   const { sidebar } = useShellData();
+  // The organization's logo, from the same once-per-login payload.
+  const branding = useOrgBranding();
   const section = useMemo(() => {
     const match = sidebar?.modules.find((m) => pathname === m.href || pathname.startsWith(`${m.href}/`));
     return match ? match.section : null;
@@ -70,7 +71,7 @@ export default function PortalHeader({ title, subtitle, headerActions, headerMen
       showBackButton={false}
       brand={
         <Link href="/" className={`${headerStyles.brand} ${headerStyles.brandCollapsible}`} aria-label={`${BRAND.appName} dashboard`}>
-          <Image src={BRAND_ASSETS.logoWeb} alt={`${BRAND.companyName} logo`} width={38} height={38} className={styles.headerLogo} loading="eager" unoptimized />
+          <OrgBrandMark branding={branding} variant="wordmark" width={38} height={38} className={styles.headerLogo} />
         </Link>
       }
       showSearch

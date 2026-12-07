@@ -3,6 +3,7 @@ import { getViewerContext } from '@/lib/viewerContext';
 import { apiErrorResponse } from '@/lib/apiError';
 import { isUuid } from '@/lib/db';
 import { canApproveCampaigns, findCampaign, previewCampaign } from '@/lib/festivalCampaignStore';
+import { safeCurrentOrgBranding } from '@/lib/safeOrgBranding';
 
 // Rendered client email HTML for the review screen's preview frame. Uses the
 // authenticated banner URL, so it works before approval.
@@ -19,7 +20,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     if (!campaign) return NextResponse.json({ error: 'Campaign not found' }, { status: 404 });
     const headline = request.nextUrl.searchParams.get('headline');
     const message = request.nextUrl.searchParams.get('message');
-    const { html } = previewCampaign({ ...campaign, headline: headline ?? campaign.headline, message: message ?? campaign.message });
+    // Previewed as the organization will send it — its logo and names.
+    const { html } = previewCampaign({ ...campaign, headline: headline ?? campaign.headline, message: message ?? campaign.message }, await safeCurrentOrgBranding());
     return new NextResponse(html, {
       headers: {
         'Content-Type': 'text/html; charset=utf-8',

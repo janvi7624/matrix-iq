@@ -1,0 +1,195 @@
+import { sequelize } from '../db';
+import { runUnscoped } from '../tenant/context';
+import { ALL_MODULES, PLANS, TRIAL_DAYS, type ModuleKey } from '../plans';
+
+// Plans & pricing as data (platform_plans, migration 20261207130000). The
+// first read seeds the table from lib/plans.ts (the marketing definitions),
+// after which the Platform edits it. Server only.
+
+export const PLAN_LIMIT_KEYS = ['users', 'partners', 'departments', 'storageGb', 'emailsPerMonth', 'aiRunsPerMonth', 'quotationsPerMonth'] as const;
+export type PlanLimitKey = (typeof PLAN_LIMIT_KEYS)[number];
+export const PLAN_LIMIT_LABEL: Record<PlanLimitKey, string> = {
+  users: 'Employees',
+  partners: 'Partners',
+  departments: 'Departments',
+  storageGb: 'File storage (GB)',
+  emailsPerMonth: 'Emails / month',
+  aiRunsPerMonth: 'AI runs / month',
+  quotationsPerMonth: 'Quotations / month'
+};
+
+export interface PlatformPlan {
+  id: string;
+  name: string;
+  tagline: string;
+  price_monthly: number | null;
+  price_yearly: number | null;
+  currency: string;
+  included_users: number | null;
+  extra_user_price: number | null;
+  modules: ModuleKey[];
+  /** null / missing = unlimited. */
+  limits: Partial<Record<PlanLimitKey, number | null>>;
+  trial_days: number;
+  is_public: boolean;
+  is_active: boolean;
+  sort: number;
+  updated_at: string;
+}
+
+async function select<T>(sql: string, replacements: Record<string, unknown> = {}): Promise<T[]> {
+  return (await runUnscoped(() => sequelize.query(sql, { replacements, type: 'SELECT' }))) as T[];
+}
+
+function normalize(row: PlatformPlan): PlatformPlan {
+  const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
+  return { ...row, price_monthly: num(row.price_monthly), price_yearly: num(row.price_yearly), extra_user_price: num(row.extra_user_price) };
+}
+
+async function seedIfEmpty(): Promise<void> {
+  const [{ n }] = await select<{ n: number }>('SELECT COUNT(*)::int AS n FROM platform_plans');
+  if (n > 0) return;
+  for (const [i, p] of PLANS.entries()) {
+    await runUnscoped(() =>
+      sequelize.query(
+        `INSERT INTO platform_plans (id, name, tagline, price_monthly, price_yearly, included_users, extra_user_price, modules, limits, trial_days, is_public, sort)
+         VALUES (:id, :name, :tagline, :pm, :py, :iu, :eu, CAST(:modules AS jsonb), CAST(:limits AS jsonb), :trial, true, :sort)
+         ON CONFLICT (id) DO NOTHING`,
+        {
+          replacements: {
+            id: p.id, name: p.name, tagline: p.tagline, pm: p.monthlyPrice, py: p.yearlyPrice, iu: p.includedUsers, eu: p.extraUserPrice,
+            modules: JSON.stringify(p.modules),
+            limits: JSON.stringify({ users: p.includedUsers, departments: p.maxDepartments, storageGb: p.storageGb }),
+            trial: TRIAL_DAYS, sort: i
+          }
+        }
+      )
+    );
+  }
+}
+
+export async function listPlatformPlans(): Promise<PlatformPlan[]> {
+  await seedIfEmpty();
+  return (await select<PlatformPlan>('SELECT * FROM platform_plans ORDER BY sort, name')).map(normalize);
+}
+
+export async function getPlatformPlan(id: string): Promise<PlatformPlan | null> {
+  await seedIfEmpty();
+  const rows = await select<PlatformPlan>('SELECT * FROM platform_plans WHERE id = :id', { id });
+  return rows[0] ? normalize(rows[0]) : null;
+}
+
+export class PlanInputError extends Error {}
+
+export interface PlanInput {
+  id: string;
+  name: string;
+  tagline: string;
+  priceMonthly: number | null;
+  priceYearly: number | null;
+  includedUsers: number | null;
+  extraUserPrice: number | null;
+  modules: ModuleKey[];
+  limits: Partial<Record<PlanLimitKey, number | null>>;
+  trialDays: number;
+  isPublic: boolean;
+  isActive: boolean;
+  sort: number;
+}
+
+/** Pure validation of the plan editor's payload. */
+export function parsePlanInput(raw: Record<string, unknown>, isNew: boolean): PlanInput {
+  const s = (k: string, max: number) => (typeof raw[k] === 'string' ? (raw[k] as string).trim().slice(0, max) : '');
+  const money = (k: string): number | null => {
+    const v = raw[k];
+    if (v === '' || v === null || v === undefined) return null;
+    const n = Number(v);
+    if (!Number.isFinite(n) || n < 0) throw new PlanInputError(`${k} must be a positive number or empty.`);
+    return Math.round(n * 100) / 100;
+  };
+  const count = (v: unknown): number | null => {
+    if (v === '' || v === null || v === undefined) return null;
+    const n = Number(v);
+    if (!Number.isInteger(n) || n < 0) throw new PlanInputError('Limits must be whole numbers (empty = unlimited).');
+    return n;
+  };
+  const id = s('id', 40).toLowerCase();
+  if (isNew && !/^[a-z][a-z0-9-]{1,39}$/.test(id)) throw new PlanInputError('Plan id: lowercase letters, digits, hyphens (e.g. "pro").');
+  const name = s('name', 80);
+  if (!name) throw new PlanInputError('Plan name is required.');
+  const known = new Set(ALL_MODULES.map((m) => m.key));
+  const modules = (Array.isArray(raw.modules) ? raw.modules : []).filter((m): m is ModuleKey => typeof m === 'string' && known.has(m as ModuleKey));
+  const rawLimits = (raw.limits && typeof raw.limits === 'object' ? raw.limits : {}) as Record<string, unknown>;
+  const limits: PlanInput['limits'] = {};
+  for (const key of PLAN_LIMIT_KEYS) limits[key] = count(rawLimits[key]);
+  const trialDays = Number(raw.trialDays ?? TRIAL_DAYS);
+  if (!Number.isInteger(trialDays) || trialDays < 0 || trialDays > 365) throw new PlanInputError('Trial days: 0–365.');
+  return {
+    id,
+    name,
+    tagline: s('tagline', 300),
+    priceMonthly: money('priceMonthly'),
+    priceYearly: money('priceYearly'),
+    includedUsers: count(raw.includedUsers),
+    extraUserPrice: money('extraUserPrice'),
+    modules: [...new Set(modules)],
+    limits,
+    trialDays,
+    isPublic: raw.isPublic !== false,
+    isActive: raw.isActive !== false,
+    sort: Number.isInteger(Number(raw.sort)) ? Number(raw.sort) : 0
+  };
+}
+
+export async function savePlatformPlan(input: PlanInput, isNew: boolean): Promise<void> {
+  await seedIfEmpty();
+  const replacements = {
+    id: input.id, name: input.name, tagline: input.tagline, pm: input.priceMonthly, py: input.priceYearly,
+    iu: input.includedUsers, eu: input.extraUserPrice, modules: JSON.stringify(input.modules), limits: JSON.stringify(input.limits),
+    trial: input.trialDays, pub: input.isPublic, act: input.isActive, sort: input.sort
+  };
+  if (isNew) {
+    const existing = await select('SELECT id FROM platform_plans WHERE id = :id', { id: input.id });
+    if (existing.length) throw new PlanInputError(`A plan with id "${input.id}" already exists.`);
+    await runUnscoped(() =>
+      sequelize.query(
+        `INSERT INTO platform_plans (id, name, tagline, price_monthly, price_yearly, included_users, extra_user_price, modules, limits, trial_days, is_public, is_active, sort)
+         VALUES (:id, :name, :tagline, :pm, :py, :iu, :eu, CAST(:modules AS jsonb), CAST(:limits AS jsonb), :trial, :pub, :act, :sort)`,
+        { replacements }
+      )
+    );
+  } else {
+    await runUnscoped(() =>
+      sequelize.query(
+        `UPDATE platform_plans SET name = :name, tagline = :tagline, price_monthly = :pm, price_yearly = :py, included_users = :iu,
+           extra_user_price = :eu, modules = CAST(:modules AS jsonb), limits = CAST(:limits AS jsonb), trial_days = :trial,
+           is_public = :pub, is_active = :act, sort = :sort, updated_at = NOW()
+         WHERE id = :id`,
+        { replacements }
+      )
+    );
+  }
+}
+
+/** Organizations on each plan (organizations.profile.plan), for the plans list. */
+export async function countOrganizationsByPlan(): Promise<Record<string, number>> {
+  const rows = await select<{ plan: string | null; n: number }>(
+    "SELECT profile->>'plan' AS plan, COUNT(*)::int AS n FROM organizations WHERE status <> 'deleted' GROUP BY 1"
+  );
+  return Object.fromEntries(rows.filter((r) => r.plan).map((r) => [r.plan as string, r.n]));
+}
+
+/** Moves an organization to a plan (and optionally restarts/extends its trial). */
+export async function setOrganizationPlan(orgId: string, planId: string, trialDays: number | null): Promise<void> {
+  await runUnscoped(() =>
+    sequelize.query(
+      `UPDATE organizations
+          SET profile = jsonb_set(COALESCE(profile, '{}'::jsonb), '{plan}', to_jsonb(CAST(:planId AS text)), true),
+              trial_ends_at = CASE WHEN :trialDays IS NULL THEN trial_ends_at ELSE NOW() + (CAST(:trialDays AS int) || ' days')::interval END,
+              status = CASE WHEN :trialDays IS NULL THEN status WHEN CAST(:trialDays AS int) > 0 AND status IN ('active','trial') THEN 'trial' ELSE status END,
+              updated_at = NOW()
+        WHERE id = :orgId`,
+      { replacements: { orgId, planId, trialDays } }
+    )
+  );
+}

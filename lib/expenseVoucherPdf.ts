@@ -1,4 +1,6 @@
 import { ReimbursementRecord } from './types';
+import { addPoweredByFooter, docLogoSource, fitLogo, loadImageAsPng } from './documentBranding';
+import type { OrgBranding } from './orgBrandingShared';
 
 export interface VoucherData {
   employee: { name: string; employeeId: string; department: string; designation: string };
@@ -70,7 +72,8 @@ function loadImageAsDataURL(url: string): Promise<string> {
 // autoTable handle spacing/borders/pagination declaratively instead of
 // hand-placed cells, which is what actually gets the "proper spacing"
 // ExcelJS's manual row-height estimation kept getting subtly wrong.
-export async function generateExpenseVoucherPdf(data: VoucherData): Promise<void> {
+// branding: the organization's logo (NANTA's when absent).
+export async function generateExpenseVoucherPdf(data: VoucherData, branding?: OrgBranding | null): Promise<void> {
   const { jsPDF } = await import('jspdf');
   const { applyPlugin } = await import('jspdf-autotable');
   applyPlugin(jsPDF);
@@ -81,15 +84,25 @@ export async function generateExpenseVoucherPdf(data: VoucherData): Promise<void
   const marginX = 12;
   const rightX = pageWidth - marginX;
 
+  // NANTA.png keeps its long-standing 18x13 box; another organization's logo
+  // keeps its own shape inside it; none -> no logo.
+  const logoSource = docLogoSource(branding);
   let logoDataUrl: string | null = null;
+  let logoBox = { w: 18, h: 13 };
   try {
-    logoDataUrl = await loadImageAsDataURL('/NANTA.png');
+    if (logoSource?.isDefault) {
+      logoDataUrl = await loadImageAsDataURL(logoSource.url);
+    } else if (logoSource) {
+      const png = await loadImageAsPng(logoSource.url);
+      logoDataUrl = png.dataUrl;
+      logoBox = fitLogo(18, 13, png, false);
+    }
   } catch {
     logoDataUrl = null;
   }
 
-  const logoW = 18;
-  const logoH = 13;
+  const logoW = logoBox.w;
+  const logoH = logoBox.h;
   if (logoDataUrl) {
     doc.addImage(logoDataUrl, 'PNG', marginX, 8, logoW, logoH, undefined, 'FAST');
   }
@@ -311,5 +324,6 @@ export async function generateExpenseVoucherPdf(data: VoucherData): Promise<void
   doc.setTextColor(107, 114, 128);
   doc.text('Note: Bills / supporting proofs are digitally attached in the internal software, MatrixIQ.', marginX, y);
 
+  addPoweredByFooter(doc);
   doc.save(`Expense_Voucher_${data.employee.employeeId}_${MONTH_NAMES[data.sheet.month]}_${data.sheet.year}.pdf`);
 }

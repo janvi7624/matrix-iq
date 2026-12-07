@@ -2,6 +2,10 @@
 // modules (Projects, Site Visits, Demo, Customer Response, Negotiation, PO,
 // Installation) — same jsPDF + autoTable stack as the full quotation PDF in
 // lib/pdf.ts, but a plain title + table instead of a full letterhead layout.
+// No company name is printed, so there is no organization branding to apply —
+// only the "Powered by MatrixIQ" line every generated PDF carries.
+import { addPoweredByFooter } from './documentBranding';
+
 export async function exportListToPdf(title: string, columns: string[], rows: (string | number)[][], filename: string): Promise<void> {
   const { jsPDF } = await import('jspdf');
   const { applyPlugin } = await import('jspdf-autotable');
@@ -29,5 +33,6 @@ export async function exportListToPdf(title: string, columns: string[], rows: (s
     margin: { left: 14, right: 14 }
   });
 
+  addPoweredByFooter(doc);
   doc.save(filename);
 }

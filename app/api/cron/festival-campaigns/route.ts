@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { cronResponseBody, forEachJobOrganization } from '@/lib/tenant/jobs';
 import { timingSafeEqualString } from '@/lib/dailyReportCronAuth';
 import { runFestivalCampaignSweep } from '@/lib/festivalCampaignStore';
 
@@ -38,8 +39,10 @@ function authorize(request: NextRequest): NextResponse | null {
 async function sweep(request: NextRequest): Promise<NextResponse> {
   const denied = authorize(request);
   if (denied) return denied;
-  const result = await runFestivalCampaignSweep();
-  return NextResponse.json(result, { status: result.errors.length ? 207 : 200 });
+  // Once per organization (lib/tenant/jobs.ts).
+  const results = await forEachJobOrganization('festival-campaigns', () => runFestivalCampaignSweep());
+  const failed = results.some((r) => r.error || (r.result?.errors.length ?? 0) > 0);
+  return NextResponse.json(cronResponseBody(results), { status: failed ? 207 : 200 });
 }
 
 export async function POST(request: NextRequest) {

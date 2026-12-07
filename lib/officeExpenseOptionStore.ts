@@ -1,4 +1,5 @@
 import { db } from './db';
+import { cached as cachedValue, invalidateCache } from './memoCache';
 import {
   ExpenseOptionOverrides,
   ResolvedExpenseOptions,
@@ -12,11 +13,12 @@ import {
 // the options route, the validator and the xlsx export each want the same
 // answer within one request, and this is a single row that changes rarely.
 
-let cached: { at: number; value: ResolvedExpenseOptions } | null = null;
+// Per organization (lib/memoCache.ts): each org has its own option set.
 const TTL_MS = 30_000;
+const CACHE_KEY = 'office-expense-options';
 
 export function invalidateExpenseOptionsCache(): void {
-  cached = null;
+  invalidateCache(CACHE_KEY);
 }
 
 async function readOverrides(): Promise<ExpenseOptionOverrides | null> {
@@ -33,10 +35,7 @@ async function readOverrides(): Promise<ExpenseOptionOverrides | null> {
 
 /** What the form should offer and the validator should accept, right now. */
 export async function getExpenseOptions(): Promise<ResolvedExpenseOptions> {
-  if (cached && Date.now() - cached.at < TTL_MS) return cached.value;
-  const value = resolveExpenseOptions(await readOverrides());
-  cached = { at: Date.now(), value };
-  return value;
+  return cachedValue(CACHE_KEY, TTL_MS, async () => resolveExpenseOptions(await readOverrides()));
 }
 
 /**

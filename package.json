@@ -16,7 +16,8 @@
     "typecheck:ai": "tsc -p tsconfig.ai.json --noEmit",
     "db:migrate": "sequelize-cli db:migrate",
     "db:migrate:undo": "sequelize-cli db:migrate:undo",
-    "db:seed:all": "sequelize-cli db:seed:all"
+    "db:seed:all": "sequelize-cli db:seed:all",
+    "platform:create-owner": "node scripts/platform-create-owner.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1141.0",

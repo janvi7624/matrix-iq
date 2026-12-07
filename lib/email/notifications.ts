@@ -25,6 +25,23 @@ import { renderMissingProjectDetailsEmail, MissingProjectDetailsEmailData } from
 import { renderDailyReportEmail, DailyReportEmailData } from './templates/dailyReport';
 import { renderBackOfficeMonthlySummaryEmail, BackOfficeMonthlySummaryEmailData } from './templates/backOfficeMonthlySummary';
 import { renderDailyReportMonthlySummaryEmail, DailyReportMonthlySummaryEmailData } from './templates/dailyReportMonthlySummary';
+import { withEmailBranding, type RenderedEmail } from './templates/layout';
+import { safeCurrentOrgBranding } from '../safeOrgBranding';
+import { POWERED_BY } from '../orgBrandingShared';
+
+// Renders a template as the organization the email is sent for — the
+// current request's or job's (header logo/name, footer legal name; see
+// renderEmailShell). safeCurrentOrgBranding never throws, so a branding lookup
+// can never stop a notification; without one the mail looks as it always
+// has. The plain-text part gets the same "Powered by MatrixIQ" line as the
+// HTML footer.
+async function branded(render: () => RenderedEmail): Promise<RenderedEmail> {
+  const branding = await safeCurrentOrgBranding();
+  const email = withEmailBranding(branding, render);
+  return { ...email, text: `${email.text}
+
+${POWERED_BY}` };
+}
 
 // APP_URL must be this app's absolute public origin (e.g.
 // https://app.example.com, see .env.example) — every link embedded in an
@@ -57,11 +74,13 @@ function resolveLoginUrl(): string {
   return base ? `${base}/login` : '/login';
 }
 
-export async function sendUserCreatedEmail(data: Omit<UserCreatedEmailData, 'loginUrl'>): Promise<void> {
+export async function sendUserCreatedEmail(data: Omit<UserCreatedEmailData, 'loginUrl'> & { loginUrl?: string }): Promise<void> {
   if (!data.email) return;
 
   try {
-    const { subject, html, text } = renderUserCreatedEmail({ ...data, loginUrl: resolveLoginUrl() });
+    // loginUrl: an organization other than the default signs in at its own
+    // address (lib/tenant/hostSlug.ts orgLoginUrl).
+    const { subject, html, text } = await branded(() => renderUserCreatedEmail({ ...data, loginUrl: data.loginUrl || resolveLoginUrl() }));
     await sendEmail({ to: data.email, subject, html, text });
   } catch (error) {
     console.error(
@@ -75,7 +94,7 @@ export async function sendAccountChangedEmail(data: { email: string; username: s
   if (!data.email) return;
 
   try {
-    const { subject, html, text } = renderAccountChangedEmail({ ...data, loginUrl: resolveLoginUrl() });
+    const { subject, html, text } = await branded(() => renderAccountChangedEmail({ ...data, loginUrl: resolveLoginUrl() }));
     await sendEmail({ to: data.email, subject, html, text });
   } catch (error) {
     console.error(
@@ -89,7 +108,7 @@ export async function sendPasswordChangedEmail(data: { email: string } & Omit<Pa
   if (!data.email) return;
 
   try {
-    const { subject, html, text } = renderPasswordChangedEmail({ ...data, loginUrl: resolveLoginUrl() });
+    const { subject, html, text } = await branded(() => renderPasswordChangedEmail({ ...data, loginUrl: resolveLoginUrl() }));
     await sendEmail({ to: data.email, subject, html, text });
   } catch (error) {
     console.error(
@@ -107,7 +126,7 @@ export async function sendQuotationStatusEmail(
   try {
     const appUrl = resolveAppUrl();
     const quotationsUrl = appUrl ? `${appUrl}/my-quotations` : '/my-quotations';
-    const { subject, html, text } = renderQuotationStatusChangedEmail({ ...data, quotationsUrl });
+    const { subject, html, text } = await branded(() => renderQuotationStatusChangedEmail({ ...data, quotationsUrl }));
     await sendEmail({ to: data.email, subject, html, text });
   } catch (error) {
     console.error(
@@ -126,7 +145,7 @@ export async function sendDemoLifecycleEmail(data: { email: string } & Omit<Demo
   try {
     const appUrl = resolveAppUrl();
     const demoUrl = appUrl ? `${appUrl}/demo-schedule` : '/demo-schedule';
-    const { subject, html, text } = renderDemoLifecycleEmail({ ...data, demoUrl });
+    const { subject, html, text } = await branded(() => renderDemoLifecycleEmail({ ...data, demoUrl }));
     await sendEmail({ to: data.email, subject, html, text });
   } catch (error) {
     console.error(`[email] Demo lifecycle event "${data.event}" processed successfully but the notification email could not be sent:`, error instanceof Error ? error.message : error);
@@ -142,7 +161,7 @@ export async function sendProjectLifecycleEmail(
     const appUrl = resolveAppUrl();
     const path = data.projectKind === 'tms' ? `/tms/projects/${data.projectId}` : `/projects/${data.projectId}`;
     const projectUrl = appUrl ? `${appUrl}${path}` : path;
-    const { subject, html, text } = renderProjectLifecycleEmail({ ...data, projectUrl });
+    const { subject, html, text } = await branded(() => renderProjectLifecycleEmail({ ...data, projectUrl }));
     await sendEmail({ to: data.email, subject, html, text });
   } catch (error) {
     console.error(`[email] Project lifecycle event "${data.event}" processed successfully but the notification email could not be sent:`, error instanceof Error ? error.message : error);
@@ -155,7 +174,7 @@ export async function sendTaskLifecycleEmail(data: { email: string } & Omit<Task
   try {
     const appUrl = resolveAppUrl();
     const tasksUrl = appUrl ? `${appUrl}/tms/tasks` : '/tms/tasks';
-    const { subject, html, text } = renderTaskLifecycleEmail({ ...data, tasksUrl });
+    const { subject, html, text } = await branded(() => renderTaskLifecycleEmail({ ...data, tasksUrl }));
     await sendEmail({ to: data.email, subject, html, text });
   } catch (error) {
     console.error(`[email] Task lifecycle event "${data.event}" processed successfully but the notification email could not be sent:`, error instanceof Error ? error.message : error);
@@ -172,7 +191,7 @@ export async function sendTaskAssignedEmail(data: { email: string } & Omit<TaskA
   try {
     const appUrl = resolveAppUrl();
     const tasksUrl = appUrl ? `${appUrl}/admin/task-planner` : '/admin/task-planner';
-    const { subject, html, text } = renderTaskAssignmentEmail({ ...data, tasksUrl });
+    const { subject, html, text } = await branded(() => renderTaskAssignmentEmail({ ...data, tasksUrl }));
     await sendEmail({ to: data.email, subject, html, text });
   } catch (error) {
     console.error('[email] Task was assigned successfully but the notification email could not be sent:', error instanceof Error ? error.message : error);
@@ -191,7 +210,7 @@ export async function sendProcurementLifecycleEmail(
   try {
     const appUrl = resolveAppUrl();
     const procurementUrl = appUrl ? `${appUrl}${data.urlPath}` : data.urlPath;
-    const { subject, html, text } = renderProcurementLifecycleEmail({ ...data, procurementUrl });
+    const { subject, html, text } = await branded(() => renderProcurementLifecycleEmail({ ...data, procurementUrl }));
     await sendEmail({ to: data.email, subject, html, text });
   } catch (error) {
     console.error(`[email] Procurement lifecycle event "${data.event}" processed successfully but the notification email could not be sent:`, error instanceof Error ? error.message : error);
@@ -206,7 +225,7 @@ export async function sendMarketingRequestLifecycleEmail(
   try {
     const appUrl = resolveAppUrl();
     const requestsUrl = appUrl ? `${appUrl}/marketing-requests` : '/marketing-requests';
-    const { subject, html, text } = renderMarketingRequestLifecycleEmail({ ...data, requestsUrl });
+    const { subject, html, text } = await branded(() => renderMarketingRequestLifecycleEmail({ ...data, requestsUrl }));
     await sendEmail({ to: data.email, subject, html, text });
   } catch (error) {
     console.error(`[email] Marketing request lifecycle event "${data.event}" processed successfully but the notification email could not be sent:`, error instanceof Error ? error.message : error);
@@ -221,7 +240,7 @@ export async function sendFieldOpsLifecycleEmail(data: { email: string; urlPath:
   try {
     const appUrl = resolveAppUrl();
     const url = appUrl ? `${appUrl}${data.urlPath}` : data.urlPath;
-    const { subject, html, text } = renderFieldOpsLifecycleEmail({ ...data, url });
+    const { subject, html, text } = await branded(() => renderFieldOpsLifecycleEmail({ ...data, url }));
     await sendEmail({ to: data.email, subject, html, text });
   } catch (error) {
     console.error(`[email] Field ops lifecycle event "${data.event}" processed successfully but the notification email could not be sent:`, error instanceof Error ? error.message : error);
@@ -236,7 +255,7 @@ export async function sendReimbursementLifecycleEmail(
   try {
     const appUrl = resolveAppUrl();
     const reimbursementUrl = appUrl ? `${appUrl}/reimbursement` : '/reimbursement';
-    const { subject, html, text } = renderReimbursementLifecycleEmail({ ...data, reimbursementUrl });
+    const { subject, html, text } = await branded(() => renderReimbursementLifecycleEmail({ ...data, reimbursementUrl }));
     await sendEmail({ to: data.email, subject, html, text });
   } catch (error) {
     console.error(`[email] Reimbursement lifecycle event "${data.event}" processed successfully but the notification email could not be sent:`, error instanceof Error ? error.message : error);
@@ -251,7 +270,7 @@ export async function sendMissingBillsEmail(data: { email: string } & Omit<Missi
   try {
     const appUrl = resolveAppUrl();
     const reimbursementUrl = appUrl ? `${appUrl}/reimbursement` : '/reimbursement';
-    const { subject, html, text } = renderMissingBillsEmail({ name: data.name, bills: data.bills, reimbursementUrl });
+    const { subject, html, text } = await branded(() => renderMissingBillsEmail({ name: data.name, bills: data.bills, reimbursementUrl }));
     await sendEmail({ to: data.email, subject, html, text });
   } catch (error) {
     console.error('[email] Missing-bills request processed successfully but the notification email could not be sent:', error instanceof Error ? error.message : error);
@@ -272,7 +291,7 @@ export async function sendMissingProjectDetailsEmail(
     const appUrl = resolveAppUrl();
     const projectsUrl = appUrl ? `${appUrl}/projects` : '/projects';
     const tmsUrl = appUrl ? `${appUrl}/tms/projects` : '/tms/projects';
-    const { subject, html, text } = renderMissingProjectDetailsEmail({ name: data.name, items: data.items, projectsUrl, tmsUrl });
+    const { subject, html, text } = await branded(() => renderMissingProjectDetailsEmail({ name: data.name, items: data.items, projectsUrl, tmsUrl }));
     await sendEmail({ to: data.email, subject, html, text });
     return true;
   } catch (error) {
@@ -285,7 +304,7 @@ export async function sendCelebrationEmail(data: { email: string } & Celebration
   if (!data.email) return;
 
   try {
-    const { subject, html, text } = renderCelebrationEmail(data);
+    const { subject, html, text } = await branded(() => renderCelebrationEmail(data));
     await sendEmail({ to: data.email, subject, html, text });
   } catch (error) {
     console.error(
@@ -299,7 +318,7 @@ export async function sendFestivalEmail(data: { email: string } & FestivalEmailD
   if (!data.email) return;
 
   try {
-    const { subject, html, text } = renderFestivalEmail(data);
+    const { subject, html, text } = await branded(() => renderFestivalEmail(data));
     await sendEmail({ to: data.email, subject, html, text });
   } catch (error) {
     console.error(`[email] Festival greeting (${data.festivalName}) could not be sent to ${data.email}:`, error instanceof Error ? error.message : error);
@@ -310,7 +329,7 @@ export async function sendAdminExpenseNoticeEmail(data: { email: string } & Admi
   if (!data.email) return;
 
   try {
-    const { subject, html, text } = renderAdminExpenseNoticeEmail(data);
+    const { subject, html, text } = await branded(() => renderAdminExpenseNoticeEmail(data));
     await sendEmail({ to: data.email, subject, html, text });
   } catch (error) {
     console.error(
@@ -332,7 +351,7 @@ export async function sendAccountsPaymentDoneEmail(
   try {
     const appUrl = resolveAppUrl();
     const url = appUrl ? `${appUrl}${data.urlPath}` : data.urlPath;
-    const { subject, html, text } = renderAccountsPaymentDoneEmail({ ...data, url });
+    const { subject, html, text } = await branded(() => renderAccountsPaymentDoneEmail({ ...data, url }));
     await sendEmail({ to: data.email, subject, html, text });
   } catch (error) {
     console.error(
@@ -351,7 +370,7 @@ export async function sendLeadHandoverEmail(data: { email: string } & Omit<LeadH
   try {
     const appUrl = resolveAppUrl();
     const leadsUrl = appUrl ? `${appUrl}/leads?filter=assigned-to-me` : '/leads?filter=assigned-to-me';
-    const { subject, html, text } = renderLeadHandoverEmail({ ...data, leadsUrl });
+    const { subject, html, text } = await branded(() => renderLeadHandoverEmail({ ...data, leadsUrl }));
     await sendEmail({ to: data.email, subject, html, text });
   } catch (error) {
     console.error(`[email] Lead was handed over to ${data.name} but the notification email could not be sent:`, error instanceof Error ? error.message : error);
@@ -372,7 +391,7 @@ export async function sendLeadHandoverEmail(data: { email: string } & Omit<LeadH
 export async function sendDailyReportEmail(to: string, data: DailyReportEmailData): Promise<boolean> {
   if (!to) return false;
   try {
-    const { subject, html, text } = renderDailyReportEmail(data);
+    const { subject, html, text } = await branded(() => renderDailyReportEmail(data));
     await sendEmail({ to, subject, html, text });
     return true;
   } catch (error) {
@@ -401,7 +420,7 @@ export async function sendBackOfficeMonthlySummaryEmail(
   try {
     const appUrl = resolveAppUrl();
     const dashboardUrl = appUrl ? `${appUrl}/backoffice` : '/backoffice';
-    const { subject, html, text } = renderBackOfficeMonthlySummaryEmail({ ...data, dashboardUrl });
+    const { subject, html, text } = await branded(() => renderBackOfficeMonthlySummaryEmail({ ...data, dashboardUrl }));
     await sendEmail({ to: data.email, subject, html, text });
     return true;
   } catch (error) {
@@ -423,7 +442,7 @@ export async function sendDailyReportMonthlySummaryEmail(
   try {
     const appUrl = resolveAppUrl();
     const dashboardUrl = appUrl ? `${appUrl}/daily-reports?tab=team` : '/daily-reports?tab=team';
-    const { subject, html, text } = renderDailyReportMonthlySummaryEmail({ ...data, dashboardUrl });
+    const { subject, html, text } = await branded(() => renderDailyReportMonthlySummaryEmail({ ...data, dashboardUrl }));
     await sendEmail({ to: data.email, subject, html, text });
     return true;
   } catch (error) {

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { cronResponseBody, forEachJobOrganization } from '@/lib/tenant/jobs';
 import { timingSafeEqualString } from '@/lib/dailyReportCronAuth';
 import { runBackOfficeMonthlySummary } from '@/lib/backOfficeMonthlySummaryJob';
 
@@ -49,7 +50,8 @@ function authorize(request: NextRequest): NextResponse | null {
 async function run(request: NextRequest): Promise<NextResponse> {
   const denied = authorize(request);
   if (denied) return denied;
-  return NextResponse.json(await runBackOfficeMonthlySummary());
+  // Once per organization (lib/tenant/jobs.ts).
+  return NextResponse.json(cronResponseBody(await forEachJobOrganization('runBackOfficeMonthlySummary', () => runBackOfficeMonthlySummary())));
 }
 
 export async function POST(request: NextRequest) {

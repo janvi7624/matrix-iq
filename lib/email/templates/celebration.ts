@@ -1,5 +1,5 @@
 import { BRAND } from '@/lib/branding';
-import { escapeHtml, renderEmailShell, renderHeadline, renderHeroBadge, renderQuoteBox, RenderedEmail } from './layout';
+import { emailCompanyName, escapeHtml, renderEmailShell, renderHeadline, renderHeroBadge, renderQuoteBox, RenderedEmail } from './layout';
 
 export type CelebrationType = 'birthday' | 'anniversary';
 // 'personal' = sent to the celebrant themselves; 'announcement' = sent to
@@ -35,11 +35,11 @@ export function renderCelebrationEmail(data: CelebrationEmailData): RenderedEmai
 
   const intro = isPersonal
     ? (isBirthday
-      ? `Wishing you a very happy birthday! Everyone at ${BRAND.companyName} hopes you have a wonderful day.`
-      : `Congratulations on completing ${yearsLabel} with ${BRAND.companyName}! Thank you for everything you've contributed — here's to many more.`)
+      ? `Wishing you a very happy birthday! Everyone at ${emailCompanyName()} hopes you have a wonderful day.`
+      : `Congratulations on completing ${yearsLabel} with ${emailCompanyName()}! Thank you for everything you've contributed — here's to many more.`)
     : (isBirthday
       ? `Today is ${data.celebrantName}'s birthday. Take a moment to wish them well!`
-      : `Today, ${data.celebrantName} completes ${yearsLabel} with ${BRAND.companyName}. Join us in congratulating them!`);
+      : `Today, ${data.celebrantName} completes ${yearsLabel} with ${emailCompanyName()}. Join us in congratulating them!`);
 
   const text = [`Hello ${data.name},`, '', headline, '', intro, '', 'Regards,', `${appName} Team`].join('\n');
 

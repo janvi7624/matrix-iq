@@ -26,6 +26,7 @@ import historyStyles from './quotationHistory.module.css';
 import { useAutoRefresh } from '@/lib/useAutoRefresh';
 import { setListParam } from '@/lib/listParam';
 import { usePersistentFilter } from '@/lib/persistentFilter';
+import { useOrgBranding } from '@/lib/shellDataStore';
 
 interface Props {
   currentUser: { username: string; name: string; role: UserRole; isPrivileged: boolean };
@@ -83,6 +84,8 @@ const PAGE_SIZE_CHOICES = [10, 20, 50, 100] as const;
 
 export default function AccountsPaymentsView({ currentUser }: Props) {
   const toast = useToast();
+  // The organization's logo for the expense voucher PDF.
+  const branding = useOrgBranding();
   const [tab, setTab] = usePersistentFilter<'queue' | 'history' | 'reimbursement-report'>('accounts.payments.tab', 'queue');
   const [pivot, setPivot] = useState<ReimbursementPivot | null>(null);
   const [pivotLoading, setPivotLoading] = useState(false);
@@ -480,7 +483,7 @@ export default function AccountsPaymentsView({ currentUser }: Props) {
     setDownloadingVoucher(true);
     try {
       const { generateExpenseVoucherPdf } = await import('@/lib/expenseVoucherPdf');
-      await generateExpenseVoucherPdf(voucherData);
+      await generateExpenseVoucherPdf(voucherData, branding);
     } catch {
       toast.error('Could not generate the expense sheet PDF.');
     } finally {

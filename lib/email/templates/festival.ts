@@ -1,5 +1,5 @@
 import { BRAND } from '@/lib/branding';
-import { escapeHtml, renderEmailShell, renderHeadline, renderHeroBadge, renderQuoteBox, RenderedEmail } from './layout';
+import { emailCompanyName, escapeHtml, renderEmailShell, renderHeadline, renderHeroBadge, renderQuoteBox, RenderedEmail } from './layout';
 
 export interface FestivalEmailData {
   name: string; // this email's recipient — the greeting name
@@ -12,7 +12,7 @@ export interface FestivalEmailData {
 const FESTIVAL_ACCENT = '#d97706';
 
 export function renderFestivalEmail(data: FestivalEmailData): RenderedEmail {
-  const subject = `${data.festivalName} wishes from ${BRAND.companyName}!`;
+  const subject = `${data.festivalName} wishes from ${emailCompanyName()}!`;
   const text = [`Hello ${data.name},`, '', `Happy ${data.festivalName}!`, '', data.greeting, '', 'Regards,', `${BRAND.appName} Team`].join('\n');
 
   const bodyHtml = `

@@ -2,6 +2,8 @@ import { PoRegisterRecord, poAmounts, poLineAmount, poLines } from './poRegister
 import { COMPANY, fetchLogo, toDataUrl } from './demoSummaryExport';
 import { numberToIndianWords } from './numberToWords';
 import { addLogoWatermark } from './pdfWatermark';
+import { addPoweredByFooter, customLetterhead, fitLogo } from './documentBranding';
+import type { OrgBranding } from './orgBrandingShared';
 
 // One PO from the Regular PO Register as a formal A4 purchase order:
 //
@@ -34,13 +36,23 @@ const WHITE: RGB = [255, 255, 255];
 const M = 12;
 const LW = 0.25;
 
-// The supplier on a customer's PO is us.
-const SUPPLIER = {
+// The supplier on a customer's PO is us — NANTA unless the organization has
+// its own letterhead (lib/documentBranding.ts).
+const NANTA_SUPPLIER = {
   name: COMPANY.toUpperCase(),
   lines: ['Floor No. 2nd Floor', 'F Block, Office No-205-206-207', 'Shivalik Sharda Harmony', 'IIM Road, Ahmedabad'],
   gstin: '24AAICN9633K1Z1',
-  state: 'Gujarat, Code : 24'
+  state: 'Gujarat, Code : 24',
+  // The footer's "<NAME>, <city>" — NANTA's documents have always said Ahmedabad.
+  footer: `${COMPANY.toUpperCase()}, Ahmedabad`
 };
+
+function supplierFor(branding?: OrgBranding | null): typeof NANTA_SUPPLIER {
+  const lh = customLetterhead(branding);
+  if (!lh) return NANTA_SUPPLIER;
+  const name = lh.legalName.toUpperCase();
+  return { name, lines: lh.addressLines, gstin: lh.gstin, state: lh.stateName, footer: name };
+}
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 function tallyDate(iso: string | null): string {
@@ -64,8 +76,16 @@ interface Party {
   state: string;
 }
 
-export async function downloadPoRegisterPdf(r: PoRegisterRecord, ctx: { srNo?: number; generatedBy?: string } = {}): Promise<void> {
-  void ctx;
+export async function downloadPoRegisterPdf(
+  r: PoRegisterRecord,
+  ctx: { srNo?: number; generatedBy?: string; branding?: OrgBranding | null } = {}
+): Promise<void> {
+  const SUPPLIER = supplierFor(ctx.branding);
+  // The letterhead's two address rows: the lines split in half (NANTA's four
+  // print as two pairs, as always), GSTIN after the second.
+  const half = Math.ceil(SUPPLIER.lines.length / 2);
+  const addressRow1 = SUPPLIER.lines.slice(0, half).join(', ');
+  const addressRow2 = [SUPPLIER.lines.slice(half).join(', '), SUPPLIER.gstin ? `GSTIN ${SUPPLIER.gstin}` : ''].filter(Boolean).join('  ·  ');
   const { jsPDF } = await import('jspdf');
   const { applyPlugin } = await import('jspdf-autotable');
   applyPlugin(jsPDF);
@@ -99,11 +119,12 @@ export async function downloadPoRegisterPdf(r: PoRegisterRecord, ctx: { srNo?: n
   };
 
   // ── Letterhead ──
-  const logoBuf = await fetchLogo();
-  const logoUrl = logoBuf ? toDataUrl(logoBuf) : null;
-  if (logoUrl) {
-    // NANTA.png is 935x267 (3.5:1).
-    doc.addImage(logoUrl, 'PNG', M, 9, 40, 11.4, undefined, 'FAST');
+  const logoImg = await fetchLogo(ctx.branding);
+  const logoUrl = logoImg ? toDataUrl(logoImg.buffer) : null;
+  if (logoUrl && logoImg) {
+    // NANTA.png is 935x267 (3.5:1); another organization's logo keeps its shape.
+    const { w, h } = fitLogo(40, 11.4, logoImg, logoImg.isDefault);
+    doc.addImage(logoUrl, 'PNG', M, 9, w, h, undefined, 'FAST');
   } else {
     font('bold', 15);
     doc.text(SUPPLIER.name, M, 17);
@@ -111,8 +132,8 @@ export async function downloadPoRegisterPdf(r: PoRegisterRecord, ctx: { srNo?: n
   font('bold', 7.6, INK);
   doc.text(SUPPLIER.name, M, 25.2);
   font('normal', 7, MUTED);
-  doc.text(`${SUPPLIER.lines[0]}, ${SUPPLIER.lines[1]}`, M, 28.6);
-  doc.text(`${SUPPLIER.lines[2]}, ${SUPPLIER.lines[3]}  ·  GSTIN ${SUPPLIER.gstin}`, M, 31.8);
+  doc.text(addressRow1, M, 28.6);
+  doc.text(addressRow2, M, 31.8);
 
   font('bold', 19, INK);
   doc.text('PURCHASE ORDER', X2, 16.5, { align: 'right' });
@@ -370,8 +391,9 @@ export async function downloadPoRegisterPdf(r: PoRegisterRecord, ctx: { srNo?: n
   doc.line(M, footRule, X2, footRule);
   font('normal', 6.8, MUTED);
   doc.text('This is a computer generated document.', M, footRule + 4);
-  doc.text(`${SUPPLIER.name}, Ahmedabad  ·  GSTIN ${SUPPLIER.gstin}`, X2, footRule + 4, { align: 'right' });
+  doc.text([SUPPLIER.footer, SUPPLIER.gstin ? `GSTIN ${SUPPLIER.gstin}` : ''].filter(Boolean).join('  ·  '), X2, footRule + 4, { align: 'right' });
 
-  addLogoWatermark(doc, logoUrl, 0.045);
+  addLogoWatermark(doc, logoUrl, 0.045, logoImg && !logoImg.isDefault ? logoImg.width / logoImg.height : undefined);
+  addPoweredByFooter(doc);
   doc.save(poRegisterPdfFileName(r));
 }

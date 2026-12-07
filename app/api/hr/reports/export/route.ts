@@ -6,6 +6,7 @@ import { getHrExpenseReport } from '@/lib/hrExpenseReportStore';
 import { parseHrExpenseReportQuery } from '@/lib/hrExpenseReportQuery';
 import { buildHrExpenseReportXlsx, hrExpenseReportFileName } from '@/lib/hrExpenseReportXlsx';
 import { findUserById } from '@/lib/userStore';
+import { safeCurrentOrgBranding } from '@/lib/safeOrgBranding';
 
 // Same query string, same aggregation as the JSON report — the spreadsheet
 // is built server-side so the export can never drift from what the screen
@@ -23,7 +24,9 @@ export async function GET(request: NextRequest) {
     const employee = parsed.params.employeeId ? await findUserById(parsed.params.employeeId) : undefined;
     const buffer = await buildHrExpenseReportXlsx(report, {
       department: parsed.params.department,
-      employeeName: employee ? employee.name || employee.username : undefined
+      employeeName: employee ? employee.name || employee.username : undefined,
+      // This organization's name on the sheet (never throws; NANTA's if unknown).
+      branding: await safeCurrentOrgBranding()
     });
 
     return new NextResponse(new Uint8Array(buffer), {

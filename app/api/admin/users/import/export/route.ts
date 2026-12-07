@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSessionFromRequest } from '@/lib/auth';
 import { buildUserCredentialsXlsxBuffer, CredentialsRow } from '@/lib/userImportXlsx';
 import { apiErrorResponse } from '@/lib/apiError';
+import { safeCurrentOrgBranding } from '@/lib/safeOrgBranding';
 
 // Formats the xlsx from data the client already has (the /commit response
 // it's already rendering on screen) — never reads a password from the
@@ -30,7 +31,7 @@ export async function POST(request: NextRequest) {
       status: String((r as Record<string, unknown>)?.status ?? '')
     }));
 
-    const buffer = await buildUserCredentialsXlsxBuffer(credentialsRows);
+    const buffer = await buildUserCredentialsXlsxBuffer(credentialsRows, await safeCurrentOrgBranding());
     return new NextResponse(new Uint8Array(buffer), {
       status: 200,
       headers: {

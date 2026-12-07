@@ -13,6 +13,7 @@ import historyStyles from './quotationHistory.module.css';
 import calcStyles from './calculator.module.css';
 import styles from './partnerPortal.module.css';
 import { TableWrap } from './ui/Table';
+import { useOrgBranding } from '@/lib/shellDataStore';
 
 interface SharedQuotation {
   id: string;
@@ -74,6 +75,8 @@ function money(n: number): string {
 }
 
 export default function PartnerQuotationsView({ partner }: { partner: PartnerRecord }) {
+  // The organization's logo/letterhead for the quotation PDF.
+  const branding = useOrgBranding();
   const [quotations, setQuotations] = useState<SharedQuotation[]>([]);
   const [status, setStatus] = useState('Loading...');
   const [openId, setOpenId] = useState<string | null>(null);
@@ -169,7 +172,8 @@ export default function PartnerQuotationsView({ partner }: { partner: PartnerRec
               contactEmail: config.contactEmail
             }
           : undefined,
-        termsOverride: config?.quotationTerms
+        termsOverride: config?.quotationTerms,
+        branding
       });
     } catch {
       setDetailError('Could not build the PDF. Please try again.');

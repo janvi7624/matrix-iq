@@ -17,6 +17,7 @@ import { SkeletonTable } from './ui/Skeleton';
 import styles from './quotationHistory.module.css';
 import RowActions from './ui/RowActions';
 import Select from './ui/Select';
+import { useOrgBranding } from '@/lib/shellDataStore';
 
 const STATUS_LABEL: Record<QuotationEffectiveStatus, string> = {
   draft: 'Draft',
@@ -150,6 +151,8 @@ interface QuotationRowProps {
 
 function QuotationRow({ row, onDelete, onLogFollowUp, showSalesPerson, onChangeStatus, highlight, onRefresh }: QuotationRowProps) {
   const confirm = useConfirm();
+  // The organization's logo/letterhead for the quotation PDF.
+  const branding = useOrgBranding();
   // Arriving highlighted (from Dashboard's Recent Quotations) starts this row
   // already expanded, so the visitor sees its detail immediately rather than
   // having to find and open it themselves.
@@ -169,7 +172,7 @@ function QuotationRow({ row, onDelete, onLogFollowUp, showSalesPerson, onChangeS
   async function handleDownload() {
     setDownloadBusy(true);
     try {
-      const outcome = await downloadQuotationFromRecord(row);
+      const outcome = await downloadQuotationFromRecord(row, branding);
       if (outcome === 'nothing-to-download') {
         toast.error(
           isProposal

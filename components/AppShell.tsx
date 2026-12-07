@@ -1,3 +1,4 @@
+import AnnouncementBanner from './AnnouncementBanner';
 import PortalHeader from './PortalHeader';
 import SessionTimeoutWatcher from './SessionTimeoutWatcher';
 import FilterModuleWatcher from './FilterModuleWatcher';
@@ -43,6 +44,7 @@ export default function AppShell({ title, subtitle, headerActions, headerMenu, f
         {/* Only this area scrolls — header and sidebar stay fixed. */}
         <div className={shellStyles.shellScroll}>
           <main className={shellStyles.shellMain}>
+            <AnnouncementBanner />
             {fillPage ? <div className="mx-fill-page">{children}</div> : children}
           </main>
         </div>

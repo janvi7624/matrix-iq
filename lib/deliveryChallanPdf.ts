@@ -2,6 +2,8 @@ import { DeliveryChallanRecord } from './types';
 import { formatNumberPdf } from './format';
 import { formatDemoAccessories } from './demoAccessories';
 import { addLogoWatermark } from './pdfWatermark';
+import { addPoweredByFooter, customLetterhead, docLogoSource, effectiveCompanyOverride, fitLogo, loadImageAsPng } from './documentBranding';
+import type { OrgBranding } from './orgBrandingShared';
 
 // Demo-dispatch specific — matches the wording on the company's actual
 // paper/PDF Delivery Challan (public/DC.pdf), not the sale-oriented
@@ -79,7 +81,9 @@ function loadImageAsDataURL(url: string): Promise<string> {
 
 export async function generateDeliveryChallanPdf(
   dc: DeliveryChallanRecord,
-  opts?: { companyOverride?: DeliveryChallanPdfCompanyOverride; mode?: 'download' | 'print' }
+  // branding: the organization's logo/letterhead — under companyOverride
+  // (AppConfig), over the NANTA defaults. NANTA's when absent.
+  opts?: { companyOverride?: DeliveryChallanPdfCompanyOverride; mode?: 'download' | 'print'; branding?: OrgBranding | null }
 ): Promise<void> {
   const { jsPDF } = await import('jspdf');
   const { applyPlugin } = await import('jspdf-autotable');
@@ -90,24 +94,40 @@ export async function generateDeliveryChallanPdf(
   const marginX = 14;
   const rightX = pageWidth - marginX;
 
-  const companyLegalName = opts?.companyOverride?.legalName || DC_COMPANY_NAME_FALLBACK;
-  const companyAddressLines = opts?.companyOverride?.addressLines?.length
-    ? opts.companyOverride.addressLines
-    : ['205, F Block, Shivalik Sharda Harmony,', 'Panjarapole Cross Rd, Ambawadi,', 'Ahmedabad, Gujarat - 380015'];
-  const companyContactPhone = opts?.companyOverride?.contactPhone || '';
-  const gstNumber = opts?.companyOverride?.gstNumber || '';
+  const override = effectiveCompanyOverride(opts?.companyOverride, opts?.branding);
+  const letterhead = customLetterhead(opts?.branding);
+  const companyLegalName = override?.legalName || letterhead?.legalName || DC_COMPANY_NAME_FALLBACK;
+  const companyAddressLines = override?.addressLines?.length
+    ? override.addressLines
+    : letterhead
+      ? letterhead.addressLines
+      : ['205, F Block, Shivalik Sharda Harmony,', 'Panjarapole Cross Rd, Ambawadi,', 'Ahmedabad, Gujarat - 380015'];
+  const companyContactPhone = override?.contactPhone || '';
+  const gstNumber = override?.gstNumber || (override ? '' : letterhead?.gstin || '');
 
+  // NANTA.png keeps its long-standing 20x14 box; another organization's logo
+  // keeps its own shape inside it; none -> name and address only.
+  const logoSource = docLogoSource(opts?.branding);
   let logoDataUrl: string | null = null;
+  let logoAspect: number | undefined;
+  let logoBox = { w: 20, h: 14 };
   try {
-    logoDataUrl = await loadImageAsDataURL('/NANTA.png');
+    if (logoSource?.isDefault) {
+      logoDataUrl = await loadImageAsDataURL(logoSource.url);
+    } else if (logoSource) {
+      const png = await loadImageAsPng(logoSource.url);
+      logoDataUrl = png.dataUrl;
+      logoBox = fitLogo(20, 14, png, false);
+      logoAspect = png.width / png.height;
+    }
   } catch {
     logoDataUrl = null;
   }
 
   // Letterhead — logo + company name + address, mirroring the quotation
   // PDF's header block.
-  const logoW = 20;
-  const logoH = 14;
+  const logoW = logoBox.w;
+  const logoH = logoBox.h;
   if (logoDataUrl) {
     doc.addImage(logoDataUrl, 'PNG', marginX, 10, logoW, logoH, undefined, 'FAST');
   }
@@ -292,6 +312,8 @@ export async function generateDeliveryChallanPdf(
   doc.setFontSize(8.5);
   doc.text('(Authorised Signatory)', rightX - 2, y, { align: 'right' });
 
+  addPoweredByFooter(doc);
+
   if (opts?.mode === 'print') {
     // Opens the actual generated PDF in a new tab and asks the browser's
     // built-in PDF viewer to print it — this is what makes "Print" print the
@@ -303,6 +325,6 @@ export async function generateDeliveryChallanPdf(
     return;
   }
 
-  addLogoWatermark(doc, logoDataUrl);
+  addLogoWatermark(doc, logoDataUrl, undefined, logoAspect);
   doc.save(`${dc.dc_number}.pdf`);
 }

@@ -38,6 +38,7 @@ import {
 } from '@/lib/poRegisterShared';
 import { exportPoRegisterXlsx } from '@/lib/poRegisterXlsx';
 import { downloadPoRegisterPdf } from '@/lib/poRegisterPdf';
+import { useOrgBranding } from '@/lib/shellDataStore';
 import { usePersistentFilter } from '@/lib/persistentFilter';
 import { PO_DEPARTMENTS, PoProductOption, buildPoProductOptions } from '@/lib/poRegisterProducts';
 import { fetchCached, OPTIONS_TTL_MS } from '@/lib/fetchCached';
@@ -646,6 +647,8 @@ function PoRegisterDetail({ record, srNo, today, downloading, onDownload, onEdit
 // ---------- page ----------
 
 export default function PoRegisterView({ currentUserName = '' }: { currentUserName?: string }) {
+  // The organization's logo/letterhead for the PO PDF and the register Excel.
+  const branding = useOrgBranding();
   const toast = useToast();
   const confirm = useConfirm();
   const [rows, setRows] = useState<Row[]>([]);
@@ -808,7 +811,7 @@ export default function PoRegisterView({ currentUserName = '' }: { currentUserNa
       const scope = view === 'list' && filtersActive
         ? `Filtered: ${[statusLabel, search.trim() && `"${search.trim()}"`, (poDateRange.from || poDateRange.to) && `PO Date ${poDateRange.from || '…'} to ${poDateRange.to || '…'}`].filter(Boolean).join(', ')}`
         : 'All POs';
-      await exportPoRegisterXlsx(data, { generatedBy: currentUserName, scope });
+      await exportPoRegisterXlsx(data, { generatedBy: currentUserName, scope, branding });
     } catch {
       toast.error('Could not create the Excel file');
     } finally {
@@ -822,7 +825,7 @@ export default function PoRegisterView({ currentUserName = '' }: { currentUserNa
   async function handleDownloadPdf(r: Row) {
     setPdfFor(r.id);
     try {
-      await downloadPoRegisterPdf(r, { srNo: srNo.get(r.id), generatedBy: currentUserName });
+      await downloadPoRegisterPdf(r, { srNo: srNo.get(r.id), generatedBy: currentUserName, branding });
     } catch {
       toast.error('Could not create the PDF');
     } finally {

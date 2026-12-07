@@ -30,6 +30,38 @@ export function isEmailConfigured(): boolean {
   );
 }
 
+// Per-organization email counter (organization_usage_daily, metric
+// 'emails_sent', one per recipient) for the platform cost report. The org is
+// resolved like lib/tenant/scoping.ts sqlOrgId — job context (runAsOrg) →
+// the request's session → NANTA — but it never throws and never delays or
+// fails a send: resolution starts before the send, the write is
+// fire-and-forget, and every error is swallowed. Sends inside runUnscoped
+// (platform-level mail) belong to no organization and are not counted.
+function startEmailOrgResolution(): Promise<string | null> {
+  return (async () => {
+    const { getTenantContext } = await import('../tenant/context');
+    const ctx = getTenantContext();
+    if (ctx?.unscoped) return null;
+    if (ctx?.orgId) return ctx.orgId;
+    const { requestOrgId } = await import('../tenant/requestOrg');
+    const { NANTA_ORG_ID } = await import('../tenant/organizations');
+    return (await requestOrgId().catch(() => null)) || NANTA_ORG_ID;
+  })().catch(() => null);
+}
+
+function countEmailsSent(orgPromise: Promise<string | null>, recipients: number): void {
+  void (async () => {
+    try {
+      const orgId = await orgPromise;
+      if (!orgId) return;
+      const { incrementOrgUsage } = await import('../platform/usage');
+      await incrementOrgUsage(orgId, 'emails_sent', recipients);
+    } catch (error) {
+      console.warn('[email] usage counter not updated', error instanceof Error ? error.message : error);
+    }
+  })();
+}
+
 export async function sendEmail(input: SendEmailInput): Promise<void> {
   const toAddresses = Array.isArray(input.to) ? input.to : [input.to];
 
@@ -53,5 +85,7 @@ export async function sendEmail(input: SendEmailInput): Promise<void> {
     }
   });
 
+  const orgPromise = startEmailOrgResolution();
   await getClient().send(command);
+  countEmailsSent(orgPromise, toAddresses.length);
 }

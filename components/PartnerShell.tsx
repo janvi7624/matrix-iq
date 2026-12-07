@@ -1,12 +1,12 @@
 'use client';
 
 import Link from '@/components/ui/AppLink';
-import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { LogOut } from 'lucide-react';
-import { BRAND } from '@/lib/branding';
-import { BRAND_ASSETS } from '@/lib/brandAssets';
 import { PARTNER_HOME } from '@/lib/partnerRoles';
+import { useOrgBranding } from '@/lib/shellDataStore';
+import AnnouncementBanner from './AnnouncementBanner';
+import OrgBrandMark from './OrgBrandMark';
 import NotificationBell from './NotificationBell';
 import SessionTimeoutWatcher from './SessionTimeoutWatcher';
 import FilterModuleWatcher from './FilterModuleWatcher';
@@ -52,6 +52,9 @@ export default function PartnerShell({
   // --mx-header-h for the sidebar and fill-the-screen pages, as PortalHeader does.
   const headerRef = usePublishHeaderHeight();
   const router = useRouter();
+  // The portal belongs to the organization the partner works with — its logo,
+  // from the sidebar payload the portal's Sidebar already loads.
+  const branding = useOrgBranding();
 
   async function handleLogout() {
     // A partner session must not leave its cached lists for the next one.
@@ -74,7 +77,7 @@ export default function PartnerShell({
         showBackButton={false}
         brand={
           <Link href={PARTNER_HOME} className={`${headerStyles.brand} ${headerStyles.brandCollapsible}`} aria-label="Partner portal home">
-            <Image src={BRAND_ASSETS.logoWeb} alt={`${BRAND.companyName} logo`} width={38} height={38} className={historyStyles.headerLogo} loading="eager" unoptimized />
+            <OrgBrandMark branding={branding} variant="wordmark" width={38} height={38} className={historyStyles.headerLogo} />
           </Link>
         }
         rightActions={headerActions}
@@ -91,7 +94,10 @@ export default function PartnerShell({
         <Sidebar />
         {/* Only this area scrolls — header and sidebar stay fixed. */}
         <div className={shellStyles.shellScroll}>
-          <main className={shellStyles.shellMain}>{children}</main>
+          <main className={shellStyles.shellMain}>
+            <AnnouncementBanner />
+            {children}
+          </main>
         </div>
       </div>
     </div>

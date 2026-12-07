@@ -1,4 +1,5 @@
 import { db, isUuid } from './db';
+import { sqlOrgId } from './tenant/scoping';
 import { findLeadById, canWorkLead, leadStore } from './leadStore';
 import { createProjectFromLead } from './leadProjectAutomation';
 import { APPROX_PRICE_REQUIRED_ERROR, parseRequiredApproxPrice, projectNameBriefError } from './projectIntake';
@@ -274,9 +275,10 @@ export function computeLeadCallStats(leads: LeadRecord[], today = new Date()): L
 
 // Used by the Leads list/stat queries that only need the call columns.
 export async function countLeadsByOutcome(): Promise<Record<string, number>> {
+  const orgId = await sqlOrgId('lead call outcome counts');
   const rows = (await db.sequelize.query(
-    'SELECT call_outcome, COUNT(*)::int AS n FROM leads WHERE deleted_at IS NULL GROUP BY call_outcome',
-    { type: (db.Sequelize as unknown as { QueryTypes: { SELECT: string } }).QueryTypes.SELECT }
+    'SELECT call_outcome, COUNT(*)::int AS n FROM leads WHERE organization_id = :orgId AND deleted_at IS NULL GROUP BY call_outcome',
+    { replacements: { orgId }, type: (db.Sequelize as unknown as { QueryTypes: { SELECT: string } }).QueryTypes.SELECT }
   )) as unknown as { call_outcome: string; n: number }[];
   return Object.fromEntries(rows.map((r) => [r.call_outcome || 'not_called', r.n]));
 }

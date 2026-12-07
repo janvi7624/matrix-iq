@@ -1,6 +1,7 @@
 import { QueryTypes } from 'sequelize';
 import { sequelize } from './db';
-import { filesExist } from './fileStorage';
+import { sqlOrgId } from './tenant/scoping';
+import { filesExist, unprefixedStorageKey } from './fileStorage';
 import { billKeyFromUrl, fileNameOfKey, MissingBillClaim } from './missingBillsShared';
 
 export * from './missingBillsShared';
@@ -35,16 +36,18 @@ interface ClaimRow {
 export async function listMissingBillClaims(opts: { usernames?: string[] } = {}): Promise<MissingBillClaim[]> {
   const scoped = Array.isArray(opts.usernames);
   if (scoped && !opts.usernames!.length) return [];
+  const orgId = await sqlOrgId('missing bills list');
 
   const rows = await sequelize.query<ClaimRow>(
     `SELECT r.id, to_char(r.date, 'YYYY-MM-DD') AS date, r.description, r.amount, r.attachment_urls,
             u.username, u.name, u.email, u.status
        FROM reimbursements r
        JOIN users u ON u.id = r.created_by
-      WHERE jsonb_typeof(r.attachment_urls) = 'array' AND jsonb_array_length(r.attachment_urls) > 0
+      WHERE r.organization_id = $orgId
+        AND jsonb_typeof(r.attachment_urls) = 'array' AND jsonb_array_length(r.attachment_urls) > 0
         ${scoped ? 'AND u.username = ANY($usernames)' : ''}
       ORDER BY r.date, r.created_at`,
-    { bind: scoped ? { usernames: opts.usernames } : {}, type: QueryTypes.SELECT }
+    { bind: scoped ? { orgId, usernames: opts.usernames } : { orgId }, type: QueryTypes.SELECT }
   );
 
   const keys: string[] = [];
@@ -98,11 +101,12 @@ export interface ReplaceBillResult {
 // narrow rules are what keep that safe: only the claim's owner, only a bill
 // that really is missing right now, only a file that owner just uploaded.
 export async function replaceMissingBill(input: { claimId: string; username: string; oldUrl: string; newUrl: string }): Promise<ReplaceBillResult> {
+  const orgId = await sqlOrgId('missing bills replace');
   const rows = await sequelize.query<{ id: string; attachment_urls: unknown; username: string }>(
     `SELECT r.id, r.attachment_urls, u.username
        FROM reimbursements r JOIN users u ON u.id = r.created_by
-      WHERE r.id = $id LIMIT 1`,
-    { bind: { id: input.claimId }, type: QueryTypes.SELECT }
+      WHERE r.id = $id AND r.organization_id = $orgId LIMIT 1`,
+    { bind: { id: input.claimId, orgId }, type: QueryTypes.SELECT }
   );
   const claim = rows[0];
   if (!claim) return { ok: false, status: 404, error: 'Claim not found' };
@@ -120,14 +124,15 @@ export async function replaceMissingBill(input: { claimId: string; username: str
 
   const newKey = billKeyFromUrl(input.newUrl);
   const ownFolder = `uploads/reimbursement/${input.username}/`;
-  if (!newKey || !newKey.startsWith(ownFolder)) return { ok: false, status: 400, error: 'Upload the bill again from this page, then try once more' };
+  // New uploads may carry an orgs/<id>/ prefix; filesExist below confirms it is this org's.
+  if (!newKey || !unprefixedStorageKey(newKey).startsWith(ownFolder)) return { ok: false, status: 400, error: 'Upload the bill again from this page, then try once more' };
   if (urls.includes(input.newUrl)) return { ok: false, status: 400, error: 'That file is already on this claim' };
   if (!(await filesExist([newKey])).has(newKey)) return { ok: false, status: 400, error: 'The new file did not upload — please try again' };
 
   const next = urls.map((u, i) => (i === index ? input.newUrl : u));
   await sequelize.query(
-    `UPDATE reimbursements SET attachment_urls = $urls::jsonb, updated_at = NOW() WHERE id = $id`,
-    { bind: { urls: JSON.stringify(next), id: input.claimId }, type: QueryTypes.UPDATE }
+    `UPDATE reimbursements SET attachment_urls = $urls::jsonb, updated_at = NOW() WHERE id = $id AND organization_id = $orgId`,
+    { bind: { urls: JSON.stringify(next), id: input.claimId, orgId }, type: QueryTypes.UPDATE }
   );
   return { ok: true, status: 200, attachmentUrls: next };
 }

@@ -1,5 +1,5 @@
 import { BRAND } from '@/lib/branding';
-import { escapeHtml, escapeHtmlAttr, renderButton, renderEmailShell, renderInfoBox, renderWarningBox, RenderedEmail } from './layout';
+import { emailLogoUrl, escapeHtml, escapeHtmlAttr, renderButton, renderEmailShell, renderInfoBox, renderWarningBox, RenderedEmail } from './layout';
 
 export interface UserCreatedEmailData {
   name: string;
@@ -12,7 +12,9 @@ export interface UserCreatedEmailData {
 export function renderUserCreatedEmail(data: UserCreatedEmailData): RenderedEmail {
   const appName = BRAND.appName;
   const subject = `Welcome to ${appName} – Your Account Details`;
-  const logoUrl = data.loginUrl ? new URL(BRAND.logo, data.loginUrl).toString() : '';
+  // The organization's logo (NANTA's PNG for NANTA), from the address the
+  // person will sign in at.
+  const logoUrl = emailLogoUrl(data.loginUrl);
 
   const text = [
     `Hello ${data.name},`,

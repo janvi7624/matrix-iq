@@ -5,6 +5,8 @@ import { listPartnerUserIds } from '@/lib/partnerUserStore';
 import { listAllFeedback } from '@/lib/feedbackStore';
 import { sendEmail, isEmailConfigured } from '@/lib/email/emailService';
 import { renderFeedbackInviteEmail } from '@/lib/email/templates/feedbackInvite';
+import { withEmailBranding } from '@/lib/email/templates/layout';
+import { safeCurrentOrgBranding } from '@/lib/safeOrgBranding';
 import {
   FEEDBACK_ADMIN_ROLES,
   isFeedbackWindowOpen,
@@ -103,8 +105,10 @@ export async function POST(request: NextRequest) {
     // one person is recorded and the rest still go.
     const sent: string[] = [];
     const failed: { username: string; email: string; error: string }[] = [];
+    // Sent as this organization (its name/logo in the mail's header).
+    const branding = await safeCurrentOrgBranding();
     for (const u of recipients) {
-      const mail = renderFeedbackInviteEmail({ name: u.name || u.username, lastDay, daysRemaining, url });
+      const mail = withEmailBranding(branding, () => renderFeedbackInviteEmail({ name: u.name || u.username, lastDay, daysRemaining, url }));
       try {
         await sendEmail({ to: u.email, subject: mail.subject, html: mail.html, text: mail.text });
         sent.push(u.email);

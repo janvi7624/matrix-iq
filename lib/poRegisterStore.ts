@@ -1,5 +1,6 @@
 import { QueryTypes } from 'sequelize';
 import { sequelize } from './db';
+import { sqlOrgId } from './tenant/scoping';
 import { PoRegisterInput, PoRegisterRecord } from './poRegisterShared';
 
 // Regular PO Register storage (table po_register_entries — see
@@ -36,13 +37,20 @@ const COLUMNS = `id, ${day('po_date')}, po_number, customer_name, item_descripti
 const ORDER = 'ORDER BY po_date ASC, created_at ASC';
 
 export async function listPoRegister(): Promise<PoRegisterRecord[]> {
-  return run(() => sequelize.query<PoRegisterRecord>(`SELECT ${COLUMNS} FROM po_register_entries ${ORDER}`, { type: QueryTypes.SELECT }));
+  const orgId = await sqlOrgId('po register list');
+  return run(() =>
+    sequelize.query<PoRegisterRecord>(`SELECT ${COLUMNS} FROM po_register_entries WHERE organization_id = :orgId ${ORDER}`, {
+      replacements: { orgId },
+      type: QueryTypes.SELECT
+    })
+  );
 }
 
 export async function findPoRegisterEntry(id: string): Promise<PoRegisterRecord | null> {
+  const orgId = await sqlOrgId('po register find');
   return run(async () => {
-    const rows = await sequelize.query<PoRegisterRecord>(`SELECT ${COLUMNS} FROM po_register_entries WHERE id = :id`, {
-      replacements: { id },
+    const rows = await sequelize.query<PoRegisterRecord>(`SELECT ${COLUMNS} FROM po_register_entries WHERE id = :id AND organization_id = :orgId`, {
+      replacements: { id, orgId },
       type: QueryTypes.SELECT
     });
     return rows[0] ?? null;
@@ -56,12 +64,13 @@ const FIELDS = [
 ] as const;
 
 export async function createPoRegisterEntry(input: PoRegisterInput, by: { id: string; name: string }): Promise<PoRegisterRecord> {
+  const orgId = await sqlOrgId('po register create');
   return run(async () => {
     const [rows] = await sequelize.query(
-      `INSERT INTO po_register_entries (${FIELDS.join(', ')}, line_items, created_by, created_by_name)
-       VALUES (${FIELDS.map((f) => `:${f}`).join(', ')}, CAST(:line_items AS jsonb), :created_by, :created_by_name)
+      `INSERT INTO po_register_entries (${FIELDS.join(', ')}, line_items, created_by, created_by_name, organization_id)
+       VALUES (${FIELDS.map((f) => `:${f}`).join(', ')}, CAST(:line_items AS jsonb), :created_by, :created_by_name, :orgId)
        RETURNING id`,
-      { replacements: { ...input, line_items: JSON.stringify(input.line_items ?? []), created_by: by.id, created_by_name: by.name } }
+      { replacements: { ...input, line_items: JSON.stringify(input.line_items ?? []), created_by: by.id, created_by_name: by.name, orgId } }
     );
     const id = (rows as { id: string }[])[0].id;
     return (await findPoRegisterEntry(id))!;
@@ -69,15 +78,17 @@ export async function createPoRegisterEntry(input: PoRegisterInput, by: { id: st
 }
 
 export async function updatePoRegisterEntry(id: string, input: PoRegisterInput): Promise<PoRegisterRecord | null> {
+  const orgId = await sqlOrgId('po register update');
   return run(async () => {
     await sequelize.query(
-      `UPDATE po_register_entries SET ${FIELDS.map((f) => `${f} = :${f}`).join(', ')}, line_items = CAST(:line_items AS jsonb), updated_at = NOW() WHERE id = :id`,
-      { replacements: { ...input, line_items: JSON.stringify(input.line_items ?? []), id } }
+      `UPDATE po_register_entries SET ${FIELDS.map((f) => `${f} = :${f}`).join(', ')}, line_items = CAST(:line_items AS jsonb), updated_at = NOW() WHERE id = :id AND organization_id = :orgId`,
+      { replacements: { ...input, line_items: JSON.stringify(input.line_items ?? []), id, orgId } }
     );
     return findPoRegisterEntry(id);
   });
 }
 
 export async function deletePoRegisterEntry(id: string): Promise<void> {
-  await run(() => sequelize.query('DELETE FROM po_register_entries WHERE id = :id', { replacements: { id } }));
+  const orgId = await sqlOrgId('po register delete');
+  await run(() => sequelize.query('DELETE FROM po_register_entries WHERE id = :id AND organization_id = :orgId', { replacements: { id, orgId } }));
 }

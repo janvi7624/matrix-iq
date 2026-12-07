@@ -1,5 +1,7 @@
 import type { Fill, Font } from 'exceljs';
 import { EXPENSE_SOURCE_LABEL, ExpenseSourceKey, HrExpenseReport } from './hrExpenseReportStore';
+import { POWERED_BY, docCompanyName, docCreator } from './documentBranding';
+import type { OrgBranding } from './orgBrandingShared';
 
 // Server-side twin of the on-screen HR Expense Report: the same filters
 // produce the same matrix, so the spreadsheet is the table plus a filter
@@ -36,11 +38,13 @@ function fmtDate(value: string): string {
 
 export async function buildHrExpenseReportXlsx(
   report: HrExpenseReport,
-  context: { department?: string; employeeName?: string }
+  // branding: the organization the report is for (its name in the title);
+  // NANTA's when absent.
+  context: { department?: string; employeeName?: string; branding?: OrgBranding | null }
 ): Promise<ArrayBuffer> {
   const ExcelJS = (await import('exceljs')).default;
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = 'NANTA MatrixIQ';
+  workbook.creator = docCreator(context.branding);
   workbook.created = new Date();
 
   const ws = workbook.addWorksheet('HR Expense Report', {
@@ -96,7 +100,7 @@ export async function buildHrExpenseReportXlsx(
     row.height = 22;
   }
 
-  titleRow('NANTA — HR Expense Report', TITLE, YELLOW);
+  titleRow(`${docCompanyName(context.branding)} — HR Expense Report`, TITLE, YELLOW);
 
   const filters = [
     `Period: ${fmtDate(report.from)} to ${fmtDate(report.to)}`,
@@ -171,6 +175,12 @@ export async function buildHrExpenseReportXlsx(
   // Freeze the header block and the label column so a wide matrix stays
   // readable while scrolling in either direction.
   ws.views = [{ state: 'frozen', xSplit: report.groupBy === 'source' ? 1 : 2, ySplit: r - report.rows.length - 1 }];
+
+  // "Powered by MatrixIQ" — one quiet line under the table (after the frozen
+  // split above is computed from the table's own rows).
+  r += 2;
+  ws.getRow(r).getCell(1).value = POWERED_BY;
+  ws.getRow(r).getCell(1).font = { size: 8, name: 'Calibri', color: { argb: 'FF9CA3AF' } };
 
   const buffer = await workbook.xlsx.writeBuffer();
   return buffer as ArrayBuffer;

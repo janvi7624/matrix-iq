@@ -1,5 +1,6 @@
 import ExcelJS from 'exceljs';
-import { BRAND } from './branding';
+import { docCreator } from './documentBranding';
+import type { OrgBranding } from './orgBrandingShared';
 
 export interface CredentialsRow {
   name: string;
@@ -24,9 +25,11 @@ const COLUMNS: { header: string; key: keyof CredentialsRow; width: number }[] = 
 // Built exclusively from data the caller already holds in memory (the
 // bulk-import commit response) — never re-reads passwords from the database,
 // since only the hash is ever stored there. See lib/userImportStore.ts.
-export async function buildUserCredentialsXlsxBuffer(rows: CredentialsRow[]): Promise<Buffer> {
+export async function buildUserCredentialsXlsxBuffer(rows: CredentialsRow[], branding?: OrgBranding | null): Promise<Buffer> {
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = `${BRAND.companyName} ${BRAND.appName}`;
+  // The organization in the file's properties. A raw data table (it can be
+  // filtered, sorted and re-imported), so no "Powered by" row is added to it.
+  workbook.creator = docCreator(branding);
   workbook.created = new Date();
 
   const sheet = workbook.addWorksheet('User Credentials');

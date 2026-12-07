@@ -1,3 +1,4 @@
+import { stripOrgPrefix } from './storageKeyPrefix';
 // Where a partner's uploaded files live, and who may read them back.
 //
 // Pure string logic, no imports — so both the upload route and the download
@@ -36,7 +37,7 @@ export function partnerUploadPrefix(partnerId: string): string {
 export function partnerMayReadUpload(pathname: string, partnerId: string): boolean {
   if (!partnerId || !pathname) return false;
   if (pathname.includes('..')) return false;
-  return pathname.startsWith(partnerUploadPrefix(partnerId));
+  return stripOrgPrefix(pathname).startsWith(partnerUploadPrefix(partnerId));
 }
 
 /**
@@ -46,5 +47,5 @@ export function partnerMayReadUpload(pathname: string, partnerId: string): boole
  * partnerMayReadUpload alone, never by this returning false.
  */
 export function isPartnerUploadPath(pathname: string): boolean {
-  return pathname.startsWith('uploads/partner/');
+  return stripOrgPrefix(pathname).startsWith('uploads/partner/');
 }

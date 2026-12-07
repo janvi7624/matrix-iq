@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { PLATFORM_COOKIE, verifyPlatformToken } from '@/lib/platform/session';
+import { hostSlug, platformBaseDomain } from '@/lib/tenant/hostSlug';
 import { SESSION_COOKIE, verifySessionToken } from '@/lib/auth';
 // Pure constants, no imports of their own — safe here under the
 // never-touch-the-database rule documented below.
@@ -71,12 +73,19 @@ const CHANGE_PASSWORD_ALLOWED_PATHS = new Set(['/change-password', '/api/auth/ch
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
+  // The Platform panel is a separate world: its own session cookie, its own
+  // login, and no organization session gets in (docs/platform-multi-tenancy-design.md D4).
+  if (isPlatformArea(pathname)) return platformGate(request, pathname);
+
   if (PUBLIC_PATHS.has(pathname) || PUBLIC_PREFIXES.some((prefix) => pathname.startsWith(prefix))) {
     return NextResponse.next();
   }
 
   const isApi = pathname.startsWith('/api/');
-  const session = await verifySessionToken(request.cookies.get(SESSION_COOKIE)?.value);
+  // A session only counts on its own organization's address: an "acme" login
+  // presented at nanta's address (or the reverse) is treated as no login.
+  const rawSession = await verifySessionToken(request.cookies.get(SESSION_COOKIE)?.value);
+  const session = rawSession && sessionMatchesHost(rawSession.orgSlug, request.headers.get('host')) ? rawSession : null;
 
   if (!session) {
     // The public marketing site: '/' renders the landing page for a visitor
@@ -149,6 +158,27 @@ export async function proxy(request: NextRequest) {
   }
 
   return NextResponse.next();
+}
+
+const PLATFORM_PUBLIC_PATHS = new Set(['/platform/login', '/api/platform/auth/login', '/api/platform/auth/verify', '/api/platform/auth/logout']);
+
+function isPlatformArea(pathname: string): boolean {
+  return pathname === '/platform' || pathname.startsWith('/platform/') || pathname.startsWith('/api/platform/');
+}
+
+async function platformGate(request: NextRequest, pathname: string): Promise<NextResponse> {
+  if (PLATFORM_PUBLIC_PATHS.has(pathname)) return NextResponse.next();
+  const session = await verifyPlatformToken(request.cookies.get(PLATFORM_COOKIE)?.value);
+  // Only a session that has passed two-factor ('full') reaches the panel.
+  if (session?.stage === 'full') return NextResponse.next();
+  if (pathname.startsWith('/api/')) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  return NextResponse.redirect(new URL('/platform/login', request.url));
+}
+
+/** With PLATFORM_BASE_DOMAIN unset there is one organization and nothing to check. */
+function sessionMatchesHost(orgSlug: string | undefined, host: string | null): boolean {
+  if (!platformBaseDomain()) return true;
+  return (orgSlug || 'nanta') === (hostSlug(host) || 'nanta');
 }
 
 export const config = {

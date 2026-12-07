@@ -1,4 +1,5 @@
 import { runDailyReportSweep } from './dailyReportScheduler';
+import { forEachJobOrganization } from './tenant/jobs';
 import { getDailyReportConfig } from './dailyReportConfigStore';
 import { runMonthlySummaries } from './monthlySummaryJobs';
 import { runPartnerOnboardingReminders } from './partnerOnboardingReminderJob';
@@ -142,7 +143,13 @@ async function runMonthlySummariesQuietly(reason: string): Promise<void> {
   }
 }
 
+// One wake-up: the whole job list once per organization, each inside its own
+// tenant context (lib/tenant/jobs.ts) — one org failing never stops another.
 async function tick(reason: 'boot' | 'scheduled'): Promise<void> {
+  await forEachJobOrganization('sweep', () => tickForOrganization(reason));
+}
+
+async function tickForOrganization(reason: 'boot' | 'scheduled'): Promise<void> {
   try {
     const result = await runDailyReportSweep({ trigger: 'auto' });
     // Quiet on the ordinary no-op: a skipped run is the expected state when

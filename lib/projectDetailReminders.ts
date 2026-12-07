@@ -1,5 +1,6 @@
 import { QueryTypes } from 'sequelize';
 import { sequelize } from './db';
+import { sqlOrgId } from './tenant/scoping';
 import { checkProjectCompleteness, PROJECT_FIELD_LABEL } from './projectCompleteness';
 import { sendMissingProjectDetailsEmail } from './email/notifications';
 
@@ -73,6 +74,7 @@ interface OwnerRow {
 const NO_OWNER = '(no owner)';
 
 export async function buildProjectDetailReminderReport(): Promise<ReminderReport> {
+  const orgId = await sqlOrgId('project detail reminders');
   // 'lost' is excluded: a dead deal's blank fields are nobody's homework.
   const salesRows = await sequelize.query<SalesRow>(
     `SELECT COALESCE(NULLIF(p.client_name, ''), p.company, '(unnamed)') AS label,
@@ -80,9 +82,9 @@ export async function buildProjectDetailReminderReport(): Promise<ReminderReport
             p.approx_price, p.expected_closing_date, p.remarks, p.project_lead_id, p.opportunity_type
        FROM projects p
        LEFT JOIN users c ON c.id = p.created_by
-      WHERE p.deleted_at IS NULL AND p.status <> 'lost'
+      WHERE p.organization_id = $orgId AND p.deleted_at IS NULL AND p.status <> 'lost'
       ORDER BY owner_username, label`,
-    { type: QueryTypes.SELECT }
+    { bind: { orgId }, type: QueryTypes.SELECT }
   );
 
   const tmsRows = await sequelize.query<TmsRow>(
@@ -90,12 +92,12 @@ export async function buildProjectDetailReminderReport(): Promise<ReminderReport
             COALESCE(NULLIF(tp.name, ''), tp.client_name, tp.project_code) AS label,
             m.username AS owner_username,
             (SELECT COUNT(*) FROM tms_tasks t
-              WHERE t.project_id = tp.id AND t.deleted_at IS NULL) AS task_count
+              WHERE t.project_id = tp.id AND t.organization_id = $orgId AND t.deleted_at IS NULL) AS task_count
        FROM tms_projects tp
        LEFT JOIN users m ON m.id = tp.project_manager_id
-      WHERE tp.deleted_at IS NULL AND tp.status NOT IN ('completed', 'cancelled')
+      WHERE tp.organization_id = $orgId AND tp.deleted_at IS NULL AND tp.status NOT IN ('completed', 'cancelled')
       ORDER BY owner_username, tp.project_code`,
-    { type: QueryTypes.SELECT }
+    { bind: { orgId }, type: QueryTypes.SELECT }
   );
 
   const byPerson = new Map<string, ReminderItem[]>();
@@ -138,8 +140,8 @@ export async function buildProjectDetailReminderReport(): Promise<ReminderReport
 
   const usernames = [...byPerson.keys()].filter((u) => u !== NO_OWNER);
   const owners = usernames.length
-    ? await sequelize.query<OwnerRow>('SELECT username, name, email, status FROM users WHERE username = ANY($usernames)', {
-        bind: { usernames },
+    ? await sequelize.query<OwnerRow>('SELECT username, name, email, status FROM users WHERE organization_id = $orgId AND username = ANY($usernames)', {
+        bind: { orgId, usernames },
         type: QueryTypes.SELECT
       })
     : [];

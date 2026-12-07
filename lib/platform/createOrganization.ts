@@ -1,0 +1,142 @@
+import { runAsOrg, tenantScopingMode } from '../tenant/context';
+import { isValidOrgSlug, orgLoginUrl } from '../tenant/hostSlug';
+import { listRoles } from '../roleStore';
+import { listDepartments } from '../departmentStore';
+import { listModuleConfigs } from '../moduleConfigStore';
+import { createUser } from '../userStore';
+import { DEFAULT_APP_CONFIG, updateAppConfig } from '../appConfigStore';
+import { generateTempPassword } from '../passwords';
+import { getPlatformPlan } from './planStore';
+import { abandonOrganization, insertOrganization, logPlatformAction, organizationSlugTaken } from './store';
+
+// "Add organization" (docs/platform-multi-tenancy-design.md §8):
+//   1. validate, 2. insert the organization, 3. inside it: seed roles,
+//   departments and module config (each store seeds itself when its table is
+//   empty for that org), 4. create the first Org Super Admin with a temporary
+//   password and email it with the org's own login link, 5. audit.
+// If seeding or the admin fails, the organization is marked deleted and its
+// short name freed (abandonOrganization), so a half-made org can't be signed
+// in to and the same name can be retried.
+
+export interface NewOrganizationInput {
+  name: string;
+  legalName: string;
+  slug: string;
+  plan: string;
+  trialDays: number;
+  gstin: string;
+  address: string;
+  contactPhone: string;
+  adminName: string;
+  adminEmail: string;
+  adminUsername: string;
+}
+
+export class OrganizationInputError extends Error {}
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export function validateNewOrganization(raw: Record<string, unknown>): NewOrganizationInput {
+  const s = (k: string, max = 255) => (typeof raw[k] === 'string' ? (raw[k] as string).trim().slice(0, max) : '');
+  const input: NewOrganizationInput = {
+    name: s('name'),
+    legalName: s('legalName'),
+    slug: s('slug', 40).toLowerCase(),
+    plan: s('plan', 40),
+    trialDays: Math.max(0, Math.min(365, Math.floor(Number(raw.trialDays) || 0))),
+    gstin: s('gstin', 20).toUpperCase(),
+    address: s('address', 1000),
+    contactPhone: s('contactPhone', 40),
+    adminName: s('adminName'),
+    adminEmail: s('adminEmail').toLowerCase(),
+    adminUsername: s('adminUsername', 60)
+  };
+  if (!input.name) throw new OrganizationInputError('Organization name is required.');
+  if (!isValidOrgSlug(input.slug)) throw new OrganizationInputError('Short name must be 3–40 lowercase letters, digits or hyphens (it becomes the web address), and not a reserved word.');
+  if (!input.plan) throw new OrganizationInputError('Pick a plan.');
+  if (!input.adminName) throw new OrganizationInputError("The first admin's name is required.");
+  if (!EMAIL_RE.test(input.adminEmail)) throw new OrganizationInputError("The first admin's email is not valid.");
+  if (!/^[A-Za-z0-9._-]{3,60}$/.test(input.adminUsername)) throw new OrganizationInputError('Admin username: 3–60 letters, digits, dot, underscore or hyphen.');
+  return input;
+}
+
+/** The new organization's company settings, from what was entered on "Add organization". Pure. */
+export function orgAppConfigSeed(input: NewOrganizationInput) {
+  const addressLines = input.address.split(/\r?\n|,\s*/).map((l) => l.trim()).filter(Boolean);
+  const name = input.name;
+  return {
+    companyName: name,
+    companyLegalName: (input.legalName || name).toUpperCase(),
+    gstNumber: input.gstin,
+    panNumber: '',
+    addressLine1: addressLines[0] || '',
+    addressLine2: addressLines[1] || '',
+    addressLine3: addressLines.slice(2).join(', '),
+    contactPhone: input.contactPhone,
+    contactEmail: input.adminEmail,
+    website: '',
+    quotationTerms: DEFAULT_APP_CONFIG.quotationTerms.map((t) => t.replace(/NANTA Technology/g, name)),
+    dcNumberPrefix: `${input.slug.replace(/-/g, '').slice(0, 6).toUpperCase()}-DC-`
+  };
+}
+
+export async function createOrganization(
+  input: NewOrganizationInput,
+  actor: { id: string; email: string; ip: string }
+): Promise<{ id: string; loginUrl: string; adminUsername: string; tempPassword: string }> {
+  if (tenantScopingMode() === 'off') {
+    // With scoping off nothing stamps organization_id, so the new org's admin
+    // and seed data would silently land in NANTA.
+    throw new OrganizationInputError('Organizations can only be created once TENANT_SCOPING is set to observe or enforce (run the tenancy migrations first).');
+  }
+  const plan = await getPlatformPlan(input.plan);
+  if (!plan || !plan.is_active) throw new OrganizationInputError('Pick an available plan.');
+  if (await organizationSlugTaken(input.slug)) throw new OrganizationInputError(`The short name "${input.slug}" is already in use.`);
+
+  const trialEndsAt = input.trialDays > 0 ? new Date(Date.now() + input.trialDays * 86_400_000).toISOString() : null;
+  const orgId = await insertOrganization({
+    slug: input.slug,
+    name: input.name,
+    legalName: input.legalName || input.name,
+    status: input.trialDays > 0 ? 'trial' : 'active',
+    trialEndsAt,
+    profile: { plan: input.plan, gstin: input.gstin, address: input.address, contactName: input.adminName, contactEmail: input.adminEmail, contactPhone: input.contactPhone }
+  });
+
+  const loginUrl = orgLoginUrl(input.slug);
+  const tempPassword = generateTempPassword();
+  try {
+    await runAsOrg(orgId, async () => {
+      await listRoles(); // seeds the built-in roles for this org
+      await listDepartments(); // seeds the default departments
+      await listModuleConfigs(); // seeds module config
+      // Company settings (quotation / delivery-challan header, terms, DC
+      // prefix) start from the NEW organization's own details, not NANTA's
+      // defaults — otherwise its first quotation would say "NANTA Technology".
+      await updateAppConfig(orgAppConfigSeed(input), 'platform');
+      await createUser({
+        username: input.adminUsername,
+        password: tempPassword,
+        name: input.adminName,
+        phone: input.contactPhone,
+        email: input.adminEmail,
+        role: 'superadmin',
+        mustChangePassword: true,
+        loginUrl
+      });
+    });
+  } catch (error) {
+    await abandonOrganization(orgId).catch(() => {});
+    throw error;
+  }
+
+  await logPlatformAction({
+    actorId: actor.id,
+    actorEmail: actor.email,
+    organizationId: orgId,
+    action: 'Organization created',
+    details: { slug: input.slug, name: input.name, plan: input.plan, trialDays: input.trialDays, admin: input.adminUsername, adminEmail: input.adminEmail },
+    ip: actor.ip
+  });
+  return { id: orgId, loginUrl, adminUsername: input.adminUsername, tempPassword };
+}

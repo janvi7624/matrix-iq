@@ -21,6 +21,7 @@
 
 import { useSyncExternalStore } from 'react';
 import type { ModuleConfigRecord, UserRole } from './types';
+import type { OrgBranding } from './orgBrandingShared';
 import { onFetchCacheClear } from './fetchCached';
 
 export interface ShellViewer {
@@ -37,6 +38,13 @@ export interface SidebarPayload {
   modules: ModuleConfigRecord[];
   viewer: ShellViewer | null;
   badges: Record<string, number>;
+  /**
+   * The signed-in organization's branding (lib/orgBranding.ts) — header logo,
+   * name, and the letterhead the browser-built PDFs/Excel files print. Rides
+   * on the sidebar payload because that is already fetched once per login;
+   * a separate request per page would cost more than the few hundred bytes.
+   */
+  branding: OrgBranding | null;
 }
 
 export interface QuickActionsPayload {
@@ -49,15 +57,26 @@ interface ShellState {
   /** True once the sidebar request has finished (even if it failed). */
   sidebarSettled: boolean;
   quick: QuickActionsPayload | null;
+  /**
+   * The last branding this browser saw for this address (localStorage, so it
+   * survives a new tab and sign-out). Shown until /api/sidebar answers, so a
+   * fresh tab paints the right logo at once instead of a blank or another
+   * organization's. Never authoritative — the sidebar payload replaces it.
+   */
+  lastBranding: OrgBranding | null;
 }
 
 // Bump the version when a release changes the menu (a new module, a module
 // moved to another section): every open tab then drops its saved menu and
 // fetches the new one, instead of showing the old menu until sign-out.
 // v2: PO Register added under Operations.
-const STORAGE_KEY = 'mx-shell-data-v2';
+// v3: the payload carries the organization's branding.
+const STORAGE_KEY = 'mx-shell-data-v3';
+// Per origin, and every organization has its own address, so this is in
+// practice one organization's branding.
+const BRANDING_KEY = 'mx-org-branding';
 
-let state: ShellState = { sidebar: null, sidebarSettled: false, quick: null };
+let state: ShellState = { sidebar: null, sidebarSettled: false, quick: null, lastBranding: null };
 let sidebarInflight: Promise<SidebarPayload | null> | null = null;
 let quickInflight: Promise<QuickActionsPayload | null> | null = null;
 /** Bumped on clear so a request that left before sign-out can't store its answer afterwards. */
@@ -77,14 +96,40 @@ function persist() {
   }
 }
 
+function readLastBranding(): OrgBranding | null {
+  try {
+    const raw = window.localStorage.getItem(BRANDING_KEY);
+    return raw ? (JSON.parse(raw) as OrgBranding) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Remember the organization's branding for the next tab (see ShellState.lastBranding). */
+export function rememberOrgBranding(branding: OrgBranding | null) {
+  if (!branding || typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(BRANDING_KEY, JSON.stringify(branding));
+  } catch {
+    // storage blocked — the sidebar payload still carries it
+  }
+  hydrate();
+  if (JSON.stringify(state.lastBranding) !== JSON.stringify(branding)) {
+    state = { ...state, lastBranding: branding };
+    emit();
+  }
+}
+
 function hydrate() {
   if (hydrated || typeof window === 'undefined') return;
   hydrated = true;
+  state = { ...state, lastBranding: readLastBranding() };
   try {
     const raw = window.sessionStorage.getItem(STORAGE_KEY);
     if (!raw) return;
     const parsed = JSON.parse(raw) as { sidebar?: SidebarPayload | null; quick?: QuickActionsPayload | null };
     state = {
+      ...state,
       sidebar: parsed.sidebar ?? null,
       sidebarSettled: Boolean(parsed.sidebar),
       quick: parsed.quick ?? null
@@ -111,10 +156,11 @@ export function loadSidebarData(): Promise<SidebarPayload | null> {
     .then((data) => {
       if (gen !== generation) return null;
       const payload: SidebarPayload | null = data
-        ? { modules: data.modules ?? [], viewer: data.viewer ?? null, badges: data.badges ?? {} }
+        ? { modules: data.modules ?? [], viewer: data.viewer ?? null, badges: data.badges ?? {}, branding: data.branding ?? null }
         : null;
       // A failure is never cached, so the next mount retries.
       setState({ sidebar: payload, sidebarSettled: true });
+      if (payload?.branding) rememberOrgBranding(payload.branding);
       return payload;
     })
     .catch(() => {
@@ -171,7 +217,9 @@ export function clearShellData() {
   generation += 1;
   sidebarInflight = null;
   quickInflight = null;
-  state = { sidebar: null, sidebarSettled: false, quick: null };
+  // lastBranding is kept: it belongs to the address, not to the person, and
+  // the login page shows the same organization's branding anyway.
+  state = { sidebar: null, sidebarSettled: false, quick: null, lastBranding: state.lastBranding };
   try {
     window.sessionStorage.removeItem(STORAGE_KEY);
   } catch {
@@ -194,7 +242,7 @@ function getSnapshot(): ShellState {
   return state;
 }
 
-const SERVER_SNAPSHOT: ShellState = { sidebar: null, sidebarSettled: false, quick: null };
+const SERVER_SNAPSHOT: ShellState = { sidebar: null, sidebarSettled: false, quick: null, lastBranding: null };
 function getServerSnapshot(): ShellState {
   return SERVER_SNAPSHOT;
 }
@@ -202,4 +250,14 @@ function getServerSnapshot(): ShellState {
 /** React binding: the current chrome data, re-rendering when it loads or clears. */
 export function useShellData(): ShellState {
   return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+}
+
+/**
+ * The signed-in organization's branding for the chrome and the browser-built
+ * documents: the sidebar payload's once it has loaded, the last one this
+ * browser saw until then, null if neither is known yet.
+ */
+export function useOrgBranding(): OrgBranding | null {
+  const shell = useShellData();
+  return shell.sidebar?.branding ?? shell.lastBranding;
 }
