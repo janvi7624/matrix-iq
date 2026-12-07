@@ -20,6 +20,19 @@ export const PO_STATUS_LABEL: Record<PoOrderStatus, string> = Object.fromEntries
 /** Statuses where the order is still owed to the customer. */
 export const PO_OPEN_STATUSES: PoOrderStatus[] = ['pending', 'in_progress', 'partially_dispatched'];
 
+/** One product on a PO — model, qty and its own (editable) rate. */
+export interface PoLineItem {
+  /** Catalog heading it was picked from, e.g. "AV — Conference"; '' when typed. */
+  category: string;
+  /** Model number, or the typed item name for "Other". */
+  model: string;
+  qty: number | null;
+  /** Per unit, before GST. Pre-filled from the catalog, editable. */
+  rate: number | null;
+  /** Printed under the item, e.g. "Warranty 3 Year OEM". */
+  note: string;
+}
+
 export interface PoRegisterInput {
   po_date: string; // yyyy-mm-dd
   po_number: string;
@@ -61,6 +74,8 @@ export interface PoRegisterInput {
   customer_pan: string;
   /** Declaration — who to contact about this order. */
   contact_details: string;
+  /** Products on this PO. Empty on older rows — they use item_description / po_qty / unit_rate. */
+  line_items: PoLineItem[];
 }
 
 export interface PoRegisterRecord extends PoRegisterInput {
@@ -103,12 +118,26 @@ export const EMPTY_PO_REGISTER_INPUT: PoRegisterInput = {
   customer_pan: '',
   contact_details: '',
   unit_rate: null,
-  tax_percent: 18
+  tax_percent: 18,
+  line_items: []
 };
 
+/** The PO's products — its line items, or one line built from the legacy single-item columns. */
+export function poLines(r: Pick<PoRegisterInput, 'line_items' | 'item_description' | 'po_qty' | 'unit_rate' | 'item_note'>): PoLineItem[] {
+  if (Array.isArray(r.line_items) && r.line_items.length) return r.line_items;
+  if (!r.item_description && r.po_qty === null) return [];
+  return [{ category: '', model: r.item_description.split('\n').map((l) => l.trim()).filter(Boolean).join(', '), qty: r.po_qty, rate: r.unit_rate, note: r.item_note || '' }];
+}
+
 /** Qty × rate, then GST, for the PDF and the form preview. */
-export function poAmounts(r: Pick<PoRegisterInput, 'po_qty' | 'unit_rate' | 'tax_mode' | 'tax_percent'>) {
-  const base = Math.round((Number(r.po_qty) || 0) * (Number(r.unit_rate) || 0) * 100) / 100;
+export function poLineAmount(l: Pick<PoLineItem, 'qty' | 'rate'>): number {
+  return Math.round((Number(l.qty) || 0) * (Number(l.rate) || 0) * 100) / 100;
+}
+
+export function poAmounts(r: Pick<PoRegisterInput, 'po_qty' | 'unit_rate' | 'tax_mode' | 'tax_percent'> & { line_items?: PoLineItem[] }) {
+  const base = r.line_items && r.line_items.length
+    ? Math.round(r.line_items.reduce((sum, l) => sum + poLineAmount(l), 0) * 100) / 100
+    : Math.round((Number(r.po_qty) || 0) * (Number(r.unit_rate) || 0) * 100) / 100;
   const pct = r.tax_mode === 'igst' || r.tax_mode === 'cgst_sgst' ? Number(r.tax_percent) || 0 : 0;
   const tax = Math.round(base * pct) / 100;
   return { base, tax, total: Math.round((base + tax) * 100) / 100, pct };
@@ -175,6 +204,25 @@ export function validatePoRegisterInput(body: unknown): { ok: true; value: PoReg
   if (taxPct.value !== null && taxPct.value > 100) return { ok: false, error: 'GST % cannot be more than 100.' };
   const gstin = (v: unknown) => str(v, 20).toUpperCase();
 
+  // Line items: each product with its own qty and rate.
+  const rawLines = Array.isArray(b.line_items) ? b.line_items.slice(0, 50) : [];
+  const lines: PoLineItem[] = [];
+  for (const [i, raw] of rawLines.entries()) {
+    if (!raw || typeof raw !== 'object') continue;
+    const l = raw as Record<string, unknown>;
+    const model = str(l.model, 500);
+    if (!model) continue;
+    const q = optQty(l.qty, `Qty on line ${i + 1}`);
+    if (!q.ok) return q;
+    const rt = optQty(l.rate, `Rate on line ${i + 1}`);
+    if (!rt.ok) return rt;
+    lines.push({ category: str(l.category, 120), model, qty: q.value, rate: rt.value, note: str(l.note, 500) });
+  }
+  if (lines.length) {
+    // The summary columns follow the lines, so the list / Excel / older code read the same totals.
+    poQty.value = lines.reduce<number | null>((sum, l) => (l.qty === null ? sum : (sum ?? 0) + l.qty), null);
+  }
+
   if (poQty.value !== null && dispatchQty.value !== null && dispatchQty.value > poQty.value) {
     return { ok: false, error: 'Dispatch Qty cannot be more than PO Qty.' };
   }
@@ -185,7 +233,7 @@ export function validatePoRegisterInput(body: unknown): { ok: true; value: PoReg
       po_date: poDate.value,
       po_number: poNumber,
       customer_name: customer,
-      item_description: str(b.item_description, 4000),
+      item_description: lines.length ? lines.map((l) => l.model).join('\n') : str(b.item_description, 4000),
       po_qty: poQty.value,
       delivery_date: delivery.value,
       order_status: status,
@@ -207,13 +255,14 @@ export function validatePoRegisterInput(body: unknown): { ok: true; value: PoReg
       dispatched_through: str(b.dispatched_through, 255),
       destination: str(b.destination, 255),
       other_references: str(b.other_references, 255),
-      item_note: str(b.item_note, 500),
-      unit_rate: rate.value,
+      item_note: lines.length === 1 ? lines[0].note : lines.length ? '' : str(b.item_note, 500),
+      unit_rate: lines.length === 1 ? lines[0].rate : lines.length ? null : rate.value,
       unit: str(b.unit, 20) || 'NOS',
       tax_mode: b.tax_mode === 'cgst_sgst' || b.tax_mode === '' ? b.tax_mode : 'igst',
       tax_percent: taxPct.value,
       customer_pan: str(b.customer_pan, 20).toUpperCase(),
-      contact_details: str(b.contact_details, 1000)
+      contact_details: str(b.contact_details, 1000),
+      line_items: lines
     }
   };
 }

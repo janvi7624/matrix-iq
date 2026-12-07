@@ -18,6 +18,19 @@ div.shell {
     display: flex;
     flex-direction: column;
     overflow: hidden;
+    /* Makes the frame a containing block, which `overflow: hidden` alone did
+       NOT do. An absolutely-positioned descendant is only clipped by an
+       ancestor's overflow when that ancestor is in its CONTAINING-BLOCK
+       chain, not merely its DOM-parent chain — so while the shell was
+       `position: static`, any descendant with `position: absolute` and no
+       nearer positioned ancestor resolved against the initial containing
+       block, escaped this clip, and counted toward html.scrollHeight.
+
+       That is not hypothetical: see .shellScroll below. A `position: relative`
+       with no z-index does not create a stacking context, so nothing layers
+       differently; portalled panels (dropdowns, modals, toasts) mount on
+       <body>, outside the shell, and are unaffected. */
+    position: relative;
 }
 div.shell > header,
 div.shell > :not(.layout) {
@@ -34,6 +47,25 @@ div.shell > .layout {
     overflow-y: auto;
     overflow-x: hidden;
     display: flex;
+    /* The scroll container must be the containing block for the content it
+       scrolls, or an absolutely-positioned child is laid out against the
+       initial containing block instead and turns its static position into a
+       real DOCUMENT coordinate.
+
+       The bug this fixes: components/ui/Dropdown renders a FRAGMENT — the
+       trigger <button> and the hidden .formProxy <input> are siblings with no
+       wrapper — so .formProxy (position: absolute, no top/left, dropdown.
+       module.css) had no positioned ancestor at all. On a long page its
+       static position is ~1700px down, and with the initial containing block
+       as its reference that became html.scrollHeight = 1742 on a 900px
+       screen. The whole fixed 100dvh frame then scrolled away and left a
+       blank page under it — reported as "during scroll down some pages get
+       this UI bug".
+
+       Anchoring here rather than only on div.shell is deliberate: the proxy
+       now scrolls WITH its own dropdown, so the browser's "Please select an
+       item" bubble still points at the field it belongs to. */
+    position: relative;
 }
 @media (min-width: 769px) {
     /* The sidebar is simply the full height of the frame's lower part —

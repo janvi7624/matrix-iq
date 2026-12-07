@@ -135,6 +135,24 @@ export function projectProgressPercent(p: { stage: ProjectStage; status: string;
   return Math.round(((idx + 1) / (FORWARD_STAGES.length + 1)) * 100);
 }
 
+/**
+ * Is this pipeline step really DONE for the project — not just "behind the
+ * current stage"? Same rule as projectProgressPercent above: the Quotation
+ * step counts only when a quotation exists (quote_value > 0). A project moved
+ * past Quotation by hand (straight to Demo / Negotiation) used to show
+ * Quotation ✓ with no quotation behind it.
+ */
+export function isStageStepDone(
+  step: ProjectStage,
+  stepIdx: number,
+  currentIdx: number,
+  p: { quote_value?: number | '' | null }
+): boolean {
+  if (stepIdx >= currentIdx) return false;
+  if (step === 'quotation') return typeof p.quote_value === 'number' && p.quote_value > 0;
+  return true;
+}
+
 // A sales person's own "Closing Probability %" (ProjectRecord.
 // closing_probability_percent) read as a 5-step traffic-light gradient
 // (low confidence -> red, high confidence -> the brightest green) rather

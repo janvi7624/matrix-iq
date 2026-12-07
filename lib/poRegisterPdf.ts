@@ -1,4 +1,4 @@
-import { PoRegisterRecord, poAmounts } from './poRegisterShared';
+import { PoRegisterRecord, poAmounts, poLineAmount, poLines } from './poRegisterShared';
 import { COMPANY, fetchLogo, toDataUrl } from './demoSummaryExport';
 import { numberToIndianWords } from './numberToWords';
 import { addLogoWatermark } from './pdfWatermark';
@@ -77,7 +77,10 @@ export async function downloadPoRegisterPdf(r: PoRegisterRecord, ctx: { srNo?: n
   const IW = X2 - M;
   const unit = r.unit || 'NOS';
   const { base, tax, total, pct } = poAmounts(r);
-  const hasRate = r.unit_rate !== null && r.unit_rate !== undefined;
+  // One row per product (line items), or the single legacy item.
+  const items = poLines(r);
+  const hasRate = items.some((l) => l.rate !== null && l.rate !== undefined);
+  const totalQty = items.reduce<number | null>((sum, l) => (l.qty === null ? sum : (sum ?? 0) + Number(l.qty)), null);
 
   const font = (style: 'normal' | 'bold' | 'italic' | 'bolditalic', size: number, color: RGB = INK) => {
     doc.setFont('helvetica', style);
@@ -221,7 +224,7 @@ export async function downloadPoRegisterPdf(r: PoRegisterRecord, ctx: { srNo?: n
   const declH = 27;
   const declTop = footRule - 3 - declH;
   type TotRow = [string, string];
-  const totRows: TotRow[] = [['Total Quantity', qtyText(r.po_qty, unit) || '-']];
+  const totRows: TotRow[] = [['Total Quantity', qtyText(totalQty, unit) || '-']];
   if (hasRate) {
     totRows.push(['Taxable Value', `Rs. ${inr(base)}`]);
     if (pct && r.tax_mode === 'igst') totRows.push([`IGST @ ${pct}%`, `Rs. ${inr(tax)}`]);
@@ -255,24 +258,24 @@ export async function downloadPoRegisterPdf(r: PoRegisterRecord, ctx: { srNo?: n
   ];
   type Cell = string | { content: string; styles: Record<string, unknown> };
   const row = (vals: Record<string, Cell>): Cell[] => cols.map((c) => vals[c.key] ?? '');
-  const desc = r.item_description
-    .split('\n')
-    .map((l) => l.trim())
-    .filter(Boolean)
-    .join('\n');
-  const body: Cell[][] = [
-    row({
-      sl: '1',
-      desc: { content: desc || '-', styles: { fontStyle: 'bold', textColor: INK } },
-      qty: { content: qtyText(r.po_qty, unit), styles: { fontStyle: 'bold', textColor: INK } },
-      rate: hasRate ? inr(Number(r.unit_rate)) : '',
-      per: hasRate ? unit : '',
-      amount: { content: hasRate ? inr(base) : '', styles: { fontStyle: 'bold', textColor: INK } }
-    }),
-    ...(r.item_note
-      ? [row({ desc: { content: r.item_note, styles: { fontStyle: 'italic', textColor: MUTED, cellPadding: { top: 0, bottom: 2, left: 6, right: 2 } } } })]
-      : [])
-  ];
+  const body: Cell[][] = items.length
+    ? items.flatMap((l, i) => {
+        const lineRate = l.rate !== null && l.rate !== undefined;
+        return [
+          row({
+            sl: String(i + 1),
+            desc: { content: l.model || '-', styles: { fontStyle: 'bold', textColor: INK } },
+            qty: { content: qtyText(l.qty, unit), styles: { fontStyle: 'bold', textColor: INK } },
+            rate: lineRate ? inr(Number(l.rate)) : '',
+            per: lineRate ? unit : '',
+            amount: { content: lineRate ? inr(poLineAmount(l)) : '', styles: { fontStyle: 'bold', textColor: INK } }
+          }),
+          ...(l.note
+            ? [row({ desc: { content: l.note, styles: { fontStyle: 'italic', textColor: MUTED, cellPadding: { top: 0, bottom: 2, left: 6, right: 2 } } } })]
+            : [])
+        ];
+      })
+    : [row({ sl: '1', desc: '-' })];
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   (doc as any).autoTable({
     startY: itemTop,

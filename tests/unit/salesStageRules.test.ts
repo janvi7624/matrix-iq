@@ -254,12 +254,23 @@ describe('stage gates', () => {
     expect(fieldsMissing('quotation', 'active')).toEqual(['approx_price', 'quotation_date', 'quote_value']);
   });
 
-  it('requires an expected closing date and a price to enter Negotiation', () => {
-    expect(fieldsMissing('negotiation', 'active')).toEqual(['approx_price', 'expected_closing_date']);
+  it('requires a quotation, an expected closing date and a price to enter Negotiation', () => {
+    expect(fieldsMissing('negotiation', 'active')).toEqual(['approx_price', 'expected_closing_date', 'quotation_date', 'quote_value']);
+  });
+
+  // A deal can no longer skip Quotation by jumping straight past it.
+  it('blocks every stage past Quotation until a quotation exists', () => {
+    const quoted = { approx_price: 1, quote_value: 1, quotation_date: '2026-10-10' };
+    for (const stage of ['negotiation', 'customer_response', 'commit'] as ProjectStage[]) {
+      expect(fieldsMissing(stage, 'active')).toContain('quote_value');
+      expect(fieldsMissing(stage, 'active', quoted)).not.toContain('quote_value');
+    }
+    expect(stageGateFailures('negotiation', 'active', {}).find((f) => f.field === 'quote_value')?.message)
+      .toContain('Create a quotation');
   });
 
   it('requires a PO date and a confirming contact to enter Commit', () => {
-    expect(fieldsMissing('commit', 'active')).toEqual(['approx_price', 'confirmed_by_contact', 'expected_po_date']);
+    expect(fieldsMissing('commit', 'active')).toEqual(['approx_price', 'confirmed_by_contact', 'expected_po_date', 'quotation_date', 'quote_value']);
   });
 
   it('requires the PO details to mark a deal Won', () => {
@@ -338,6 +349,8 @@ describe('stage gates', () => {
   it('treats whitespace as blank', () => {
     expect(fieldsMissing('commit', 'active', {
       approx_price: 100,
+      quote_value: 100,
+      quotation_date: '2026-10-10',
       expected_po_date: '2026-11-01',
       confirmed_by_contact: '   '
     })).toEqual(['confirmed_by_contact']);
@@ -368,7 +381,7 @@ describe('stage gates', () => {
   });
 
   it('names the stage in the message a person reads', () => {
-    const [failure] = stageGateFailures('commit', 'active', { approx_price: 1, expected_po_date: '2026-11-01' });
+    const [failure] = stageGateFailures('commit', 'active', { approx_price: 1, quote_value: 1, quotation_date: '2026-10-10', expected_po_date: '2026-11-01' });
     expect(failure.message).toContain('Commit');
     expect(failure.label).toBe('Customer contact who confirmed');
   });

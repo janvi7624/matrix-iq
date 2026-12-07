@@ -51,6 +51,8 @@ export interface HrExpenseReportRow {
   key: string;
   label: string;
   sublabel: string;
+  // Employee code (employee grouping only; empty otherwise).
+  code: string;
   periods: Record<string, number>;
   sources: Record<ExpenseSourceKey, number>;
   entries: number;
@@ -366,10 +368,10 @@ export function aggregateHrExpenses(entries: ExpenseEntry[], params: HrExpenseRe
 
     const identity =
       groupBy === 'employee'
-        ? { key: e.employeeId, label: e.employeeName, sublabel: [e.employeeCode, e.department].filter(Boolean).join(' · ') }
+        ? { key: e.employeeId, label: e.employeeName, code: e.employeeCode || '', sublabel: [e.employeeCode, e.department].filter(Boolean).join(' · ') }
         : groupBy === 'department'
-          ? { key: e.department || '—', label: e.department || 'No department', sublabel: '' }
-          : { key: e.source, label: EXPENSE_SOURCE_LABEL[e.source], sublabel: '' };
+          ? { key: e.department || '—', label: e.department || 'No department', code: '', sublabel: '' }
+          : { key: e.source, label: EXPENSE_SOURCE_LABEL[e.source], code: '', sublabel: '' };
 
     let row = rowMap.get(identity.key);
     if (!row) {

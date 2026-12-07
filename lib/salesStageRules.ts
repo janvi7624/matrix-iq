@@ -375,9 +375,17 @@ export const GATE_FIELD_LABEL: Record<string, string> = {
  */
 export const STAGE_GATES: Partial<Record<ProjectStage, string[]>> = {
   quotation: ['approx_price', 'quote_value', 'quotation_date'],
-  negotiation: ['approx_price', 'expected_closing_date'],
-  commit: ['approx_price', 'expected_po_date', 'confirmed_by_contact']
+  // Every stage past Quotation also demands the quote, so a deal can no
+  // longer jump from Demo straight to Negotiation with nothing quoted. Gates
+  // run only on a stage CHANGE, so deals already sitting past Quotation
+  // without one are left alone.
+  negotiation: ['approx_price', 'quote_value', 'quotation_date', 'expected_closing_date'],
+  customer_response: ['approx_price', 'quote_value', 'quotation_date', 'expected_closing_date'],
+  commit: ['approx_price', 'quote_value', 'quotation_date', 'expected_po_date', 'confirmed_by_contact']
 };
+
+/** Stages whose gate needs the quote — the PATCH route fills it from the newest quotation row first. */
+export const QUOTE_REQUIRED_STAGES: ProjectStage[] = ['quotation', 'negotiation', 'customer_response', 'commit'];
 
 /**
  * Won and Lost are reached through status, so their gates key off that.
@@ -444,6 +452,14 @@ export function stageGateFailures(
   const failures: GateFailure[] = [];
   for (const field of required) {
     const value = values[field];
+    if (field === 'quote_value' && isBlank(value)) {
+      failures.push({
+        field,
+        label: GATE_FIELD_LABEL[field],
+        message: `Create a quotation for this project before moving it to ${stageGateName(nextStage, nextStatus)}.`
+      });
+      continue;
+    }
     if (isBlank(value)) {
       failures.push({
         field,

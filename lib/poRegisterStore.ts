@@ -28,7 +28,7 @@ const COLUMNS = `id, ${day('po_date')}, po_number, customer_name, item_descripti
   po_qty::float8 AS po_qty, ${day('delivery_date')}, order_status, ${day('dispatch_date')},
   dispatch_qty::float8 AS dispatch_qty, invoice_number, ${day('invoice_date')}, remarks,
   bill_to_address, bill_to_gstin, bill_to_state, bill_to_contact, ship_to_address, ship_to_gstin, ship_to_state, reference_no, payment_terms, delivery_terms, dispatched_through, destination, other_references, item_note, unit, tax_mode, customer_pan, contact_details,
-  unit_rate::float8 AS unit_rate, tax_percent::float8 AS tax_percent,
+  unit_rate::float8 AS unit_rate, tax_percent::float8 AS tax_percent, line_items,
   created_by, created_by_name, created_at, updated_at`;
 
 // Oldest PO first, so Sr No (the row's position) follows the register's
@@ -58,10 +58,10 @@ const FIELDS = [
 export async function createPoRegisterEntry(input: PoRegisterInput, by: { id: string; name: string }): Promise<PoRegisterRecord> {
   return run(async () => {
     const [rows] = await sequelize.query(
-      `INSERT INTO po_register_entries (${FIELDS.join(', ')}, created_by, created_by_name)
-       VALUES (${FIELDS.map((f) => `:${f}`).join(', ')}, :created_by, :created_by_name)
+      `INSERT INTO po_register_entries (${FIELDS.join(', ')}, line_items, created_by, created_by_name)
+       VALUES (${FIELDS.map((f) => `:${f}`).join(', ')}, CAST(:line_items AS jsonb), :created_by, :created_by_name)
        RETURNING id`,
-      { replacements: { ...input, created_by: by.id, created_by_name: by.name } }
+      { replacements: { ...input, line_items: JSON.stringify(input.line_items ?? []), created_by: by.id, created_by_name: by.name } }
     );
     const id = (rows as { id: string }[])[0].id;
     return (await findPoRegisterEntry(id))!;
@@ -71,8 +71,8 @@ export async function createPoRegisterEntry(input: PoRegisterInput, by: { id: st
 export async function updatePoRegisterEntry(id: string, input: PoRegisterInput): Promise<PoRegisterRecord | null> {
   return run(async () => {
     await sequelize.query(
-      `UPDATE po_register_entries SET ${FIELDS.map((f) => `${f} = :${f}`).join(', ')}, updated_at = NOW() WHERE id = :id`,
-      { replacements: { ...input, id } }
+      `UPDATE po_register_entries SET ${FIELDS.map((f) => `${f} = :${f}`).join(', ')}, line_items = CAST(:line_items AS jsonb), updated_at = NOW() WHERE id = :id`,
+      { replacements: { ...input, line_items: JSON.stringify(input.line_items ?? []), id } }
     );
     return findPoRegisterEntry(id);
   });

@@ -14,7 +14,7 @@ import Input from './ui/Input';
 import Textarea from './ui/Textarea';
 import { Field } from './ui/Field';
 import FilterBar from './ui/FilterBar';
-import Dropdown, { DropdownOption } from './ui/Dropdown';
+import Dropdown from './ui/Dropdown';
 import PageBackButton from './ui/PageBackButton';
 import RowActions from './ui/RowActions';
 import EmptyState from './ui/EmptyState';
@@ -33,6 +33,7 @@ import {
   isPoOverdue,
   poPendingQty,
   poAmounts,
+  poLines,
   parseGstin
 } from '@/lib/poRegisterShared';
 import { exportPoRegisterXlsx } from '@/lib/poRegisterXlsx';
@@ -94,7 +95,21 @@ function StatusPill({ status }: { status: PoOrderStatus }) {
 
 // ---------- create / edit form (full page, like New Marketing Request) ----------
 
-type FormState = Record<keyof PoRegisterInput, string>;
+type FormState = Record<Exclude<keyof PoRegisterInput, 'line_items'>, string>;
+
+/** Row keys for the product list (React keys only). */
+let lineSeq = 1;
+const nextLineKey = () => lineSeq++;
+
+/** One product row in the form — strings while editing. */
+interface LineDraft {
+  key: number;
+  category: string;
+  model: string;
+  qty: string;
+  rate: string;
+  note: string;
+}
 
 function toForm(r: PoRegisterInput): FormState {
   return {
@@ -161,67 +176,57 @@ function PoRegisterForm({
   const [saving, setSaving] = useState(false);
   // Consignee is usually the buyer itself — only typed when it differs.
   const [shipDifferent, setShipDifferent] = useState(() => !!record?.ship_to_address);
+  // ---- Products: one row per product, each with its own qty and rate ----
+  const [lines, setLines] = useState<LineDraft[]>(() => {
+    const existing = record ? poLines(record) : [];
+    const known = (m: string) => products.find((p) => p.model === m || p.name === m);
+    const rows = existing.map((l) => {
+      const hit = known(l.model);
+      return {
+        key: nextLineKey(),
+        category: l.category || (hit ? hit.group : l.model ? CUSTOM_ITEM : ''),
+        model: hit ? hit.model : l.model,
+        qty: l.qty === null ? '' : String(l.qty),
+        rate: l.rate === null ? '' : String(l.rate),
+        note: l.note || ''
+      };
+    });
+    return rows.length ? rows : [{ key: nextLineKey(), category: '', model: '', qty: '', rate: '', note: '' }];
+  });
+  const lineNumbers = lines.map((l) => ({ qty: l.qty === '' ? null : Number(l.qty), rate: l.rate === '' ? null : Number(l.rate) }));
+  const totalQty = lineNumbers.reduce((s2, l) => s2 + (l.qty || 0), 0);
   const amounts = poAmounts({
-    po_qty: form.po_qty === '' ? null : Number(form.po_qty),
-    unit_rate: form.unit_rate === '' ? null : Number(form.unit_rate),
+    po_qty: null,
+    unit_rate: null,
+    line_items: lineNumbers.map((l) => ({ category: '', model: 'x', note: '', ...l })),
     tax_mode: form.tax_mode,
     tax_percent: form.tax_percent === '' ? null : Number(form.tax_percent)
   });
+  function updateLine(key: number, patch: Partial<LineDraft>) {
+    setLines((cur) => cur.map((l) => (l.key === key ? { ...l, ...patch } : l)));
+  }
+  function pickModel(key: number, model: string) {
+    const p = products.find((x) => x.model === model);
+    // Price comes pre-filled from the catalog and stays editable.
+    updateLine(key, { model, ...(p?.price ? { rate: String(p.price) } : {}) });
+  }
+  function addLine() {
+    setLines((cur) => [...cur, { key: nextLineKey(), category: cur[cur.length - 1]?.category || '', model: '', qty: '', rate: '', note: '' }]);
+  }
+  function removeLine(key: number) {
+    setLines((cur) => (cur.length > 1 ? cur.filter((l) => l.key !== key) : cur.map(() => ({ key: nextLineKey(), category: '', model: '', qty: '', rate: '', note: '' }))));
+  }
   const money = (n: number) => `₹${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-  // Item / Description holds one product per line. Categories (product
-  // catalogs, e.g. "AV — LED") and products are both multi-select. Editing
-  // splits the saved lines back: catalog products are re-selected (with
-  // their categories), anything else (typed, or since renamed) goes to the
-  // "Other" text box so nothing is lost.
-  const [initial] = useState(() => {
-    const lines = (record?.item_description || '').split('\n').map((l) => l.trim()).filter(Boolean);
-    const known = lines.filter((l) => products.some((p) => p.name === l));
-    const typed = lines.filter((l) => !known.includes(l));
-    const cats = [...new Set(known.map((l) => products.find((p) => p.name === l)!.group))];
-    return { known, typed: typed.join('\n'), cats: typed.length ? [...cats, CUSTOM_ITEM] : cats };
-  });
-  const [categories, setCategories] = useState<string[]>(initial.cats);
-  const [selectedProducts, setSelectedProducts] = useState<string[]>(initial.known);
-  const [customItems, setCustomItems] = useState(initial.typed);
-  const hasCustom = categories.includes(CUSTOM_ITEM);
-
-  // Category options: catalogs under collapsible AV / AI / Robotics headings.
-  const categoryOptions = useMemo<DropdownOption[]>(() => {
-    const opts: DropdownOption[] = [];
-    PO_DEPARTMENTS.forEach((department) => {
-      const seen = new Set<string>();
-      products.forEach((p) => {
-        if (p.department !== department || seen.has(p.group)) return;
-        seen.add(p.group);
-        opts.push({ value: p.group, label: categoryLabel(p.group, department), group: department });
-      });
-    });
-    opts.push({ value: CUSTOM_ITEM, label: 'Other — not in the catalog' });
-    return opts;
-  }, [products]);
-
-  // Product options: the chosen categories' products, one heading per category.
-  const productOptions = useMemo<DropdownOption[]>(() => {
-    const seen = new Set<string>();
-    return products
-      .filter((p) => categories.includes(p.group))
-      .filter((p) => (seen.has(p.name) ? false : (seen.add(p.name), true)))
-      .map((p) => ({ value: p.name, label: p.name, group: categoryLabel(p.group, p.department) }));
-  }, [products, categories]);
-
-  function changeCategories(next: string[]) {
-    setCategories(next);
-    // Products whose category was just removed are dropped.
-    const allowed = new Set(products.filter((p) => next.includes(p.group)).map((p) => p.name));
-    setSelectedProducts((cur) => cur.filter((n) => allowed.has(n)));
-    if (!next.includes(CUSTOM_ITEM)) setCustomItems('');
-  }
-
-  const itemDescription = [
-    ...selectedProducts,
-    ...customItems.split('\n').map((l) => l.trim()).filter(Boolean)
-  ].join('\n');
+  const departmentsWithCats = useMemo(
+    () =>
+      PO_DEPARTMENTS.map((department) => ({
+        department,
+        groups: [...new Set(products.filter((p) => p.department === department).map((p) => p.group))]
+      })).filter((d) => d.groups.length),
+    [products]
+  );
+  const productsIn = (group: string) => products.filter((p) => p.group === group).sort((x, y) => x.model.localeCompare(y.model));
 
   const set = (key: keyof FormState) => (value: string) => setForm((f) => ({ ...f, [key]: value }));
 
@@ -264,7 +269,7 @@ function PoRegisterForm({
   function setDispatchQty(value: string) {
     setForm((f) => {
       const next = { ...f, dispatch_qty: value };
-      const po = Number(f.po_qty);
+      const po = totalQty || Number(f.po_qty);
       const sent = Number(value);
       if (value !== '' && po > 0 && sent > 0 && f.order_status !== 'cancelled') {
         next.order_status = sent >= po ? 'completed' : 'partially_dispatched';
@@ -286,7 +291,9 @@ function PoRegisterForm({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           ...form,
-          item_description: itemDescription,
+          line_items: lines
+            .filter((l) => l.model.trim())
+            .map((l) => ({ category: l.category === CUSTOM_ITEM ? '' : l.category, model: l.model.trim(), qty: l.qty, rate: l.rate, note: l.note })),
           ...(shipDifferent ? {} : { ship_to_address: '', ship_to_gstin: '', ship_to_state: '' })
         })
       });
@@ -335,41 +342,6 @@ function PoRegisterForm({
           </datalist>
           {autoFilledFrom && <span className={styles.fieldHint}>Billing details copied from PO {autoFilledFrom} — check and edit if anything changed.</span>}
         </Field>
-        <Field label="Category">
-          <Dropdown
-            multiple
-            searchable
-            collapsibleGroups
-            fullWidth
-            ariaLabel="Category"
-            placeholder={productsLoading ? 'Loading categories…' : 'Select categories'}
-            options={categoryOptions}
-            value={categories}
-            onChange={changeCategories}
-          />
-        </Field>
-        <Field label="Item / Description" className={styles.span2}>
-          <Dropdown
-            multiple
-            searchable
-            collapsibleGroups
-            fullWidth
-            ariaLabel="Products"
-            disabled={!productOptions.length}
-            placeholder={categories.length ? (productOptions.length ? 'Select products' : 'Only “Other” chosen — type below') : 'Select categories first'}
-            options={productOptions}
-            value={selectedProducts}
-            onChange={setSelectedProducts}
-          />
-        </Field>
-        {hasCustom && (
-          <Field label="Other items (one per line)" htmlFor="po-item" className={styles.span2}>
-            <Textarea id="po-item" rows={2} value={customItems} onChange={(e) => setCustomItems(e.target.value)} placeholder="Items not in the product catalog" />
-          </Field>
-        )}
-        <Field label="PO Qty" htmlFor="po-qty">
-          <Input id="po-qty" type="number" min={0} step="any" value={form.po_qty} onChange={(e) => set('po_qty')(e.target.value)} />
-        </Field>
         <Field label="Delivery Date" htmlFor="po-delivery">
           <Input id="po-delivery" type="date" value={form.delivery_date} onChange={(e) => set('delivery_date')(e.target.value)} />
         </Field>
@@ -378,6 +350,64 @@ function PoRegisterForm({
             {PO_ORDER_STATUSES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
           </Select>
         </Field>
+      </div>
+
+      <div className={styles.formSection}>Products</div>
+      <div className={styles.lines}>
+        {lines.map((l, i) => {
+          const custom = l.category === CUSTOM_ITEM;
+          const picked = products.find((p) => p.model === l.model);
+          const amount = (Number(l.qty) || 0) * (Number(l.rate) || 0);
+          return (
+            <div key={l.key} className={styles.lineCard}>
+              <div className={styles.lineHead}>
+                <span className={styles.lineNo}>{i + 1}</span>
+                <strong>Product {i + 1}</strong>
+                {amount > 0 && <span className={styles.lineAmount}>{money(amount)}</span>}
+                <CommonButton variant="ghost" size="sm" iconOnly leadingIcon={<Trash2 />} aria-label={`Remove product ${i + 1}`} title="Remove" onClick={() => removeLine(l.key)} />
+              </div>
+              <div className={styles.lineGrid}>
+                <Field label="Category">
+                  <Select value={l.category} disabled={productsLoading} onChange={(e) => updateLine(l.key, { category: e.target.value, model: '', rate: '' })}>
+                    <option value="">{productsLoading ? 'Loading…' : 'Select category'}</option>
+                    {departmentsWithCats.map((d) => (
+                      <optgroup key={d.department} label={d.department}>
+                        {d.groups.map((g) => <option key={g} value={g}>{categoryLabel(g, d.department)}</option>)}
+                      </optgroup>
+                    ))}
+                    <option value={CUSTOM_ITEM}>Other — not in the catalog</option>
+                  </Select>
+                </Field>
+                <Field label="Model no.">
+                  {custom ? (
+                    <Input value={l.model} maxLength={500} onChange={(e) => updateLine(l.key, { model: e.target.value })} placeholder="Model or item name" />
+                  ) : (
+                    <Select value={l.model} searchable disabled={!l.category} aria-label={`Model for product ${i + 1}`} onChange={(e) => pickModel(l.key, e.target.value)}>
+                      <option value="">{l.category ? 'Search or select…' : 'Select category first'}</option>
+                      {productsIn(l.category).map((p) => <option key={p.model} value={p.model}>{p.model}</option>)}
+                    </Select>
+                  )}
+                </Field>
+                <Field label="Qty">
+                  <Input type="number" min={0} step="any" value={l.qty} onChange={(e) => updateLine(l.key, { qty: e.target.value })} placeholder="0" />
+                </Field>
+                <Field label="Price per unit (₹)">
+                  <Input type="number" min={0} step="any" value={l.rate} onChange={(e) => updateLine(l.key, { rate: e.target.value })} placeholder="Before GST" />
+                </Field>
+              </div>
+              <div className={styles.lineFoot}>
+                <Input value={l.note} maxLength={500} onChange={(e) => updateLine(l.key, { note: e.target.value })} placeholder="Note printed under this item (optional), e.g. Warranty 3 Year OEM" aria-label={`Note for product ${i + 1}`} />
+                {picked && (
+                  <span className={styles.fieldHint}>
+                    {picked.name !== picked.model ? `${picked.name} · ` : ''}
+                    {picked.price ? `Catalog price ₹${picked.price.toLocaleString('en-IN')} pre-filled — edit if the deal differs.` : 'No catalog price — enter the price.'}
+                  </span>
+                )}
+              </div>
+            </div>
+          );
+        })}
+        <CommonButton variant="secondary" leadingIcon={<Plus />} onClick={addLine}>Add another product</CommonButton>
       </div>
 
       <div className={styles.formSection}>Customer &amp; billing (Invoice To)</div>
@@ -456,9 +486,6 @@ function PoRegisterForm({
 
       <div className={styles.formSection}>Pricing</div>
       <div className={styles.formGrid}>
-        <Field label="Rate (per unit, before GST)" htmlFor="po-rate">
-          <Input id="po-rate" type="number" min={0} step="any" value={form.unit_rate} onChange={(e) => set('unit_rate')(e.target.value)} placeholder="e.g. 76000" />
-        </Field>
         <Field label="Unit" htmlFor="po-unit">
           <Input id="po-unit" value={form.unit} maxLength={20} onChange={(e) => set('unit')(e.target.value.toUpperCase())} placeholder="NOS" />
         </Field>
@@ -472,10 +499,8 @@ function PoRegisterForm({
         <Field label="GST %" htmlFor="po-gst">
           <Input id="po-gst" type="number" min={0} max={100} step="any" value={form.tax_percent} disabled={!form.tax_mode} onChange={(e) => set('tax_percent')(e.target.value)} />
         </Field>
-        <Field label="Item note (printed under the item)" htmlFor="po-note" className={styles.span2}>
-          <Input id="po-note" value={form.item_note} maxLength={500} onChange={(e) => set('item_note')(e.target.value)} placeholder="e.g. Warranty 3 Year OEM" />
-        </Field>
         <div className={`${styles.span2} ${styles.amountBox}`} aria-live="polite">
+          <span>{lines.filter((l) => l.model).length} product(s) · Qty <b>{totalQty.toLocaleString('en-IN')}</b></span>
           <span>Amount <b>{money(amounts.base)}</b></span>
           <span>{form.tax_mode ? `GST ${amounts.pct}%` : 'GST'} <b>{money(amounts.tax)}</b></span>
           <span className={styles.amountTotal}>Total <b>{money(amounts.total)}</b></span>

@@ -16,7 +16,7 @@ import { marketingRequestStore } from '@/lib/marketingRequestStore';
 import { apiErrorResponse } from '@/lib/apiError';
 import { ProjectNote, ProjectPriority, ProjectRecord, ProjectStage, ProjectStatus } from '@/lib/types';
 import { ASSIGNABLE_STAGES, FORWARD_STAGES } from '@/lib/projectStages';
-import { LOST_REASONS, LOST_REASON_LABEL, isLostReason, normalizeStage, stageGateFailures, type GateFailure } from '@/lib/salesStageRules';
+import { LOST_REASONS, LOST_REASON_LABEL, QUOTE_REQUIRED_STAGES, isLostReason, normalizeStage, stageGateFailures, type GateFailure } from '@/lib/salesStageRules';
 import {
   evaluateWonGate,
   latestQuotationForProject,
@@ -393,7 +393,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       // and asking someone to retype a total the app already holds would be
       // absurd. Where no quotation exists — the common case, since the quote
       // often goes out by email — the typed-in fields stand.
-      if (normalizeStage(nextStage) === 'quotation') {
+      if (QUOTE_REQUIRED_STAGES.includes(normalizeStage(nextStage))) {
         if (!merged.quote_value || !merged.quotation_date) {
           const quote = await latestQuotationForProject(id);
           if (quote) {

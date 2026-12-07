@@ -56,9 +56,18 @@ export async function buildHrExpenseReportXlsx(
   // total) or a report already grouped BY expense type. Mirrors the on-screen
   // table exactly.
   const sourceKeys = report.sources.length > 1 && report.groupBy !== 'source' ? report.sources : [];
+  // Leading label columns: by employee → Emp. Id. + Employee (name only);
+  // by department → Department + Details (head count); by type → just the type.
+  const byEmployee = report.groupBy === 'employee';
+  const leadHeaders = byEmployee
+    ? ['Emp. Id.', 'Employee']
+    : report.groupBy === 'source'
+      ? [GROUP_BY_LABEL.source]
+      : [GROUP_BY_LABEL.department, 'Details'];
+  const leadValues = (row: HrExpenseReport['rows'][number]): string[] =>
+    byEmployee ? [row.code, row.label] : report.groupBy === 'source' ? [row.label] : [row.label, row.sublabel];
   const headers = [
-    GROUP_BY_LABEL[report.groupBy],
-    ...(report.groupBy === 'source' ? [] : ['Details']),
+    ...leadHeaders,
     ...report.buckets.map((b) => b.label),
     ...sourceKeys.map((s) => `${EXPENSE_SOURCE_LABEL[s]} (Total)`),
     'Entries',
@@ -67,7 +76,9 @@ export async function buildHrExpenseReportXlsx(
   const firstPeriodCol = report.groupBy === 'source' ? 2 : 3;
   const lastCol = headers.length;
 
-  ws.columns = headers.map((_, i) => ({ width: i === 0 ? 28 : i === 1 && report.groupBy !== 'source' ? 24 : 16 }));
+  ws.columns = headers.map((_, i) => ({
+    width: byEmployee ? (i === 0 ? 12 : i === 1 ? 28 : 16) : i === 0 ? 28 : i === 1 && report.groupBy !== 'source' ? 24 : 16
+  }));
 
   const thin = { style: 'thin' as const };
   const border = { top: thin, bottom: thin, left: thin, right: thin };
@@ -117,8 +128,7 @@ export async function buildHrExpenseReportXlsx(
     r += 1;
     const wsRow = ws.getRow(r);
     const values: (string | number)[] = [
-      row.label,
-      ...(report.groupBy === 'source' ? [] : [row.sublabel]),
+      ...leadValues(row),
       ...periodKeys.map((k) => row.periods[k] ?? 0),
       ...sourceKeys.map((s) => row.sources[s] ?? 0),
       row.entries,

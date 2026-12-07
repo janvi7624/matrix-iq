@@ -24,7 +24,7 @@ import {
   ProjectHandoverRecord,
   ProjectTechnicalRequestView
 } from '@/lib/types';
-import { ASSIGNABLE_STAGES, closingProbabilityStyle, FORWARD_STAGES, stageIndex, STAGE_LABEL, projectProgressPercent } from '@/lib/projectStages';
+import { ASSIGNABLE_STAGES, closingProbabilityStyle, FORWARD_STAGES, stageIndex, STAGE_LABEL, projectProgressPercent, isStageStepDone } from '@/lib/projectStages';
 import { TechnicalRosterEntry } from '@/lib/technicalRoster';
 import { isTechnicalRole } from '@/lib/technicalRoles';
 import { DOMAIN_DISPLAY_NAME } from '@/lib/domainLabels';
@@ -1416,14 +1416,18 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
             <ol className={sp.steps}>
               {FORWARD_STAGES.map((s, idx) => {
                 const skipped = skippedStages.includes(s);
-                const state = skipped ? 'skipped' : idx < currentIdx ? 'done' : idx === currentIdx ? (isOverdue ? 'late' : 'current') : 'todo';
+                // Passed but never actually done (e.g. Quotation with no quotation):
+                // shown as still to do, with a note, instead of a false ✓.
+                const missing = idx < currentIdx && !isStageStepDone(s, idx, currentIdx, project);
+                const state = skipped ? 'skipped' : missing ? 'todo' : idx < currentIdx ? 'done' : idx === currentIdx ? (isOverdue ? 'late' : 'current') : 'todo';
                 return (
-                  <li key={s} className={`${sp.step} ${sp[`step_${state}`]}`} title={skipped ? 'Marked as not required for this project' : undefined}>
+                  <li key={s} className={`${sp.step} ${sp[`step_${state}`]}`} title={skipped ? 'Marked as not required for this project' : missing ? 'No quotation has been created for this project yet' : undefined}>
                     <span className={sp.stepDot}>
                       {state === 'done' ? <Check size={12} /> : state === 'late' ? <AlertTriangle size={12} /> : state === 'skipped' ? '–' : idx + 1}
                     </span>
                     <span className={sp.stepLabel}>{STAGE_LABEL[s]}</span>
                     {skipped && <span className={sp.stepNote}>not required</span>}
+                    {missing && <span className={sp.stepNote}>not created yet</span>}
                   </li>
                 );
               })}
@@ -2145,8 +2149,9 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
             <div className={`${calcStyles.small} ${calcStyles.mb10}`}>Lead Created → Site Visit → Quotation → Demo → Customer Response → Negotiation → Purchase Order</div>
             <div className={historyStyles.stepper}>
               {FORWARD_STAGES.map((s, idx) => {
-                const cls = idx < currentIdx ? historyStyles.stepDone : idx === currentIdx ? (isOverdue ? historyStyles.stepDelayed : historyStyles.stepCurrent) : '';
-                return <span key={s} className={`${historyStyles.step} ${cls}`}>{idx < currentIdx ? '✓ ' : ''}{STAGE_LABEL[s]}</span>;
+                const done = isStageStepDone(s, idx, currentIdx, project);
+                const cls = done ? historyStyles.stepDone : idx === currentIdx ? (isOverdue ? historyStyles.stepDelayed : historyStyles.stepCurrent) : '';
+                return <span key={s} className={`${historyStyles.step} ${cls}`}>{done ? '✓ ' : ''}{STAGE_LABEL[s]}</span>;
               })}
             </div>
           </div>

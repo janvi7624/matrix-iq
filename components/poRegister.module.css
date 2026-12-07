@@ -170,3 +170,28 @@
 .fieldHint { display: block; margin-top: 4px; font-size: 12px; color: var(--mx-ink-muted); }
 .fieldOk { display: block; margin-top: 4px; font-size: 12px; font-weight: 600; color: var(--mx-success, #15803d); }
 .fieldWarn { display: block; margin-top: 4px; font-size: 12px; font-weight: 600; color: var(--mx-warning-ink, #b45309); }
+
+/* ── Products (line items) ── */
+.lines { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
+.lines > .lineCard { align-self: stretch; }
+.lineCard {
+    border: 1px solid var(--mx-border, #e5e7eb); border-radius: 14px;
+    background: var(--mx-surface, #fff); padding: 12px 14px 10px;
+}
+.lineHead { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.lineHead strong { font-size: 13.5px; color: var(--mx-ink); }
+.lineNo {
+    display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%;
+    background: var(--mx-brand, #dc2626); color: #fff; font-size: 11.5px; font-weight: 800;
+}
+.lineAmount { margin-left: auto; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--mx-ink); }
+.lineHead > :last-child { margin-left: 4px; }
+.lineHead > .lineNo + strong + :last-child { margin-left: auto; }
+.lineGrid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.6fr) minmax(0, 0.6fr) minmax(0, 0.9fr); gap: 4px 14px; }
+.lineFoot { display: flex; flex-direction: column; gap: 2px; }
+@media (max-width: 900px) {
+    .lineGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+    .lineGrid { grid-template-columns: minmax(0, 1fr); }
+}

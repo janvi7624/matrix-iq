@@ -29,8 +29,24 @@ export interface PoProductOption {
   department: PoDepartment;
   /** Catalog heading, e.g. "AV — LED" — the dropdown's group label. */
   group: string;
-  /** What is stored as the PO's Item / Description. */
+  /** Full product name / description — shown as a hint, not stored. */
   name: string;
+  /** Model number (e.g. NT-EC-HD-30X) — what is picked, and stored as the PO's item. */
+  model: string;
+  /** Customer price per unit from the catalog, to pre-fill the PO rate. null when the catalog has no flat unit price (LED per sq ft, AI tiers). */
+  price: number | null;
+}
+
+// Catalogs whose record keys are internal ids, not model numbers — their
+// product name is used as the model instead.
+const NAME_IS_MODEL = new Set(['ai-analytics', 'ai-bundles', 'visitiq-plan', 'visitiq-addon']);
+
+function unitPrice(record: Record<string, unknown>): number | null {
+  for (const f of ['customerPrice', 'endUserPrice', 'price', 'monthlyPrice']) {
+    const n = Number(record[f]);
+    if (Number.isFinite(n) && n > 0) return n;
+  }
+  return null;
 }
 
 function productName(record: Record<string, unknown>, nameField: string | null, key: string): string {
@@ -50,9 +66,10 @@ export function buildPoProductOptions(overrideRows: CatalogOverrideRow[]): PoPro
     for (const key of keys) {
       const record = applyOverride(base[key] ?? {}, overrides.get(overrideMapKey(catalog.id, key)), catalog.nameField);
       const name = productName(record, catalog.nameField, key);
-      if (seen.has(name)) continue;
-      seen.add(name);
-      options.push({ department, group: catalog.label, name });
+      const model = NAME_IS_MODEL.has(catalog.id) ? name : key;
+      if (seen.has(model)) continue;
+      seen.add(model);
+      options.push({ department, group: catalog.label, name, model, price: unitPrice(record) });
     }
   }
   return options;

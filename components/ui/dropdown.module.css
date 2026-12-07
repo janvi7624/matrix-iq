@@ -207,7 +207,16 @@
 }
 
 /* Visually hidden form field (name / required) — focusable so the browser's
-   "Please select an item" bubble has somewhere to point. */
+   "Please select an item" bubble has somewhere to point.
+
+   Dropdown renders a FRAGMENT, so this input has no wrapper of its own and
+   therefore no positioned ancestor inside the component. It is positioned
+   against whatever containing block the host page provides, and when that
+   was the initial containing block its static position — potentially
+   ~1700px down a long page — became a real document coordinate that
+   escaped the app frame's overflow:hidden and made the whole page scroll.
+   .shellScroll in components/sidebar.module.css is `position: relative` to
+   contain it; don't remove that without giving this input its own wrapper. */
 .formProxy {
   position: absolute;
   width: 1px;
