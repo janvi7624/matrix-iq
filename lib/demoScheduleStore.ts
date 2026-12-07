@@ -1,6 +1,7 @@
 import { Model } from 'sequelize';
 import { DemoProductLine, DemoScheduleRecord } from './types';
 import { db, isUuid, sequelize } from './db';
+import { directReportIdsFor } from './reportingManagers';
 
 const FIELDS = [
   { name: 'project_id', kind: 'nullable' as const },
@@ -89,7 +90,13 @@ async function list(viewerUsername: string, viewerIsPrivileged: boolean): Promis
   const where: Record<string, unknown> = {};
   if (!viewerIsPrivileged) {
     const user = await db.User.findOne({ where: { username: viewerUsername } as never });
-    where.created_by = user ? user.get('id') : '00000000-0000-0000-0000-000000000000';
+    const userId = user ? (user.get('id') as string) : '00000000-0000-0000-0000-000000000000';
+    // Own demos, plus those of anyone who reports to this viewer
+    // (users.reportingManagerId) — a reporting manager follows their team's
+    // demos the way a department manager (privileged) already does.
+    const directReportIds = user ? await directReportIdsFor(userId) : [];
+    const { Op } = db.Sequelize as unknown as { Op: Record<string, symbol> };
+    where.created_by = directReportIds.length ? { [Op.in]: [userId, ...directReportIds] } : userId;
   }
   const rows = await db.DemoSchedule.findAll({ where: where as never, include: [creatorInclude, productLinesInclude, demoPartnerInclude], order: [['created_at', 'DESC']] });
   return rows.map(toRecord);

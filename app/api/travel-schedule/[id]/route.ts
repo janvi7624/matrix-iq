@@ -1,3 +1,4 @@
+import { isDirectReportOf } from '@/lib/reportingManagers';
 import { NextRequest, NextResponse } from 'next/server';
 import { getViewerContext } from '@/lib/viewerContext';
 import { travelScheduleStore, sanitizeCoTravellers, sanitizeHotelAccommodation } from '@/lib/travelScheduleStore';
@@ -29,6 +30,10 @@ async function canViewTravelRequest(
 
   const creator = await findUserByUsername(record.created_by);
   if (creator?.department && isManagerOf(creator.department)) return true;
+  // The creator's reporting manager (e.g. Mahendra for Ajay) is the person
+  // the request is routed to for approval (approversFor) — they were being
+  // notified about a request they then got "Not authorized" opening.
+  if (creator?.id && (await isDirectReportOf(viewer.userId, creator.id))) return true;
 
   return false;
 }

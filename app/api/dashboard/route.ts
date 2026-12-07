@@ -1,3 +1,4 @@
+import { directReportUsernamesFor, usernamesWithAReportingManager } from '@/lib/reportingManagers';
 import { NextRequest, NextResponse } from 'next/server';
 import { getViewerContext } from '@/lib/viewerContext';
 import { belongsToClosedProject, closedProjectIds, isProjectClosed } from '@/lib/projectPipeline';
@@ -289,9 +290,15 @@ export async function GET(request: NextRequest) {
     const isAdminDeptManager = (managersByDepartment['Admin'] || managersByDepartment['Administration'] || []).some((m) => m.id === viewer.userId);
     const isAccountsDeptManager = (managersByDepartment['Accounts'] || []).some((m) => m.id === viewer.userId);
 
+    // Same routing rule as the sidebar badge (app/api/sidebar/route.ts):
+    // 'submitted' trips wait on the requester's reporting manager when set,
+    // else the department manager.
+    const [myDirectReports, routedElsewhere] = await Promise.all([directReportUsernamesFor(viewer.username), usernamesWithAReportingManager()]);
+    const awaitsMe = (createdBy: string) =>
+      viewer.role === 'admin' || viewer.role === 'superadmin' || myDirectReports.includes(createdBy) || ((isManagerTier || viewer.isPrivileged) && !routedElsewhere.has(createdBy));
     let travelPendingCount = 0;
     for (const tr of travelRecords) {
-      if (tr.status === 'submitted' && (isManagerTier || viewer.isPrivileged)) travelPendingCount++;
+      if (tr.status === 'submitted' && awaitsMe(tr.created_by)) travelPendingCount++;
       else if (tr.status === 'manager_approved' && (isHrManager || viewer.isPrivileged)) travelPendingCount++;
       else if (tr.status === 'hr_reviewed' && (isAdminDeptManager || viewer.isPrivileged)) travelPendingCount++;
       else if (tr.status === 'admin_approved' && (isAccountsDeptManager || viewer.isPrivileged)) travelPendingCount++;

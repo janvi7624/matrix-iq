@@ -143,6 +143,28 @@ export async function canApproveFor(opts: {
   return approvers.some((m) => m.username === opts.viewerUsername);
 }
 
+/** Usernames of the active people who report directly to this manager. */
+export async function directReportUsernamesFor(managerUsername: string): Promise<string[]> {
+  const ids = await directReportIdsForUsername(managerUsername);
+  if (!ids.length) return [];
+  const rows = await db.User.findAll({ where: { id: { [Op.in]: ids } } as never, attributes: ['username'] });
+  return rows.map((r) => r.get('username') as string);
+}
+
+/**
+ * Usernames of every active person who has a reporting manager set — their
+ * requests go to that manager INSTEAD of the department manager (see
+ * approversFor), so a department manager's "waiting for you" counts must
+ * skip them.
+ */
+export async function usernamesWithAReportingManager(): Promise<Set<string>> {
+  const rows = await db.User.findAll({
+    where: { reportingManagerId: { [Op.ne]: null }, status: 'active' } as never,
+    attributes: ['username']
+  });
+  return new Set(rows.map((r) => r.get('username') as string));
+}
+
 /**
  * Ids of every active person who has a reporting manager set.
  *

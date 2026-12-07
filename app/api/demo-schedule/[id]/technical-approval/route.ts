@@ -8,6 +8,7 @@ import { apiErrorResponse } from '@/lib/apiError';
 import { DemoScheduleRecord, DemoTechnicalApproval } from '@/lib/types';
 import { findUserById, findUsersByIds } from '@/lib/userStore';
 import { listDepartmentManagers } from '@/lib/departmentStore';
+import { approversFor } from '@/lib/reportingManagers';
 import { notifyUsers } from '@/lib/notificationStore';
 import { sendDemoLifecycleEmail } from '@/lib/email/notifications';
 
@@ -67,8 +68,14 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
     if (body.decision === 'approved' && assignedPerson) {
       if (assignedPerson.department) {
-        const managersByDepartment = await listDepartmentManagers();
-        const managers = managersByDepartment[assignedPerson.department] || [];
+        // Notify whoever can actually approve the next step — the same
+        // approversFor the manager-approval route checks: the engineer's
+        // reporting manager when set, else their department manager(s).
+        const managers = await approversFor({
+          employeeId: assignedPerson.id,
+          departmentName: assignedPerson.department,
+          allManagers: await listDepartmentManagers()
+        });
         if (managers.length) {
           await notifyUsers(managers.map((m) => m.username), {
             title: 'Demo request needs your approval',

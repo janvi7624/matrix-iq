@@ -1,6 +1,7 @@
 import { Model } from 'sequelize';
 import { TravelScheduleRecord, TravelScheduleStatus, TravelCoTraveller, TravelHotelRequest } from './types';
 import { db, isUuid } from './db';
+import { directReportIdsFor } from './reportingManagers';
 
 // Shared shape-sanitizers for the 3 new structured fields — used by both
 // POST (create) and PUT (update) so the two API routes can't drift apart on
@@ -185,9 +186,15 @@ async function list(viewerUsername: string, viewerIsPrivileged: boolean): Promis
     const { Op, literal } = db.Sequelize as unknown as { Op: Record<string, symbol>; literal: (val: string) => unknown };
     const user = await db.User.findOne({ where: { username: viewerUsername } as never });
     const userId = user ? (user.get('id') as string) : '00000000-0000-0000-0000-000000000000';
+    // A reporting manager (users.reportingManagerId — e.g. Mahendra for Ajay)
+    // approves their direct reports' trips, so they must SEE them here too;
+    // before, the list showed non-privileged users only their own trips and
+    // the manager could approve a request they could not find.
+    const directReportIds = await directReportIdsFor(userId);
     where = {
       [Op.or]: [
         { created_by: userId },
+        ...(directReportIds.length ? [{ created_by: { [Op.in]: directReportIds } }] : []),
         literal(`companion_ids @> '"${userId}"'`)
       ]
     };
