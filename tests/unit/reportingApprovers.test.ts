@@ -28,14 +28,13 @@ describe('approversFor', () => {
     expect(out).toEqual([MANOJ]);
   });
 
-  it('REPLACES the department managers when one is set — exclusive, not additive', async () => {
+  it('ADDS the reporting manager alongside the department managers — additive', async () => {
     findByPk
       .mockResolvedValueOnce(row({ reportingManagerId: 'mahendra-id' }))
       .mockResolvedValueOnce(row({ id: 'mahendra-id', username: 'mahendra.singh.chauhan', name: 'Mahendra Singh Chauhan', status: 'active' }));
     const out = await approversFor({ employeeId: 'ajay', departmentName: 'Sales', allManagers: ALL });
-    expect(out).toEqual([{ id: 'mahendra-id', username: 'mahendra.singh.chauhan', name: 'Mahendra Singh Chauhan' }]);
-    // The point of the whole change: the department manager is NOT included.
-    expect(out.map((m) => m.username)).not.toContain('manoj');
+    // Reporting manager first, department manager (Manoj) still included.
+    expect(out.map((m) => m.username)).toEqual(['mahendra.singh.chauhan', 'manoj']);
   });
 
   it('names a reporting manager who manages no department at all', async () => {
@@ -45,7 +44,7 @@ describe('approversFor', () => {
       .mockResolvedValueOnce(row({ reportingManagerId: 'nobody-id' }))
       .mockResolvedValueOnce(row({ id: 'nobody-id', username: 'plain.user', name: 'Plain User', status: 'active' }));
     const out = await approversFor({ employeeId: 'emp', departmentName: 'Sales', allManagers: ALL });
-    expect(out.map((m) => m.username)).toEqual(['plain.user']);
+    expect(out.map((m) => m.username)).toEqual(['plain.user', 'manoj']);
   });
 
   it('falls back to the department when the named manager is deactivated', async () => {
@@ -84,7 +83,7 @@ describe('approversFor', () => {
 });
 
 describe('canApproveFor', () => {
-  it('grants the named reporting manager and refuses the department manager', async () => {
+  it('grants BOTH the named reporting manager and the department manager', async () => {
     findByPk
       .mockResolvedValueOnce(row({ reportingManagerId: 'mahendra-id' }))
       .mockResolvedValueOnce(row({ id: 'mahendra-id', username: 'mahendra.singh.chauhan', name: 'M', status: 'active' }));
@@ -97,6 +96,6 @@ describe('canApproveFor', () => {
       .mockResolvedValueOnce(row({ id: 'mahendra-id', username: 'mahendra.singh.chauhan', name: 'M', status: 'active' }));
     await expect(canApproveFor({
       viewerUsername: 'manoj', employeeId: 'ajay', departmentName: 'Sales', allManagers: ALL
-    })).resolves.toBe(false);
+    })).resolves.toBe(true);
   });
 });

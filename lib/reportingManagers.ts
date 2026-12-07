@@ -125,11 +125,17 @@ export async function approversFor(opts: {
   const row = await db.User.findByPk(managerId, { attributes: ['id', 'username', 'name', 'status'] });
   if (!row || (row.get('status') as string) !== 'active') return departmentManagers;
 
-  return [{
+  // ADDITIVE (decision, Dec 2026): the reporting manager is added ALONGSIDE
+  // the department manager(s), not instead of them. Mahendra and Manoj can
+  // both see and act on Ajay's requests — Manoj, as department head, keeps
+  // full authority. Reporting manager first, so single-recipient callers
+  // address the person closest to the employee.
+  const reportingManager: ManagerRef = {
     id: row.get('id') as string,
     username: row.get('username') as string,
     name: row.get('name') as string
-  }];
+  };
+  return [reportingManager, ...departmentManagers.filter((m) => m.id !== reportingManager.id)];
 }
 
 /** True when this viewer may act on that employee's requests. */

@@ -1,4 +1,4 @@
-import { directReportUsernamesFor, usernamesWithAReportingManager } from '@/lib/reportingManagers';
+import { directReportUsernamesFor } from '@/lib/reportingManagers';
 import { NextRequest, NextResponse } from 'next/server';
 import { getViewerContext } from '@/lib/viewerContext';
 import { findUserNameAndDeptByUsername } from '@/lib/userStore';
@@ -170,9 +170,9 @@ export async function GET(request: NextRequest) {
     // named reporting manager when they have one, else the department
     // manager. So a reporting manager counts their direct reports, and a
     // department manager skips anyone routed to a reporting manager instead.
-    const [myDirectReports, routedElsewhere] = await Promise.all([directReportUsernamesFor(viewer.username), usernamesWithAReportingManager()]);
+    const myDirectReports = await directReportUsernamesFor(viewer.username);
     const awaitsMe = (createdBy: string) =>
-      viewer.role === 'admin' || viewer.role === 'superadmin' || myDirectReports.includes(createdBy) || ((isManagerTier || isPrivileged) && !routedElsewhere.has(createdBy));
+      viewer.role === 'admin' || viewer.role === 'superadmin' || myDirectReports.includes(createdBy) || isManagerTier || isPrivileged;
     let travelBadge = 0;
     for (const tr of travelRecords) {
       if (tr.status === 'submitted' && awaitsMe(tr.created_by)) travelBadge++;

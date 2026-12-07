@@ -3,7 +3,7 @@ import { db, isUuid } from './db';
 import { appendProjectTimeline, findProjectById, listAssignedTechnicalPeople, projectStore } from './projectStore';
 import { findUserById } from './userStore';
 import { listDepartmentManagers } from './departmentStore';
-import { approversFor, directReportIdsForUsername, usersWithAReportingManager } from './reportingManagers';
+import { approversFor, directReportIdsForUsername } from './reportingManagers';
 import { logAudit } from './auditLogStore';
 import { notifyUsers } from './notificationStore';
 import { sendProjectLifecycleEmail } from './email/notifications';
@@ -546,19 +546,15 @@ export async function listTechnicalRequestsAwaiting(viewer: Actor): Promise<{ pr
     include: [...INCLUDES(), { model: db.Project, as: 'project', attributes: ['id', 'project_name', 'client_name', 'company'] }],
     order: [['created_at', 'ASC']]
   });
-  // Everyone with a reporting manager of their own, in one query rather than
-  // one per pending request.
-  const overridden = new Set(await usersWithAReportingManager());
   return rows
     .map((row) => ({ record: toRecord(row), project: (row.get({ plain: true }) as { project?: { client_name?: string; company?: string } }).project }))
     .filter(({ record }) => {
       if (record.requested_user_id === viewer.userId) return true;
       // Named reporting manager: theirs to answer.
       if (reportIds.has(record.requested_user_id)) return true;
-      // Department manager: theirs only while that person has no reporting
-      // manager of their own. Once they do, the routing is exclusive and this
-      // request is no longer in the department manager's queue.
-      return managed.includes(record.requested_department) && !overridden.has(record.requested_user_id);
+      // Department manager: always theirs too — reporting managers are
+      // ADDITIVE (see approversFor), so the department head keeps the queue.
+      return managed.includes(record.requested_department);
     })
     .map(({ record, project }) => ({ project_id: record.project_id, project_label: projectLabel(project), requested_name: record.requested_name }));
 }
