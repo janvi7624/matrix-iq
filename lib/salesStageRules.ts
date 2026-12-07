@@ -468,12 +468,10 @@ export function stageGateFailures(
       });
       continue;
     }
-    if (field === 'lost_reason' && !isLostReason(value)) {
-      failures.push({
-        field,
-        label: GATE_FIELD_LABEL[field],
-        message: `Lost Reason must be one of ${LOST_REASONS.map((r) => LOST_REASON_LABEL[r]).join(', ')}.`
-      });
+    // Lost Reason is free text now (typed in a box, not picked from a list);
+    // the old list values stay valid for deals closed before the change.
+    if (field === 'lost_reason' && String(value).trim().length > 255) {
+      failures.push({ field, label: GATE_FIELD_LABEL[field], message: 'Lost Reason must be 255 characters or fewer.' });
     }
     if ((field === 'quote_value' || field === 'po_value') && priceOf(value) === null) {
       failures.push({

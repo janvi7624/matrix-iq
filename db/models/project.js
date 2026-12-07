@@ -149,7 +149,9 @@ module.exports = (sequelize, DataTypes) => {
     partner_expected_timeline: { type: DataTypes.STRING(120) },
     lead_confirmation_status: { type: DataTypes.STRING(30) },
     confirmed_by: { type: DataTypes.UUID },
-    confirmed_at: { type: DataTypes.DATE }
+    confirmed_at: { type: DataTypes.DATE },
+    mentor_approval_status: { type: DataTypes.STRING(20) },
+    mentor_approved_at: { type: DataTypes.DATE }
   }, {
     tableName: 'projects',
     underscored: true,

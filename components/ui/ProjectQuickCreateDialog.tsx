@@ -5,6 +5,7 @@ import { ProjectPriority, ProjectRecord } from '@/lib/types';
 import { todayDateInputValue } from '@/lib/dateHelpers';
 import { isTechnicalRole } from '@/lib/technicalRoles';
 import { findClosestClient } from '@/lib/clientSimilarity';
+import { clientContactIssue } from '@/lib/clientContact';
 import { ArrowRight } from 'lucide-react';
 import CommonButton from './CommonButton';
 import PhoneInput from './PhoneInput';
@@ -205,6 +206,11 @@ export function ProjectQuickCreateProvider({ children }: { children: React.React
     e.preventDefault();
     if (!form.clientName.trim() && !form.company.trim()) {
       toast.error('Client name or company is required.');
+      return;
+    }
+    const contactIssue = clientContactIssue(form.phone, form.email);
+    if (contactIssue) {
+      toast.error(contactIssue);
       return;
     }
     if (!form.projectName.trim()) {

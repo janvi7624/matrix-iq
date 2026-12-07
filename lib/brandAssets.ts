@@ -14,7 +14,7 @@
 //
 // BRAND (lib/branding.ts) keeps the plain paths for everything that needs a
 // URL string (emails, PDFs, metadata, favicon).
-import logoWeb from '@/public/nanta-logo.webp';
-import iconMark from '@/public/nanta-icon.png';
+import logoWeb from '@/public/matrixiq-logo.webp';
+import iconMark from '@/public/matrixiq-icon.png';
 
 export const BRAND_ASSETS = { logoWeb, iconMark } as const;

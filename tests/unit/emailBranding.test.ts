@@ -60,8 +60,8 @@ describe('renderEmailShell — organization branding', () => {
   });
 
   it('logo URLs: NANTA PNG, the org’s upload, nothing without one', () => {
-    expect(emailLogoUrl('https://x.test/login', nanta)).toBe('https://x.test/NANTA.png');
-    expect(emailLogoUrl('https://x.test/login', undefined)).toBe('https://x.test/NANTA.png');
+    expect(emailLogoUrl('https://x.test/login', nanta)).toBe('https://x.test/matrixiq-logo.png');
+    expect(emailLogoUrl('https://x.test/login', undefined)).toBe('https://x.test/matrixiq-logo.png');
     expect(emailLogoUrl('https://x.test', acme)).toBe(`https://x.test${acme.logoUrl}`);
     expect(emailLogoUrl('https://x.test', { ...acme, logoUrl: null })).toBe('');
     expect(emailLogoUrl('', nanta)).toBe('');

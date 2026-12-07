@@ -16,7 +16,7 @@ import { marketingRequestStore } from '@/lib/marketingRequestStore';
 import { apiErrorResponse } from '@/lib/apiError';
 import { ProjectNote, ProjectPriority, ProjectRecord, ProjectStage, ProjectStatus } from '@/lib/types';
 import { ASSIGNABLE_STAGES, FORWARD_STAGES } from '@/lib/projectStages';
-import { LOST_REASONS, LOST_REASON_LABEL, QUOTE_REQUIRED_STAGES, isLostReason, normalizeStage, stageGateFailures, type GateFailure } from '@/lib/salesStageRules';
+import { QUOTE_REQUIRED_STAGES, normalizeStage, stageGateFailures, type GateFailure } from '@/lib/salesStageRules';
 import {
   evaluateWonGate,
   latestQuotationForProject,
@@ -33,6 +33,8 @@ import { canAssignSalesPerson } from '@/lib/projectSalesOwner';
 import { resolveProjectLead } from '@/lib/projectLeadStore';
 import { OPPORTUNITY_TYPE_LABEL, parseOpportunityType } from '@/lib/projectLeadOptions';
 import { db } from '@/lib/db';
+import { mentorApprovalBlock } from '@/lib/projectMentorApproval';
+import { notifyMentorApprovalNeeded } from '@/lib/projectMentorApprovalNotify';
 
 function toStringArray(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
@@ -200,6 +202,20 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     }
     if (VALID_PRIORITY.includes(body.priority)) patch.priority = body.priority;
     if (VALID_STATUS.includes(body.status)) patch.status = body.status;
+    // Putting a deal on hold needs a reason — recorded on the timeline.
+    const holdReason = typeof body.holdReason === 'string' ? body.holdReason.trim() : '';
+    const goingOnHold = patch.status === 'on_hold' && existing.status !== 'on_hold';
+    if (goingOnHold && !holdReason) {
+      return NextResponse.json({ error: 'A reason is required to put this project on hold.' }, { status: 400 });
+    }
+    if (holdReason.length > 500) {
+      return NextResponse.json({ error: 'Hold reason must be 500 characters or fewer.' }, { status: 400 });
+    }
+    // Project Lead / Mentor approval gate (lib/projectMentorApproval.ts).
+    if (patch.status) {
+      const blocked = mentorApprovalBlock(existing, patch.status);
+      if (blocked) return NextResponse.json({ error: blocked }, { status: 400 });
+    }
     // expectedClosingDate deliberately NOT accepted here anymore — it's the
     // project's "deadline" now, and every change to it must go through
     // POST /api/projects/[id]/extend-deadline so a reason + mandatory remark
@@ -278,11 +294,8 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     // field the person thought they had just filled in.
     if (typeof body.lostReason === 'string' && body.lostReason.trim()) {
       const reason = body.lostReason.trim();
-      if (!isLostReason(reason)) {
-        return NextResponse.json(
-          { error: `Lost Reason must be one of ${LOST_REASONS.map((r) => LOST_REASON_LABEL[r]).join(', ')}.` },
-          { status: 400 }
-        );
+      if (reason.length > 255) {
+        return NextResponse.json({ error: 'Lost Reason must be 255 characters or fewer.' }, { status: 400 });
       }
       patch.lost_reason = reason;
     }
@@ -335,6 +348,11 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
 
     let updated;
     const stage: ProjectStage | undefined = ASSIGNABLE_STAGES.includes(body.stage) ? body.stage : undefined;
+    // Moving to closed_lost closes the project as lost — same mentor gate.
+    if (stage === 'closed_lost' && stage !== existing.stage) {
+      const blocked = mentorApprovalBlock(existing, 'lost');
+      if (blocked) return NextResponse.json({ error: blocked }, { status: 400 });
+    }
     // "Close Project → Won" used to work by setting stage to the now-retired
     // 'completed' value, which is how it got both a timeline entry and (via
     // appendProjectTimeline's side effect) the status flip in one call. Now
@@ -466,10 +484,16 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       updated = existing;
     }
 
+    if (goingOnHold) {
+      updated = await appendProjectTimeline(id, { by: viewer.username, stage: existing.stage, label: 'Put on hold', remarks: holdReason });
+    }
+
     // Recorded after the patch is saved so the project page's Activity Log
     // shows who was made lead and by whom.
     if (newProjectLeadName) {
       updated = await appendProjectTimeline(id, { by: viewer.username, stage: existing.stage, label: `Project lead set to ${newProjectLeadName}` });
+      // Still awaiting approval → the approval now belongs to the new lead.
+      if (updated && updated.mentor_approval_status === 'pending') await notifyMentorApprovalNeeded(updated, viewer.name || viewer.username);
     }
     if (newOpportunityTypeLabel) {
       updated = await appendProjectTimeline(id, { by: viewer.username, stage: existing.stage, label: `Opportunity type set to ${newOpportunityTypeLabel}` });

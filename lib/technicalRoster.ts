@@ -49,6 +49,10 @@ export function isExactDepartmentMatch(userDept: string, category: string): bool
   if (category === 'System Integration') {
     return d.includes('system') || d.includes('integration') || dWords.includes('si') || d.includes('network') || d.includes('cctv') || d.includes('iot') || d === 'technical' || d === 'engineering';
   }
+  // R&D requests go to the R&D department's head, nobody else.
+  if (category === 'R&D') {
+    return d === 'r&d' || d.includes('r&d') || d.includes('r & d') || d.includes('research');
+  }
   if (category.startsWith('VisitIQ') || category === 'VisitIQ VMS') {
     return d.includes('visitiq') || d.includes('visitor') || d.includes('vms') || d.includes('software') || d === 'ai' || dWords.includes('ai') || d === 'technical';
   }

@@ -861,7 +861,7 @@ describe('In Office — time-of-day range (From/To are times, same day)', () => 
 
   function inOfficeEntry(over: Record<string, unknown> = {}) {
     return {
-      gem_team_activity: 'In Office: Meeting / Training / Presentation / Activities',
+      gem_team_activity: 'In Office: Meeting / Training / Presentation / Activities', sales_project_id: '11111111-1111-4111-8111-111111111111',
       purpose_brief: 'Weekly sync.',
       activity_date: '2026-10-14',
       from_time: '10:00',
@@ -896,7 +896,7 @@ describe('OnSite — date range (From/To are dates, a visit can span more than o
 
   function onsiteEntry(over: Record<string, unknown> = {}) {
     return {
-      gem_team_activity: 'OnSite: Visit / Meeting / Demo',
+      gem_team_activity: 'OnSite: Visit / Meeting / Demo', sales_project_id: '11111111-1111-4111-8111-111111111111',
       visit_with: 'Client',
       client_vendor_name: 'Acme Corp',
       location: 'Pune',
@@ -936,7 +936,7 @@ describe('url-formatted text fields', () => {
 
   function empanelmentEntry(over: Record<string, unknown> = {}) {
     return {
-      gem_team_activity: 'Empanelment',
+      gem_team_activity: 'Empanelment', sales_project_id: '11111111-1111-4111-8111-111111111111',
       client_organization: 'GeM Portal',
       location: 'Delhi',
       activity_brief: 'Began empanelment paperwork.',
@@ -999,7 +999,7 @@ describe('GEM Sales — activity-conditional fields', () => {
   // one — these pin that a rename can never orphan them again.
   describe('the renamed Tender Explore activity', () => {
     const legacyEntry = {
-      gem_team_activity: 'Tender Explore',
+      gem_team_activity: 'Tender Explore', sales_project_id: '11111111-1111-4111-8111-111111111111',
       client: 'Acme Corp',
       location: 'Mumbai',
       due_date: '2026-10-20',
@@ -1035,7 +1035,7 @@ describe('GEM Sales — activity-conditional fields', () => {
 
   it('offers Joint as a Communication With, and Con. call as a mode', () => {
     const base = {
-      gem_team_activity: 'Communication',
+      gem_team_activity: 'Communication', sales_project_id: '11111111-1111-4111-8111-111111111111',
       location: 'Chennai',
       purpose_brief: 'Joint call with the partner and the client.'
     };
@@ -1054,7 +1054,7 @@ describe('GEM Sales — activity-conditional fields', () => {
     // as if the client never cleared the previous activity's answers —
     // with gem_team_activity set to Tender Explore.
     const entry = {
-      gem_team_activity: 'Tender Explore / Review',
+      gem_team_activity: 'Tender Explore / Review', sales_project_id: '11111111-1111-4111-8111-111111111111',
       client: 'Acme Corp',
       location: 'Mumbai',
       due_date: '2026-10-20',
@@ -1076,7 +1076,7 @@ describe('GEM Sales — activity-conditional fields', () => {
     expect(statusField?.linkedOptions?.['Empanelment']).toContain('Documents Pending');
     expect(statusField?.linkedOptions?.['Tender Explore / Review']).not.toEqual(statusField?.linkedOptions?.['Empanelment']);
 
-    const base = { gem_team_activity: 'Tender Explore / Review', client: 'X', location: 'Y', activity_brief: 'Z' };
+    const base = { gem_team_activity: 'Tender Explore / Review', sales_project_id: '11111111-1111-4111-8111-111111111111', client: 'X', location: 'Y', activity_brief: 'Z' };
     expect(validateReportPayload(gem, gemPayload([{ ...base, current_status: 'Disqualified' }]), true).ok).toBe(true);
     // A real status, just not one Tender Explore offers.
     expect(validateReportPayload(gem, gemPayload([{ ...base, current_status: 'Documents Pending' }]), true).ok).toBe(false);
@@ -1084,7 +1084,7 @@ describe('GEM Sales — activity-conditional fields', () => {
 
   it("Communication's follow-up date is required only when Follow-up Required is Yes — a 2-level showWhen chain", () => {
     const base = {
-      gem_team_activity: 'Communication',
+      gem_team_activity: 'Communication', sales_project_id: '11111111-1111-4111-8111-111111111111',
       location: 'Chennai',
       communication_with: 'Client',
       communication_mode: 'Call',
@@ -1102,9 +1102,16 @@ describe('GEM Sales — activity-conditional fields', () => {
     expect(withDate.normalized.entries[0].comm_next_follow_up_date).toBe('2026-10-20');
   });
 
+  it('requires a Sales Project, and for Other requires client name + contact', () => {
+    const base = { gem_team_activity: 'In Office: Meeting / Training / Presentation / Activities', purpose_brief: 'Sync.' };
+    expect(validateReportPayload(gem, gemPayload([base]), true).ok).toBe(false);
+    expect(validateReportPayload(gem, gemPayload([{ ...base, sales_project_id: 'other' }]), true).ok).toBe(false);
+    expect(validateReportPayload(gem, gemPayload([{ ...base, sales_project_id: 'other', other_client_name: 'ACME', other_client_contact: 'a@b.com' }]), true).ok).toBe(true);
+  });
+
   it('a stale next_action_details value is dropped once next_action_required is switched back to No', () => {
     const entry = {
-      gem_team_activity: 'In Office: Meeting / Training / Presentation / Activities',
+      gem_team_activity: 'In Office: Meeting / Training / Presentation / Activities', sales_project_id: '11111111-1111-4111-8111-111111111111',
       purpose_brief: 'Weekly sync.',
       next_action_required: 'No',
       // Stale — as if the employee had typed this while it was 'Yes' and

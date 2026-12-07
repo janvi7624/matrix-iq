@@ -180,6 +180,24 @@ export function resolvePeriodRange(period: string, now: Date = new Date()): { fr
     return { from: start.from, to: end.to, label: a === b ? monthLabelOf(a) : `${monthLabelOf(a)} to ${monthLabelOf(b)}` };
   }
 
+  // A day range 'YYYY-MM-DD..YYYY-MM-DD', inclusive of both days (either order).
+  const days = /^(\d{4}-\d{2}-\d{2})\.\.(\d{4}-\d{2}-\d{2})$/.exec(period);
+  if (days) {
+    const [a, b] = [days[1], days[2]].sort();
+    const [ay, am, ad] = a.split('-').map(Number);
+    const [by, bm, bd] = b.split('-').map(Number);
+    const start = new Date(Date.UTC(ay, am - 1, ad));
+    const end = new Date(Date.UTC(by, bm - 1, bd + 1));
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return null;
+    const fmt = (y: number, m: number, d: number) =>
+      new Date(y, m - 1, d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+    return {
+      from: a,
+      to: end.toISOString().slice(0, 10),
+      label: a === b ? fmt(ay, am, ad) : `${fmt(ay, am, ad)} to ${fmt(by, bm, bd)}`
+    };
+  }
+
   let key: string;
   if (period === 'last_month') {
     const { year, month } = lastClaimableMonth(now);

@@ -7,6 +7,7 @@ import { wonBriefFailure } from '@/lib/salesStageRules';
 import { sendFieldOpsLifecycleEmail } from '@/lib/email/notifications';
 import { findUserByUsername } from '@/lib/userStore';
 import { InstallationRecord } from '@/lib/types';
+import { mentorApprovalBlock } from '@/lib/projectMentorApproval';
 
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const viewer = await getViewerContext(request);
@@ -52,6 +53,10 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       if (project && project.status !== 'won' && wonBriefFailure(project.stage, project as unknown as Record<string, unknown>)) {
         wonBlockedReason =
           "Installation saved, but this project cannot close as won without a Project Brief — add it in the project's Overview tab.";
+      }
+      if (!wonBlockedReason && project) {
+        const mentorBlock = mentorApprovalBlock(project, 'won');
+        if (mentorBlock) wonBlockedReason = `Installation saved, but it did not close the project. ${mentorBlock}`;
       }
 
       // The label has to tell the truth about what just happened: claiming

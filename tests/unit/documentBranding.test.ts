@@ -47,8 +47,8 @@ describe('documentBranding — NANTA keeps its documents', () => {
   });
 
   it('NANTA keeps NANTA.png and the exact box every document draws it in', () => {
-    expect(docLogoSource(nanta)).toEqual({ url: BRAND.logo, isDefault: true });
-    expect(docLogoSource(undefined)).toEqual({ url: BRAND.logo, isDefault: true });
+    expect(docLogoSource(nanta)).toEqual({ url: BRAND.companyDocLogo, isDefault: true });
+    expect(docLogoSource(undefined)).toEqual({ url: BRAND.companyDocLogo, isDefault: true });
     expect(fitLogo(26, 18, { width: 935, height: 267 }, true)).toEqual({ w: 26, h: 18 });
   });
 

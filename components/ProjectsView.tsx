@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { usePersistentFilter } from '@/lib/persistentFilter';
 import { FolderKanban, Plus, Eye, ExternalLink, Trash2, Download, Printer, RefreshCw, BellRing, MapPin, CalendarClock, FileText, Presentation, Clock, Handshake, ClipboardCheck } from 'lucide-react';
+import { CLOSING_LIKELIHOODS, ClosingLikelihood, likelihoodOf } from '@/lib/closingLikelihood';
 import { ProjectPriority, ProjectRecord, ProjectStage, ProjectStatus, UserRole } from '@/lib/types';
 import { closingProbabilityStyle, FORWARD_STAGES, STAGE_LABEL, projectProgressPercent } from '@/lib/projectStages';
 import { clientDirectoryKey, findClosestClient } from '@/lib/clientSimilarity';
@@ -28,6 +29,7 @@ import ErrorState from './ui/ErrorState';
 import StatusBadge from './ui/StatusBadge';
 import { Field, FieldRow } from './ui/Field';
 import Input from './ui/Input';
+import { clientContactIssue } from '@/lib/clientContact';
 import Select from './ui/Select';
 import Dropdown from './ui/Dropdown';
 import Textarea from './ui/Textarea';
@@ -91,7 +93,8 @@ const EMPTY_FORM = {
   priority: 'medium' as ProjectPriority,
   expectedClosingDate: '',
   remarks: '',
-  closingProbabilityPercent: '',
+  closingLikelihood: 'medium' as ClosingLikelihood,
+  closingProbabilityPercent: '50',
   approxPrice: ''
 };
 
@@ -783,6 +786,11 @@ export default function ProjectsView({ currentUser, newClient = null }: Projects
       toast.error('Client name or company is required.');
       return;
     }
+    const contactIssue = clientContactIssue(form.phone, form.email);
+    if (contactIssue) {
+      toast.error(contactIssue);
+      return;
+    }
     if (!form.projectName.trim()) {
       toast.error('Project Name is required.');
       return;
@@ -1321,11 +1329,13 @@ export default function ProjectsView({ currentUser, newClient = null }: Projects
               </div>
             )}
             <FieldRow>
-              <Field label="Phone">
+              <Field label="Phone *">
                 <PhoneInput value={form.phone} onChange={(v) => setForm((f) => ({ ...f, phone: v }))} />
+                <span className={calcStyles.small}>Phone or Email — at least one of the two is required.</span>
               </Field>
-              <Field label="Email">
+              <Field label="Email *">
                 <Input type="email" value={form.email} onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} />
+                <span className={calcStyles.small}>Needed only if no phone number is given.</span>
               </Field>
               <Field label="Address">
                 <Input value={form.address} onChange={(e) => setForm((f) => ({ ...f, address: e.target.value }))} />
@@ -1394,34 +1404,32 @@ export default function ProjectsView({ currentUser, newClient = null }: Projects
               <Field label="Source *">
                 <ProjectSourceField required value={form.source} onChange={(v) => setForm((f) => ({ ...f, source: v }))} />
               </Field>
-              <Field label="Priority">
-                <Select value={form.priority} onChange={(e) => setForm((f) => ({ ...f, priority: e.target.value as ProjectPriority }))}>
-                  <option value="low">Low</option>
-                  <option value="medium">Medium</option>
-                  <option value="high">High</option>
+              <Field label="Closing Likelihood">
+                <Select
+                  value={form.closingLikelihood}
+                  onChange={(e) => {
+                    const l = likelihoodOf(e.target.value);
+                    setForm((f) => ({ ...f, closingLikelihood: l.value, priority: l.priority, closingProbabilityPercent: String(l.percent) }));
+                  }}
+                >
+                  {CLOSING_LIKELIHOODS.map((l) => (
+                    <option key={l.value} value={l.value}>{l.label} — {l.percent}%</option>
+                  ))}
                 </Select>
+                <span className={calcStyles.lockedHint}>Sets closing probability ({form.closingProbabilityPercent}%) and priority ({PRIORITY_LABEL[form.priority]}) automatically.</span>
               </Field>
               <Field label="Expected closing date">
                 <Input type="date" min={todayDateInputValue()} value={form.expectedClosingDate} onChange={(e) => setForm((f) => ({ ...f, expectedClosingDate: e.target.value }))} />
               </Field>
               <Field label="Approx. Project Price (₹) *">
                 <Input
+                  required
                   type="number"
                   min={1}
                   step="0.01"
                   placeholder="e.g. 1250000"
                   value={form.approxPrice}
                   onChange={(e) => setForm((f) => ({ ...f, approxPrice: e.target.value }))}
-                />
-              </Field>
-              <Field label="Closing Probability % (optional)">
-                <Input
-                  type="number"
-                  min={0}
-                  max={100}
-                  placeholder="Your estimate, e.g. 70"
-                  value={form.closingProbabilityPercent}
-                  onChange={(e) => setForm((f) => ({ ...f, closingProbabilityPercent: e.target.value }))}
                 />
               </Field>
             </FieldRow>

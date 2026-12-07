@@ -6,6 +6,7 @@ import { buildPeriod, currentFiscalYear, periodContainingDate, periodEndExclusiv
 import { findSalesTarget, updateSalesTargetNotes } from '@/lib/salesTargetStore';
 import { updateQuotationStatus } from '@/lib/quotationStore';
 import { appendProjectTimeline, findProjectById } from '@/lib/projectStore';
+import { mentorApprovalBlock } from '@/lib/projectMentorApproval';
 import { cancelTmsProjectForLostDeal } from '@/lib/tmsHandoff';
 import { db, isUuid } from '@/lib/db';
 import { Op } from 'sequelize';
@@ -116,6 +117,10 @@ export async function PATCH(request: NextRequest) {
       const projectRow = await db.Project.findByPk(body.projectId, { attributes: ['created_by'] });
       employeeId = (projectRow?.get('created_by') as string) ?? '';
       if (!inScope(employeeId)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+      if (stage === 'closed_lost' && project.stage !== 'closed_lost') {
+        const blocked = mentorApprovalBlock(project, 'lost');
+        if (blocked) return NextResponse.json({ error: blocked }, { status: 400 });
+      }
 
       await appendProjectTimeline(body.projectId, { by: viewer.username, stage, label: `Stage moved to ${stage.replace(/_/g, ' ')}` }, stage);
       if (stage === 'closed_lost' && project.tms_project_id) {

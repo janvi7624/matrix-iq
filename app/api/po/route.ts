@@ -8,6 +8,7 @@ import { apiErrorResponse } from '@/lib/apiError';
 import { PoRecord } from '@/lib/types';
 import { findUserById } from '@/lib/userStore';
 import { sendProcurementLifecycleEmail } from '@/lib/email/notifications';
+import { isMentorApprovalPending } from '@/lib/projectMentorApproval';
 
 export async function GET(request: NextRequest) {
   const viewer = await getViewerContext(request);
@@ -81,6 +82,9 @@ export async function POST(request: NextRequest) {
       projectClosedAsWon = true;
     } else if (project.status === 'lost') {
       wonBlockedReason = 'This project is closed as lost — reopen it before the PO can close it as won.';
+    } else if (isMentorApprovalPending(project)) {
+      // Project Lead / Mentor hasn't approved yet — PO is saved, project stays open.
+      wonBlockedReason = `PO saved, but this project is waiting for approval from ${project.project_lead_name || 'its Project Lead / Mentor'} — it will not close as won until they approve.`;
     } else if (project.assigned_technical_person_id || (await findPendingTechnicalRequests(projectId)).length > 0) {
       // A deal cannot close as won without a Project Brief, on this path as
       // much as any other.

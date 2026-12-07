@@ -294,9 +294,8 @@ describe('stage gates', () => {
     expect(fieldsMissing('closed_lost', 'active')).toEqual(['lost_reason']);
   });
 
-  it('rejects a lost reason that is not on the agreed list', () => {
-    const failures = stageGateFailures('closed_lost', 'lost', { lost_reason: 'client went quiet' });
-    expect(failures.some((f) => f.field === 'lost_reason')).toBe(true);
+  it('accepts a typed (free-text) lost reason', () => {
+    expect(stageGateFailures('closed_lost', 'lost', { lost_reason: 'client went quiet' })).toEqual([]);
     expect(LOST_REASONS).toEqual(['not_interested', 'not_applicable', 'cancelled', 'ghosted']);
   });
 
@@ -306,10 +305,8 @@ describe('stage gates', () => {
     }
   });
 
-  it('no longer accepts the retired reasons for a new close', () => {
-    for (const legacy of ['price', 'competitor', 'budget', 'timing', 'no_response', 'other: client merged']) {
-      expect(stageGateFailures('closed_lost', 'lost', { lost_reason: legacy }).some((f) => f.field === 'lost_reason')).toBe(true);
-    }
+  it('rejects a lost reason over 255 characters', () => {
+    expect(stageGateFailures('closed_lost', 'lost', { lost_reason: 'x'.repeat(256) }).some((f) => f.field === 'lost_reason')).toBe(true);
   });
 
   it('still labels a retired reason on an already-closed project', () => {

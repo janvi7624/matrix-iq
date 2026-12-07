@@ -99,6 +99,13 @@ export interface DailyReportFieldDef {
    */
   multiple?: boolean;
   /**
+   * For a multiple:true 'select' — the options are not a fixed list but
+   * fetched at render time: 'employees' is every active staff name
+   * (/api/daily-reports/gem-options). Validation then accepts any names
+   * rather than checking them against `options`.
+   */
+  dynamicOptions?: 'employees';
+  /**
    * For 'select' — narrows what a PERSON can choose from in the dropdown,
    * while `options` (validateField's source of truth for what's a valid
    * stored value) stays the full set. Absent means the dropdown offers
@@ -206,6 +213,17 @@ export interface DailyReportFieldDef {
 export function isFieldVisible(field: DailyReportFieldDef, row: Record<string, unknown>): boolean {
   if (!field.showWhen) return true;
   const raw = row[field.showWhen.field];
+  // The governing field may itself be a multiple:true select, whose value is
+  // an ARRAY — `equals` then means "any one of the selections matches".
+  // Without this, String(['Client','Internal Team']) is the single string
+  // 'Client,Internal Team', which matches no option, and a dependent field
+  // (GEM's visit_team_members, gated on visit_with === 'Internal Team')
+  // would silently stop rendering the moment a second box was ticked.
+  if (Array.isArray(raw)) {
+    const picked = raw.filter((v): v is string => typeof v === 'string' && v.trim() !== '').map((v) => v.trim());
+    if (field.showWhen.notEmpty) return picked.length > 0;
+    return picked.some((v) => field.showWhen?.equals?.includes(v)) ?? false;
+  }
   if (field.showWhen.notEmpty) return String(raw ?? '').trim() !== '';
   return field.showWhen.equals?.includes(String(raw ?? '')) ?? false;
 }
@@ -268,6 +286,13 @@ export interface TemplateDefinition {
    * row's TMS-sourced fields current on every save.
    */
   supportsTmsTaskLink?: boolean;
+  /**
+   * layout 'rows' only — each entry may be linked to a Sales Project via
+   * hidden sales_project_id/sales_project fields, picked in a bespoke
+   * dropdown right after the governing activity field. The project's page
+   * then lists these entries as its daily activity log (GEM Sales).
+   */
+  supportsSalesProjectLink?: boolean;
   /**
    * The auto-row badge's title text (DailyReportForm.tsx). Defaults to a
    * generic phrase when absent — set this when the generic wording
@@ -505,6 +530,10 @@ const GEM_COMMUNICATION_WITH_OPTIONS = ['Client', 'Vendor', 'Internal Team', 'Jo
 // that was already here.
 const GEM_COMMUNICATION_MODE_OPTIONS = ['Call', 'Con. call', 'Email', 'WhatsApp', 'Video Conference', 'In-Person', 'Other'];
 const GEM_MEETING_TYPE_OPTIONS = ['Meeting', 'Training', 'Presentation', 'Internal Discussion', 'Review', 'Other'];
+// Every list above that ends in 'Other' has a matching <key>_other text
+// field in GEM's field list, shown and required only while 'Other' is the
+// selection. Add an 'Other' to one of these and add its companion too —
+// otherwise the saved row reads 'Other' with no way to tell what happened.
 const GEM_PARTICIPANTS_OPTIONS = ['Internal Team', 'Client', 'Vendor'];
 const GEM_YES_NO = ['Yes', 'No'];
 
@@ -540,6 +569,7 @@ const GEM_SALES_TEMPLATE: TemplateDefinition = {
   // it again is both busywork and a second, driftable copy of the truth).
   autoEntryActivity: GEM_ACTIVITY.PROPOSAL_CREATION,
   autoRowHint: 'Filled in automatically from your quotation activity — not editable.',
+  supportsSalesProjectLink: true,
   rowFields: [
     TASK_ID_FIELD,
     {
@@ -565,6 +595,68 @@ const GEM_SALES_TEMPLATE: TemplateDefinition = {
       // already follows) — but here that rule can erase a whole activity's
       // work by one misclick, so this one field asks first.
       confirmOnChange: true
+    },
+    // Link to a Sales Project — rendered by DailyReportForm's bespoke picker
+    // (supportsSalesProjectLink), shown on the project's page as its log.
+    // Required for every manually-picked activity (the auto Proposal
+    // Creation rows come from quotations and are exempt). 'other' = the
+    // client has no Sales Project yet — then name + contact are asked for.
+    {
+      key: 'sales_project_id',
+      label: 'Sales Project',
+      type: 'text',
+      hidden: true,
+      required: true,
+      locksRowWhenSet: false,
+      showWhen: { field: 'gem_team_activity', equals: [...Object.values(GEM_ACTIVITY), ...Object.values(GEM_LEGACY_ACTIVITY)].filter((a) => a !== GEM_ACTIVITY.PROPOSAL_CREATION) }
+    },
+    { key: 'sales_project', label: 'Sales Project Name', type: 'text', hidden: true, locksRowWhenSet: false, maxLength: 500 },
+    { key: 'other_client_name', label: 'Client Name', type: 'text', required: true, maxLength: 255, width: 'md', showWhen: { field: 'sales_project_id', equals: ['other'] } },
+    { key: 'other_client_contact', label: 'Client Email / Contact Number', type: 'text', required: true, maxLength: 255, width: 'md', showWhen: { field: 'sales_project_id', equals: ['other'] } },
+    // OnSite: who the visit was with comes first, then why.
+    {
+      key: 'visit_with',
+      label: 'Visit With',
+      type: 'select',
+      // Multi-select: a site visit is routinely made with the client AND
+      // internal team together (and sometimes the vendor too), which a
+      // single pick forced the employee to misreport as only one of them.
+      // Widened to 'md' because it renders as a checkbox group, not a
+      // dropdown. See isFieldVisible for how visit_team_members below
+      // still triggers off one of several selected values.
+      multiple: true,
+      options: ['Client', 'Vendor', 'Internal Team'],
+      width: 'md',
+      showWhen: { field: 'gem_team_activity', equals: [GEM_ACTIVITY.ONSITE] }
+    },
+    {
+      key: 'visit_team_members',
+      label: 'Internal Team Members',
+      type: 'select',
+      multiple: true,
+      dynamicOptions: 'employees',
+      required: true,
+      width: 'xl',
+      showWhen: { field: 'visit_with', equals: ['Internal Team'] }
+    },
+    {
+      key: 'client_vendor_name',
+      label: 'Client / Vendor Name',
+      type: 'text',
+      required: true,
+      maxLength: 255,
+      width: 'md',
+      showWhen: { field: 'gem_team_activity', equals: [GEM_ACTIVITY.ONSITE] }
+    },
+    // Purpose leads for Communication / In Office (after client details for OnSite).
+    {
+      key: 'purpose_brief',
+      label: 'Purpose Brief',
+      type: 'textarea',
+      required: true,
+      maxLength: 2000,
+      width: 'xl',
+      showWhen: { field: 'gem_team_activity', equals: [GEM_ACTIVITY.COMMUNICATION, GEM_ACTIVITY.IN_OFFICE, GEM_ACTIVITY.ONSITE] }
     },
 
     // ---- Client / organization identity — shared where the label and
@@ -731,6 +823,15 @@ const GEM_SALES_TEMPLATE: TemplateDefinition = {
       showWhen: { field: 'gem_team_activity', equals: [GEM_ACTIVITY.VENDOR_FOLLOWUP] }
     },
     {
+      key: 'follow_up_method_other',
+      label: 'Which follow-up method?',
+      type: 'text',
+      required: true,
+      maxLength: 255,
+      width: 'md',
+      showWhen: { field: 'follow_up_method', equals: ['Other'] }
+    },
+    {
       key: 'vendor_next_follow_up_date',
       label: 'Next Follow-up Date',
       type: 'date',
@@ -826,6 +927,25 @@ const GEM_SALES_TEMPLATE: TemplateDefinition = {
       showWhen: { field: 'gem_team_activity', equals: [GEM_ACTIVITY.COMMUNICATION] }
     },
     {
+      key: 'communication_with_other',
+      label: 'Who was the communication with?',
+      type: 'text',
+      required: true,
+      maxLength: 255,
+      width: 'md',
+      showWhen: { field: 'communication_with', equals: ['Other'] }
+    },
+    {
+      key: 'communication_team_members',
+      label: 'Internal Team Members',
+      type: 'select',
+      multiple: true,
+      dynamicOptions: 'employees',
+      required: true,
+      width: 'xl',
+      showWhen: { field: 'communication_with', equals: ['Internal Team'] }
+    },
+    {
       key: 'contact_organization_name',
       label: 'Contact / Organization Name',
       type: 'text',
@@ -847,6 +967,15 @@ const GEM_SALES_TEMPLATE: TemplateDefinition = {
       options: GEM_COMMUNICATION_MODE_OPTIONS,
       width: 'sm',
       showWhen: { field: 'gem_team_activity', equals: [GEM_ACTIVITY.COMMUNICATION] }
+    },
+    {
+      key: 'communication_mode_other',
+      label: 'Which communication mode?',
+      type: 'text',
+      required: true,
+      maxLength: 255,
+      width: 'md',
+      showWhen: { field: 'communication_mode', equals: ['Other'] }
     },
     {
       key: 'comm_outcome_next_action',
@@ -880,15 +1009,6 @@ const GEM_SALES_TEMPLATE: TemplateDefinition = {
     // but NOT the date/time range, which differs: In Office is a single day
     // with a time-of-day range, OnSite is a visit that can itself span more
     // than one day, so it gets a date range instead of a time-of-day one) ----
-    {
-      key: 'purpose_brief',
-      label: 'Purpose Brief',
-      type: 'textarea',
-      required: true,
-      maxLength: 2000,
-      width: 'xl',
-      showWhen: { field: 'gem_team_activity', equals: [GEM_ACTIVITY.COMMUNICATION, GEM_ACTIVITY.IN_OFFICE, GEM_ACTIVITY.ONSITE] }
-    },
 
     // ---- In Office only: single day, time-of-day range ----
     {
@@ -963,12 +1083,31 @@ const GEM_SALES_TEMPLATE: TemplateDefinition = {
       showWhen: { field: 'gem_team_activity', equals: [GEM_ACTIVITY.IN_OFFICE] }
     },
     {
+      key: 'participant_team_members',
+      label: 'Internal Team Members',
+      type: 'select',
+      multiple: true,
+      dynamicOptions: 'employees',
+      required: true,
+      width: 'xl',
+      showWhen: { field: 'activity_participants', equals: ['Internal Team'] }
+    },
+    {
       key: 'meeting_activity_type',
       label: 'Meeting / Activity Type',
       type: 'select',
       options: GEM_MEETING_TYPE_OPTIONS,
       width: 'sm',
       showWhen: { field: 'gem_team_activity', equals: [GEM_ACTIVITY.IN_OFFICE] }
+    },
+    {
+      key: 'meeting_activity_type_other',
+      label: 'Which meeting / activity type?',
+      type: 'text',
+      required: true,
+      maxLength: 255,
+      width: 'md',
+      showWhen: { field: 'meeting_activity_type', equals: ['Other'] }
     },
     {
       key: 'inoffice_outcome_action_items',
@@ -980,23 +1119,6 @@ const GEM_SALES_TEMPLATE: TemplateDefinition = {
     },
 
     // ---- OnSite only ----
-    {
-      key: 'visit_with',
-      label: 'Visit With',
-      type: 'select',
-      options: ['Client', 'Vendor', 'Internal Team'],
-      width: 'sm',
-      showWhen: { field: 'gem_team_activity', equals: [GEM_ACTIVITY.ONSITE] }
-    },
-    {
-      key: 'client_vendor_name',
-      label: 'Client / Vendor Name',
-      type: 'text',
-      required: true,
-      maxLength: 255,
-      width: 'md',
-      showWhen: { field: 'gem_team_activity', equals: [GEM_ACTIVITY.ONSITE] }
-    },
     {
       key: 'onsite_outcome_feedback',
       label: 'Visit Outcome / Demo Feedback',
@@ -1436,10 +1558,13 @@ function asTrimmedString(value: unknown): string {
  * every reader of such a field's value (validateField, validateReportPayload's
  * row-cleaning, isBlankEntry) so "what counts as chosen" can never drift
  * between them. A non-array raw value (nothing picked yet, or a stale
- * single-string payload from before this field was multi-select) normalizes
- * to an empty selection rather than throwing.
+ * single-string payload from before this field was multi-select) is read as
+ * that one selection rather than thrown away — GEM's visit_with holds plain
+ * strings on every On Site row saved before it became multi-select, and
+ * discarding them would blank the field on reports already filed.
  */
 function asStringArray(value: unknown): string[] {
+  if (typeof value === 'string') return value.trim() ? [value.trim()] : [];
   if (!Array.isArray(value)) return [];
   const seen = new Set<string>();
   const out: string[] = [];
@@ -1474,6 +1599,11 @@ function validateField(field: DailyReportFieldDef, raw: Record<string, unknown>,
     const values = asStringArray(raw[field.key]);
     if (!values.length) {
       if (strict && field.required) issues.push({ path, message: `${field.label} is required.` });
+      return;
+    }
+    if (field.dynamicOptions) {
+      if (values.length > 100) issues.push({ path, message: `${field.label} has too many selections.` });
+      for (const value of values) if (value.length > 255) issues.push({ path, message: `${field.label} entry is too long.` });
       return;
     }
     const allowed = field.dependsOn && field.linkedOptions ? field.linkedOptions[asTrimmedString(raw[field.dependsOn])] : field.options;

@@ -91,6 +91,9 @@ const FIELDS = [
   { name: 'lead_confirmation_status', kind: 'nullable' as const },
   { name: 'confirmed_by', kind: 'nullable' as const },
   { name: 'confirmed_at', kind: 'nullable' as const },
+  // Project Lead / Mentor approval (lib/projectMentorApproval.ts).
+  { name: 'mentor_approval_status', kind: 'nullable' as const },
+  { name: 'mentor_approved_at', kind: 'nullable' as const },
   // Partner Portal overlay. ALL readOnly: these are mapped on the way OUT
   // (so the Projects list and detail view can show the partner badge and the
   // review state) but never accepted from a patch — same rule, and the same
@@ -1038,7 +1041,8 @@ export async function closeProjectAsWonOnce(id: string): Promise<boolean> {
   if (!isUuid(id)) return false;
   const [count] = await db.Project.update(
     { status: 'won', closed_at: new Date() } as never,
-    { where: { id, status: { [Op.ne]: 'won' } } as never }
+    // Never closes a project still waiting on its Project Lead / Mentor.
+    { where: { id, status: { [Op.ne]: 'won' }, [Op.or]: [{ mentor_approval_status: null }, { mentor_approval_status: { [Op.ne]: 'pending' } }] } as never }
   );
   return count > 0;
 }
@@ -1212,4 +1216,46 @@ export async function appendProjectTimeline(
     const withAssoc = await db.Project.findByPk(projectId, { include: allIncludes, transaction: t });
     return normalizeProject(toRecord(withAssoc as Model));
   });
+}
+
+/**
+ * GEM Sales daily report's "Sales Project" picker. Unlike the AI list above
+ * (only deals the employee is a technical person on), a GEM teammate works
+ * tenders across the whole pipeline, so this is every project that is not
+ * lost — the employee's own (created_by) first, then the rest, newest first.
+ */
+export interface GemSalesProject extends SelectableSalesProject {
+  client: string;
+  contactPerson: string;
+  contact: string;
+  address: string;
+  projectName: string;
+  quoteValue: string;
+}
+
+export async function listGemSalesProjects(employeeId: string): Promise<GemSalesProject[]> {
+  const rows = await db.Project.findAll({
+    where: { status: { [Op.ne]: 'lost' } } as never,
+    attributes: ['id', 'project_name', 'client_name', 'company', 'status', 'created_by', 'contact_person', 'phone', 'email', 'address', 'quote_value'],
+    order: [['created_at', 'DESC']]
+  });
+  const mapped = rows.map((r) => {
+    const p = r.get({ plain: true }) as { id: string; project_name?: string; client_name?: string; company?: string; status: ProjectStatus; created_by?: string; contact_person?: string; phone?: string; email?: string; address?: string; quote_value?: string | number | null };
+    return {
+      own: p.created_by === employeeId,
+      item: {
+        id: p.id,
+        name: projectLabel(p),
+        status: p.status,
+        // Used by the GEM form to prefill client fields on pick.
+        client: p.company || p.client_name || '',
+        contactPerson: p.contact_person || p.client_name || '',
+        contact: p.email || p.phone || '',
+        address: p.address || '',
+        projectName: p.project_name || '',
+        quoteValue: p.quote_value != null ? String(p.quote_value) : ''
+      }
+    };
+  });
+  return [...mapped.filter((m) => m.own), ...mapped.filter((m) => !m.own)].map((m) => m.item);
 }

@@ -10,7 +10,7 @@ import {
   MarketingRequestType
 } from './types';
 
-// The 5 real technical product categories — everything else (the explicit
+// The real technical product categories — everything else (the explicit
 // 'Other' bucket, or an ad-hoc category like FestivalCampaign's "Festival
 // Greeting", which isn't in MARKETING_PRODUCT_CATEGORIES at all) is
 // non-technical. Allow-list, not deny-list: a new non-technical category
@@ -208,6 +208,7 @@ export const PRODUCT_CATEGORY_COLORS: Record<string, { bg: string; text: string;
   'System Integration': { bg: 'rgba(139, 92, 246, 0.12)', text: '#7c3aed', border: 'rgba(139, 92, 246, 0.3)' },
   'VisitIQ VMS (Visitor Management System)': { bg: 'rgba(245, 158, 11, 0.12)', text: '#d97706', border: 'rgba(245, 158, 11, 0.3)' },
   'VisitIQ VMS': { bg: 'rgba(245, 158, 11, 0.12)', text: '#d97706', border: 'rgba(245, 158, 11, 0.3)' },
+  'R&D': { bg: 'rgba(14, 165, 233, 0.12)', text: '#0284c7', border: 'rgba(14, 165, 233, 0.3)' },
   Other: { bg: 'rgba(107, 114, 128, 0.12)', text: '#4b5563', border: 'rgba(107, 114, 128, 0.3)' }
 };
 

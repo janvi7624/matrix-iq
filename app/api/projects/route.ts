@@ -12,6 +12,8 @@ import { resolveProjectLead } from '@/lib/projectLeadStore';
 import { parseOpportunityType } from '@/lib/projectLeadOptions';
 import { parseDepartmentAmounts, parseProjectDepartments, sumDepartmentAmounts } from '@/lib/projectDepartmentOptions';
 import { getClientIp } from '@/lib/requestIp';
+import { clientContactIssue } from '@/lib/clientContact';
+import { notifyMentorApprovalNeeded } from '@/lib/projectMentorApprovalNotify';
 
 const VALID_PRIORITY: ProjectPriority[] = ['low', 'medium', 'high'];
 
@@ -135,6 +137,14 @@ export async function POST(request: NextRequest) {
   const company = typeof body.company === 'string' ? body.company.trim() : '';
   if (!clientName && !company) {
     return NextResponse.json({ error: 'Client name or company is required' }, { status: 400 });
+  }
+
+  // At least one way to reach the client. Enforced here as well as in the
+  // two forms that post here, so neither a stale client nor a hand-crafted
+  // request can file a project nobody can follow up on.
+  const contactIssue = clientContactIssue(body.phone, body.email);
+  if (contactIssue) {
+    return NextResponse.json({ error: contactIssue }, { status: 400 });
   }
 
   const source = typeof body.source === 'string' ? body.source.trim() : '';
@@ -310,6 +320,10 @@ export async function POST(request: NextRequest) {
     assigned_technical_people: [],
     tms_project_id: '',
     lead_confirmation_status: '',
+    // The Project Lead / Mentor must approve before the project can be closed
+    // (lib/projectMentorApproval.ts) — unless they are the one creating it.
+    mentor_approval_status: projectLead.id === viewer.userId ? 'approved' : 'pending',
+    mentor_approved_at: projectLead.id === viewer.userId ? now : '',
     // Partner Portal overlay — always blank here: these two paths create
     // DIRECT projects (manual entry, and Lead -> Project automation).
     // A partner submission is created by lib/partnerProjectStore.ts instead.
@@ -368,6 +382,7 @@ export async function POST(request: NextRequest) {
           : 'The project was created, but one or more technical people could not be added — add them from the project page.';
     }
     if (requestedSalesPersonUser) await notifySalesPersonAssigned(created, requestedSalesPersonUser, viewer);
+    if (created.mentor_approval_status === 'pending') await notifyMentorApprovalNeeded(created, viewer.name || viewer.username);
     return NextResponse.json(warning ? { ...created, warning } : created, { status: 201 });
   } catch (error) {
     return apiErrorResponse(error);

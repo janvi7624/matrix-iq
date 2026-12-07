@@ -779,6 +779,7 @@ export const MARKETING_PRODUCT_CATEGORIES = [
   'AI Video Analytics (Video Management System)',
   'System Integration',
   'VisitIQ VMS (Visitor Management System)',
+  'R&D',
   // Non-technical collateral — festival banners, generic social posts, event
   // collateral with no product spec behind it. See
   // lib/marketingRequestHelpers.ts's isTechnicalMarketingCategory: a request
@@ -1094,6 +1095,10 @@ export interface ProjectRecord {
   // for every normal, manually-created project. `status` itself is never
   // touched by this feature.
   lead_confirmation_status: 'pending_confirmation' | 'confirmed' | '';
+  // Project Lead / Mentor approval (lib/projectMentorApproval.ts) — 'pending'
+  // blocks closing as won/lost/on hold; '' = not required (older projects).
+  mentor_approval_status?: 'pending' | 'approved' | '';
+  mentor_approved_at?: string;
   // Partner Portal overlay — all '' on a direct (non-partner) project.
   // Read-only everywhere: set by lib/partnerProjectStore.ts, never by a
   // PATCH (see the readOnly flags in lib/projectStore.ts's FIELDS).

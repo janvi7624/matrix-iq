@@ -21,21 +21,25 @@ export const BRAND = {
   // The PNG stays the canonical asset because the PDF and XLSX exporters
   // embed it directly (lib/deliveryChallanPdf.ts, lib/expenseVoucherPdf.ts,
   // lib/officeOperationExpenseXlsx.ts) and jsPDF/ExcelJS want PNG, not WebP.
-  logo: '/NANTA.png',
+  logo: '/matrixiq-logo.png',
+  // Client-facing business documents (quotation, DC, PO, vouchers, daily
+  // report PDF, XLSX) are from NANTA TECH LIMITED, so they keep the company
+  // logo — see lib/documentBranding.ts NANTA_DOC_LOGO.
+  companyDocLogo: '/NANTA.png',
   // Same lockup, same 935x267, as WebP: 16.2KB against the PNG's 72.8KB for
   // no visible difference on a flat two-colour mark. Every on-screen use goes
   // through this one — it was 22% of the login page's entire transfer, and it
   // loads on every page of the app, so it was the single largest saving
   // available anywhere in the product.
-  logoWeb: '/nanta-logo.webp',
+  logoWeb: '/matrixiq-logo.webp',
   // A browser/PWA favicon is always forced into a fixed square regardless of
   // CSS, so the wide lockup above would shrink to an illegible sliver there
   // — this is a tightly-cropped square export of just the mark (see
   // public/nanta_technologies_logo.svg for the source vector), which is also
   // what Sidebar's fixed 32x32 badge uses (BRAND.iconMark) for the same
   // reason.
-  favicon: '/nanta-icon.png',
-  iconMark: '/nanta-icon.png',
+  favicon: '/matrixiq-icon.png',
+  iconMark: '/matrixiq-icon.png',
   themeColor: '#111827',
   accentColor: '#dc2626'
 } as const;

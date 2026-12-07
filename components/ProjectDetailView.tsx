@@ -2,7 +2,7 @@
 
 import { FormEvent, KeyboardEvent, useEffect, useMemo, useState } from 'react';
 import Link from '@/components/ui/AppLink';
-import { AlertTriangle, ArrowRightLeft, FileText, Handshake, Lock, MapPin, MessageSquare, Monitor, Package, Paperclip, Receipt, StickyNote, UserPlus, Users, Wrench, Clock, Hourglass, Download, Pencil, CheckCircle2, XCircle, Check, X, Printer, MoreVertical, PlayCircle, PauseCircle, Trophy, Ban, CircleSlash, Ghost, ThumbsDown } from 'lucide-react';
+import { AlertTriangle, ArrowRightLeft, FileText, Handshake, Lock, MapPin, MessageSquare, Monitor, Package, Paperclip, Receipt, StickyNote, UserPlus, Users, Wrench, Clock, Hourglass, Download, Pencil, CheckCircle2, XCircle, Check, X, Printer, MoreVertical, PlayCircle, PauseCircle, Trophy } from 'lucide-react';
 import {
   CustomerResponseRecord,
   DeadlineExtensionReason,
@@ -50,9 +50,10 @@ import { useToast } from './ui/ToastProvider';
 import { useConfirm } from './ui/ConfirmDialog';
 import StatusBadge, { StatusTone } from './ui/StatusBadge';
 import ProjectDeadlineExtendModal from './ProjectDeadlineExtendModal';
+import ProjectDailyActivityLog from './ProjectDailyActivityLog';
 import PartnerSubmissionReviewPanel from './PartnerSubmissionReviewPanel';
 import Modal, { ModalCancelButton, ModalOkButton } from './ui/Modal';
-import { LOST_REASONS, LOST_REASON_HINT, LOST_REASON_LABEL, LostReason, lostReasonLabel } from '@/lib/salesStageRules';
+import { lostReasonLabel } from '@/lib/salesStageRules';
 import ChoiceCards from './ui/ChoiceCards';
 import ProjectSourceField from './ui/ProjectSourceField';
 import ProjectLeadField from './ui/ProjectLeadField';
@@ -63,6 +64,7 @@ import { fetchCached, invalidateProjectCaches } from '@/lib/fetchCached';
 import { usePersistentFilter } from '@/lib/persistentFilter';
 import RowActions from './ui/RowActions';
 import Select from './ui/Select';
+import Textarea from './ui/Textarea';
 import { useOrgBranding } from '@/lib/shellDataStore';
 
 // Every editable field on the Overview card, named as PATCH /api/projects/[id]
@@ -172,6 +174,7 @@ const PRIORITY_LABEL: Record<ProjectPriority, string> = { low: 'Low', medium: 'M
 const TABS = [
   { key: 'overview', label: 'Overview' },
   { key: 'timeline', label: 'Timeline' },
+  { key: 'dailyTasks', label: 'Daily Report Tasks' },
   { key: 'quotations', label: 'Quotations' },
   { key: 'siteVisits', label: 'Site Visits' },
   { key: 'demo', label: 'Demo' },
@@ -229,7 +232,7 @@ const EMPTY_RESPONSE = { feedback: '', responseType: '' as CustomerResponseRecor
 
 interface ProjectDetailViewProps {
   projectId: string;
-  currentUser: { username: string; role: UserRole; isPrivileged: boolean };
+  currentUser: { id?: string; username: string; role: UserRole; isPrivileged: boolean };
 }
 
 /**
@@ -334,6 +337,7 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
   const [submittingSalesPerson, setSubmittingSalesPerson] = useState(false);
   const [orgUsers, setOrgUsers] = useState<{ id: string; username: string; name: string }[]>([]);
   const [confirmingAssignment, setConfirmingAssignment] = useState(false);
+  const [mentorApproving, setMentorApproving] = useState(false);
   const [showClarifyInput, setShowClarifyInput] = useState(false);
   const [clarificationText, setClarificationText] = useState('');
   // Technical person: picking one opens a request (approved by the engineer
@@ -516,6 +520,26 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
       toast.error('Could not reach the server.');
     } finally {
       setConfirmingAssignment(false);
+    }
+  }
+
+  // Project Lead / Mentor approval (lib/projectMentorApproval.ts).
+  async function handleMentorApprove() {
+    setMentorApproving(true);
+    try {
+      const response = await fetch(`/api/projects/${projectId}/mentor-approve`, { method: 'POST' });
+      if (!response.ok) {
+        const body = await response.json().catch(() => null);
+        toast.error(body?.error || 'Could not approve this project.');
+        return;
+      }
+      toast.success('Project approved.');
+      invalidateProjectCaches();
+      await load();
+    } catch {
+      toast.error('Could not reach the server.');
+    } finally {
+      setMentorApproving(false);
     }
   }
 
@@ -1026,7 +1050,8 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
   // dialog with Lost pre-picked, so the two are always in step.
   const [closeLostOpen, setCloseLostOpen] = useState(false);
   const [closeChoice, setCloseChoice] = useState<ProjectStatus | ''>('');
-  const [lostReason, setLostReason] = useState<LostReason | ''>('');
+  const [lostReason, setLostReason] = useState('');
+  const [holdReason, setHoldReason] = useState('');
   const [savingClose, setSavingClose] = useState(false);
 
   // The Won checklist dialog. The server has always demanded project_name,
@@ -1089,9 +1114,13 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
       const saved =
         closeChoice === 'lost'
           ? lostReason
-            ? await patchProject({ stage: 'closed_lost', lostReason })
+            ? await patchProject({ stage: 'closed_lost', lostReason: lostReason.trim() })
             : false
-          : await patchProject({ status: closeChoice });
+          : closeChoice === 'on_hold'
+            ? holdReason.trim()
+              ? await patchProject({ status: 'on_hold', holdReason: holdReason.trim() })
+              : false
+            : await patchProject({ status: closeChoice });
       if (saved) setCloseLostOpen(false);
     } finally {
       setSavingClose(false);
@@ -1177,6 +1206,32 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
   const progressPercent = project.status === 'lost' ? 100 : projectProgressPercent({ ...project, quote_value: quotations.length ? Math.max(Number(project.quote_value) || 0, 1) : project.quote_value });
   const totalPoAmount = purchaseOrders.reduce((sum, po) => sum + po.amount, 0);
   const totalAdvance = purchaseOrders.reduce((sum, po) => sum + po.advance_received, 0);
+  // Expected PO Date / Customer contact who confirmed are end-of-pipeline
+  // fields and were clutter on an ordinary Prospect or Demo deal, where
+  // there is nothing to put in them yet. They are NOT deferred to Won
+  // though: they are the Commit gate's own fields
+  // (lib/salesStageRules.ts STAGE_GATES.commit), and that gate fires on the
+  // move INTO Commit — so they have to be fillable BEFORE the stage is
+  // saved, not after. Keying off the DRAFT stage is what makes that work:
+  // picking "Commit" in the Current stage select reveals the two boxes
+  // immediately, in the same unsaved card, and one Save applies all three.
+  // Hiding them from the draft stage instead of project.stage is the whole
+  // trick — the other way round, Commit could never be reached from here.
+  //
+  // Also shown on a Won deal, on the retired past-pipeline stages
+  // (stageIndex maps those past the last step), and whenever either field
+  // already holds a value, so a legacy record stays readable and
+  // correctable rather than hiding data somebody entered.
+  const draftStageIdx = stageIndex(overviewValue('stage') as ProjectStage);
+  const showCommitGateFields =
+    project.status === 'won' ||
+    draftStageIdx >= stageIndex('commit') ||
+    !!project.expected_po_date ||
+    !!project.confirmed_by_contact;
+  // Payment is purely post-win: before a PO exists every figure in it is
+  // zero. Shown once the deal is Won, or whenever real PO money is on the
+  // project regardless of status, so a legacy record never hides a payment.
+  const showPaymentCard = project.status === 'won' || totalPoAmount > 0 || totalAdvance > 0;
   const followUps = quotations
     .flatMap((q) => parseFollowUpNotes(q.follow_up_notes_json).map((n) => ({ ...n, quotationNumber: q.quotation_number })))
     .sort((a, b) => (a.at < b.at ? 1 : -1));
@@ -1210,6 +1265,8 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
   // person is the everyday case for an admin, and "Assign" reads as if the
   // field were empty.
   const salesOwnerActionLabel = project.sales_person ? 'Change Sales Person' : 'Assign Sales Person';
+  // Latest reason given for putting the deal on hold (timeline remark).
+  const holdNote = [...project.timeline].filter((t) => t.label === 'Put on hold').sort((a, b) => (a.at < b.at ? 1 : -1))[0]?.remarks || '';
   const lastActivity = [...project.timeline].sort((a, b) => (a.at < b.at ? 1 : -1))[0];
   const tabCounts: Partial<Record<TabKey, number>> = {
     timeline: project.timeline.length,
@@ -1245,6 +1302,25 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
 
         {project.partner_id && (
           <PartnerSubmissionReviewPanel project={project} salesPeople={salesPeople} onReviewed={load} />
+        )}
+
+        {project.mentor_approval_status === 'pending' && (
+          <div className={`${historyStyles.detailPanel} ${historyStyles.detailPanelFlush}`} style={{ borderLeft: '4px solid var(--mx-warning, #d97706)', marginBottom: 16 }}>
+            {project.project_lead_id === currentUser.id || currentUser.role === 'superadmin' ? (
+              <>
+                <strong>Your approval is needed.</strong> You are the Project Lead / Mentor on this project. It can&apos;t be closed as won, lost or put on hold until you approve it.
+                <div style={{ display: 'flex', gap: 10, marginTop: 10 }}>
+                  <CommonButton variant="primary" disabled={mentorApproving} onClick={handleMentorApprove}>
+                    {mentorApproving ? 'Approving…' : 'Approve Project'}
+                  </CommonButton>
+                </div>
+              </>
+            ) : (
+              <>
+                <strong>Waiting for approval from {project.project_lead_name || 'the Project Lead / Mentor'}.</strong> Until they approve, this project can&apos;t be closed as won, lost or put on hold.
+              </>
+            )}
+          </div>
         )}
 
         {project.lead_confirmation_status === 'pending_confirmation' && project.created_by === currentUser.username && (
@@ -1409,6 +1485,11 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
 
         {/* ---- Pipeline stepper ---- */}
         <section className={sp.pipeline}>
+          {project.status === 'on_hold' && holdNote && (
+            <div className={calcStyles.small} style={{ marginBottom: 8 }}>
+              <PauseCircle size={14} aria-hidden="true" style={{ verticalAlign: '-2px' }} /> <strong>On Hold</strong> — {holdNote}
+            </div>
+          )}
           {isClosed && project.stage === 'closed_lost' ? (
             // The reason is shown, not just stored.
             <span className={sp.lostLine}>
@@ -1927,6 +2008,13 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
                         setCloseLostOpen(true);
                         return;
                       }
+                      // Hold also needs a reason — same dialog.
+                      if (e.target.value === 'on_hold' && project.status !== 'on_hold') {
+                        setCloseChoice('on_hold');
+                        setHoldReason('');
+                        setCloseLostOpen(true);
+                        return;
+                      }
                       setOverviewField('status', e.target.value);
                     }}
                   >
@@ -2102,7 +2190,9 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
             {/* Commit's own stage gate — see the OverviewField comment above.
                 Filling these in here is what makes "Current stage" actually
                 savable as Commit; without them the save is refused with
-                nowhere on screen to act on it. */}
+                nowhere on screen to act on it. Hidden until the deal is
+                heading for Commit — see showCommitGateFields. */}
+            {showCommitGateFields && (
             <div className={`${calcStyles.row} ${calcStyles.columns}`}>
               <div className={calcStyles.field}>
                 <label className={calcStyles.label}>Expected PO Date</label>
@@ -2119,6 +2209,7 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
                 <span className={calcStyles.small}>Required before this deal can move to Commit.</span>
               </div>
             </div>
+            )}
             {/* One Save for the whole card. It appears only once something has
                 actually been changed, and says how much is waiting, so an edit
                 can never be left sitting unsaved without the page saying so. */}
@@ -2135,6 +2226,7 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
                 </CommonButton>
               </div>
             )}
+            {showPaymentCard && (
             <div className={`${historyStyles.miniCard} ${calcStyles.mt12}`}>
               <div className={`${historyStyles.miniCardTitle} ${styles.rowBetween}`}>
                 Payment
@@ -2144,6 +2236,7 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
               <div className={historyStyles.miniCardRow}>Advance received: ₹{totalAdvance.toLocaleString('en-IN')}</div>
               <div className={historyStyles.miniCardRow}>Balance due: ₹{Math.max(0, totalPoAmount - totalAdvance).toLocaleString('en-IN')}</div>
             </div>
+            )}
           </div>
         )}
 
@@ -2159,6 +2252,8 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
             </div>
           </div>
         )}
+
+        {tab === 'dailyTasks' && <ProjectDailyActivityLog projectId={project.id} />}
 
         {tab === 'quotations' && (
           <div className={historyStyles.miniCard}>
@@ -2473,7 +2568,7 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
                 : closeChoice === 'on_hold' ? 'Put on Hold'
                   : closeChoice === 'active' ? 'Mark Active'
                     : 'Save';
-          const ready = !!closeChoice && closeChoice !== current && (closeChoice !== 'lost' || !!lostReason);
+          const ready = !!closeChoice && closeChoice !== current && (closeChoice !== 'lost' || !!lostReason.trim()) && (closeChoice !== 'on_hold' || !!holdReason.trim());
           return (
             <Modal
               title="Close Project"
@@ -2503,20 +2598,33 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
                   { value: 'lost', label: 'Lost', hint: 'Deal will not go ahead', icon: XCircle }
                 ]}
               />
+              {closeChoice === 'on_hold' && closeChoice !== current && (
+                <div className={calcStyles.field} style={{ marginTop: 14 }}>
+                  <label className={calcStyles.label} htmlFor="project-hold-reason">Why is it on hold? *</label>
+                  <Textarea
+                    id="project-hold-reason"
+                    rows={3}
+                    maxLength={500}
+                    value={holdReason}
+                    placeholder="e.g. Client budget approval pending till next quarter"
+                    onChange={(e) => setHoldReason(e.target.value)}
+                  />
+                  <div className={calcStyles.small}>Recorded on the project timeline.</div>
+                </div>
+              )}
               {closeChoice === 'lost' && (
-                <ChoiceCards<LostReason>
-                  step={2}
-                  title="Why was it lost?"
-                  subtitle="Recorded on the project and used in pipeline reporting."
-                  value={lostReason}
-                  onChange={setLostReason}
-                  options={LOST_REASONS.map((reason) => ({
-                    value: reason,
-                    label: LOST_REASON_LABEL[reason],
-                    hint: LOST_REASON_HINT[reason],
-                    icon: reason === 'not_interested' ? ThumbsDown : reason === 'not_applicable' ? CircleSlash : reason === 'cancelled' ? Ban : Ghost
-                  }))}
-                />
+                <div className={calcStyles.field} style={{ marginTop: 14 }}>
+                  <label className={calcStyles.label} htmlFor="project-lost-reason">Why was it lost? *</label>
+                  <Textarea
+                    id="project-lost-reason"
+                    rows={3}
+                    maxLength={255}
+                    value={lostReason}
+                    placeholder="e.g. Client chose a cheaper vendor"
+                    onChange={(e) => setLostReason(e.target.value)}
+                  />
+                  <div className={calcStyles.small}>Recorded on the project and used in pipeline reporting.</div>
+                </div>
               )}
               {closeChoice && closeChoice === current && (
                 <p className={calcStyles.small}>The project is already {STATUS_LABEL[current]}.</p>

@@ -32,7 +32,7 @@ export const NANTA_DEFAULT_LETTERHEAD: OrgLetterhead = {
 };
 
 /** The PNG the PDF/Excel exporters embed for NANTA (jsPDF/ExcelJS want PNG, not the WebP the screens use). */
-export const NANTA_DOC_LOGO = BRAND.logo;
+export const NANTA_DOC_LOGO = BRAND.companyDocLogo;
 
 function sameLetterhead(a: OrgLetterhead, b: OrgLetterhead): boolean {
   return (
@@ -74,7 +74,7 @@ export function docCreator(branding?: OrgBranding | null): string {
  * for an org without a logo (the document then prints its name as text).
  */
 export function docLogoSource(branding?: OrgBranding | null): { url: string; isDefault: boolean } | null {
-  if (!branding || branding.logoUrl === BRAND.logoWeb || branding.logoUrl === BRAND.logo) return { url: NANTA_DOC_LOGO, isDefault: true };
+  if (!branding || branding.logoUrl === BRAND.logoWeb || branding.logoUrl === BRAND.logo || branding.logoUrl === BRAND.companyDocLogo) return { url: NANTA_DOC_LOGO, isDefault: true };
   return branding.logoUrl ? { url: branding.logoUrl, isDefault: false } : null;
 }
 

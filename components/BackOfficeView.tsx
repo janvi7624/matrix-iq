@@ -1269,7 +1269,7 @@ function DemoExpenseSummaryPanel() {
   );
 }
 
-type ExportChoice = 'current' | 'this_month' | 'last_month' | 'month' | 'range' | 'all';
+type ExportChoice = 'current' | 'this_month' | 'last_month' | 'month' | 'range' | 'dates' | 'all';
 
 // "Which period should the file cover?" — asked on every Download.
 function ExportPeriodDialog({ kind, currentPeriod, currentLabel, monthOptions, busy, onCancel, onConfirm }: {
@@ -1286,13 +1286,17 @@ function ExportPeriodDialog({ kind, currentPeriod, currentLabel, monthOptions, b
   const [month, setMonth] = useState(latest);
   const [fromMonth, setFromMonth] = useState(monthOptions[2]?.value ?? latest);
   const [toMonth, setToMonth] = useState(latest);
+  const today = todayDateInputValue();
+  const [fromDate, setFromDate] = useState(today.slice(0, 8) + '01');
+  const [toDate, setToDate] = useState(today);
 
   const choices: { value: ExportChoice; label: string }[] = [
     { value: 'current', label: currentLabel ? `As on screen (${currentLabel})` : 'As on screen' },
     { value: 'this_month', label: 'This month' },
     { value: 'last_month', label: 'Last month' },
     { value: 'month', label: 'A specific month' },
-    { value: 'range', label: 'Custom range' },
+    { value: 'range', label: 'Month range' },
+    { value: 'dates', label: 'Custom dates' },
     { value: 'all', label: 'All time' }
   ];
 
@@ -1300,8 +1304,11 @@ function ExportPeriodDialog({ kind, currentPeriod, currentLabel, monthOptions, b
     choice === 'current' ? currentPeriod
       : choice === 'month' ? month
       : choice === 'range' ? (fromMonth && toMonth ? `${fromMonth}..${toMonth}` : '')
+      : choice === 'dates' ? (fromDate && toDate ? `${fromDate}..${toDate}` : '')
       : choice;
-  const rangeBackwards = choice === 'range' && !!fromMonth && !!toMonth && fromMonth > toMonth;
+  const rangeBackwards =
+    (choice === 'range' && !!fromMonth && !!toMonth && fromMonth > toMonth) ||
+    (choice === 'dates' && !!fromDate && !!toDate && fromDate > toDate);
 
   return (
     <Modal
@@ -1337,7 +1344,19 @@ function ExportPeriodDialog({ kind, currentPeriod, currentLabel, monthOptions, b
             <Dropdown value={toMonth} onChange={(v) => setToMonth(v || '')} options={monthOptions} placeholder="To month" label="To" />
           </div>
         )}
-        {rangeBackwards && <p className={styles.exportError}>The From month must be the same as or before the To month.</p>}
+        {choice === 'dates' && (
+          <div className={styles.exportRange}>
+            <div className={calcStyles.field}>
+              <label className={calcStyles.label} htmlFor="export-from-date">From date</label>
+              <input id="export-from-date" type="date" className={calcStyles.formControl} value={fromDate} max={toDate || undefined} onChange={(e) => setFromDate(e.target.value)} />
+            </div>
+            <div className={calcStyles.field}>
+              <label className={calcStyles.label} htmlFor="export-to-date">To date</label>
+              <input id="export-to-date" type="date" className={calcStyles.formControl} value={toDate} min={fromDate || undefined} onChange={(e) => setToDate(e.target.value)} />
+            </div>
+          </div>
+        )}
+        {rangeBackwards && <p className={styles.exportError}>The From {choice === 'dates' ? 'date' : 'month'} must be the same as or before the To {choice === 'dates' ? 'date' : 'month'}.</p>}
       </div>
     </Modal>
   );

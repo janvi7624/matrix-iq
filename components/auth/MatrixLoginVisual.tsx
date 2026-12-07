@@ -12,7 +12,7 @@ import styles from './matrixLoginVisual.module.css';
 // component. Used as a plain image asset instead; the dim<->vibrant and glow
 // states below are done with CSS filters on the rendered image rather than
 // per-path recoloring, which works regardless of how many paths compose it.
-const MARK_SRC = '/nanta_technologies_logo.svg';
+const MARK_SRC = '/matrixiq-logo.svg';
 
 // Fixed (not Math.random()'d — this renders on the server first, so random
 // positions here would hydration-mismatch) scatter of small background

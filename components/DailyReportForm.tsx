@@ -24,6 +24,15 @@ import { useSalesAutoDetail } from './useSalesAutoDetail';
 import TmsTaskPicker, { TmsLinkableTask } from './TmsTaskPicker';
 import TmsLinkedTaskPanel from './TmsLinkedTaskPanel';
 import TmsNewTaskProjectSelect, { TmsProjectOption, SalesProjectOption } from './TmsNewTaskProjectSelect';
+
+interface GemSalesProjectOption extends SalesProjectOption {
+  client: string;
+  contactPerson: string;
+  contact: string;
+  address: string;
+  projectName: string;
+  quoteValue: string;
+}
 import { buildEntryPatchFromTmsTask, reverseAiPriority, unlinkTmsPatch } from '@/lib/aiTmsStatusMapping';
 
 // The renderer half of the form engine. One component for all eight
@@ -71,14 +80,25 @@ function asString(value: unknown): string {
   return String(value);
 }
 
-/** A multiple:true 'select' field's current value — never trusts a stale
- *  non-array payload (e.g. from before the field became multi-select). */
+/** A multiple:true 'select' field's current value. A stale SINGLE-STRING
+ *  payload (saved before the field became multi-select, as every pre-existing
+ *  GEM On Site row's visit_with is) reads as that one selection, so reopening
+ *  an old report shows what was actually picked instead of an empty group.
+ *  Mirrors lib/dailyReportTemplates.ts's asStringArray — the two must agree
+ *  on what counts as chosen or the form and the validator will disagree. */
 function asStringArray(value: unknown): string[] {
+  if (typeof value === 'string') return value.trim() ? [value.trim()] : [];
   return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
 }
 
 /** Options for a plain or dependent select. Empty when the parent is unset. */
-function optionsFor(field: DailyReportFieldDef, row: Record<string, unknown>): string[] {
+function optionsFor(field: DailyReportFieldDef, row: Record<string, unknown>, employeeOptions: string[] = []): string[] {
+  // Fetched list (e.g. staff names) — plus anything already chosen that has
+  // since dropped off it, so a saved pick never silently disappears.
+  if (field.dynamicOptions === 'employees') {
+    const chosen = asStringArray(row[field.key]).filter((v) => !employeeOptions.includes(v));
+    return [...employeeOptions, ...chosen];
+  }
   // What a PERSON may choose — narrower than what's a valid stored value
   // when selectableOptions is set (see its own doc comment). The row's OWN
   // current value is always included even if selectableOptions excludes
@@ -104,9 +124,10 @@ interface FieldProps {
   disabled: boolean;
   onFieldChange: (key: string, value: string | string[]) => void;
   derived?: DerivedEntryValues;
+  employeeOptions?: string[];
 }
 
-function FieldControl({ field, row, path, issues, disabled, onFieldChange, derived }: FieldProps) {
+function FieldControl({ field, row, path, issues, disabled, onFieldChange, derived, employeeOptions }: FieldProps) {
   // Conditional field: not rendered unless the field it depends on holds a
   // listed value (or, for notEmpty, any value at all). validateField applies
   // the identical rule via the same isFieldVisible, so a hidden field is
@@ -176,7 +197,7 @@ function FieldControl({ field, row, path, issues, disabled, onFieldChange, deriv
           />
         );
       case 'select': {
-        const options = optionsFor(field, row);
+        const options = optionsFor(field, row, employeeOptions);
         const parentUnset = !!field.dependsOn && !asString(row[field.dependsOn]);
         if (field.multiple) {
           const selected = asStringArray(row[field.key]);
@@ -366,6 +387,33 @@ export default function DailyReportForm({ template, value, onChange, issues = {}
       cancelled = true;
     };
   }, [template.supportsTmsTaskLink, employeeId]);
+
+  // GEM Sales: Sales Project picker + staff names for "Internal Team" picks.
+  const needsGemOptions = !!template.supportsSalesProjectLink || template.rowFields.some((f) => f.dynamicOptions === 'employees');
+  const [gemSalesProjects, setGemSalesProjects] = useState<GemSalesProjectOption[] | null>(null);
+  const [employeeOptions, setEmployeeOptions] = useState<string[]>([]);
+  useEffect(() => {
+    if (!needsGemOptions) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const params = new URLSearchParams();
+        if (employeeId) params.set('employeeId', employeeId);
+        const response = await fetch(`/api/daily-reports/gem-options?${params.toString()}`);
+        if (!response.ok) return;
+        const body: { salesProjects: GemSalesProjectOption[]; employees: string[] } = await response.json();
+        if (!cancelled) {
+          setGemSalesProjects(body.salesProjects);
+          setEmployeeOptions(body.employees);
+        }
+      } catch {
+        /* pickers just stay empty */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [needsGemOptions, employeeId]);
 
   function setHeader(key: string, next: string | string[]) {
     onChange({ ...value, header: { ...value.header, [key]: next } });
@@ -717,8 +765,53 @@ export default function DailyReportForm({ template, value, onChange, issues = {}
                           issues={issues}
                           disabled={disabled || (isAutoRow && !field.editableWhenAuto)}
                           derived={derived}
+                          employeeOptions={employeeOptions}
                           onFieldChange={(key, next) => setEntry(index, key, next)}
                         />
+                        {field.key === 'gem_team_activity' && template.supportsSalesProjectLink && (
+                          <div className={`${calcStyles.field} ${WIDTH_CLASS.lg}`}>
+                            <label className={calcStyles.label} htmlFor={`gem-sales-project-${index}`}>Sales Project{isAutoRow ? '' : ' *'}</label>
+                            <Select
+                              id={`gem-sales-project-${index}`}
+                              value={asString(entry.sales_project_id)}
+                              disabled={disabled || isAutoRow}
+                              onChange={(e) => {
+                                const id = e.target.value;
+                                const picked = gemSalesProjects?.find((p) => p.id === id);
+                                const patch: Record<string, unknown> = { sales_project_id: id, sales_project: id === 'other' ? '' : picked?.name ?? '' };
+                                if (id !== 'other') { patch.other_client_name = ''; patch.other_client_contact = ''; }
+                                if (picked) {
+                                  // Prefill only fields this activity shows and the employee left blank.
+                                  const fill: Record<string, string> = {
+                                    client: picked.client,
+                                    client_vendor_name: picked.client,
+                                    contact_organization_name: picked.contactPerson ? `${picked.contactPerson}${picked.client && picked.client !== picked.contactPerson ? ` (${picked.client})` : ''}` : picked.client,
+                                    client_organization: picked.client,
+                                    client_project_name: picked.projectName || picked.client,
+                                    location: picked.address,
+                                    project_value: picked.quoteValue
+                                  };
+                                  for (const [key, val] of Object.entries(fill)) {
+                                    const f = template.rowFields.find((rf) => rf.key === key);
+                                    if (val && f && isFieldVisible(f, entry) && !asString(entry[key])) patch[key] = val;
+                                  }
+                                }
+                                patchEntry(index, patch);
+                              }}
+                            >
+                              <option value="">{gemSalesProjects === null ? 'Loading projects…' : '— Select sales project —'}</option>
+                              <option value="other">Other — client not in a sales project</option>
+                              {asString(entry.sales_project_id) && asString(entry.sales_project_id) !== 'other' && !gemSalesProjects?.some((p) => p.id === asString(entry.sales_project_id)) && (
+                                <option value={asString(entry.sales_project_id)}>{asString(entry.sales_project) || 'Linked project'}</option>
+                              )}
+                              {(gemSalesProjects ?? []).map((p) => (
+                                <option key={p.id} value={p.id}>{p.name}</option>
+                              ))}
+                            </Select>
+                            {issues[`entries.${index}.sales_project_id`] && <div className={calcStyles.error ?? calcStyles.small} style={{ color: 'var(--mx-danger, #b42318)' }}>{issues[`entries.${index}.sales_project_id`]}</div>}
+                            <div className={calcStyles.small}>{asString(entry.sales_project_id) === 'other' ? 'Enter the client\'s name and email / contact number below.' : 'Client details fill in from the project, and this activity shows as a task on the project\'s page.'}</div>
+                          </div>
+                        )}
                         {/* Sits right where "Project / Category" used to
                             render as a plain field — same visual slot, now a
                             bespoke, per-employee-data-backed control instead

@@ -1474,7 +1474,7 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
             <Textarea rows={3} value={convertBrief} maxLength={4000} disabled={converting} placeholder="A line or two on what the client needs" onChange={(e) => setConvertBrief(e.target.value)} />
           </Field>
           <Field label="Approx. Project Price (₹) *">
-            <Input type="number" min={1} step="any" inputMode="decimal" value={convertPrice} disabled={converting} placeholder="e.g. 500000" onChange={(e) => setConvertPrice(e.target.value)} />
+            <Input required type="number" min={1} step="any" inputMode="decimal" value={convertPrice} disabled={converting} placeholder="e.g. 500000" onChange={(e) => setConvertPrice(e.target.value)} />
           </Field>
           <Field label="Opportunity Type *">
             <OpportunityTypeField
@@ -1655,7 +1655,7 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
                 <Textarea rows={3} value={callForm.projectBrief} maxLength={4000} disabled={savingCall} placeholder="A line or two on what the client needs" onChange={(e) => setCallForm((f) => ({ ...f, projectBrief: e.target.value }))} />
               </Field>
               <Field label="Approx. Project Price (₹) *">
-                <Input type="number" min={1} step="any" inputMode="decimal" value={callForm.approxPrice} disabled={savingCall} placeholder="e.g. 500000" onChange={(e) => setCallForm((f) => ({ ...f, approxPrice: e.target.value }))} />
+                <Input required type="number" min={1} step="any" inputMode="decimal" value={callForm.approxPrice} disabled={savingCall} placeholder="e.g. 500000" onChange={(e) => setCallForm((f) => ({ ...f, approxPrice: e.target.value }))} />
               </Field>
               <Field label="Opportunity Type *">
                 <OpportunityTypeField

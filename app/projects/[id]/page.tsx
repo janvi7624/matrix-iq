@@ -16,5 +16,5 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
   const isPrivileged = await resolveIsPrivileged(user.role);
 
   const { id } = await params;
-  return <ProjectDetailView projectId={id} currentUser={{ username: user.username, role: user.role, isPrivileged }} />;
+  return <ProjectDetailView projectId={id} currentUser={{ id: user.id, username: user.username, role: user.role, isPrivileged }} />;
 }
