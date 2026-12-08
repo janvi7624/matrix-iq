@@ -4,6 +4,7 @@ import { FormEvent, useState } from 'react';
 import type { TeamMember } from '@/lib/platform/team';
 import type { PlatformRole } from '@/lib/platform/session';
 import styles from './platform.module.css';
+import Select from '@/components/ui/Select';
 
 const ROLES: { key: PlatformRole; label: string }[] = [
   { key: 'owner', label: 'Owner' },
@@ -76,9 +77,9 @@ export default function TeamView({ team, meId, canManage, roleHelp }: { team: Te
           </div>
           <div className={styles.field}>
             <label htmlFor="t-role">Role</label>
-            <select id="t-role" value={form.role} onChange={(e) => setForm((f) => ({ ...f, role: e.target.value as PlatformRole }))}>
+            <Select id="t-role" value={form.role} onChange={(e) => setForm((f) => ({ ...f, role: e.target.value as PlatformRole }))}>
               {ROLES.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}
-            </select>
+            </Select>
             <span className={styles.hint}>{roleHelp[form.role]}</span>
           </div>
           <div className={styles.actions}>
@@ -96,9 +97,9 @@ export default function TeamView({ team, meId, canManage, roleHelp }: { team: Te
                 <td><strong>{m.name || m.email}</strong><div className={styles.muted}>{m.email}{m.id === meId ? ' · you' : ''}</div></td>
                 <td>
                   {canManage ? (
-                    <select value={m.platform_role} onChange={(e) => act(m, { role: e.target.value })} aria-label="Role">
+                    <Select auto dropdownSize="sm" value={m.platform_role} onChange={(e) => act(m, { role: e.target.value })} aria-label="Role">
                       {ROLES.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}
-                    </select>
+                    </Select>
                   ) : (
                     <span style={{ textTransform: 'capitalize' }}>{m.platform_role}</span>
                   )}

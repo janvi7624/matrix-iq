@@ -5,8 +5,8 @@ import Link from '@/components/ui/AppLink';
 import { useRouter, usePathname } from 'next/navigation';
 import { LogOut } from 'lucide-react';
 import { BRAND } from '@/lib/branding';
-import { useOrgBranding, useShellData } from '@/lib/shellDataStore';
-import OrgBrandMark from './OrgBrandMark';
+import { useShellData } from '@/lib/shellDataStore';
+import MatrixIqMark from './MatrixIqMark';
 import GlobalSearch from './GlobalSearch';
 import NotificationBell from './NotificationBell';
 import CommonHeader, { CommonHeaderAction, CommonHeaderMenuItem } from './ui/CommonHeader';
@@ -41,8 +41,8 @@ export default function PortalHeader({ title, subtitle, headerActions, headerMen
   // matches the section the current page sits under in the sidebar, and a
   // page change no longer re-requests /api/modules just for this label.
   const { sidebar } = useShellData();
-  // The organization's logo, from the same once-per-login payload.
-  const branding = useOrgBranding();
+  // The dashboard ("/") isn't a sidebar module, so it gets its own path line.
+  const isDashboard = pathname === '/';
   const section = useMemo(() => {
     const match = sidebar?.modules.find((m) => pathname === m.href || pathname.startsWith(`${m.href}/`));
     return match ? match.section : null;
@@ -65,13 +65,14 @@ export default function PortalHeader({ title, subtitle, headerActions, headerMen
       ref={headerRef}
       title={title}
       subtitle={subtitle}
-      breadcrumb={section ? [section, title] : undefined}
+      breadcrumb={isDashboard ? ['Dashboard'] : section ? [section, title] : undefined}
       // The main app bar never shows a back button — sub-pages render
       // components/ui/PageBackButton inside their own content instead.
       showBackButton={false}
       brand={
         <Link href="/" className={`${headerStyles.brand} ${headerStyles.brandCollapsible}`} aria-label={`${BRAND.appName} dashboard`}>
-          <OrgBrandMark branding={branding} variant="wordmark" width={38} height={38} className={styles.headerLogo} />
+          {/* The product icon only — the organization's logo and name are in the sidebar. */}
+          <MatrixIqMark size={36} className={styles.headerLogo} />
         </Link>
       }
       showSearch

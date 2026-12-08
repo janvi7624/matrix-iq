@@ -8,7 +8,8 @@ import base from './landing.module.css';
 import styles from './pricing.module.css';
 
 // Public pricing page — same look as the landing page (shares its tokens,
-// header, buttons and footer). Plan data comes from lib/plans.ts.
+// header, buttons and footer). Plan data comes from lib/plans.ts, with the
+// prices set in the Platform (Plans & pricing) when they can be read.
 
 function limit(value: number | null): string {
   return value === null ? 'Unlimited' : value.toLocaleString('en-IN');
@@ -77,7 +78,7 @@ const FAQ: { q: string; a: string }[] = [
   },
 ];
 
-export default function PricingPage() {
+export default function PricingPage({ plans = PLANS }: { plans?: Plan[] }) {
   return (
     <div className={base.page}>
       <a href="#main" className={base.skip}>Skip to content</a>
@@ -106,7 +107,7 @@ export default function PricingPage() {
         <section className={base.section} style={{ paddingTop: 40 }}>
           <div className={base.container}>
             <div className={styles.plans}>
-              {PLANS.map((plan) => (
+              {plans.map((plan) => (
                 <PlanCard key={plan.id} plan={plan} />
               ))}
             </div>
@@ -124,7 +125,7 @@ export default function PricingPage() {
                 <thead>
                   <tr>
                     <th scope="col">Feature</th>
-                    {PLANS.map((p) => (
+                    {plans.map((p) => (
                       <th key={p.id} scope="col" className={p.featured ? styles.colFeatured : undefined}>
                         {p.name}
                       </th>
@@ -133,27 +134,27 @@ export default function PricingPage() {
                 </thead>
                 <tbody>
                   <tr className={styles.group}>
-                    <td colSpan={PLANS.length + 1}>Usage</td>
+                    <td colSpan={plans.length + 1}>Usage</td>
                   </tr>
                   <tr>
                     <td>Users included</td>
-                    {PLANS.map((p) => <td key={p.id}>{limit(p.includedUsers)}</td>)}
+                    {plans.map((p) => <td key={p.id}>{limit(p.includedUsers)}</td>)}
                   </tr>
                   <tr>
                     <td>Extra user / month</td>
-                    {PLANS.map((p) => <td key={p.id}>{p.extraUserPrice === null ? 'Custom' : formatInr(p.extraUserPrice)}</td>)}
+                    {plans.map((p) => <td key={p.id}>{p.extraUserPrice === null ? 'Custom' : formatInr(p.extraUserPrice)}</td>)}
                   </tr>
                   <tr>
                     <td>File storage</td>
-                    {PLANS.map((p) => <td key={p.id}>{p.storageGb === null ? 'Custom' : `${p.storageGb} GB`}</td>)}
+                    {plans.map((p) => <td key={p.id}>{p.storageGb === null ? 'Custom' : `${p.storageGb} GB`}</td>)}
                   </tr>
                   <tr>
                     <td>Departments</td>
-                    {PLANS.map((p) => <td key={p.id}>{limit(p.maxDepartments)}</td>)}
+                    {plans.map((p) => <td key={p.id}>{limit(p.maxDepartments)}</td>)}
                   </tr>
                   <tr>
                     <td>Support</td>
-                    {PLANS.map((p) => <td key={p.id}>{p.support}</td>)}
+                    {plans.map((p) => <td key={p.id}>{p.support}</td>)}
                   </tr>
                   {MODULE_GROUPS.map((group) => (
                     <ModuleRows key={group.title} title={group.title} modules={group.modules} />

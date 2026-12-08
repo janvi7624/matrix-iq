@@ -6,13 +6,13 @@ import { findOrganization, logPlatformAction, setOrganizationBranding } from '@/
 import { putFile, UnsupportedFileTypeError } from '@/lib/fileStorage';
 import { runAsOrg } from '@/lib/tenant/context';
 import { invalidateOrgBranding, getOrgBranding } from '@/lib/orgBranding';
-import type { OrgBrandingInput } from '@/lib/orgBrandingShared';
+import { ORG_LOGO_RULES, type OrgBrandingInput } from '@/lib/orgBrandingShared';
 
 // Upload / remove an organization's logo. Stored like any upload, inside that
 // organization (orgs/<id>/branding/…), and served publicly by
 // /api/public/org-logo/<orgId> — the login page needs it before anyone signs in.
-const MAX_BYTES = 1024 * 1024;
-const ALLOWED = new Set(['image/png', 'image/jpeg', 'image/webp']);
+const MAX_BYTES = ORG_LOGO_RULES.maxBytes;
+const ALLOWED = new Set(ORG_LOGO_RULES.mimeTypes);
 
 async function guard(request: NextRequest, id: string) {
   const viewer = await getPlatformViewer(request);

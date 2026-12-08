@@ -7,6 +7,7 @@ import { db, isUuid, sequelize } from './db';
 import { listRoles, findRoleByKey } from './roleStore';
 import { sendUserCreatedEmail, sendAccountChangedEmail, sendPasswordChangedEmail } from './email/notifications';
 import { isPartnerRoleKey } from './partnerRoles';
+import { applyOrgPrefix, currentOrgSlugForUsernames, usernameBelongsToAnotherOrg } from './tenant/orgUsername';
 
 // fn/col/where sourced from db.Sequelize (the exact class the actual
 // connection/models were built from) rather than a separate top-level
@@ -324,7 +325,15 @@ export interface CreateUserInput {
   partnerId?: string;
 }
 
-export async function createUser(input: CreateUserInput): Promise<PublicUser> {
+export async function createUser(rawInput: CreateUserInput): Promise<PublicUser> {
+  // Outside NANTA every username carries its organization: "ravi" created in
+  // Allbotix is stored as "allbotix.ravi" — that is how sign-in, on the one
+  // shared address, knows the organization (lib/tenant/orgUsername.ts).
+  const orgSlug = await currentOrgSlugForUsernames();
+  const input = { ...rawInput, username: applyOrgPrefix(rawInput.username, orgSlug) };
+  if (await usernameBelongsToAnotherOrg(input.username, orgSlug)) {
+    throw new Error(`Usernames starting with "${input.username.split('.')[0]}." belong to another organization — choose a different username.`);
+  }
   const existing = await db.User.findOne({
     where: caseInsensitiveUsername(input.username) as never
   });

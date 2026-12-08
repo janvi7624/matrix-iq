@@ -128,6 +128,28 @@ export function Avatar({ name, large }: { name: string; large?: boolean }) {
   );
 }
 
+/**
+ * An organization's logo in a white tile — its uploaded logo, or its initials
+ * when it has none. Used in the organizations list and on the org page.
+ */
+export function OrgLogo({ name, logoUrl, size = 44 }: { name: string; logoUrl?: string | null; size?: number }) {
+  return (
+    <span className={`${styles.orgLogo} ${logoUrl ? '' : styles.orgLogoInitials}`} style={{ width: size, height: size, fontSize: Math.round(size * 0.36) }} aria-hidden="true">
+      {logoUrl ? (
+        // eslint-disable-next-line @next/next/no-img-element -- uploaded logo served by our own route
+        <img src={logoUrl} alt="" />
+      ) : (
+        initials(name)
+      )}
+    </span>
+  );
+}
+
+/** How a status reads on screen — "suspended" is shown as "paused". */
+export function statusLabel(status: string): string {
+  return status === 'suspended' ? 'paused' : status.replace(/_/g, ' ');
+}
+
 export function StatusBadge({ status }: { status: string }) {
-  return <span className={`${styles.badge} ${styles[`badge_${status}`] || ''}`}>{status.replace(/_/g, ' ')}</span>;
+  return <span className={`${styles.badge} ${styles[`badge_${status}`] || ''}`}>{statusLabel(status)}</span>;
 }

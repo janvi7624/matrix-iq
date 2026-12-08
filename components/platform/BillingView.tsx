@@ -3,6 +3,10 @@
 import { FormEvent, useMemo, useState } from 'react';
 import type { Invoice, InvoiceStatus } from '@/lib/platform/billing';
 import styles from './platform.module.css';
+import Select from '@/components/ui/Select';
+import Dropdown from '@/components/ui/Dropdown';
+import FilterBar from '@/components/ui/FilterBar';
+import Input from '@/components/ui/Input';
 
 // Billing: invoices per organization — create a draft (prefilled from the
 // organization's plan price, 18% GST), issue it, mark it paid, or void it.
@@ -114,9 +118,9 @@ export default function BillingView({
           {error && <div className={styles.error}>{error}</div>}
           <div className={styles.field}>
             <label htmlFor="i-org">Organization</label>
-            <select id="i-org" value={form.organizationId} onChange={set('organizationId')}>
+            <Select searchable id="i-org" value={form.organizationId} onChange={set('organizationId')}>
               {orgs.map((o) => <option key={o.id} value={o.id}>{o.name}{o.plan ? ` (${o.plan})` : ''}</option>)}
-            </select>
+            </Select>
           </div>
           <div className={styles.field}>
             <label htmlFor="i-amount">Amount (₹, before GST)</label>
@@ -125,15 +129,15 @@ export default function BillingView({
           </div>
           <div className={styles.field}>
             <label htmlFor="i-start">Period from</label>
-            <input id="i-start" type="date" value={form.periodStart} onChange={set('periodStart')} />
+            <Input id="i-start" type="date" value={form.periodStart} onChange={set('periodStart')} />
           </div>
           <div className={styles.field}>
             <label htmlFor="i-end">Period to</label>
-            <input id="i-end" type="date" value={form.periodEnd} onChange={set('periodEnd')} />
+            <Input id="i-end" type="date" value={form.periodEnd} onChange={set('periodEnd')} />
           </div>
           <div className={styles.field}>
             <label htmlFor="i-due">Due date</label>
-            <input id="i-due" type="date" value={form.dueDate} onChange={set('dueDate')} />
+            <Input id="i-due" type="date" value={form.dueDate} onChange={set('dueDate')} />
           </div>
           <div className={styles.field}>
             <label htmlFor="i-gst">GST %</label>
@@ -150,11 +154,20 @@ export default function BillingView({
       )}
 
       <section className={styles.card}>
-        <div style={{ display: 'flex', gap: 6, marginBottom: 12, flexWrap: 'wrap' }}>
-          {(['all', 'draft', 'issued', 'paid', 'void'] as const).map((s) => (
-            <button key={s} type="button" className={filter === s ? styles.primary : styles.secondary} onClick={() => setFilter(s)} style={{ textTransform: 'capitalize', padding: '6px 12px' }}>{s}</button>
-          ))}
-        </div>
+        <FilterBar>
+          <Dropdown
+            value={filter}
+            onChange={(v) => setFilter((v || 'all') as InvoiceStatus | 'all')}
+            clearable={false}
+            label="Status"
+            ariaLabel="Filter invoices by status"
+            options={(['all', 'draft', 'issued', 'paid', 'void'] as const).map((s) => ({
+              value: s,
+              label: s === 'all' ? 'All invoices' : s[0].toUpperCase() + s.slice(1),
+              count: s === 'all' ? invoices.length : invoices.filter((i) => i.status === s).length
+            }))}
+          />
+        </FilterBar>
         <table className={styles.table}>
           <thead><tr><th>Invoice</th><th>Organization</th><th>Period</th><th>Amount</th><th>GST</th><th>Total</th><th>Due</th><th>Status</th><th></th></tr></thead>
           <tbody>

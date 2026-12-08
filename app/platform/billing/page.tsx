@@ -4,6 +4,7 @@ import { getPlatformViewerFromCookies, platformCan } from '@/lib/platform/viewer
 import { billingSummary, listInvoices } from '@/lib/platform/billing';
 import { listOrganizations } from '@/lib/platform/store';
 import { listPlatformPlans } from '@/lib/platform/planStore';
+import { orgMonthlyBill, readOrgBilling } from '@/lib/platform/pricingShared';
 import { istDate } from '@/lib/dailyReportTime';
 import BillingView from '@/components/platform/BillingView';
 import styles from '@/components/platform/platform.module.css';
@@ -16,7 +17,15 @@ export default async function BillingPage() {
   const viewer = await getPlatformViewerFromCookies();
   if (!viewer) redirect('/platform/login');
   const [invoices, orgs, plans] = await Promise.all([listInvoices(), listOrganizations(), listPlatformPlans()]);
-  const price = new Map(plans.map((p) => [p.id, p.price_monthly]));
+  const planById = new Map(plans.map((p) => [p.id, p]));
+  // An invoice starts at the organization's monthly bill: plan (or custom plan) + extra employees + add-ons.
+  const monthlyBill = (o: (typeof orgs)[number]): number | null => {
+    const { custom, addOns } = readOrgBilling(o.profile);
+    const plan = planById.get(o.profile?.plan || '') ?? null;
+    if (!plan && !custom) return null;
+    const bill = orgMonthlyBill({ plan, custom, addOns, employees: o.user_count });
+    return bill.quoted ? null : bill.total;
+  };
   const today = todayIst();
   return (
     <>
@@ -29,7 +38,7 @@ export default async function BillingPage() {
       </div>
       <BillingView
         invoices={invoices}
-        orgs={orgs.map((o) => ({ id: o.id, name: o.name, plan: o.profile?.plan || '', planPrice: price.get(o.profile?.plan || '') ?? null }))}
+        orgs={orgs.map((o) => ({ id: o.id, name: o.name, plan: o.profile?.plan || '', planPrice: monthlyBill(o) }))}
         today={today}
         summary={billingSummary(invoices, today)}
         canManage={platformCan(viewer, 'manageBilling')}

@@ -10,7 +10,7 @@ import styles from '@/components/platform/platform.module.css';
 export default async function PlatformAuditPage() {
   const viewer = await getPlatformViewerFromCookies();
   if (!viewer) redirect('/platform/login');
-  const [entries, orgs] = await Promise.all([listPlatformAuditWithOrg(300), listOrganizations()]);
+  const [entries, orgs] = await Promise.all([listPlatformAuditWithOrg(300), listOrganizations({ includeDeleted: true })]);
   const orgName = new Map(orgs.map((o) => [o.id, o.name]));
   return (
     <>

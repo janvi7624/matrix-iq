@@ -1,6 +1,8 @@
 'use client';
 
 import { FormEvent, useState } from 'react';
+import { marginOnCost, quotePrice, type PricingModel } from '@/lib/platform/pricingShared';
+import type { ModuleKey } from '@/lib/plans';
 import Link from '@/components/ui/AppLink';
 import { MODULE_GROUPS } from '@/lib/plans';
 import styles from './platform.module.css';
@@ -35,7 +37,9 @@ export interface PlanEditorValue {
   sort: string;
 }
 
-export default function PlanEditor({ initial, isNew, canEdit }: { initial: PlanEditorValue; isNew: boolean; canEdit: boolean }) {
+const inr = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
+
+export default function PlanEditor({ initial, isNew, canEdit, pricing }: { initial: PlanEditorValue; isNew: boolean; canEdit: boolean; pricing: PricingModel }) {
   const [v, setV] = useState(initial);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
@@ -43,6 +47,22 @@ export default function PlanEditor({ initial, isNew, canEdit }: { initial: PlanE
 
   const set = (key: keyof PlanEditorValue) => (e: { target: { value: string } }) => setV((x) => ({ ...x, [key]: e.target.value }));
   const toggleModule = (key: string) => setV((x) => ({ ...x, modules: x.modules.includes(key) ? x.modules.filter((m) => m !== key) : [...x.modules, key] }));
+
+  // Cost-based price for the employees included and the features ticked.
+  const employees = v.includedUsers.trim() === '' ? null : Number(v.includedUsers);
+  const quote = employees !== null && Number.isFinite(employees) && employees >= 0 ? quotePrice(pricing, { employees, modules: v.modules as ModuleKey[] }) : null;
+  const currentPrice = v.priceMonthly.trim() === '' ? null : Number(v.priceMonthly);
+  const currentMargin = quote && currentPrice !== null && Number.isFinite(currentPrice) ? marginOnCost(currentPrice, quote.maxCost) : null;
+  const usePrices = () => {
+    if (!quote) return;
+    setV((x) => ({
+      ...x,
+      priceMonthly: String(quote.priceMonthly),
+      priceYearly: String(quote.priceYearly),
+      extraUserPrice: String(quote.extraEmployeePrice),
+      limits: { ...x.limits, users: x.limits.users || x.includedUsers }
+    }));
+  };
 
   async function save(event: FormEvent) {
     event.preventDefault();
@@ -108,6 +128,33 @@ export default function PlanEditor({ initial, isNew, canEdit }: { initial: PlanE
       <div className={styles.field}>
         <label htmlFor="p-sort">Order on pricing page</label>
         <input id="p-sort" inputMode="numeric" value={v.sort} onChange={set('sort')} disabled={!canEdit} />
+      </div>
+      <div className={styles.quoteBox}>
+        <div className={styles.quoteHead}>
+          <strong>Cost-based price ({pricing.marginPct}% margin on max cost)</strong>
+          {canEdit && quote && <button type="button" className={styles.secondary} onClick={usePrices}>Use these prices</button>}
+        </div>
+        {!quote ? (
+          <span className={styles.hint}>Enter the employees included to work out the price from cost.</span>
+        ) : (
+          <>
+            <div className={styles.quoteRows}>
+              <span>Fixed cost per organization</span><span>{inr(quote.baseCost)}</span>
+              <span>{quote.employees} employees × ₹{pricing.perEmployeeInr}</span><span>{inr(quote.employeeCost)}</span>
+              <span>{quote.features} features × {quote.employees} employees</span><span>{inr(quote.featureCost)}</span>
+              <span className={styles.quoteTotal}>Max cost / month</span><span className={styles.quoteTotal}>{inr(quote.maxCost)}</span>
+              <span>Price / month (+{pricing.marginPct}%, rounded up)</span><span><strong>{inr(quote.priceMonthly)}</strong></span>
+              <span>Price / year ({pricing.yearlyMonths} months)</span><span>{inr(quote.priceYearly)}</span>
+              <span>Each extra employee / month</span><span>₹{quote.extraEmployeePrice.toLocaleString('en-IN')}</span>
+            </div>
+            {currentMargin !== null && (
+              <span className={`${styles.hint} ${currentMargin < pricing.marginPct ? styles.negative : styles.positive}`}>
+                Monthly price entered above: {Math.round(currentMargin)}% margin on max cost.
+              </span>
+            )}
+          </>
+        )}
+        <span className={styles.hint}>Change the numbers behind this in <Link href="/platform/plans/pricing">Pricing model</Link>.</span>
       </div>
       <label className={styles.fieldWide} style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 14 }}>
         <input type="checkbox" checked={v.isPublic} onChange={(e) => setV((x) => ({ ...x, isPublic: e.target.checked }))} disabled={!canEdit} /> Show on the public pricing page

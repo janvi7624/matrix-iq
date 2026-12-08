@@ -72,9 +72,25 @@ export async function resolveScope(
 
 type HookOptions = { where?: WhereOptions };
 
+declare global {
+  var __nantaTenantHooksActive: boolean | undefined;
+}
+
+/**
+ * Whether the scoping hooks are really attached in this process. Not the same
+ * as tenantScopingMode() !== 'off': `next dev` reloads .env.local without
+ * restarting, so the setting can say observe/enforce while the hooks — attached
+ * once, when the models first loaded — were installed under 'off' (i.e. not at
+ * all). Anything that relies on scoping (creating an organization) checks this.
+ */
+export function tenantScopingActive(): boolean {
+  return global.__nantaTenantHooksActive === true;
+}
+
 export function installTenantScoping(models: ModelStatic<Model>[]): number {
   const mode = tenantScopingMode();
   if (mode === 'off') return 0;
+  global.__nantaTenantHooksActive = true;
   let installed = 0;
   for (const model of models) {
     const table = model.getTableName();

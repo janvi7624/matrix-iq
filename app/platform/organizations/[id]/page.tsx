@@ -2,17 +2,22 @@ import Link from '@/components/ui/AppLink';
 import { notFound, redirect } from 'next/navigation';
 import { isUuid } from '@/lib/db';
 import { getPlatformViewerFromCookies, platformCan } from '@/lib/platform/viewer';
-import { findOrganization, listPlatformAudit } from '@/lib/platform/store';
+import { findOrganization, listPlatformAudit, originalSlug } from '@/lib/platform/store';
 import { orgLoginUrl } from '@/lib/tenant/hostSlug';
 import { NANTA_ORG_ID } from '@/lib/tenant/organizations';
-import OrgStatusActions from '@/components/platform/OrgStatusActions';
+import { OrgPageActions } from '@/components/platform/OrgActions';
 import BrandingEditor from '@/components/platform/BrandingEditor';
 import OrgUsagePanel from '@/components/platform/OrgUsagePanel';
 import OrgCostPanel from '@/components/platform/OrgCostPanel';
-import OrgPlanControl from '@/components/platform/OrgPlanControl';
+import OrgBillingControl from '@/components/platform/OrgBillingControl';
+import OrgDetailsCard from '@/components/platform/OrgDetailsCard';
+import OrgAdminsCard from '@/components/platform/OrgAdminsCard';
 import { listPlatformPlans } from '@/lib/platform/planStore';
-import { Avatar, PageHeader, Section, StatCard, StatGrid, StatusBadge } from '@/components/platform/ui';
-import { Building2, CalendarDays, Clock, Tags, Users } from 'lucide-react';
+import { getAddOns } from '@/lib/platform/pricing';
+import { CUSTOM_PLAN_ID, readOrgBilling } from '@/lib/platform/pricingShared';
+import { platformOrgLogoUrl } from '@/lib/platform/orgLogo';
+import { OrgLogo, PageHeader, Section, StatCard, StatGrid, StatusBadge } from '@/components/platform/ui';
+import { CalendarDays, Clock, Tags, Trash2, Users } from 'lucide-react';
 import styles from '@/components/platform/platform.module.css';
 
 /** Days until the trial ends (negative once it has), or null when not on a trial. Reads the clock, so outside the component. */
@@ -46,9 +51,17 @@ export default async function OrganizationDetailPage({
   const rawTab = (await searchParams).tab;
   const tab: TabKey = (TABS.map((t) => t.key) as string[]).includes(String(rawTab)) ? (rawTab as TabKey) : 'overview';
   const p = org.profile || {};
-  const canManage = platformCan(viewer, 'manageOrganizations');
+  // A deleted organization stays viewable (it was a customer) but read-only.
+  const isDeleted = org.status === 'deleted';
+  const canManage = platformCan(viewer, 'manageOrganizations') && !isDeleted;
+  const shortName = originalSlug(org);
 
-  const plans = canManage ? (await listPlatformPlans()).filter((x) => x.is_active || x.id === p.plan).map((x) => ({ id: x.id, name: x.name })) : [];
+  const [allPlans, addOnData] = await Promise.all([listPlatformPlans(), getAddOns()]);
+  const plans = allPlans
+    .filter((x) => x.is_active || x.id === p.plan)
+    .map((x) => ({ id: x.id, name: x.name, price_monthly: x.price_monthly, included_users: x.included_users, extra_user_price: x.extra_user_price, modules: x.modules }));
+  const billing = readOrgBilling(p);
+  const planName = p.plan === CUSTOM_PLAN_ID ? 'Custom' : allPlans.find((x) => x.id === p.plan)?.name || p.plan || '—';
   const trialDays = trialDaysLeft(org.trial_ends_at);
 
   return (
@@ -57,19 +70,34 @@ export default async function OrganizationDetailPage({
         back={{ href: '/platform/organizations', label: 'Organizations' }}
         title={
           <span className={styles.cellMain}>
-            <Avatar name={org.name} large />
+            <OrgLogo name={org.name} logoUrl={platformOrgLogoUrl(org)} size={48} />
             <span>{org.name}</span>
           </span>
         }
         description={
           <span className={styles.inlineRow}>
             <StatusBadge status={org.status} />
-            {p.plan && <span className={styles.chip}>{p.plan} plan</span>}
-            <span className={styles.code}>{orgLoginUrl(org.slug).replace(/^https?:\/\//, '')}</span>
+            {p.plan && <span className={styles.chip}>{planName} plan</span>}
+            {isDeleted ? (
+              <span className={styles.chip}>{shortName}</span>
+            ) : (
+              <span className={styles.code}>{orgLoginUrl(org.slug).replace(/^https?:\/\//, '')}</span>
+            )}
           </span>
         }
-        actions={<OrgStatusActions id={org.id} status={org.status} canManage={canManage} isHome={org.id === NANTA_ORG_ID} />}
+        actions={canManage ? <OrgPageActions org={{ id: org.id, name: org.name, status: org.status }} isHome={org.id === NANTA_ORG_ID} /> : null}
       />
+
+      {isDeleted && (
+        <div className={styles.deletedBanner} role="status">
+          <Trash2 size={16} />
+          <span>
+            <strong>This organization was deleted</strong>
+            {p.deleted?.at ? ` on ${new Date(p.deleted.at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}` : ''}
+            {p.deleted?.by ? ` by ${p.deleted.by}` : ''}. Nobody in it can sign in. Its records are kept and shown here read-only.
+          </span>
+        </div>
+      )}
 
       <nav className={styles.tabs}>
         {TABS.map((t) => (
@@ -83,7 +111,7 @@ export default async function OrganizationDetailPage({
         <>
           <StatGrid>
             <StatCard icon={Users} tone="violet" label="Active employees" value={org.user_count} />
-            <StatCard icon={Tags} tone="brand" label="Plan" value={<span style={{ textTransform: 'capitalize' }}>{p.plan || '—'}</span>} />
+            <StatCard icon={Tags} tone="brand" label="Plan" value={planName} hint={billing.addOns.length ? `+ ${billing.addOns.length} add-on feature${billing.addOns.length === 1 ? '' : 's'}` : undefined} />
             <StatCard
               icon={Clock}
               tone={trialDays !== null && trialDays <= 7 ? 'amber' : 'blue'}
@@ -95,20 +123,47 @@ export default async function OrganizationDetailPage({
           </StatGrid>
 
           <div className={styles.twoCol}>
-            <Section title="Company details" icon={Building2}>
-              <dl className={styles.dl}>
-                <dt>Legal name</dt><dd>{org.legal_name || '—'}</dd>
-                <dt>Short name</dt><dd>{org.slug}</dd>
-                <dt>Sign-in address</dt><dd><span className={styles.code}>{orgLoginUrl(org.slug)}</span></dd>
-                <dt>GSTIN</dt><dd>{p.gstin || '—'}</dd>
-                <dt>Address</dt><dd>{p.address || '—'}</dd>
-                <dt>Contact</dt><dd>{[p.contactName, p.contactEmail, p.contactPhone].filter(Boolean).join(' · ') || '—'}</dd>
-              </dl>
-            </Section>
-            <Section title="Plan" icon={Tags} description="Move this organization to another plan, or start / extend a trial.">
-              {canManage ? <OrgPlanControl orgId={org.id} current={p.plan || ''} plans={plans} /> : <p className={styles.muted}>Only platform owners and admins can change plans.</p>}
-            </Section>
+            <OrgDetailsCard
+              orgId={org.id}
+              slug={shortName}
+              loginUrl={isDeleted ? '—' : orgLoginUrl(org.slug)}
+              canEdit={canManage}
+              details={{
+                name: org.name,
+                legalName: org.legal_name || '',
+                gstin: p.gstin || '',
+                address: p.address || '',
+                contactName: p.contactName || '',
+                contactEmail: p.contactEmail || '',
+                contactPhone: p.contactPhone || ''
+              }}
+            />
+            <OrgAdminsCard orgId={org.id} slug={shortName} loginUrl={isDeleted ? '—' : orgLoginUrl(org.slug)} canEdit={canManage} />
           </div>
+
+          <Section
+            title="Plan & billing"
+            icon={Tags}
+            description={
+              isDeleted
+                ? 'Deleted organizations can’t change plan.'
+                : canManage
+                  ? 'A standard plan or a custom plan for this organization, plus add-on features. Prices are suggested from max cost + margin.'
+                  : 'Only platform owners and admins can change plans.'
+            }
+          >
+            <OrgBillingControl
+              orgId={org.id}
+              employees={org.user_count}
+              current={p.plan || ''}
+              custom={billing.custom}
+              addOns={billing.addOns}
+              plans={plans}
+              pricing={addOnData.model}
+              addOnItems={addOnData.items}
+              canEdit={canManage}
+            />
+          </Section>
         </>
       )}
 

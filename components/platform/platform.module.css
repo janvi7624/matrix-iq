@@ -34,10 +34,7 @@
   color: #fff; padding: 20px 14px;
 }
 .sideBrand { display: flex; align-items: center; gap: 10px; font-weight: 900; font-size: 17px; padding: 4px 8px 14px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
-.sideBrand::before {
-  content: 'M'; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
-  width: 34px; height: 34px; border-radius: 10px; background: var(--mx-brand); color: #fff; font-size: 17px; font-weight: 900;
-}
+.sideLogo { display: block; flex-shrink: 0; box-sizing: content-box; padding: 6px 10px; background: #fff; border-radius: 10px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25); }
 .sideBrand span { display: block; color: rgba(255, 255, 255, 0.55); font-size: 10.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.16em; margin-top: 1px; }
 .sideNav { display: flex; flex-direction: column; gap: 16px; flex: 1; }
 .sideGroup { display: flex; flex-direction: column; gap: 2px; }
@@ -149,6 +146,23 @@
 .table a:hover { color: var(--mx-brand-text); }
 .num { text-align: right; font-variant-numeric: tabular-nums; }
 .muted { color: var(--pf-muted, #64748b); font-size: 12.5px; }
+/* Organization logo tile (ui.tsx OrgLogo). */
+.orgLogo { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06); }
+.orgLogo img { width: 100%; height: 100%; object-fit: contain; padding: 4px; box-sizing: border-box; }
+.orgLogoInitials { background: linear-gradient(135deg, #fee2e2, #fef2f2); border-color: #fecaca; color: #b91c1c; font-weight: 800; }
+
+/* Organizations list. */
+.orgTable td { padding: 14px 16px; }
+.orgTable tbody tr:hover td { background: transparent; }
+.orgName { font-weight: 700; color: var(--pf-ink, #0f172a); font-size: 14.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 280px; }
+.orgSub { color: var(--pf-muted, #64748b); font-size: 12.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 280px; }
+.statusCell { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+/* The ⋮ column: as narrow as its button, right-aligned. (Not .rowActions — that
+   name is the flex row of buttons used elsewhere in the panel.) */
+.actionsCell { width: 1%; text-align: right; white-space: nowrap; }
+.table a.viewBtn { display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border: 1px solid #d5dbe5; border-radius: 9px; background: #fff; color: #0f172a; font-size: 13px; font-weight: 700; text-decoration: none; transition: border-color 0.15s, box-shadow 0.15s; }
+.table a.viewBtn:hover { color: #0f172a; border-color: #94a3b8; box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08); }
+
 .cellMain { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .cellText { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 
@@ -258,14 +272,6 @@
 a.listRow:hover { background: #fafbfd; }
 .listMain { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .listMain strong { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.search { position: relative; flex: 1; min-width: 220px; max-width: 380px; }
-.search svg { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: #94a3b8; pointer-events: none; }
-.search input { width: 100%; padding: 9px 12px 9px 36px; border: 1px solid #d5dbe5; border-radius: 10px; font: inherit; font-size: 14px; background: #fff; color: #0f172a; }
-.search input:focus { outline: none; border-color: var(--mx-brand); box-shadow: 0 0 0 3px var(--mx-brand-subtle); }
-.segmented { display: inline-flex; padding: 3px; background: #eef2f7; border-radius: 10px; gap: 2px; flex-wrap: wrap; }
-.segmented button { border: none; background: none; padding: 6px 12px; border-radius: 8px; font: inherit; font-size: 13px; font-weight: 700; color: #475569; cursor: pointer; text-transform: capitalize; }
-.segmented button[aria-pressed='true'] { background: #fff; color: #0f172a; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12); }
 
 /* ---------- Detail list ---------- */
 .dl { display: grid; grid-template-columns: 200px 1fr; gap: 0; margin: 0; font-size: 14px; }
@@ -309,7 +315,6 @@ a.listRow:hover { background: #fafbfd; }
 .loginCard .primary { width: 100%; padding: 12px 18px; }
 .loginCard .secondary { width: 100%; }
 .loginBrand { display: flex; align-items: center; gap: 10px; font-weight: 900; font-size: 15px; color: #0f172a; }
-.loginBrand::before { content: 'M'; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 9px; background: var(--mx-brand); color: #fff; }
 .setupKey { font-family: var(--mx-font-mono, ui-monospace, monospace); font-size: 16px; letter-spacing: 0.08em; background: #f1f5f9; border: 1px dashed #cbd5e1; border-radius: 12px; padding: 14px; text-align: center; word-break: break-all; }
 
 /* ---------- Responsive ---------- */
@@ -344,3 +349,87 @@ a.listRow:hover { background: #fafbfd; }
   position: relative;
   z-index: 1;
 }
+/* ---------- Organization → Admin sign-in (OrgAdminsCard) ---------- */
+.adminList { display: flex; flex-direction: column; gap: 14px; }
+.adminItem { border: 1px solid #e6e9ef; border-radius: 12px; padding: 14px 16px 4px; background: #fff; }
+.adminHead { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding-bottom: 6px; }
+.adminItem .dl { grid-template-columns: 170px 1fr; }
+.adminEditor { border-top: 1px solid #eef1f5; padding: 14px 0 12px; margin-top: 2px; }
+.credRow { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.success .credRow { display: flex; }
+.iconBtn { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; flex-shrink: 0; border: 1px solid #d5dbe5; border-radius: 8px; background: #fff; color: #334155; cursor: pointer; }
+.iconBtn:hover { background: #f8fafc; border-color: #c2cad8; }
+.checkLine { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; color: #334155; cursor: pointer; }
+.checkLine input { width: 16px; height: 16px; accent-color: var(--mx-brand); }
+
+/* Username with its organization prefix shown in front ("allbotix." + input). */
+.prefixInput { display: flex; align-items: stretch; border: 1px solid #d5dbe5; border-radius: 10px; overflow: hidden; background: #fff; }
+.prefixInput:focus-within { border-color: var(--mx-brand); box-shadow: 0 0 0 3px var(--mx-brand-subtle); }
+.prefixInput > span { display: inline-flex; align-items: center; padding: 0 4px 0 12px; background: #f1f5f9; color: #475569; font-family: var(--mx-font-mono, ui-monospace, monospace); font-size: 13px; border-right: 1px solid #e2e8f0; white-space: nowrap; }
+.field .prefixInput input { border: none; border-radius: 0; box-shadow: none; flex: 1; min-width: 0; }
+.field .prefixInput input:focus { border: none; box-shadow: none; outline: none; }
+
+/* Organizations list: whole row opens the organization; actions on the right. */
+.clickRow { cursor: pointer; }
+.orgTable tbody tr.clickRow:hover td { background: #f8fafc; }
+.clickRow:focus-visible { outline: 2px solid var(--mx-brand); outline-offset: -2px; }
+.orgActions { display: inline-flex; align-items: center; gap: 6px; }
+.iconBtn:disabled { opacity: 0.5; cursor: default; }
+.iconBtnDanger { color: #b91c1c; }
+.iconBtnDanger:hover { background: #fef2f2; border-color: #fecaca; }
+.deleteBody { display: flex; flex-direction: column; gap: 10px; font-size: 14px; color: #334155; }
+.deleteBody p { margin: 0; line-height: 1.5; }
+.deleteBody label { font-weight: 600; font-size: 13px; }
+.deleteBody input { padding: 9px 12px; border: 1px solid #d5dbe5; border-radius: 10px; font: inherit; font-size: 14px; }
+.deleteBody input:focus { outline: none; border-color: #dc2626; box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.15); }
+
+/* A deleted organization stays listed, greyed out. */
+.rowDeleted td { color: #94a3b8; }
+.rowDeleted .orgName { color: #64748b; text-decoration: line-through; text-decoration-color: #cbd5e1; }
+.rowDeleted .orgLogo { filter: grayscale(1); opacity: 0.6; }
+.rowDeleted .chip { opacity: 0.6; }
+.deletedBanner { display: flex; gap: 10px; align-items: flex-start; background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; border-radius: 12px; padding: 12px 14px; font-size: 13.5px; line-height: 1.5; }
+.deletedBanner svg { flex-shrink: 0; margin-top: 2px; }
+
+/* Costs: each organization is a Min row and a Max row (one tbody per org). */
+.rangeTable td { vertical-align: middle; }
+.rangeGroup tr:first-child td { border-bottom-color: transparent; }
+.rangeGroup tr:last-child td, .rangeGroup td[rowspan] { border-bottom: 1px solid #e2e8f0; }
+.rangeGroup tr:first-child td:not([rowspan]) { padding-bottom: 4px; }
+.rangeGroup tr:last-child td { padding-top: 4px; }
+.rangeTotal td { background: #f8fafc; }
+.rangeTagMin, .rangeTagMax { display: inline-block; min-width: 36px; text-align: center; padding: 1px 7px; border-radius: 6px; font-size: 11px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; }
+.rangeTagMin { background: #ecfdf5; color: #047857; }
+.rangeTagMax { background: #fff7ed; color: #c2410c; }
+.rangeInputs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.rangeInput { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.rangeInput input { flex: 1; min-width: 0; }
+.rangeInput input[aria-invalid='true'] { border-color: var(--mx-danger, #dc2626); }
+
+/* Filter row built from the shared FilterBar / SearchInput / Dropdown (same as the main panel). */
+.filterBar { flex: 1; margin-bottom: 0; }
+
+/* Pricing model (Plans → Pricing model) and cost-based prices. */
+.negative { color: #b91c1c; }
+.positive { color: #15803d; }
+.measuredBox { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; padding: 12px 14px; border: 1px solid #dbeafe; background: #eff6ff; border-radius: 12px; font-size: 13.5px; color: #1e293b; }
+.featureCostGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px 14px; }
+.featureCost { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13.5px; font-weight: 500; color: #1e293b; }
+.field .featureCost input { width: 90px; flex: none; text-align: right; }
+.quoteBox { grid-column: 1 / -1; border: 1px solid var(--pf-line, #e6e9ef); background: #f8fafc; border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+.quoteRows { display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.quoteRows > span:nth-child(even) { text-align: right; }
+.quoteTotal { font-weight: 800; border-top: 1px solid var(--pf-line, #e6e9ef); padding-top: 6px; }
+.quoteHead { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.addOnList { display: flex; flex-direction: column; gap: 6px; }
+.addOnRow { display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: 10px; font-size: 13.5px; padding: 6px 0; border-bottom: 1px dashed var(--pf-line, #e6e9ef); }
+.addOnRow input[type='text'], .addOnRow input[inputmode] { width: 100px; text-align: right; }
+.billGrid { display: grid; grid-template-columns: 1fr auto; gap: 6px 20px; font-size: 14px; font-variant-numeric: tabular-nums; max-width: 520px; }
+.billGrid > span:nth-child(even) { text-align: right; }
+
+/* Pricing model → cost sheet (editable monthly costs). */
+.costSheet { display: flex; flex-direction: column; gap: 8px; }
+.costSheetRow { display: grid; grid-template-columns: minmax(0, 1fr) 150px auto; gap: 8px; align-items: center; }
+.field .costSheetRow input:nth-child(2) { text-align: right; }
+.costSheetFoot { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13.5px; padding-top: 4px; }
+.computedValue { font-size: 20px; font-weight: 800; color: #0f172a; padding: 6px 0; font-variant-numeric: tabular-nums; }

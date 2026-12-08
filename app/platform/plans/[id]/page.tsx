@@ -3,6 +3,7 @@ import { Tags as PageGlyph } from 'lucide-react';
 import { getPlatformViewerFromCookies, platformCan } from '@/lib/platform/viewer';
 import { getPlatformPlan } from '@/lib/platform/planStore';
 import PlanEditor from '@/components/platform/PlanEditor';
+import { getPricingModel } from '@/lib/platform/pricing';
 import styles from '@/components/platform/platform.module.css';
 
 const str = (n: number | null | undefined) => (n === null || n === undefined ? '' : String(n));
@@ -22,6 +23,7 @@ export default async function EditPlanPage({ params }: { params: Promise<{ id: s
         </div>
       </div>
       <PlanEditor
+        pricing={(await getPricingModel()).model}
         isNew={false}
         canEdit={platformCan(viewer, 'managePlans')}
         initial={{

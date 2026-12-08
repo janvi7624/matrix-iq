@@ -161,34 +161,14 @@ div.shell > .layout {
     overflow: hidden;
 }
 
-.brandNameRow {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-}
-
 .brandName {
     font-size: 15px;
     font-weight: 800;
     color: #0f172a;
     letter-spacing: -0.02em;
     line-height: 1.2;
-}
-
-.brandVersion {
-    font-size: 10px;
-    font-weight: 700;
-    color: var(--mx-brand);
-    background: var(--mx-brand-subtle);
-    padding: 1px 5px;
-    border-radius: 4px;
-}
-
-.brandTagline {
-    font-size: 11px;
-    color: #64748b;
-    font-weight: 500;
-    line-height: 1.2;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 /* Floating toggle button */

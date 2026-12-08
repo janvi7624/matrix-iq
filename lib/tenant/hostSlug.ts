@@ -34,6 +34,8 @@ export function orgLoginUrl(slug: string): string {
   const base = platformBaseDomain();
   const appUrl = (process.env.APP_URL || '').replace(/\/+$/, '');
   if (!base || slug === 'nanta') return `${appUrl}/login`;
-  const protocol = appUrl.startsWith('http://') ? 'http' : 'https';
+  // Local development (PLATFORM_BASE_DOMAIN=localhost:3000) has no TLS, even
+  // when APP_URL points at the live https site.
+  const protocol = appUrl.startsWith('http://') || /^localhost(:\d+)?$/.test(base) ? 'http' : 'https';
   return `${protocol}://${slug}.${base}/login`;
 }

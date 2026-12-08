@@ -11,6 +11,7 @@ import {
   type AnnouncementState
 } from '@/lib/platform/announcementRules';
 import styles from './platform.module.css';
+import Select from '@/components/ui/Select';
 
 type Row = AnnouncementRecord & { state: AnnouncementState };
 
@@ -185,17 +186,17 @@ export default function AnnouncementManager({
             </div>
             <div className={styles.field}>
               <label htmlFor="ann-level">Level</label>
-              <select id="ann-level" value={form.level} onChange={(e) => setForm({ ...form, level: e.target.value as AnnouncementLevel })}>
+              <Select id="ann-level" value={form.level} onChange={(e) => setForm({ ...form, level: e.target.value as AnnouncementLevel })}>
                 {ANNOUNCEMENT_LEVELS.map((l) => <option key={l} value={l}>{l[0].toUpperCase() + l.slice(1)}</option>)}
-              </select>
+              </Select>
             </div>
             <div className={styles.field}>
               <label htmlFor="ann-audience">Audience</label>
-              <select id="ann-audience" value={form.audience} onChange={(e) => setForm({ ...form, audience: e.target.value as AnnouncementAudience, audienceIds: [] })}>
+              <Select id="ann-audience" value={form.audience} onChange={(e) => setForm({ ...form, audience: e.target.value as AnnouncementAudience, audienceIds: [] })}>
                 <option value="all">All organizations</option>
                 <option value="plans">Organizations on some plans</option>
                 <option value="organizations">Chosen organizations</option>
-              </select>
+              </Select>
             </div>
             {form.audience !== 'all' && (
               <div className={`${styles.field} ${styles.fieldWide}`}>

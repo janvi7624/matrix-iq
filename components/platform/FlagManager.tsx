@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { FLAG_DESCRIPTION_MAX, FLAG_KEY_MAX, resolveFlag, validateFlagKey, type FeatureFlagRecord } from '@/lib/platform/featureFlagRules';
 import styles from './platform.module.css';
+import Select from '@/components/ui/Select';
 
 interface Option {
   id: string;
@@ -95,11 +96,11 @@ function FlagCard({
               <td>{orgName.get(orgId) || <span className={styles.muted}>{orgId}</span>}</td>
               <td>
                 {canManage ? (
-                  <select value={value ? 'on' : 'off'} disabled={busy} onChange={(e) => setOverride(orgId, e.target.value)} aria-label="Override">
+                  <Select auto dropdownSize="sm" value={value ? 'on' : 'off'} disabled={busy} onChange={(e) => setOverride(orgId, e.target.value)} aria-label="Override">
                     <option value="on">On</option>
                     <option value="off">Off</option>
                     <option value="inherit">Inherit default</option>
-                  </select>
+                  </Select>
                 ) : value ? 'On' : 'Off'}
               </td>
               <td>
@@ -112,14 +113,14 @@ function FlagCard({
 
       {canManage && available.length > 0 && (
         <div className={styles.inlineRow}>
-          <select value={pickOrg} onChange={(e) => setPickOrg(e.target.value)} aria-label="Organization">
+          <Select searchable auto dropdownSize="sm" value={pickOrg} onChange={(e) => setPickOrg(e.target.value)} aria-label="Organization">
             <option value="">Override for an organization…</option>
             {available.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-          </select>
-          <select value={pickValue} onChange={(e) => setPickValue(e.target.value as 'on' | 'off')} aria-label="Value">
+          </Select>
+          <Select auto dropdownSize="sm" value={pickValue} onChange={(e) => setPickValue(e.target.value as 'on' | 'off')} aria-label="Value">
             <option value="on">On</option>
             <option value="off">Off</option>
-          </select>
+          </Select>
           <button
             type="button"
             className={styles.smallBtn}

@@ -8,7 +8,9 @@ import { resolveIsPrivileged } from '@/lib/permissions';
 import { isConfiguredPartnerCreator } from '@/lib/partnerAccess';
 import { isUserADepartmentManager } from '@/lib/departmentStore';
 import { runAsOrg } from '@/lib/tenant/context';
-import { orgAllowsLogin, resolveHostOrganization } from '@/lib/tenant/hostOrg';
+import { orgAllowsLogin } from '@/lib/tenant/hostOrg';
+import { resolveLoginOrganization } from '@/lib/tenant/orgUsername';
+import { getOrgBranding } from '@/lib/orgBranding';
 
 export async function POST(request: NextRequest) {
   const body = await request.json().catch(() => null);
@@ -24,10 +26,15 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Username and password are required' }, { status: 400 });
   }
 
-  // Which organization this sign-in is for comes from the address
-  // (acme.matrixiq.app -> "acme"; NANTA's own address -> NANTA). Usernames are
-  // unique per organization, so everything below runs inside it.
-  const org = await resolveHostOrganization(request.headers.get('host'));
+  // Which organization this sign-in is for comes from the username: everyone
+  // signs in at the same address, and outside NANTA usernames are
+  // "<org short name>.<name>" (allbotix.ravi -> Allbotix; anything else ->
+  // NANTA). See lib/tenant/orgUsername.ts. Usernames are unique per
+  // organization, so everything below runs inside it.
+  const org = await resolveLoginOrganization(username, request.headers.get('host'));
+  if (org?.status === 'suspended') {
+    return NextResponse.json({ error: 'This organization is paused. Please contact your administrator.' }, { status: 403 });
+  }
   if (!org || !orgAllowsLogin(org.status)) {
     return NextResponse.json({ error: 'There is no organization at this address.' }, { status: 404 });
   }
@@ -100,7 +107,11 @@ async function login(username: string, password: string, ip: string, org: { id: 
       // of bouncing off `/` and through proxy.ts's redirect. Purely a
       // navigation hint — it grants nothing, and the real gate runs on every
       // subsequent request regardless of what the client does with it.
-      isPartner: !!viewerStatus?.partnerId
+      isPartner: !!viewerStatus?.partnerId,
+      // The signed-in organization's logo and name, so the app's sidebar
+      // paints them on its first frame (the login page itself is shared by
+      // every organization and can't know them in advance).
+      branding: await getOrgBranding(org.id).catch(() => null)
     });
     response.cookies.set(SESSION_COOKIE, token, sessionCookieOptions());
     return response;

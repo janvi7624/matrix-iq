@@ -46,6 +46,21 @@ export interface OrgBranding {
   poweredBy: string;
 }
 
+/**
+ * The format an organization's logo must be uploaded in. It is shown as a
+ * square badge beside the organization's name in their app's sidebar (and on
+ * their login page, emails and PDFs), so it must be square. The upload route
+ * enforces type and size; the Platform forms also check the shape.
+ */
+export const ORG_LOGO_RULES = {
+  mimeTypes: ['image/png', 'image/jpeg', 'image/webp'] as readonly string[],
+  maxBytes: 1024 * 1024,
+  minSidePx: 256,
+  /** Width ÷ height may differ from 1 by at most this much (5%). */
+  squareTolerance: 0.05,
+  hint: 'Square PNG, JPG or WebP, at least 256 × 256 px (512 × 512 recommended), up to 1 MB. A transparent or white background works best.'
+} as const;
+
 export const DEFAULT_PRIMARY_COLOR = '#dc2626';
 
 export function isHexColor(value: string): boolean {

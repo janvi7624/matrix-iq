@@ -1,11 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { SESSION_COOKIE, createSessionToken, getSessionFromRequest, sessionCookieOptions } from '@/lib/auth';
-import { findUserById, updateUser, findUserStatusById, touchSessionEpoch } from '@/lib/userStore';
+import { SESSION_COOKIE, getSessionFromRequest, sessionCookieOptions } from '@/lib/auth';
+import { findUserById, updateUser, touchSessionEpoch } from '@/lib/userStore';
 import { verifyPassword } from '@/lib/passwords';
 import { apiErrorResponse } from '@/lib/apiError';
-import { resolveIsPrivileged } from '@/lib/permissions';
-import { isConfiguredPartnerCreator } from '@/lib/partnerAccess';
-import { isUserADepartmentManager } from '@/lib/departmentStore';
+import { reissueSessionToken } from '@/lib/sessionReissue';
 
 // Self-service — works for any logged-in account, not only ones force-locked
 // by mustChangePassword (see proxy.ts), so it doubles as a normal "change my
@@ -43,28 +41,8 @@ export async function POST(request: NextRequest) {
     // embeds the FRESH value, so this request's own session stays valid.
     const sessionEpochDate = await touchSessionEpoch(user.id);
 
-    // The reissued token must carry every claim the original did —
-    // partnerId included, or a partner changing their password would be
-    // handed an internal-shaped session.
-    const [isPrivileged, partnerBinding, partnerCreator, departmentHead] = await Promise.all([
-      resolveIsPrivileged(user.role),
-      findUserStatusById(user.id),
-      isConfiguredPartnerCreator(user.id),
-      isUserADepartmentManager(user.username)
-    ]);
-    const token = await createSessionToken({
-      id: user.id,
-      username: user.username,
-      role: user.role,
-      mustChangePassword: false,
-      isPrivileged,
-      partnerCreator,
-      departmentHead,
-      partnerId: partnerBinding?.partnerId,
-      organizationId: partnerBinding?.organizationId,
-      organizationSlug: session.orgSlug,
-      sessionEpoch: sessionEpochDate?.getTime() ?? Date.now()
-    });
+    // The reissued token keeps every claim the original had (lib/sessionReissue.ts).
+    const token = await reissueSessionToken(user, session, sessionEpochDate?.getTime());
     const response = NextResponse.json({ ok: true });
     response.cookies.set(SESSION_COOKIE, token, sessionCookieOptions());
     return response;

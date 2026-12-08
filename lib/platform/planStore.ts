@@ -1,6 +1,7 @@
 import { sequelize } from '../db';
 import { runUnscoped } from '../tenant/context';
 import { ALL_MODULES, PLANS, TRIAL_DAYS, type ModuleKey } from '../plans';
+import { quotePrice, type OrgAddOn, type OrgCustomPlan, type PricingModel } from './pricingShared';
 
 // Plans & pricing as data (platform_plans, migration 20261207130000). The
 // first read seeds the table from lib/plans.ts (the marketing definitions),
@@ -192,4 +193,53 @@ export async function setOrganizationPlan(orgId: string, planId: string, trialDa
       { replacements: { orgId, planId, trialDays } }
     )
   );
+}
+
+/** Saves an organization's custom plan (null clears it) and add-on features in its profile. */
+export async function setOrganizationBilling(orgId: string, billing: { custom: OrgCustomPlan | null; addOns: OrgAddOn[] }): Promise<void> {
+  const patch: Record<string, unknown> = { addOns: billing.addOns };
+  if (billing.custom) patch.custom = billing.custom;
+  await runUnscoped(() =>
+    sequelize.query(
+      `UPDATE organizations
+          SET profile = (COALESCE(profile, '{}'::jsonb) - 'custom' - 'addOns') || CAST(:patch AS jsonb),
+              updated_at = NOW()
+        WHERE id = :orgId`,
+      { replacements: { orgId, patch: JSON.stringify(patch) } }
+    )
+  );
+}
+
+export interface PlanPriceChange {
+  id: string;
+  name: string;
+  before: { monthly: number | null; yearly: number | null; extraEmployee: number | null };
+  after: { monthly: number; yearly: number; extraEmployee: number; maxCost: number };
+}
+
+/**
+ * Sets every plan's prices to its max cost + margin (pricing model): monthly,
+ * yearly and per extra employee. Plans with unlimited employees are quoted
+ * per customer and left as they are.
+ */
+export async function applyCostPricesToPlans(model: PricingModel): Promise<PlanPriceChange[]> {
+  const plans = await listPlatformPlans();
+  const changes: PlanPriceChange[] = [];
+  for (const p of plans) {
+    if (p.included_users === null) continue;
+    const q = quotePrice(model, { employees: p.included_users, modules: p.modules });
+    await runUnscoped(() =>
+      sequelize.query(
+        'UPDATE platform_plans SET price_monthly = :pm, price_yearly = :py, extra_user_price = :eu, updated_at = NOW() WHERE id = :id',
+        { replacements: { id: p.id, pm: q.priceMonthly, py: q.priceYearly, eu: q.extraEmployeePrice } }
+      )
+    );
+    changes.push({
+      id: p.id,
+      name: p.name,
+      before: { monthly: p.price_monthly, yearly: p.price_yearly, extraEmployee: p.extra_user_price },
+      after: { monthly: q.priceMonthly, yearly: q.priceYearly, extraEmployee: q.extraEmployeePrice, maxCost: q.maxCost }
+    });
+  }
+  return changes;
 }

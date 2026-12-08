@@ -3,6 +3,9 @@ import { Tags as PageGlyph } from 'lucide-react';
 import Link from '@/components/ui/AppLink';
 import { getPlatformViewerFromCookies, platformCan } from '@/lib/platform/viewer';
 import { countOrganizationsByPlan, listPlatformPlans, PLAN_LIMIT_KEYS, PLAN_LIMIT_LABEL } from '@/lib/platform/planStore';
+import { getPricingModel } from '@/lib/platform/pricing';
+import { marginOnCost, quotePrice } from '@/lib/platform/pricingShared';
+import ApplyCostPricesButton from '@/components/platform/ApplyCostPricesButton';
 import styles from '@/components/platform/platform.module.css';
 
 const inr = (n: number | null) => (n === null ? 'Quoted' : `₹${n.toLocaleString('en-IN')}`);
@@ -10,7 +13,8 @@ const inr = (n: number | null) => (n === null ? 'Quoted' : `₹${n.toLocaleStrin
 export default async function PlansPage() {
   const viewer = await getPlatformViewerFromCookies();
   if (!viewer) redirect('/platform/login');
-  const [plans, counts] = await Promise.all([listPlatformPlans(), countOrganizationsByPlan()]);
+  const [plans, counts, pricing] = await Promise.all([listPlatformPlans(), countOrganizationsByPlan(), getPricingModel()]);
+  const model = pricing.model;
   return (
     <>
       <div className={styles.pageHead}>
@@ -18,24 +22,34 @@ export default async function PlansPage() {
           <span className={styles.pageIcon} aria-hidden="true"><PageGlyph size={22} /></span>
         <div>
           <h1 className={styles.title}>Plans & pricing</h1>
-          <p className={styles.sub}>What each plan costs, which modules it includes and its limits.</p>
+          <p className={styles.sub}>What each plan costs, which modules it includes and its limits. Prices are checked against the max cost to serve + {model.marginPct}% margin.</p>
         </div>
         </div>
-        {platformCan(viewer, 'managePlans') && <Link href="/platform/plans/new" className={styles.primary}>+ New plan</Link>}
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <Link href="/platform/plans/pricing" className={styles.secondary}>Pricing model</Link>
+          <Link href="/platform/plans/add-ons" className={styles.secondary}>Add-ons</Link>
+          {platformCan(viewer, 'managePlans') && <ApplyCostPricesButton marginPct={model.marginPct} />}
+          {platformCan(viewer, 'managePlans') && <Link href="/platform/plans/new" className={styles.primary}>+ New plan</Link>}
+        </div>
       </div>
       <section className={styles.card}>
         <table className={styles.table}>
           <thead>
-            <tr><th>Plan</th><th>Monthly</th><th>Yearly</th><th>Employees</th><th>Modules</th><th>Limits</th><th>Organizations</th><th>Status</th></tr>
+            <tr><th>Plan</th><th>Monthly</th><th>Yearly</th><th>Employees</th><th>Modules</th><th>Max cost</th><th>Margin</th><th>Limits</th><th>Organizations</th><th>Status</th></tr>
           </thead>
           <tbody>
-            {plans.map((p) => (
+            {plans.map((p) => {
+              const q = p.included_users === null ? null : quotePrice(model, { employees: p.included_users, modules: p.modules });
+              const margin = q && p.price_monthly !== null ? marginOnCost(p.price_monthly, q.maxCost) : null;
+              return (
               <tr key={p.id}>
                 <td><Link href={`/platform/plans/${p.id}`}>{p.name}</Link><div className={styles.muted}>{p.id}</div></td>
                 <td>{inr(p.price_monthly)}</td>
                 <td>{inr(p.price_yearly)}</td>
                 <td>{p.included_users ?? 'Unlimited'}{p.extra_user_price ? <div className={styles.muted}>+₹{p.extra_user_price}/extra</div> : null}</td>
                 <td>{p.modules.length}</td>
+                <td>{q ? inr(Math.round(q.maxCost)) : <span className={styles.muted}>—</span>}{q && <div className={styles.muted}>suggested {inr(q.priceMonthly)}</div>}</td>
+                <td className={margin !== null && margin < model.marginPct ? styles.negative : undefined}>{margin === null ? '—' : `${Math.round(margin)}%`}</td>
                 <td className={styles.muted}>
                   {PLAN_LIMIT_KEYS.filter((k) => p.limits[k] !== null && p.limits[k] !== undefined).map((k) => `${PLAN_LIMIT_LABEL[k]}: ${p.limits[k]}`).join(' · ') || 'Unlimited'}
                 </td>
@@ -45,7 +59,8 @@ export default async function PlansPage() {
                   {!p.is_public && <div className={styles.muted}>Hidden from pricing page</div>}
                 </td>
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
       </section>

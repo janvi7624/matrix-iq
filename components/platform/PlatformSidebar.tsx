@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import Link from '@/components/ui/AppLink';
 import { POWERED_BY } from '@/lib/orgBrandingShared';
+import MatrixIqMark from '@/components/MatrixIqMark';
 import styles from './platform.module.css';
 
 // Platform panel navigation. Sections that are not built yet are listed (so
@@ -75,7 +76,7 @@ export default function PlatformSidebar() {
   return (
     <aside className={styles.sidebar}>
       <div className={styles.sideBrand}>
-        MatrixIQ<span>Platform</span>
+        <MatrixIqMark variant="logo" size={26} className={styles.sideLogo} />
       </div>
       <nav className={styles.sideNav}>
         {GROUPS.map((group) => (

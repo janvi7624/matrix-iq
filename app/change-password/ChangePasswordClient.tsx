@@ -58,6 +58,28 @@ export default function ChangePasswordClient({ branding }: { branding: OrgBrandi
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [skipping, setSkipping] = useState(false);
+
+  // Keep the password they were given and go straight in; they can change it
+  // later from this same page.
+  async function handleSkip() {
+    setError('');
+    setSkipping(true);
+    try {
+      const response = await fetch('/api/auth/change-password/skip', { method: 'POST' });
+      if (!response.ok) {
+        const body = await response.json().catch(() => null);
+        setError(body?.error || 'Could not skip right now.');
+        setSkipping(false);
+        return;
+      }
+      // Hard navigation for the same reason as after a successful change below.
+      window.location.href = '/';
+    } catch {
+      setError('Could not reach the server.');
+      setSkipping(false);
+    }
+  }
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -124,7 +146,7 @@ export default function ChangePasswordClient({ branding }: { branding: OrgBrandi
           )}
           <h1>Set a new password</h1>
           <span className={visualStyles.formSub}>
-            For your security, choose your own password before continuing.
+            For your security, choose your own password — or skip and keep the one you were given.
             <br />
             Use the temporary password you were given as the current password.
           </span>
@@ -136,6 +158,9 @@ export default function ChangePasswordClient({ branding }: { branding: OrgBrandi
           <PasswordField id="confirmPassword" label="Confirm new password" value={confirmPassword} onChange={setConfirmPassword} autoComplete="new-password" />
           <CommonButton type="submit" variant="primary" fullWidth style={{ marginTop: 6 }} loading={busy} loadingLabel="Updating...">
             Update password
+          </CommonButton>
+          <CommonButton type="button" variant="ghost" fullWidth style={{ marginTop: 4 }} onClick={handleSkip} loading={skipping} loadingLabel="Continuing..." disabled={busy}>
+            Skip for now
           </CommonButton>
           <p className={visualStyles.formPoweredBy}>{POWERED_BY}</p>
         </form>

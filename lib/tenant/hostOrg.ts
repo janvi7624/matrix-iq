@@ -29,8 +29,7 @@ export async function resolveHostOrganization(host: string | null | undefined): 
 
 /** May people of an organization in this state sign in? */
 export function orgAllowsLogin(status: OrgStatus): boolean {
-  // Suspended orgs keep read access (Phase 3 makes them read-only); a
-  // cancelled org may still log in to export. Only deleted is refused, and
-  // that is already filtered out above.
-  return status !== 'deleted';
+  // Paused (suspended) and deleted organizations are refused; a cancelled org
+  // may still log in to export.
+  return status !== 'deleted' && status !== 'suspended';
 }

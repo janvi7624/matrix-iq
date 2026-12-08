@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation';
 import { Tags as PageGlyph } from 'lucide-react';
 import { getPlatformViewerFromCookies, platformCan } from '@/lib/platform/viewer';
 import PlanEditor from '@/components/platform/PlanEditor';
+import { getPricingModel } from '@/lib/platform/pricing';
 import styles from '@/components/platform/platform.module.css';
 
 export default async function NewPlanPage() {
@@ -17,6 +18,7 @@ export default async function NewPlanPage() {
         </div>
       </div>
       <PlanEditor
+        pricing={(await getPricingModel()).model}
         isNew
         canEdit
         initial={{ id: '', name: '', tagline: '', priceMonthly: '', priceYearly: '', includedUsers: '', extraUserPrice: '', modules: [], limits: {}, trialDays: '14', isPublic: true, isActive: true, sort: '10' }}

@@ -16,7 +16,8 @@ import * as fs from 'node:fs';
 
 const ISSUERS = [
   'app/api/auth/login/route.ts',
-  'app/api/auth/change-password/route.ts',
+  // Re-issues for change-password and its "Skip for now" (app/api/auth/change-password/**).
+  'lib/sessionReissue.ts',
   'app/api/auth/heartbeat/route.ts'
 ];
 

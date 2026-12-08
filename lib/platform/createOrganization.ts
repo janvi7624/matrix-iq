@@ -1,4 +1,6 @@
 import { runAsOrg, tenantScopingMode } from '../tenant/context';
+import { tenantScopingActive } from '../tenant/scoping';
+import { applyOrgPrefix, orgUsernamePrefix, slugClashesWithNantaUsernames } from '../tenant/orgUsername';
 import { isValidOrgSlug, orgLoginUrl } from '../tenant/hostSlug';
 import { listRoles } from '../roleStore';
 import { listDepartments } from '../departmentStore';
@@ -49,14 +51,19 @@ export function validateNewOrganization(raw: Record<string, unknown>): NewOrgani
     contactPhone: s('contactPhone', 40),
     adminName: s('adminName'),
     adminEmail: s('adminEmail').toLowerCase(),
-    adminUsername: s('adminUsername', 60)
+    adminUsername: ''
   };
+  // The first admin signs in as "<short name>.<username>" (lib/tenant/orgUsername.ts);
+  // the form may send either form.
+  const rawAdmin = s('adminUsername', 60);
+  input.adminUsername = input.slug ? applyOrgPrefix(rawAdmin, input.slug) : rawAdmin;
   if (!input.name) throw new OrganizationInputError('Organization name is required.');
   if (!isValidOrgSlug(input.slug)) throw new OrganizationInputError('Short name must be 3–40 lowercase letters, digits or hyphens (it becomes the web address), and not a reserved word.');
   if (!input.plan) throw new OrganizationInputError('Pick a plan.');
   if (!input.adminName) throw new OrganizationInputError("The first admin's name is required.");
   if (!EMAIL_RE.test(input.adminEmail)) throw new OrganizationInputError("The first admin's email is not valid.");
-  if (!/^[A-Za-z0-9._-]{3,60}$/.test(input.adminUsername)) throw new OrganizationInputError('Admin username: 3–60 letters, digits, dot, underscore or hyphen.');
+  const adminName = input.adminUsername.slice(orgUsernamePrefix(input.slug).length);
+  if (!/^[A-Za-z0-9._-]{2,60}$/.test(adminName) || input.adminUsername.length > 100) throw new OrganizationInputError('Admin username: 2–60 letters, digits, dot, underscore or hyphen.');
   return input;
 }
 
@@ -89,9 +96,21 @@ export async function createOrganization(
     // and seed data would silently land in NANTA.
     throw new OrganizationInputError('Organizations can only be created once TENANT_SCOPING is set to observe or enforce (run the tenancy migrations first).');
   }
+  if (!tenantScopingActive()) {
+    // TENANT_SCOPING was changed while the server was running: the setting
+    // reads observe/enforce but the scoping hooks were never attached, so the
+    // new org's roles, departments and admin would be checked against (and
+    // land in) NANTA — surfacing as a misleading "Username already exists".
+    throw new OrganizationInputError('TENANT_SCOPING was turned on while the server was running. Restart the server, then try again.');
+  }
   const plan = await getPlatformPlan(input.plan);
   if (!plan || !plan.is_active) throw new OrganizationInputError('Pick an available plan.');
   if (await organizationSlugTaken(input.slug)) throw new OrganizationInputError(`The short name "${input.slug}" is already in use.`);
+  // Sign-in reads the organization from the username's first part, so a short
+  // name that already starts a NANTA username (e.g. "janvi" vs janvi.thummar)
+  // would send that NANTA user to the new organization.
+  const clash = await slugClashesWithNantaUsernames(input.slug);
+  if (clash) throw new OrganizationInputError(`The short name "${input.slug}" can't be used: NANTA already has a username starting with "${input.slug}." (${clash}). Pick another short name.`);
 
   const trialEndsAt = input.trialDays > 0 ? new Date(Date.now() + input.trialDays * 86_400_000).toISOString() : null;
   const orgId = await insertOrganization({

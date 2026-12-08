@@ -1,6 +1,7 @@
 'use client';
 
 import { FormEvent, useState } from 'react';
+import MatrixIqMark from '@/components/MatrixIqMark';
 import styles from './platform.module.css';
 import { usePublicScene } from '@/components/landing/publicScene';
 
@@ -64,7 +65,7 @@ export default function PlatformLoginView() {
     <div className={styles.loginWrap}>
       {step === 'password' ? (
         <form className={styles.loginCard} onSubmit={submitPassword} noValidate>
-          <div className={styles.loginBrand}>MatrixIQ Platform</div>
+          <div className={styles.loginBrand}><MatrixIqMark size={36} />MatrixIQ Platform</div>
           <h1>Welcome back</h1>
           <p>Sign in to manage organizations, plans, billing and usage. This panel is for the MatrixIQ platform team — organization users sign in at their own organization&apos;s address.</p>
           {error && <div className={styles.error}>{error}</div>}

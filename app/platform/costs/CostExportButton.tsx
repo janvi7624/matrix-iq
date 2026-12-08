@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import type { CostReport } from '@/lib/platform/costs';
+import type { CostBreakdown, CostReport } from '@/lib/platform/costs';
 import styles from '@/components/platform/platform.module.css';
 
 // "Export to Excel" for /platform/costs — built in the browser with exceljs
@@ -18,6 +18,7 @@ async function exportCosts(report: CostReport): Promise<void> {
   const ws = wb.addWorksheet(`Costs ${report.month.month}`);
   ws.columns = [
     { header: 'Organization', key: 'name', width: 28 },
+    { header: 'Rates', key: 'rates', width: 8 },
     { header: 'Plan', key: 'plan', width: 12 },
     { header: 'Status', key: 'status', width: 11 },
     { header: 'DB rows', key: 'dbRows', width: 11 },
@@ -37,8 +38,19 @@ async function exportCosts(report: CostReport): Promise<void> {
     { header: 'Margin ₹', key: 'marginInr', width: 13 }
   ];
   ws.getRow(1).font = { bold: true };
+  const money = (b: CostBreakdown) => ({
+    dbInr: r2(b.dbInr),
+    storageInr: r2(b.storageInr),
+    emailInr: r2(b.emailInr),
+    aiInr: r2(b.aiInr),
+    serverInr: r2(b.serverInr),
+    totalInr: r2(b.totalInr),
+    revenueInr: r2(b.revenueInr),
+    marginInr: r2(b.marginInr)
+  });
+  // Two rows per org: Min rates, then Max rates.
   for (const r of report.rows) {
-    ws.addRow({
+    const usage = {
       name: r.name,
       plan: r.plan || '',
       status: r.status,
@@ -48,34 +60,21 @@ async function exportCosts(report: CostReport): Promise<void> {
       storageMb: r2(r.storageBytes / MB),
       emails: r.emails,
       aiCalls: r.aiCalls,
-      aiUsd: r2(r.aiUsd),
-      dbInr: r2(r.dbInr),
-      storageInr: r2(r.storageInr),
-      emailInr: r2(r.emailInr),
-      aiInr: r2(r.aiInr),
-      serverInr: r2(r.serverInr),
-      totalInr: r2(r.totalInr),
-      revenueInr: r2(r.revenueInr),
-      marginInr: r2(r.marginInr)
-    });
+      aiUsd: r2(r.aiUsd)
+    };
+    ws.addRow({ ...usage, rates: 'Min', ...money(r.min) });
+    ws.addRow({ ...usage, rates: 'Max', ...money(r) });
   }
   const t = report.total;
-  const totalRow = ws.addRow({
+  const totalUsage = {
     name: 'Total',
     dbMb: r2(t.dbBytes / MB),
     storageMb: r2(t.storageBytes / MB),
     emails: t.emails,
-    aiUsd: r2(t.aiUsd),
-    dbInr: r2(t.dbInr),
-    storageInr: r2(t.storageInr),
-    emailInr: r2(t.emailInr),
-    aiInr: r2(t.aiInr),
-    serverInr: r2(t.serverInr),
-    totalInr: r2(t.totalInr),
-    revenueInr: r2(t.revenueInr),
-    marginInr: r2(t.marginInr)
-  });
-  totalRow.font = { bold: true };
+    aiUsd: r2(t.aiUsd)
+  };
+  ws.addRow({ ...totalUsage, rates: 'Min', ...money(report.totalMin) }).font = { bold: true };
+  ws.addRow({ ...totalUsage, rates: 'Max', ...money(t) }).font = { bold: true };
 
   const buffer = await wb.xlsx.writeBuffer();
   const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });

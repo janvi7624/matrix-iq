@@ -18,7 +18,17 @@ export interface TenantContext {
   unscoped?: boolean;
 }
 
-const storage = new AsyncLocalStorage<TenantContext>();
+declare global {
+  var __nantaTenantStorage: AsyncLocalStorage<TenantContext> | undefined;
+}
+
+// One store per PROCESS, not per module instance. Next bundles each route
+// separately, so this module can be loaded several times; the Sequelize models
+// (and the scoping hooks attached to them) are a process-wide singleton
+// (lib/db.ts), so the hooks would read whichever copy loaded first. A
+// runAsOrg() from any other copy (e.g. "Add organization" seeding the new
+// org) was then invisible to them: its queries silently ran against NANTA.
+const storage = (globalThis.__nantaTenantStorage ??= new AsyncLocalStorage<TenantContext>());
 
 export function getTenantContext(): TenantContext | undefined {
   return storage.getStore();

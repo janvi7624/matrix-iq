@@ -231,6 +231,12 @@
   padding: 10px;
 }
 
+/* The MatrixIQ icon at the top of the login card. */
+.formMark {
+  display: block;
+  margin: 0 auto 18px;
+}
+
 /* An organization without a logo: its name in the logo's place, the same
    height so the card does not jump between organizations. */
 .formLogoText {

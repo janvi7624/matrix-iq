@@ -133,15 +133,18 @@ const BUSINESS_MODULES: ModuleKey[] = [
   'performanceReview',
 ];
 
+// Prices = max cost to serve x 2 (100% margin) at the default pricing model
+// (lib/platform/pricingShared.ts). "Set all plan prices from cost" in the
+// Platform keeps the saved plans in step when the costs change.
 export const PLANS: Plan[] = [
   {
     id: 'starter',
     name: 'Starter',
     tagline: 'For small teams moving sales and daily work off spreadsheets.',
-    monthlyPrice: 4999,
-    yearlyPrice: 49990,
+    monthlyPrice: 6160,
+    yearlyPrice: 61600,
     includedUsers: 15,
-    extraUserPrice: 349,
+    extraUserPrice: 12,
     storageGb: 10,
     maxDepartments: 3,
     modules: STARTER_MODULES,
@@ -152,10 +155,10 @@ export const PLANS: Plan[] = [
     id: 'growth',
     name: 'Growth',
     tagline: 'For growing companies running projects, field work and finance.',
-    monthlyPrice: 14999,
-    yearlyPrice: 149990,
+    monthlyPrice: 6930,
+    yearlyPrice: 69300,
     includedUsers: 50,
-    extraUserPrice: 299,
+    extraUserPrice: 19,
     storageGb: 50,
     maxDepartments: 10,
     modules: GROWTH_MODULES,
@@ -167,10 +170,10 @@ export const PLANS: Plan[] = [
     id: 'business',
     name: 'Business',
     tagline: 'For multi-department organizations with partners and channels.',
-    monthlyPrice: 34999,
-    yearlyPrice: 349990,
+    monthlyPrice: 9730,
+    yearlyPrice: 97300,
     includedUsers: 150,
-    extraUserPrice: 249,
+    extraUserPrice: 25,
     storageGb: 200,
     maxDepartments: null,
     modules: BUSINESS_MODULES,

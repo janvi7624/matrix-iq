@@ -3,6 +3,7 @@ import { getSessionFromRequest, isSessionEpochCurrent } from './auth';
 import { UserRole } from './types';
 import { resolveIsPrivileged } from './permissions';
 import { findUserStatusById } from './userStore';
+import { getOrgStatus, orgIsBlocked } from './tenant/orgStatus';
 
 export interface ViewerContext {
   userId: string;
@@ -67,6 +68,9 @@ export async function getViewerContext(request: NextRequest, options?: ViewerCon
   if (!currentUser || currentUser.status === 'inactive') return null;
   // Logout/password-change revocation — see SessionPayload.sessionEpoch.
   if (!isSessionEpochCurrent(session, currentUser.sessionEpoch)) return null;
+  // A paused or deleted organization (Platform panel) — its people's
+  // already-issued sessions stop on their next call, like a deactivated user.
+  if (currentUser.organizationId && orgIsBlocked(await getOrgStatus(currentUser.organizationId))) return null;
   // Deny-by-default for external partner accounts — see ViewerContextOptions.
   // Resolved from the users row rather than session.partnerId: a token claim
   // is fine for route-area gating in proxy.ts, but this is the check every

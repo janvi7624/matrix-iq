@@ -1,8 +1,11 @@
 'use client';
 
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useState } from 'react';
 import Link from '@/components/ui/AppLink';
+import { ORG_LOGO_RULES } from '@/lib/orgBrandingShared';
+import { checkLogoFile } from './checkLogoFile';
 import styles from './platform.module.css';
+import Select from '@/components/ui/Select';
 
 // "Add organization" (docs/platform-multi-tenancy-design.md §8). On success it
 // shows the new organization's sign-in address and the first admin's
@@ -25,6 +28,23 @@ export default function NewOrganizationForm({ plans, defaultTrialDays, baseDomai
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<{ id: string; loginUrl: string; adminUsername: string; tempPassword: string } | null>(null);
+  // The logo is uploaded right after the organization is created (the upload
+  // route needs its id). It shows beside the organization's name in their sidebar.
+  const [logo, setLogo] = useState<File | null>(null);
+  const logoPreview = useMemo(() => (logo ? URL.createObjectURL(logo) : null), [logo]);
+  const [logoError, setLogoError] = useState('');
+  const [logoUploadFailed, setLogoUploadFailed] = useState('');
+
+  // Free the preview URL when the logo changes or the form goes away.
+  useEffect(() => () => {
+    if (logoPreview) URL.revokeObjectURL(logoPreview);
+  }, [logoPreview]);
+
+  async function chooseLogo(file: File) {
+    const problem = await checkLogoFile(file);
+    setLogoError(problem ?? '');
+    setLogo(problem ? null : file);
+  }
 
   const set = (key: keyof typeof form) => (e: { target: { value: string } }) => {
     const value = e.target.value;
@@ -34,6 +54,11 @@ export default function NewOrganizationForm({ plans, defaultTrialDays, baseDomai
   async function submit(event: FormEvent) {
     event.preventDefault();
     setError('');
+    if (!logo) {
+      setLogoError(logoError || 'Upload the organization logo.');
+      setError('Upload the organization logo (section 2).');
+      return;
+    }
     setBusy(true);
     try {
       const response = await fetch('/api/platform/organizations', {
@@ -43,6 +68,15 @@ export default function NewOrganizationForm({ plans, defaultTrialDays, baseDomai
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data?.error || 'Could not create the organization.');
+      // The organization exists now; a failed logo upload must not hide the
+      // admin's one-time password, so it is reported on the success screen.
+      const body = new FormData();
+      body.append('logo', logo);
+      const upload = await fetch(`/api/platform/organizations/${data.id}/logo`, { method: 'POST', body }).catch(() => null);
+      if (!upload?.ok) {
+        const uploadData = await upload?.json().catch(() => ({}));
+        setLogoUploadFailed(uploadData?.error || 'The logo could not be uploaded.');
+      }
       setDone(data);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not create the organization.');
@@ -58,6 +92,9 @@ export default function NewOrganizationForm({ plans, defaultTrialDays, baseDomai
         <div>Sign-in address: <span className={styles.code}>{done.loginUrl}</span></div>
         <div>First admin username: <span className={styles.code}>{done.adminUsername}</span></div>
         <div>Temporary password: <span className={styles.code}>{done.tempPassword}</span> — shown once; it was also emailed to {form.adminEmail}. They must change it on first sign-in.</div>
+        {logoUploadFailed && (
+          <div className={styles.error}>{logoUploadFailed} Upload it again from the organization&apos;s Branding tab.</div>
+        )}
         <div style={{ display: 'flex', gap: 10, marginTop: 6 }}>
           <Link href={`/platform/organizations/${done.id}`} className={styles.primary}>Open organization</Link>
           <Link href="/platform/organizations" className={styles.secondary}>Back to list</Link>
@@ -80,9 +117,13 @@ export default function NewOrganizationForm({ plans, defaultTrialDays, baseDomai
         <input id="o-legal" value={form.legalName} onChange={set('legalName')} placeholder="Acme Systems Pvt Ltd" />
       </div>
       <div className={styles.field}>
-        <label htmlFor="o-slug">Short name (web address) *</label>
+        <label htmlFor="o-slug">Short name *</label>
         <input id="o-slug" value={form.slug} onChange={(e) => { setSlugTouched(true); setForm((f) => ({ ...f, slug: slugify(e.target.value) })); }} placeholder="acme" />
-        <span className={styles.hint}>{baseDomain ? `Signs in at ${form.slug || 'acme'}.${baseDomain}` : 'Set PLATFORM_BASE_DOMAIN to give each organization its own address.'}</span>
+        <span className={styles.hint}>
+          {baseDomain
+            ? `Signs in at ${form.slug || 'acme'}.${baseDomain}`
+            : `Starts every username in this organization — e.g. ${form.slug || 'acme'}.admin, ${form.slug || 'acme'}.ravi. Everyone signs in at the same MatrixIQ address.`}
+        </span>
       </div>
       <div className={styles.field}>
         <label htmlFor="o-gstin">GSTIN</label>
@@ -93,12 +134,37 @@ export default function NewOrganizationForm({ plans, defaultTrialDays, baseDomai
         <textarea id="o-address" rows={2} value={form.address} onChange={set('address')} />
       </div>
 
-      <div className={styles.section}>2. Plan</div>
+      <div className={styles.section}>2. Logo</div>
+      <div className={`${styles.fieldWide} ${styles.logoBox}`}>
+        <div className={styles.logoPreview} style={{ width: 96, height: 96 }}>
+          {logoPreview ? (
+            // eslint-disable-next-line @next/next/no-img-element -- local preview of the chosen file
+            <img src={logoPreview} alt="Logo preview" />
+          ) : (
+            <span className={styles.muted}>No logo</span>
+          )}
+        </div>
+        <label className={styles.secondary} style={{ cursor: 'pointer' }}>
+          {logo ? 'Change logo' : 'Upload logo *'}
+          <input
+            type="file"
+            accept={ORG_LOGO_RULES.mimeTypes.join(',')}
+            hidden
+            onChange={(e) => { const f = e.target.files?.[0]; if (f) chooseLogo(f); e.target.value = ''; }}
+          />
+        </label>
+        <span className={styles.hint} style={{ flexBasis: '100%' }}>
+          {ORG_LOGO_RULES.hint} Shown beside the organization&apos;s name in their app&apos;s sidebar, and on their login page, emails and PDFs.
+        </span>
+        {logoError && <div className={styles.error}>{logoError}</div>}
+      </div>
+
+      <div className={styles.section}>3. Plan</div>
       <div className={styles.field}>
         <label htmlFor="o-plan">Plan *</label>
-        <select id="o-plan" value={form.plan} onChange={set('plan')}>
+        <Select id="o-plan" value={form.plan} onChange={set('plan')}>
           {plans.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-        </select>
+        </Select>
       </div>
       <div className={styles.field}>
         <label htmlFor="o-trial">Trial days</label>
@@ -106,7 +172,7 @@ export default function NewOrganizationForm({ plans, defaultTrialDays, baseDomai
         <span className={styles.hint}>0 = active straight away (paid / contract).</span>
       </div>
 
-      <div className={styles.section}>3. First admin (Org Super Admin)</div>
+      <div className={styles.section}>4. First admin (Org Super Admin)</div>
       <div className={styles.field}>
         <label htmlFor="o-admin-name">Name *</label>
         <input id="o-admin-name" value={form.adminName} onChange={set('adminName')} />
@@ -117,7 +183,11 @@ export default function NewOrganizationForm({ plans, defaultTrialDays, baseDomai
       </div>
       <div className={styles.field}>
         <label htmlFor="o-admin-user">Username *</label>
-        <input id="o-admin-user" value={form.adminUsername} onChange={set('adminUsername')} />
+        <div className={styles.prefixInput}>
+          <span>{form.slug || 'shortname'}.</span>
+          <input id="o-admin-user" value={form.adminUsername} onChange={set('adminUsername')} />
+        </div>
+        <span className={styles.hint}>Signs in as <strong>{form.slug || 'shortname'}.{form.adminUsername || 'admin'}</strong></span>
       </div>
       <div className={styles.field}>
         <label htmlFor="o-phone">Phone</label>

@@ -4,7 +4,6 @@ import { useEffect, useLayoutEffect, useMemo, useState, useRef, useCallback } fr
 import Link from '@/components/ui/AppLink';
 import { useRouter, usePathname } from 'next/navigation';
 import { ModuleConfigRecord, UserRole } from '@/lib/types';
-import { BRAND } from '@/lib/branding';
 import { POWERED_BY } from '@/lib/orgBrandingShared';
 import OrgBrandMark from './OrgBrandMark';
 import { useModuleSections } from '@/lib/useModuleSections';
@@ -371,12 +370,10 @@ export default function Sidebar() {
           <div className={styles.brandLogoWrapper}>
             <OrgBrandMark branding={branding} variant="mark" width={34} height={34} className={styles.brandLogo} />
           </div>
+          {/* The organization's own logo and name — the MatrixIQ product
+              icon sits in the top bar instead. */}
           <div className={styles.brandText}>
-            <div className={styles.brandNameRow}>
-              <span className={styles.brandName}>{BRAND.appName}</span>
-              <span className={styles.brandVersion}>v{BRAND.version}</span>
-            </div>
-            <div className={styles.brandTagline}>{BRAND.tagline}</div>
+            <span className={styles.brandName} title={branding?.displayName}>{branding?.displayName ?? ' '}</span>
           </div>
         </div>
 

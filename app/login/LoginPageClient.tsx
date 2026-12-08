@@ -2,7 +2,6 @@
 
 import { FormEvent, Suspense, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import Image from 'next/image';
 import Link from '@/components/ui/AppLink';
 import { Eye, EyeOff } from 'lucide-react';
 import base from '@/components/landing/landing.module.css';
@@ -12,6 +11,7 @@ import visualStyles from '@/components/auth/matrixLoginVisual.module.css';
 import LoginShowcase from '@/components/auth/LoginShowcase';
 import showcaseStyles from '@/components/auth/loginShowcase.module.css';
 import { BRAND } from '@/lib/branding';
+import MatrixIqMark from '@/components/MatrixIqMark';
 import CommonButton from '@/components/ui/CommonButton';
 import { clearFetchCache } from '@/lib/fetchCached';
 import { POWERED_BY, type OrgBranding } from '@/lib/orgBrandingShared';
@@ -19,16 +19,6 @@ import { POWERED_BY, type OrgBranding } from '@/lib/orgBrandingShared';
 // below clears its sessionStorage copy (the store module isn't otherwise
 // loaded on the login page).
 import { rememberOrgBranding } from '@/lib/shellDataStore';
-
-/**
- * The form card's logo: the organization this address belongs to (resolved
- * on the server, app/login/page.tsx). NANTA's is the same image as always;
- * an organization without a logo shows its name in the logo's place.
- */
-function FormLogo({ branding }: { branding: OrgBranding }) {
-  if (!branding.logoUrl) return <div className={visualStyles.formLogoText}>{branding.displayName}</div>;
-  return <Image src={branding.logoUrl} alt={`${branding.displayName} logo`} width={96} height={96} className={visualStyles.formLogo} unoptimized />;
-}
 
 // The form's fields/ids/validation/error handling/auth call are untouched
 // from the original pre-redesign version — only the surrounding shell (now
@@ -84,9 +74,12 @@ function LoginForm({ branding }: { branding: OrgBranding }) {
       // previous session in this tab left behind (an expired session never
       // ran sign-out). The sidebar then loads once for THIS user.
       clearFetchCache();
-      // The app's header then paints this organization's logo on its first
-      // frame instead of waiting for /api/sidebar.
-      rememberOrgBranding(branding);
+      // The app's sidebar then paints the signed-in organization's logo on
+      // its first frame instead of waiting for /api/sidebar. It comes from
+      // the login response: the page is shared, so `branding` (from the
+      // address) is NANTA's for everyone.
+      const signedIn = await response.json().catch(() => null);
+      rememberOrgBranding(signedIn?.branding ?? branding);
       window.location.href = next;
     } catch {
       setError('Could not reach the login API.');
@@ -105,7 +98,8 @@ function LoginForm({ branding }: { branding: OrgBranding }) {
       <LoginShowcase />
       <div className={showcaseStyles.formSide}>
         <form className={visualStyles.formCard} onSubmit={handleSubmit} noValidate>
-          <FormLogo branding={branding} />
+          {/* The product's icon — the organization's own logo shows in the app's sidebar after sign-in. */}
+          <MatrixIqMark variant="logo" size={64} className={visualStyles.formMark} />
           <h1>{BRAND.appName}</h1>
           <span className={visualStyles.formSub}>
             {BRAND.tagline}

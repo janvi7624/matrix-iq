@@ -1,6 +1,7 @@
-import { redirect } from 'next/navigation';
+﻿import { redirect } from 'next/navigation';
 import { LifeBuoy as PageGlyph } from 'lucide-react';
-import Link from '@/components/ui/AppLink';
+import FilterBar from '@/components/ui/FilterBar';
+import OrgPicker from '@/components/platform/OrgPicker';
 import { isUuid } from '@/lib/db';
 import { getPlatformViewerFromCookies, platformCan } from '@/lib/platform/viewer';
 import { findOrganization, listOrganizations, logPlatformAction } from '@/lib/platform/store';
@@ -32,11 +33,9 @@ export default async function SupportAccessPage({ searchParams }: { searchParams
         <div className={styles.card}>Support access is for platform owners, admins and support.</div>
       ) : (
         <section className={styles.card}>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            {orgs.map((o) => (
-              <Link key={o.id} href={`/platform/support?org=${o.id}`} className={org?.id === o.id ? styles.primary : styles.secondary}>{o.name}</Link>
-            ))}
-          </div>
+          <FilterBar className={styles.filterBar}>
+            <OrgPicker orgs={orgs.map((o) => ({ id: o.id, name: o.name, slug: o.slug }))} value={org?.id ?? ''} basePath="/platform/support" />
+          </FilterBar>
         </section>
       )}
 

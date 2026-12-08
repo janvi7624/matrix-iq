@@ -1,7 +1,8 @@
 'use client';
 
 import { FormEvent, useEffect, useState } from 'react';
-import { POWERED_BY, type OrgBranding, type OrgBrandingInput } from '@/lib/orgBrandingShared';
+import { ORG_LOGO_RULES, POWERED_BY, type OrgBranding, type OrgBrandingInput } from '@/lib/orgBrandingShared';
+import { checkLogoFile } from './checkLogoFile';
 import styles from './platform.module.css';
 
 // Organization → Branding: logo, the name shown across their app, colour,
@@ -97,9 +98,14 @@ export default function BrandingEditor({ orgId, canEdit }: { orgId: string; canE
   }
 
   async function uploadLogo(file: File) {
-    setBusy(true);
     setError('');
     setMessage('');
+    const problem = await checkLogoFile(file);
+    if (problem) {
+      setError(problem);
+      return;
+    }
+    setBusy(true);
     const body = new FormData();
     body.append('logo', file);
     const response = await fetch(`/api/platform/organizations/${orgId}/logo`, { method: 'POST', body });
@@ -143,7 +149,7 @@ export default function BrandingEditor({ orgId, canEdit }: { orgId: string; canE
 
       <div className={styles.section}>Logo</div>
       <div className={`${styles.fieldWide} ${styles.logoBox}`}>
-        <div className={styles.logoPreview}>
+        <div className={styles.logoPreview} style={{ width: 96, height: 96 }}>
           {resolved.logoUrl ? (
             // eslint-disable-next-line @next/next/no-img-element -- uploaded logo from our own route
             <img src={resolved.logoUrl} alt={`${resolved.displayName} logo`} />
@@ -155,10 +161,10 @@ export default function BrandingEditor({ orgId, canEdit }: { orgId: string; canE
           <>
             <label className={styles.secondary} style={{ cursor: 'pointer' }}>
               Upload logo
-              <input type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadLogo(f); e.target.value = ''; }} />
+              <input type="file" accept={ORG_LOGO_RULES.mimeTypes.join(',')} hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadLogo(f); e.target.value = ''; }} />
             </label>
             {resolved.logoUrl && <button type="button" className={styles.secondary} onClick={removeLogo} disabled={busy}>Remove</button>}
-            <span className={styles.hint}>PNG, JPG or WebP, up to 1 MB. A wide logo works best.</span>
+            <span className={styles.hint}>{ORG_LOGO_RULES.hint} Shown beside the organization&apos;s name in their app&apos;s sidebar.</span>
           </>
         )}
       </div>

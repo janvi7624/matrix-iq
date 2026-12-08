@@ -97,12 +97,19 @@ export async function listPlatformAudit(organizationId?: string, limit = 50): Pr
 // ---------- organizations ----------
 
 export interface OrganizationProfile {
+  /** A plan id, or 'custom' (then `custom` holds its terms). */
   plan?: string;
+  /** A plan made for this organization (lib/platform/pricingShared.ts OrgCustomPlan). */
+  custom?: unknown;
+  /** Features paid for on top of the plan (OrgAddOn[]). */
+  addOns?: unknown;
   gstin?: string;
   address?: string;
   contactName?: string;
   contactEmail?: string;
   contactPhone?: string;
+  /** Set by "Delete organization" (softDeleteOrganization) — absent on failed sign-ups, which are also status 'deleted'. */
+  deleted?: { at: string; by: string; slug: string };
 }
 
 export interface OrganizationRow {
@@ -121,8 +128,17 @@ export interface OrganizationRow {
 const ORG_COLUMNS = `o.id, o.slug, o.name, o.legal_name, o.status, o.custom_domain, o.trial_ends_at, o.profile, o.created_at,
   (SELECT COUNT(*)::int FROM users u WHERE u.organization_id = o.id AND u."deletedAt" IS NULL AND u.status <> 'inactive') AS user_count`;
 
-export async function listOrganizations(): Promise<OrganizationRow[]> {
-  return select<OrganizationRow>(`SELECT ${ORG_COLUMNS} FROM organizations o WHERE o.status <> 'deleted' ORDER BY o.created_at`);
+/**
+ * Every organization in use. includeDeleted adds the ones deleted from the
+ * Platform panel (shown greyed out on the Organizations list and named in the
+ * audit log) — never half-made sign-ups, which carry no profile.deleted.
+ */
+export async function listOrganizations(options: { includeDeleted?: boolean } = {}): Promise<OrganizationRow[]> {
+  // Deleted before profile.deleted existed: the slug was renamed "<slug>-deleted-<id>".
+  const where = options.includeDeleted
+    ? "o.status <> 'deleted' OR o.profile->'deleted' IS NOT NULL OR o.slug LIKE '%-deleted-%'"
+    : "o.status <> 'deleted'";
+  return select<OrganizationRow>(`SELECT ${ORG_COLUMNS} FROM organizations o WHERE ${where} ORDER BY o.created_at`);
 }
 
 export async function findOrganization(id: string): Promise<OrganizationRow | null> {
@@ -167,6 +183,26 @@ export async function abandonOrganization(id: string): Promise<void> {
   );
 }
 
+/**
+ * "Delete organization" from the Platform panel. Soft: every row it owns
+ * stays (and can be recovered by support), but it disappears from the list,
+ * nobody can sign in or keep using a session (lib/tenant/orgStatus.ts), and
+ * its short name is freed so a new organization may take it.
+ */
+export async function softDeleteOrganization(id: string, deletedBy: string): Promise<void> {
+  // profile.deleted keeps when, who and the original short name (the slug
+  // column itself is renamed to free it), and marks this as a real deletion.
+  await exec(
+    `UPDATE organizations
+        SET status = 'deleted',
+            profile = jsonb_set(COALESCE(profile, '{}'::jsonb), '{deleted}', jsonb_build_object('at', NOW(), 'by', CAST(:deletedBy AS text), 'slug', slug), true),
+            slug = left(slug, 20) || '-deleted-' || left(id::text, 8),
+            updated_at = NOW()
+      WHERE id = :id`,
+    { id, deletedBy }
+  );
+}
+
 /** Replaces profile.branding (lib/orgBrandingShared.ts OrgBrandingInput); other profile keys are kept. */
 export async function setOrganizationBranding(id: string, branding: Record<string, unknown>): Promise<void> {
   await exec(
@@ -180,6 +216,29 @@ export async function setOrganizationNames(id: string, name: string, legalName: 
   await exec('UPDATE organizations SET name = :name, legal_name = :legalName, updated_at = NOW() WHERE id = :id', { id, name, legalName });
 }
 
+/**
+ * "Edit organization": name, legal name and the company / contact details in
+ * profile. Other profile keys (plan, branding) are kept.
+ */
+export async function updateOrganizationDetails(
+  id: string,
+  input: { name: string; legalName: string; profile: Pick<OrganizationProfile, 'gstin' | 'address' | 'contactName' | 'contactEmail' | 'contactPhone'> }
+): Promise<void> {
+  await exec(
+    `UPDATE organizations
+       SET name = :name, legal_name = :legalName,
+           profile = COALESCE(profile, '{}'::jsonb) || CAST(:profile AS jsonb),
+           updated_at = NOW()
+     WHERE id = :id`,
+    { id, name: input.name, legalName: input.legalName, profile: JSON.stringify(input.profile) }
+  );
+}
+
 export async function listPlatformAuditWithOrg(limit = 300): Promise<(PlatformAuditEntry & { organization_id: string | null; ip: string })[]> {
   return select('SELECT id, at, actor_email, action, details, organization_id, ip FROM platform_audit_logs ORDER BY at DESC LIMIT :limit', { limit });
+}
+
+/** The short name an organization had before it was deleted (its slug column is renamed to free it). */
+export function originalSlug(org: Pick<OrganizationRow, 'slug' | 'profile'>): string {
+  return org.profile?.deleted?.slug || org.slug.replace(/-deleted-[0-9a-f]{8}$/, '');
 }

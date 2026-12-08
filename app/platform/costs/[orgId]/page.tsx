@@ -5,14 +5,19 @@ import { isUuid } from '@/lib/db';
 import { getPlatformViewerFromCookies } from '@/lib/platform/viewer';
 import { canViewCosts, currentMonth, getOrgCostReport, parseMonth } from '@/lib/platform/costs';
 import { summarizeCost, type CostSummaryLine } from '@/lib/platform/costSummary';
-import { Avatar, EmptyState, PageHeader, Section, StatCard, StatGrid, StatusBadge } from '@/components/platform/ui';
+import { OrgLogo, EmptyState, PageHeader, Section, StatCard, StatGrid, StatusBadge } from '@/components/platform/ui';
 import styles from '@/components/platform/platform.module.css';
+import Input from '@/components/ui/Input';
+import { findOrganization } from '@/lib/platform/store';
+import { platformOrgLogoUrl } from '@/lib/platform/orgLogo';
 
 // Costs & margin → View: everything one organization cost us in a month, each
 // part explained (what was measured × which rate), then revenue and margin,
 // its biggest tables and a 6-month history.
 
 const inr = (n: number) => `₹${n.toLocaleString('en-IN', { maximumFractionDigits: n !== 0 && Math.abs(n) < 100 ? 2 : 0 })}`;
+/** "₹a – ₹b", or one value when both ends are the same. */
+const range2 = (a: number, b: number) => (Math.round(a) === Math.round(b) ? inr(a) : `${inr(a)} – ${inr(b)}`);
 const mb = (bytes: number) => (bytes / 1024 / 1024).toLocaleString('en-IN', { maximumFractionDigits: 2 });
 
 const LINE_ICON: Record<CostSummaryLine['key'], typeof Database> = {
@@ -52,6 +57,8 @@ export default async function OrgCostSummaryPage({
   const range = resolveMonth((await searchParams).month);
   // The first calculation scans every table and can be slow on a busy
   // database; show a friendly "try again" instead of an error page.
+  // Its uploaded logo for the header.
+  const org = await findOrganization(orgId).catch(() => null);
   let report: Awaited<ReturnType<typeof getOrgCostReport>>;
   try {
     report = await getOrgCostReport(orgId, range);
@@ -73,7 +80,10 @@ export default async function OrgCostSummaryPage({
   }
   if (!report) notFound();
   const r = report.row;
+  // Max = the row's own figures at the max rates; min = the same usage at the min rates.
   const summary = summarizeCost(r, report.rates);
+  const summaryMin = summarizeCost({ ...r, ...r.min }, report.minRates);
+  const minLine = (key: CostSummaryLine['key']) => summaryMin.lines.find((l) => l.key === key);
   const loss = summary.marginInr < 0;
 
   return (
@@ -82,7 +92,7 @@ export default async function OrgCostSummaryPage({
         back={{ href: `/platform/costs?month=${range.month}`, label: 'Costs & margin' }}
         title={
           <span className={styles.cellMain}>
-            <Avatar name={r.name} large />
+            <OrgLogo name={r.name} logoUrl={org ? platformOrgLogoUrl(org) : null} size={48} />
             <span>{r.name} — cost summary</span>
           </span>
         }
@@ -96,7 +106,7 @@ export default async function OrgCostSummaryPage({
         actions={
           <>
             <form method="get" className={styles.inlineRow}>
-              <input type="month" name="month" defaultValue={range.month} min="2020-01" aria-label="Month" />
+              <Input type="month" name="month" auto defaultValue={range.month} min="2020-01" aria-label="Month" />
               <button type="submit" className={styles.secondary}>Show</button>
             </form>
             <Link href={`/platform/organizations/${orgId}`} className={styles.secondary}><Building2 size={16} /> Organization</Link>
@@ -107,27 +117,27 @@ export default async function OrgCostSummaryPage({
       <div className={loss ? styles.error : styles.notice} style={{ gridColumn: 'auto' }}>
         {loss ? <TrendingDown size={18} /> : <TrendingUp size={18} />}
         <span>
-          In {range.label}, {r.name} cost us <strong>{inr(summary.totalInr)}</strong>
+          In {range.label}, {r.name} cost us between <strong>{inr(summaryMin.totalInr)}</strong> and <strong>{inr(summary.totalInr)}</strong>
           {summary.revenueQuoted ? ' (its plan is quoted per customer, so revenue isn’t priced here)' : <> against <strong>{inr(summary.revenueInr)}</strong> plan revenue</>}
           {!summary.revenueQuoted && (
-            <> — a {loss ? 'loss' : 'margin'} of <strong>{inr(Math.abs(summary.marginInr))}</strong>{summary.marginPct !== null ? ` (${summary.marginPct.toFixed(0)}%)` : ''}</>
+            <> — a margin of <strong>{inr(summary.marginInr)}</strong> to <strong>{inr(summaryMin.marginInr)}</strong>{summary.marginPct !== null ? ` (${summary.marginPct.toFixed(0)}%${summaryMin.marginPct !== null && Math.round(summaryMin.marginPct) !== Math.round(summary.marginPct) ? ` to ${summaryMin.marginPct.toFixed(0)}%` : ''})` : ''}</>
           )}
           .{summary.biggest && summary.totalInr > 0 ? ` The biggest part is ${summary.biggest.label.toLowerCase()} at ${summary.biggest.sharePct.toFixed(0)}%.` : ''}
         </span>
       </div>
 
       <StatGrid>
-        <StatCard icon={Wallet} tone="red" label="Total cost" value={inr(summary.totalInr)} hint="Database + storage + email + AI + server" />
+        <StatCard icon={Wallet} tone="red" label="Total cost (min – max)" value={range2(summaryMin.totalInr, summary.totalInr)} hint="Database + storage + email + AI + server" />
         <StatCard icon={IndianRupee} tone="green" label="Plan revenue" value={summary.revenueQuoted ? 'Quoted' : inr(summary.revenueInr)} hint={r.status === 'trial' ? 'On trial — not billed yet' : 'Monthly plan price'} />
-        <StatCard icon={loss ? TrendingDown : TrendingUp} tone={loss ? 'red' : 'blue'} label="Margin" value={summary.revenueQuoted ? '—' : inr(summary.marginInr)} hint={summary.marginPct !== null ? `${summary.marginPct.toFixed(0)}% of revenue` : 'No revenue this month'} />
+        <StatCard icon={loss ? TrendingDown : TrendingUp} tone={loss ? 'red' : 'blue'} label="Margin (at max – min cost)" value={summary.revenueQuoted ? '—' : range2(summary.marginInr, summaryMin.marginInr)} hint={summary.marginPct !== null ? `${summary.marginPct.toFixed(0)}% of revenue` : 'No revenue this month'} />
         <StatCard icon={Database} tone="violet" label="Records & data" value={r.dbRows.toLocaleString('en-IN')} hint={`${mb(r.dbBytes)} MB in the database`} />
       </StatGrid>
 
-      <Section title="Cost breakdown" icon={Wallet} description="Each part of the cost: what was measured, the rate, and how the amount was worked out." flush>
+      <Section title="Cost breakdown" icon={Wallet} description="Each part of the cost: what was measured, the rate (min – max), and the amount at the min and the max rates." flush>
         <div className={styles.tableWrap}>
           <table className={styles.table}>
             <thead>
-              <tr><th>Part</th><th>What was measured</th><th>Rate</th><th>Calculation</th><th className={styles.num}>Amount</th><th style={{ width: 170 }}>Share of cost</th></tr>
+              <tr><th>Part</th><th>What was measured</th><th>Rate (min – max)</th><th>Calculation (at max)</th><th className={styles.num}><span className={styles.rangeTagMin}>Min</span> ₹</th><th className={styles.num}><span className={styles.rangeTagMax}>Max</span> ₹</th><th style={{ width: 150 }}>Share of cost</th></tr>
             </thead>
             <tbody>
               {summary.lines.map((line) => {
@@ -141,8 +151,9 @@ export default async function OrgCostSummaryPage({
                       </span>
                     </td>
                     <td>{line.measured}</td>
-                    <td className={styles.muted}>{line.rate}</td>
+                    <td className={styles.muted}>{minLine(line.key) && minLine(line.key)!.rate !== line.rate ? `${minLine(line.key)!.rate} – ${line.rate}` : line.rate}</td>
                     <td className={styles.muted}>{line.formula}</td>
+                    <td className={styles.num}>{inr(minLine(line.key)?.amountInr ?? line.amountInr)}</td>
                     <td className={styles.num}><strong>{inr(line.amountInr)}</strong></td>
                     <td>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -157,16 +168,19 @@ export default async function OrgCostSummaryPage({
               })}
               <tr>
                 <td colSpan={4}><strong>Total cost</strong></td>
+                <td className={styles.num}><strong>{inr(summaryMin.totalInr)}</strong></td>
                 <td className={styles.num}><strong>{inr(summary.totalInr)}</strong></td>
                 <td />
               </tr>
               <tr>
                 <td colSpan={4}>Plan revenue</td>
                 <td className={styles.num}>{summary.revenueQuoted ? 'Quoted' : inr(summary.revenueInr)}</td>
+                <td className={styles.num}>{summary.revenueQuoted ? 'Quoted' : inr(summary.revenueInr)}</td>
                 <td />
               </tr>
               <tr>
                 <td colSpan={4}><strong>Margin</strong></td>
+                <td className={styles.num} style={summaryMin.marginInr < 0 ? { color: 'var(--mx-danger)' } : { color: 'var(--mx-success)' }}><strong>{summary.revenueQuoted ? '—' : inr(summaryMin.marginInr)}</strong></td>
                 <td className={styles.num} style={loss ? { color: 'var(--mx-danger)' } : { color: 'var(--mx-success)' }}><strong>{summary.revenueQuoted ? '—' : inr(summary.marginInr)}</strong></td>
                 <td />
               </tr>

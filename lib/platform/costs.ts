@@ -3,6 +3,7 @@ import { sequelize } from '../db';
 import { storageBackend, storageKeyOrgId, type StorageBackend } from '../fileStorage';
 import { cached } from '../memoCache';
 import { getPlan } from '../plans';
+import { orgMonthlyBill, readOrgBilling, type BillPlan } from './pricingShared';
 import { listPlatformPlans } from './planStore';
 import { runUnscoped } from '../tenant/context';
 import type { PlatformRole } from './session';
@@ -140,6 +141,28 @@ export function planMonthlyRevenue(
   }
   if (price === null) return { revenue: 0, quoted: true };
   return { revenue: price, quoted: false };
+}
+
+/**
+ * What an organization is billed per month: its plan (or custom plan) price,
+ * employees above what the plan includes, and add-on features. Not billed
+ * (trial / paused / cancelled) → 0; a quoted plan → 0 with quoted=true. Pure.
+ */
+export function orgMonthlyRevenue(
+  org: { status: string; profile?: unknown; employees: number },
+  plans: Map<string, BillPlan>
+): { revenue: number; quoted: boolean } {
+  if (!BILLED_STATUSES.has(org.status)) return { revenue: 0, quoted: false };
+  const planId = (org.profile as { plan?: string } | null)?.plan;
+  const { custom, addOns } = readOrgBilling(org.profile);
+  let plan: BillPlan | null = planId ? plans.get(planId) ?? null : null;
+  if (!plan && planId && !custom) {
+    const p = getPlan(planId);
+    if (p) plan = { price_monthly: p.monthlyPrice, included_users: p.includedUsers, extra_user_price: p.extraUserPrice, modules: p.modules };
+  }
+  if (!plan && !custom) return { revenue: 0, quoted: false };
+  const bill = orgMonthlyBill({ plan, custom, addOns, employees: org.employees });
+  return bill.quoted ? { revenue: 0, quoted: true } : { revenue: bill.total, quoted: false };
 }
 
 export interface CostInput {
@@ -364,6 +387,8 @@ export interface OrgCostRow extends CostBreakdown {
   status: string;
   plan: string | null;
   revenueQuoted: boolean;
+  /** Active employees (users) today. */
+  employees: number;
   dbRows: number;
   dbBytes: number;
   storageFiles: number;
@@ -374,15 +399,22 @@ export interface OrgCostRow extends CostBreakdown {
   aiCalls: number;
   records: number;
   logins: number;
+  /** The same costs worked out with the MIN rates (the row's own fields use the MAX rates). */
+  min: CostBreakdown;
 }
 
 export interface CostReport {
   month: MonthRange;
+  /** MAX rates. */
   rates: CostRates;
+  minRates: CostRates;
   ratesUpdatedAt: string | null;
   ratesUpdatedBy: string | null;
   rows: OrgCostRow[];
+  /** Totals at the MAX rates. */
   total: CostBreakdown & { dbBytes: number; storageBytes: number; emails: number; aiUsd: number; aiTokens: number };
+  /** Totals at the MIN rates. */
+  totalMin: CostBreakdown;
   totalDbBytes: number | null;
   storage: Pick<StorageUsage, 'backend' | 'status' | 'message' | 'generatedAt'>;
   dbGeneratedAt: string;
@@ -392,7 +424,7 @@ export interface CostReport {
 }
 
 interface CostInputs {
-  base: (Omit<OrgCostRow, keyof CostBreakdown | 'revenueQuoted'> & { revenue: number; revenueQuoted: boolean })[];
+  base: (Omit<OrgCostRow, keyof CostBreakdown | 'revenueQuoted' | 'min'> & { revenue: number; revenueQuoted: boolean })[];
   totalDbBytes: number | null;
   storage: CostReport['storage'];
   dbGeneratedAt: string;
@@ -413,13 +445,13 @@ async function loadCostInputs(range: MonthRange): Promise<CostInputs> {
     // Prices as edited in Plans & pricing (falls back to lib/plans.ts if unreadable).
     listPlatformPlans().catch(() => [])
   ]);
-  const prices = new Map(plans.map((p) => [p.id, p.price_monthly]));
+  const planMap = new Map<string, BillPlan>(plans.map((p) => [p.id, p]));
   const base = orgs.map((o) => {
     const d = db.byOrg[o.id];
     const s = storage.byOrg[o.id];
     const a = ai.byOrg[o.id];
     const act = activity.byOrg[o.id];
-    const rev = planMonthlyRevenue(o.profile?.plan, o.status, prices);
+    const rev = orgMonthlyRevenue({ status: o.status, profile: o.profile, employees: o.user_count }, planMap);
     return {
       orgId: o.id,
       name: o.name,
@@ -428,6 +460,7 @@ async function loadCostInputs(range: MonthRange): Promise<CostInputs> {
       plan: o.profile?.plan || null,
       revenue: rev.revenue,
       revenueQuoted: rev.quoted,
+      employees: o.user_count,
       dbRows: d?.rows ?? 0,
       dbBytes: d?.bytes ?? 0,
       storageFiles: s?.files ?? 0,
@@ -457,27 +490,28 @@ export async function getCostReport(range: MonthRange): Promise<CostReport> {
     runUnscoped(() => cached(`platform:costs:inputs:${range.month}`, MONTHLY_TTL_MS, () => loadCostInputs(range))),
     getCostRates()
   ]);
-  const { perOrg, total } = computeCosts(
-    inputs.base.map((b) => ({
-      orgId: b.orgId,
-      dbBytes: b.dbBytes,
-      storageBytes: b.storageBytes,
-      emails: b.emails,
-      aiUsd: b.aiUsd,
-      activity: b.records + b.logins,
-      revenueInr: b.revenue
-    })),
-    rates.rates
-  );
+  const costInputs = inputs.base.map((b) => ({
+    orgId: b.orgId,
+    dbBytes: b.dbBytes,
+    storageBytes: b.storageBytes,
+    emails: b.emails,
+    aiUsd: b.aiUsd,
+    activity: b.records + b.logins,
+    revenueInr: b.revenue
+  }));
+  // Same usage, priced twice: at the MAX rates (the row's own fields) and the MIN rates.
+  const { perOrg, total } = computeCosts(costInputs, rates.rates);
+  const atMin = computeCosts(costInputs, rates.minRates);
   const rows: OrgCostRow[] = inputs.base.map((b, i) => {
     const { revenue, ...rest } = b;
     void revenue;
-    return { ...rest, ...perOrg[i] };
+    return { ...rest, ...perOrg[i], min: atMin.perOrg[i] };
   });
   const sum = (f: (r: OrgCostRow) => number) => rows.reduce((n, r) => n + f(r), 0);
   return {
     month: range,
     rates: rates.rates,
+    minRates: rates.minRates,
     ratesUpdatedAt: rates.updatedAt,
     ratesUpdatedBy: rates.updatedBy,
     rows,
@@ -489,6 +523,7 @@ export async function getCostReport(range: MonthRange): Promise<CostReport> {
       aiUsd: sum((r) => r.aiUsd),
       aiTokens: sum((r) => r.aiTokens)
     },
+    totalMin: atMin.total,
     totalDbBytes: inputs.totalDbBytes,
     storage: inputs.storage,
     dbGeneratedAt: inputs.dbGeneratedAt,
@@ -509,7 +544,9 @@ export interface OrgCostHistoryPoint {
 export interface OrgCostReport {
   row: OrgCostRow;
   month: MonthRange;
+  /** MAX rates. */
   rates: CostRates;
+  minRates: CostRates;
   dbTables: DbTableUsage[];
   totalDbBytes: number | null;
   storage: CostReport['storage'];
@@ -539,6 +576,7 @@ export async function getOrgCostReport(orgId: string, range: MonthRange): Promis
     row,
     month: range,
     rates: report.rates,
+    minRates: report.minRates,
     dbTables: (db.byOrg[orgId]?.tables ?? []).slice(0, 15),
     totalDbBytes: report.totalDbBytes,
     storage: report.storage,

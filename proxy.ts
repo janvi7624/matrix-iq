@@ -68,7 +68,7 @@ const PUBLIC_PREFIXES = ['/api/public/'];
 const LOGGED_OUT_PUBLIC_PATHS = new Set(['/', '/pricing', '/request-demo', '/sitemap.xml', '/robots.txt', '/opengraph-image']);
 // Reachable even while a bulk-imported account is force-locked to changing
 // its temporary password — see the mustChangePassword gate below.
-const CHANGE_PASSWORD_ALLOWED_PATHS = new Set(['/change-password', '/api/auth/change-password', '/api/auth/me', '/api/auth/heartbeat']);
+const CHANGE_PASSWORD_ALLOWED_PATHS = new Set(['/change-password', '/api/auth/change-password', '/api/auth/change-password/skip', '/api/auth/me', '/api/auth/heartbeat']);
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
