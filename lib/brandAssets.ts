@@ -16,5 +16,9 @@
 // URL string (emails, PDFs, metadata, favicon).
 import logoWeb from '@/public/matrixiq-logo.webp';
 import iconMark from '@/public/matrixiq-icon.png';
+// The company's own square mark. The sidebar badge sits beside the
+// organization's name, so it must be the ORGANIZATION's logo — NANTA's own
+// mark, not the MatrixIQ product icon (which stays in the top bar).
+import companyIconMark from '@/public/nanta-icon.png';
 
-export const BRAND_ASSETS = { logoWeb, iconMark } as const;
+export const BRAND_ASSETS = { logoWeb, iconMark, companyIconMark } as const;

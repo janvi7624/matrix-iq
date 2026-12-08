@@ -1005,9 +1005,11 @@ export default function Dashboard({ currentUser }: DashboardProps) {
           {filteredAndSortedGauges.length > 0 ? (
             healthViewMode === 'cards' ? (
               <div className={styles.healthGrid}>
-                {filteredAndSortedGauges.map((g) => (
+                {filteredAndSortedGauges.map((g, idx) => (
                   <HealthGauge
-                    key={g.department}
+                    // Department names aren't guaranteed unique (two "AV"
+                    // gauges came back), so the name alone collided as a key.
+                    key={`${g.department}-${idx}`}
                     label={g.department}
                     score={g.score}
                     band={g.band}
@@ -1039,7 +1041,7 @@ export default function Dashboard({ currentUser }: DashboardProps) {
                       const leadManager = managers[0];
 
                       return (
-                        <tr key={g.department}>
+                        <tr key={`${g.department}-${idx}`}>
                           <td>
                             <span className={`${styles.rankBadge} ${idx === 0 ? styles.rankBadgeTop : ''}`}>
                               #{idx + 1}

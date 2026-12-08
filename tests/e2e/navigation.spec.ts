@@ -28,7 +28,11 @@ test('a sub-page shows the back button first in its own content and falls back t
   await loginAsFixture(page, viewer);
   // Simulate a fresh tab: login lands on the dashboard, which the in-app nav
   // stack records as a previous screen (Back would then rightly return there).
-  await page.evaluate(() => window.sessionStorage.clear());
+  // Cleared from an init script (runs before any page code on the next
+  // document load) rather than page.evaluate right after login: the
+  // dashboard's nav-stack effect could still write '/' after an evaluate,
+  // which made Back return to '/' instead of the parent route (flaky in CI).
+  await page.addInitScript(() => window.sessionStorage.clear());
   await page.goto('/admin/users/import', { waitUntil: 'domcontentloaded' });
   await page.waitForTimeout(1200);
   const main = page.locator('main');

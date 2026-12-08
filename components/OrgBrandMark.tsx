@@ -32,7 +32,10 @@ export default function OrgBrandMark({ branding, variant, className, width, heig
 
   const alt = `${branding.displayName} logo`;
   if (branding.logoUrl === BRAND.logoWeb) {
-    const src = variant === 'wordmark' ? BRAND_ASSETS.logoWeb : BRAND_ASSETS.iconMark;
+    // The sidebar badge ('mark') stands beside the ORGANIZATION's name, so on
+    // NANTA it is NANTA's own square mark — the MatrixIQ product icon belongs
+    // in the top bar, not next to "Nanta Tech Limited".
+    const src = variant === 'wordmark' ? BRAND_ASSETS.logoWeb : BRAND_ASSETS.companyIconMark;
     return <Image src={src} alt={alt} width={width} height={height} className={className} loading="eager" unoptimized />;
   }
   if (branding.logoUrl) {
