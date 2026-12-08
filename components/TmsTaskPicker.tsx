@@ -108,11 +108,15 @@ export default function TmsTaskPicker({
 
       {filtered.length > 0 && (
         <div className={styles.tmsPickerList}>
-          {open.length > 0 && done.length > 0 && <div className={styles.tmsPickerGroup}>Open tasks</div>}
+          {open.length > 0 && done.length > 0 && (
+            <div className={`${styles.tmsPickerGroup} ${styles.tmsPickerGroupOpen}`}>
+              Open tasks <b>{open.length}</b>
+            </div>
+          )}
           {open.map(renderRow)}
           {done.length > 0 && (
-            <div className={styles.tmsPickerGroup}>
-              Completed recently <span>· last 7 days, in case you finished it before writing today&rsquo;s report</span>
+            <div className={`${styles.tmsPickerGroup} ${styles.tmsPickerGroupDone}`}>
+              Completed recently <b>{done.length}</b> <span>· last 7 days, in case you finished it before writing today&rsquo;s report</span>
             </div>
           )}
           {done.map(renderRow)}
@@ -127,7 +131,7 @@ export default function TmsTaskPicker({
               <button
                 key={task.id}
                 type="button"
-                className={styles.tmsPickerRow}
+                className={`${styles.tmsPickerRow} ${task.status === 'completed' ? styles.tmsPickerRowDone : styles.tmsPickerRowOpen}`}
                 disabled={alreadyLinked}
                 onClick={() => onSelect(task)}
               >
@@ -140,7 +144,7 @@ export default function TmsTaskPicker({
                     <span>Already in today&rsquo;s report</span>
                   ) : (
                     <>
-                      <span>{TMS_TASK_STATUS_LABEL[task.status as keyof typeof TMS_TASK_STATUS_LABEL] ?? task.status}</span>
+                      <span className={styles.tmsPickerStatus}>{TMS_TASK_STATUS_LABEL[task.status as keyof typeof TMS_TASK_STATUS_LABEL] ?? task.status}</span>
                       <span>{TMS_PRIORITY_LABEL[task.priority as keyof typeof TMS_PRIORITY_LABEL] ?? task.priority}</span>
                       <span>Due {formatTmsDueDate(task.dueDate)}</span>
                     </>

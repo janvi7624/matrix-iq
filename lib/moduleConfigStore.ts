@@ -3,6 +3,9 @@ import { FEEDBACK_MODULE_KEY, isFeedbackWindowOpen } from './feedbackWindow';
 import { ModuleConfigRecord, UserRole } from './types';
 import { db, isUuid } from './db';
 import { cached, invalidateCache } from './memoCache';
+import { getTenantContext } from './tenant/context';
+import { NANTA_ORG_ID } from './tenant/organizations';
+import { requestOrgId } from './tenant/requestOrg';
 import { TMS_ROLE_KEYS, TMS_DEPARTMENTS } from './tmsConstants';
 import { SALES_DEPARTMENTS } from './technicalRoles';
 import { AI_ADMIN_ROLES } from './ai/aiAccess';
@@ -16,6 +19,7 @@ import {
 } from './partnerRoles';
 import { canAccessHrExpenseModule, isHrExpenseModule } from './hrExpenseAccess';
 import { PARTNER_WORKSPACE_MODULE_KEY, canSeePartnerWorkspace, isPartnerWorkspaceModule } from './partnerWorkspaceAccess';
+import { isPoRegisterTeam } from './poRegisterAccess';
 
 // listModuleConfigs() (and its seed/reconcile pass) used to run in full on
 // every module-gated request — proxy.ts's own comment already flagged this
@@ -24,7 +28,22 @@ import { PARTNER_WORKSPACE_MODULE_KEY, canSeePartnerWorkspace, isPartnerWorkspac
 // path below) turns that into one seed/reconcile pass per TTL window instead
 // of one per request, everywhere from Sidebar/Dashboard down to every single
 // module's own access-control check (isModuleAccessAllowed).
-const MODULES_CACHE_KEY = 'modules:all';
+const MODULES_CACHE_PREFIX = 'modules:';
+
+// module_config holds one full set of rows per organization. It is scoped
+// here explicitly rather than relying on the TENANT_SCOPING hooks, which are
+// off by default — without this every org's copy of each module showed up
+// in the sidebar side by side. Jobs (runAsOrg) and requests resolve their
+// own org; anything else falls back to NANTA, the original single tenant.
+async function moduleOrgId(): Promise<string> {
+  const ctx = getTenantContext();
+  if (ctx?.orgId) return ctx.orgId;
+  return (await requestOrgId()) || NANTA_ORG_ID;
+}
+const orgWhere = (orgId: string, where: Record<string, unknown> = {}) => ({ ...where, organization_id: orgId }) as never;
+async function invalidateModules(): Promise<void> {
+  invalidateCache(MODULES_CACHE_PREFIX + (await moduleOrgId()));
+}
 const MODULES_CACHE_TTL_MS = 30_000;
 
 // 'technical' role retired (Sept 2026), merged into TMS's 'engineer' role —
@@ -777,16 +796,16 @@ export function departmentAllowsModule(config: ModuleConfigRecord, department: s
   return !!department && config.visibleToDepartments.includes(department);
 }
 
-async function ensureSeededAndReconciled(): Promise<void> {
-  const count = await db.ModuleConfig.count();
+async function ensureSeededAndReconciled(orgId: string): Promise<void> {
+  const count = await db.ModuleConfig.count({ where: orgWhere(orgId) });
   if (count === 0) {
-    await db.ModuleConfig.bulkCreate(SEED_MODULES.map((m) => ({ ...m })) as never);
+    await db.ModuleConfig.bulkCreate(SEED_MODULES.map((m) => ({ ...m, organization_id: orgId })) as never);
     return;
   }
 
-  await db.ModuleConfig.destroy({ where: { key: [...RETIRED_KEYS] } as never });
+  await db.ModuleConfig.destroy({ where: orgWhere(orgId, { key: [...RETIRED_KEYS] }) });
 
-  const stored = await db.ModuleConfig.findAll();
+  const stored = await db.ModuleConfig.findAll({ where: orgWhere(orgId) });
   const existingKeys = new Set<string>();
   for (const row of stored) {
     const plain = row.get({ plain: true }) as Record<string, unknown>;
@@ -877,13 +896,14 @@ async function ensureSeededAndReconciled(): Promise<void> {
   // table a second time — this function runs on every module-gated request
   // (see proxy.ts), so a redundant round trip here is paid constantly.
   const missing = SEED_MODULES.filter((m) => !existingKeys.has(m.key));
-  if (missing.length) await db.ModuleConfig.bulkCreate(missing.map((m) => ({ ...m })) as never);
+  if (missing.length) await db.ModuleConfig.bulkCreate(missing.map((m) => ({ ...m, organization_id: orgId })) as never);
 }
 
 export async function listModuleConfigs(): Promise<ModuleConfigRecord[]> {
-  return cached(MODULES_CACHE_KEY, MODULES_CACHE_TTL_MS, async () => {
-    await ensureSeededAndReconciled();
-    const rows = await db.ModuleConfig.findAll();
+  const orgId = await moduleOrgId();
+  return cached(MODULES_CACHE_PREFIX + orgId, MODULES_CACHE_TTL_MS, async () => {
+    await ensureSeededAndReconciled(orgId);
+    const rows = await db.ModuleConfig.findAll({ where: orgWhere(orgId) });
     const records = rows.map(toRecord);
     return records.sort((a, b) => (a.section === b.section ? a.order - b.order : a.section.localeCompare(b.section)));
   });
@@ -946,6 +966,8 @@ export async function listVisibleModules(viewer: {
 }): Promise<ModuleConfigRecord[]> {
   const all = await listModuleConfigs();
   const isPartner = !!viewer.partnerId;
+  // PO Register is Back Office only (lib/poRegisterAccess.ts) — async check, resolved once up front.
+  const poRegisterTeam = !isPartner && all.some((m) => m.key === 'po-register' && m.enabled) ? await isPoRegisterTeam(viewer) : false;
   return all.filter((m) => {
     if (!m.enabled) return false;
     if (ABSORBED_INTO_MERGED_PAGE.has(m.key)) return false;
@@ -965,6 +987,7 @@ export async function listVisibleModules(viewer: {
     // "My Products" is for Product Managers only — people who manage at
     // least one product — whatever their role, and with no isPrivileged bypass.
     if (m.key === PRODUCT_MANAGER_KEY) return !!viewer.isProductManager;
+    if (m.key === 'po-register') return poRegisterTeam;
     // Granted to named individuals, not to a role — so visibleToRoles can't
     // express it and is bypassed for these three keys. `enabled` above still
     // applies, so Module Manager can still switch them off entirely.
@@ -1066,16 +1089,17 @@ export async function isModuleAccessAllowed(
 
 export async function updateModuleConfig(id: string, patch: Partial<Omit<ModuleConfigRecord, 'id' | 'key' | 'isCustom'>>): Promise<ModuleConfigRecord | null> {
   if (!isUuid(id)) return null;
-  const row = await db.ModuleConfig.findByPk(id);
+  const row = await db.ModuleConfig.findOne({ where: orgWhere(await moduleOrgId(), { id }) });
   if (!row) return null;
   await row.update(patch as never);
-  invalidateCache(MODULES_CACHE_KEY);
+  await invalidateModules();
   return toRecord(row);
 }
 
 export async function reorderModules(orderedIds: string[]): Promise<void> {
-  await Promise.all(orderedIds.map((id, i) => db.ModuleConfig.update({ order: i + 1 } as never, { where: { id } as never })));
-  invalidateCache(MODULES_CACHE_KEY);
+  const orgId = await moduleOrgId();
+  await Promise.all(orderedIds.map((id, i) => db.ModuleConfig.update({ order: i + 1 } as never, { where: orgWhere(orgId, { id }) })));
+  await invalidateModules();
 }
 
 // Called when a Custom Module is created/updated/deleted (see
@@ -1084,17 +1108,18 @@ export async function reorderModules(orderedIds: string[]): Promise<void> {
 // shows up on the Dashboard/sidebar is still controlled here like any other
 // module.
 export async function upsertCustomModuleTile(input: { key: string; label: string; icon: string; section: string; enabled: boolean }): Promise<void> {
+  const orgId = await moduleOrgId();
   const fullKey = `custom:${input.key}`;
-  const existing = await db.ModuleConfig.findOne({ where: { key: fullKey } as never });
+  const existing = await db.ModuleConfig.findOne({ where: orgWhere(orgId, { key: fullKey }) });
 
   if (existing) {
     await existing.update({ label: input.label, icon: input.icon || 'wrench', section: input.section || 'Custom Modules', enabled: input.enabled } as never);
-    invalidateCache(MODULES_CACHE_KEY);
+    await invalidateModules();
     return;
   }
 
   const section = input.section || 'Custom Modules';
-  const rowsInSection = await db.ModuleConfig.findAll({ where: { section } as never, attributes: ['order'] });
+  const rowsInSection = await db.ModuleConfig.findAll({ where: orgWhere(orgId, { section }), attributes: ['order'] });
   const maxOrder = rowsInSection.reduce((acc, r) => Math.max(acc, r.get('order') as number), 0);
 
   await db.ModuleConfig.create({
@@ -1107,12 +1132,13 @@ export async function upsertCustomModuleTile(input: { key: string; label: string
     order: maxOrder + 1,
     enabled: input.enabled,
     isCustom: true,
-    visibleToRoles: ['superadmin', 'admin', 'manager']
+    visibleToRoles: ['superadmin', 'admin', 'manager'],
+    organization_id: orgId
   } as never);
-  invalidateCache(MODULES_CACHE_KEY);
+  await invalidateModules();
 }
 
 export async function removeCustomModuleTile(key: string): Promise<void> {
-  await db.ModuleConfig.destroy({ where: { key: `custom:${key}` } as never });
-  invalidateCache(MODULES_CACHE_KEY);
+  await db.ModuleConfig.destroy({ where: orgWhere(await moduleOrgId(), { key: `custom:${key}` }) });
+  await invalidateModules();
 }

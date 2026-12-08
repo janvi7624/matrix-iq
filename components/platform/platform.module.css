@@ -333,3 +333,14 @@ a.listRow:hover { background: #fafbfd; }
   .healthGrid { grid-template-columns: 1fr; }
   .title { font-size: 21px; }
 }
+
+/* Signed-out platform login: the shared 3D layer (dark) shows through this
+   gradient, and the card sits above it. */
+.loginWrap {
+  position: relative;
+  background: radial-gradient(90% 70% at 80% 10%, rgba(220, 38, 38, 0.22) 0%, transparent 60%), linear-gradient(160deg, #0b1220 0%, #16213a 100%);
+}
+.loginCard {
+  position: relative;
+  z-index: 1;
+}

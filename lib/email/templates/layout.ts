@@ -103,7 +103,11 @@ export function renderEmailShell(
 ): string {
   const defaultOrg = isDefaultOrg(branding);
   const appName = defaultOrg ? BRAND.appName : branding!.displayName;
-  const headerLogo = logoUrl || (defaultOrg ? '' : emailLogoUrl(process.env.APP_URL || '', branding));
+  // Every mail carries a logo: NANTA/MatrixIQ gets the full MatrixIQ lockup
+  // (icon + name), another organization its own logo. The header is white so
+  // the lockup's black lettering reads; with no reachable logo the app name
+  // is shown as text instead.
+  const headerLogo = logoUrl || emailLogoUrl(process.env.APP_URL || '', branding);
   return `
 <!DOCTYPE html>
 <html lang="en">
@@ -121,10 +125,11 @@ export function renderEmailShell(
               <td style="height:5px; background-color:${accentColor};"></td>
             </tr>
             <tr>
-              <td style="background-color:${BRAND.themeColor}; background-image:linear-gradient(135deg, ${BRAND.themeColor} 0%, #1f2937 100%); padding:28px 32px; text-align:center;">
-                ${headerLogo ? `<img src="${escapeHtmlAttr(headerLogo)}" alt="${escapeHtml(emailCompanyName(branding))}" height="34" style="height:34px; margin-bottom:10px;" />` : ''}
-                <div style="color:#ffffff; font-size:20px; font-weight:700; letter-spacing:0.3px;">${escapeHtml(appName)}</div>
-                <div style="color:#9ca3af; font-size:12px; margin-top:4px; letter-spacing:0.2px;">${escapeHtml(BRAND.tagline)}</div>
+              <td style="background-color:#ffffff; padding:26px 32px 20px; text-align:center; border-bottom:1px solid #eef0f3;">
+                ${headerLogo
+                  ? `<img src="${escapeHtmlAttr(headerLogo)}" alt="${escapeHtml(appName)}" height="40" style="height:40px; width:auto; display:inline-block; border:0; color:${BRAND.themeColor}; font-size:22px; font-weight:700;" />${defaultOrg ? '' : `<div style="color:${BRAND.themeColor}; font-size:16px; font-weight:700; margin-top:8px;">${escapeHtml(appName)}</div>`}`
+                  : `<div style="color:${BRAND.themeColor}; font-size:22px; font-weight:700; letter-spacing:0.3px;">${escapeHtml(appName)}</div>`}
+                <div style="color:#6b7280; font-size:12px; margin-top:10px; letter-spacing:0.3px;">${escapeHtml(BRAND.tagline)}</div>
               </td>
             </tr>
             <tr>

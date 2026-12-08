@@ -72,7 +72,11 @@ export function resolveBranding(row: OrgRow): OrgBranding {
     orgId: row.id,
     slug: row.slug,
     displayName,
-    logoUrl: b.logoPath ? orgLogoUrl(row.id, b.logoPath) : isNanta ? BRAND.logoWeb : null,
+    // NANTA is the product's own tenant: its screens (login, header,
+    // change-password) always carry the MatrixIQ product logo, and its
+    // documents keep the standard NANTA logo (lib/documentBranding.ts maps
+    // BRAND.logoWeb to BRAND.companyDocLogo). An upload on NANTA is ignored.
+    logoUrl: isNanta ? BRAND.logoWeb : b.logoPath ? orgLogoUrl(row.id, b.logoPath) : null,
     primaryColor: b.primaryColor && isHexColor(b.primaryColor) ? b.primaryColor : DEFAULT_PRIMARY_COLOR,
     emailSenderName: b.emailSenderName?.trim() || displayName,
     letterhead,

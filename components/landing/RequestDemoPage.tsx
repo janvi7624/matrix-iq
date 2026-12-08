@@ -6,6 +6,7 @@ import { ArrowLeft, CheckCircle2, Clock, Mail, Phone, Sparkles } from 'lucide-re
 import { INTEREST_OPTIONS, SITE, TEAM_SIZE_OPTIONS } from '@/lib/landingContent';
 import { SiteFooter } from './LandingPage';
 import SiteHeader from './SiteHeader';
+import { usePublicScene } from '@/components/landing/publicScene';
 import base from './landing.module.css';
 import styles from './requestDemo.module.css';
 import Select from '@/components/ui/Select';
@@ -26,6 +27,7 @@ const EMPTY = {
 };
 
 export default function RequestDemoPage() {
+  usePublicScene('request-demo');
   const [form, setForm] = useState(EMPTY);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState('');

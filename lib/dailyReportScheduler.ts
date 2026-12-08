@@ -39,6 +39,28 @@ import { db } from './db';
  */
 const AUTO_SUBMIT_LOOKBACK_DAYS = 2;
 
+/**
+ * The zero-activity warning is OFF.
+ *
+ * It warned a Sales employee who filed ON TIME but whose activity matrix
+ * totalled zero, from the second consecutive such day
+ * (planZeroTotalWarnings). Switched off on 2026-12-08 at management's
+ * request: a warning for a genuinely quiet day was landing on people who
+ * had done nothing wrong procedurally, and because every warning counts the
+ * same toward the monthly HR threshold, it was escalating them to HR for
+ * low activity under a banner that reads "missed this month" — which an
+ * on-time filer had not. December alone produced 11 of these across 4
+ * people, and one HR escalation (Saurabh Joshi) was caused entirely by them.
+ *
+ * Deliberately a switch rather than a deletion: planZeroTotalWarnings and
+ * its tests are left intact and correct, so turning the rule back on is one
+ * edit here. If it does come back, fix the labelling FIRST — warningBanner
+ * in dailyReportSweepPlan.ts calls every active warning "missed", and
+ * buildWarningSummary feeds it one undifferentiated count, which is what
+ * made these unreadable.
+ */
+const ZERO_TOTAL_WARNINGS_ENABLED = false;
+
 // The sweep: the one server-side job behind every reminder, warning and HR
 // escalation.
 //
@@ -363,7 +385,7 @@ export async function runDailyReportSweep(options: SweepOptions = {}): Promise<S
     // submitted from the auto-submit pass above — a day the system just
     // auto-filed with a genuinely empty grid is exactly the kind of day this
     // is watching for, not an exception to it.
-    if (salesEmployees.length) {
+    if (ZERO_TOTAL_WARNINGS_ENABLED && salesEmployees.length) {
       const salesIds = salesEmployees.map((e) => e.id);
       // One extra working day prepended so the EARLIEST date in the window
       // still has a predecessor to compare against — otherwise a streak that
@@ -929,15 +951,17 @@ export async function previewDailyReportSweep(now = new Date()): Promise<{
       : 0;
     if (autoSubmitDue) byKind.AUTO_SUBMIT = autoSubmitDue;
 
-    const extendedFrom = previousWorkingDay(from, policy);
-    const [grandTotalByKey, alreadyWarned] = await Promise.all([
-      loadGrandTotalsByKey(salesIds, extendedFrom, to),
-      loadWarningKeys(salesIds, extendedFrom, to, ['zero_total'])
-    ]);
-    const extendedDates = [extendedFrom, ...reportDates];
-    const datesByEmployee = new Map(salesEmployees.map((e) => [e.id, extendedDates.filter((d) => employeeOwesDate(e, d))]));
-    zeroTotalWarningsDue = planZeroTotalWarnings(datesByEmployee, grandTotalByKey, alreadyWarned).length;
-    if (zeroTotalWarningsDue) byKind.ZERO_TOTAL_WARNING = zeroTotalWarningsDue;
+    if (ZERO_TOTAL_WARNINGS_ENABLED) {
+      const extendedFrom = previousWorkingDay(from, policy);
+      const [grandTotalByKey, alreadyWarned] = await Promise.all([
+        loadGrandTotalsByKey(salesIds, extendedFrom, to),
+        loadWarningKeys(salesIds, extendedFrom, to, ['zero_total'])
+      ]);
+      const extendedDates = [extendedFrom, ...reportDates];
+      const datesByEmployee = new Map(salesEmployees.map((e) => [e.id, extendedDates.filter((d) => employeeOwesDate(e, d))]));
+      zeroTotalWarningsDue = planZeroTotalWarnings(datesByEmployee, grandTotalByKey, alreadyWarned).length;
+      if (zeroTotalWarningsDue) byKind.ZERO_TOTAL_WARNING = zeroTotalWarningsDue;
+    }
   }
 
   // Draft auto-submit — every department, mirroring the generic pass inside

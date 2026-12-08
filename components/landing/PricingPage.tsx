@@ -3,6 +3,7 @@ import { ArrowRight, Check, Sparkles } from 'lucide-react';
 import { GST_RATE, MODULE_GROUPS, PLANS, TRIAL_DAYS, formatInr, planIncludesModule, type Plan } from '@/lib/plans';
 import { SiteFooter } from './LandingPage';
 import SiteHeader from './SiteHeader';
+import PublicSceneClaim from './PublicSceneClaim';
 import base from './landing.module.css';
 import styles from './pricing.module.css';
 
@@ -82,6 +83,7 @@ export default function PricingPage() {
       <a href="#main" className={base.skip}>Skip to content</a>
 
       <SiteHeader current="pricing" />
+      <PublicSceneClaim preset="pricing" />
 
       <main id="main" tabIndex={-1}>
         <section className={styles.hero} aria-labelledby="pricing-title">

@@ -15,7 +15,9 @@ module.exports = (sequelize, DataTypes) => {
     // Optional department gate layered on top of visibleToRoles — empty/absent
     // means unrestricted (every pre-existing module), see lib/moduleConfigStore.ts's
     // departmentAllowsModule(). Introduced for TMS (Robotics/AI/AV/Marketing-only).
-    visibleToDepartments: { type: DataTypes.JSONB, allowNull: false, defaultValue: [] }
+    visibleToDepartments: { type: DataTypes.JSONB, allowNull: false, defaultValue: [] },
+    // One full set of module rows per organization — lib/moduleConfigStore.ts scopes every read/write by it.
+    organization_id: { type: DataTypes.UUID, allowNull: true }
   }, {
     tableName: 'module_config',
     underscored: false,

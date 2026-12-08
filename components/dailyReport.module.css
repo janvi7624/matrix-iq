@@ -1859,3 +1859,18 @@
 .tmsPickerGroup { padding: 6px 4px 2px; font-size: 11.5px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--mx-ink-muted); }
 .tmsPickerGroup span { text-transform: none; letter-spacing: 0; font-weight: 500; color: var(--mx-ink-faint); }
 .tmsPickerGroup:not(:first-child) { margin-top: 10px; }
+
+/* Picker: open vs completed tasks are visually distinct (blue vs green). */
+.tmsPickerGroup b { display: inline-block; min-width: 20px; margin-left: 6px; padding: 1px 7px; border-radius: 999px; font-size: 11px; text-align: center; letter-spacing: 0; }
+.tmsPickerGroupOpen { color: var(--mx-info); }
+.tmsPickerGroupOpen b { background: color-mix(in srgb, var(--mx-info) 14%, transparent); color: var(--mx-info); }
+.tmsPickerGroupDone { color: var(--mx-success); border-top: 1px dashed var(--mx-border); padding-top: 12px; }
+.tmsPickerGroupDone b { background: color-mix(in srgb, var(--mx-success) 14%, transparent); color: var(--mx-success); }
+.tmsPickerRowOpen { border-left: 4px solid var(--mx-info); }
+.tmsPickerRowDone { border-left: 4px solid var(--mx-success); background: color-mix(in srgb, var(--mx-success) 5%, var(--mx-surface)); }
+.tmsPickerRowDone .tmsPickerRowName { color: var(--mx-ink-muted); }
+.tmsPickerStatus { padding: 1px 8px; border-radius: 999px; font-weight: 600; }
+.tmsPickerRowOpen .tmsPickerStatus { background: color-mix(in srgb, var(--mx-info) 12%, transparent); color: var(--mx-info); }
+.tmsPickerRowDone .tmsPickerStatus { background: color-mix(in srgb, var(--mx-success) 14%, transparent); color: var(--mx-success); }
+.tmsPickerRowOpen:hover, .tmsPickerRowOpen:focus-visible { border-left-color: var(--mx-info); }
+.tmsPickerRowDone:hover, .tmsPickerRowDone:focus-visible { border-color: var(--mx-success); }

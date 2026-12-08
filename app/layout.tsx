@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { BRAND } from "@/lib/branding";
 import AppProviders from "@/components/ui/AppProviders";
+import PublicSceneLayer from "@/components/landing/PublicSceneLayer";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -59,7 +60,11 @@ export default function RootLayout({
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col">
-        <AppProviders>{children}</AppProviders>
+        <AppProviders>
+          {/* Shared 3D background for public pages — inert until one claims it. */}
+          <PublicSceneLayer />
+          {children}
+        </AppProviders>
       </body>
     </html>
   );

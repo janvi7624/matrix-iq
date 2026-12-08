@@ -3,10 +3,10 @@ import { getViewerContext } from '@/lib/viewerContext';
 import { apiErrorResponse } from '@/lib/apiError';
 import { getClientIp } from '@/lib/requestIp';
 import { logAudit } from '@/lib/auditLogStore';
-import { isModuleAccessAllowed } from '@/lib/moduleConfigStore';
 import { PoRegisterUnavailableError, createPoRegisterEntry, listPoRegister } from '@/lib/poRegisterStore';
-import { PO_REGISTER_MODULE_KEY, validatePoRegisterInput } from '@/lib/poRegisterShared';
+import { validatePoRegisterInput } from '@/lib/poRegisterShared';
 import { canDeletePoRegister } from '@/lib/poRegisterAccess';
+import { canUsePoRegister } from '@/lib/poRegisterGuard';
 
 // Regular PO Register — list + create. Everyone with the module sees the
 // whole register (it is a shared company register, not personal records).
@@ -18,7 +18,7 @@ function unavailable(error: unknown) {
 export async function GET(request: NextRequest) {
   const viewer = await getViewerContext(request);
   if (!viewer) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  if (!(await isModuleAccessAllowed(PO_REGISTER_MODULE_KEY, { role: viewer.role, isPrivileged: viewer.isPrivileged }))) {
+  if (!(await canUsePoRegister(viewer))) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
   try {
@@ -33,7 +33,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const viewer = await getViewerContext(request);
   if (!viewer) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  if (!(await isModuleAccessAllowed(PO_REGISTER_MODULE_KEY, { role: viewer.role, isPrivileged: viewer.isPrivileged }))) {
+  if (!(await canUsePoRegister(viewer))) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
   const validated = validatePoRegisterInput(await request.json().catch(() => null));

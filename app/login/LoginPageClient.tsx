@@ -7,6 +7,7 @@ import Link from '@/components/ui/AppLink';
 import { Eye, EyeOff } from 'lucide-react';
 import base from '@/components/landing/landing.module.css';
 import SiteHeader from '@/components/landing/SiteHeader';
+import { usePublicScene } from '@/components/landing/publicScene';
 import visualStyles from '@/components/auth/matrixLoginVisual.module.css';
 import LoginShowcase from '@/components/auth/LoginShowcase';
 import showcaseStyles from '@/components/auth/loginShowcase.module.css';
@@ -36,6 +37,7 @@ function FormLogo({ branding }: { branding: OrgBranding }) {
 // names feeding its transparent/glassmorphic look are new. See
 // components/auth/MatrixLoginVisual.tsx for the animated background.
 function LoginForm({ branding }: { branding: OrgBranding }) {
+  usePublicScene('login');
   const searchParams = useSearchParams();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');

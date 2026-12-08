@@ -3,8 +3,7 @@ import { redirect } from 'next/navigation';
 import { SESSION_COOKIE, verifySessionToken } from '@/lib/auth';
 import { findUserById } from '@/lib/userStore';
 import { resolveIsPrivileged } from '@/lib/permissions';
-import { isModuleAccessAllowed } from '@/lib/moduleConfigStore';
-import { PO_REGISTER_MODULE_KEY } from '@/lib/poRegisterShared';
+import { canUsePoRegister } from '@/lib/poRegisterGuard';
 import PoRegisterView from '@/components/PoRegisterView';
 
 export default async function PoRegisterPage() {
@@ -14,6 +13,6 @@ export default async function PoRegisterPage() {
   const user = await findUserById(session.sub);
   if (!user) redirect('/login');
   const isPrivileged = await resolveIsPrivileged(user.role);
-  if (!(await isModuleAccessAllowed(PO_REGISTER_MODULE_KEY, { role: user.role, isPrivileged }))) redirect('/');
+  if (!(await canUsePoRegister({ role: user.role, username: user.username, isPrivileged }))) redirect('/');
   return <PoRegisterView currentUserName={user.name || user.username} />;
 }

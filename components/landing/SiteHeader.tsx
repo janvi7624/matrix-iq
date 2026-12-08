@@ -21,8 +21,9 @@ export default function SiteHeader({
         <span>Matrix<b>IQ</b></span>
       </Link>
       <nav className={base.nav} aria-label="Main">
-        {CHAPTERS.slice(1, 5).map((c) => (
-          <Link key={c.id} href={`/#${c.id}`}>{c.label}</Link>
+        {/* Home first — goes to the top of the homepage, not an anchor. */}
+        {CHAPTERS.slice(0, 5).map((c) => (
+          <Link key={c.id} href={c.id === 'top' ? '/' : `/#${c.id}`}>{c.label}</Link>
         ))}
         <Link
           href="/pricing"

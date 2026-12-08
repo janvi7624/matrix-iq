@@ -13,7 +13,10 @@
   --l-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px -12px rgba(15, 23, 42, 0.12);
   position: relative;
   min-height: 100vh;
-  background: var(--l-bg);
+  /* Transparent on purpose: the shared 3D layer (PublicSceneLayer, fixed, z0)
+     paints below this element, and an opaque white here hid it entirely.
+     The body supplies the white. */
+  background: transparent;
   color: var(--l-ink);
   font-family: var(--font-geist-sans), Inter, system-ui, sans-serif;
   overflow-x: clip;
@@ -880,9 +883,21 @@
   transform: translateX(-50%);
 }
 
+/* Final CTA mirrors the hero: full-height split, copy left, network right. */
+.cta {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  text-align: left;
+}
+
+.ctaCopy {
+  max-width: 600px;
+}
+
 .ctaTitle {
   max-width: 820px;
-  margin: 0 auto 18px;
+  margin: 0 0 18px;
   font-size: clamp(32px, 4.6vw, 60px);
   line-height: 1.06;
   font-weight: 800;
@@ -891,7 +906,7 @@
 
 .ctaBody {
   max-width: 620px;
-  margin: 0 auto 32px;
+  margin: 0 0 32px;
   font-size: 18px;
   line-height: 1.6;
   color: var(--l-muted);
@@ -1033,4 +1048,164 @@
   .primaryBtnLg {
     transition: none;
   }
+}
+
+/* "Watch the intro" is a <button>, styled like the link CTAs beside it. */
+button.ghostBtnLg {
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+
+.heroDepts {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -4%;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  /* Row gap a touch larger than the column gap: two rows of pills read as
+     two rows rather than one dense block. */
+  gap: 10px 8px;
+  margin: 0;
+  padding: 0 12px;
+  list-style: none;
+}
+
+/* The forced row break for the stacked sub-900px layout — see
+   LandingPage.tsx. It carries no pill styling of its own (that lives on
+   .deptPill), so it only has to be a full-width, zero-height flex item. */
+.heroDepts li.heroDeptsBreak {
+  flex: 0 0 100%;
+  width: 100%;
+  height: 0;
+}
+
+/* The pill itself lives on the inner span, not the <li>. The <li> is pure
+   layout — in normal flow below 900px, an absolutely-placed ring above it —
+   so the two concerns never have to share one element's transform. */
+.heroDepts .deptPill {
+  display: inline-block;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #0f172a;
+  background: rgba(255, 255, 255, 0.85);
+  border: 1px solid rgba(220, 38, 38, 0.2);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08);
+  backdrop-filter: blur(6px);
+  white-space: nowrap;
+}
+
+/* ---- Bubbles around the orb (desktop only) -------------------------------
+   Below 900px the hero visual is too small to orbit anything without the
+   bubbles landing on top of the 3D scene and each other, so that width keeps
+   the stacked two-row layout above and only this breakpoint scatters them. */
+@media (min-width: 900px) {
+  .heroDepts {
+    /* Cover the whole square hero visual rather than sitting under it, so
+       the % coordinates below are measured against the orb's own box. */
+    inset: 0;
+    bottom: 0;
+    display: block;
+    padding: 0;
+  }
+
+  /* No rows to break up once they are a ring. */
+  .heroDepts li.heroDeptsBreak {
+    display: none;
+  }
+
+  .deptNode {
+    position: absolute;
+    left: var(--bx);
+    top: var(--by);
+    /* Centring and the idle drift are ONE transform: a second rule animating
+       translateY would drop the -50% and snap every bubble down-right by half
+       its own size. Hence the calc() inside the keyframes. */
+    transform: translate(-50%, -50%);
+    animation: deptFloat 5.5s ease-in-out infinite alternate;
+    animation-delay: var(--bdelay);
+    will-change: transform;
+  }
+}
+
+@keyframes deptFloat {
+  from { transform: translate(-50%, calc(-50% - 7px)); }
+  to { transform: translate(-50%, calc(-50% + 7px)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .deptNode {
+    animation: none;
+  }
+}
+
+/* Below 560px a row no longer holds four pills, so the forced halfway break
+   starts CAUSING the orphan it exists to prevent (3 + 1 at 360px). Dropping
+   it lets flex wrap on its own, which fills every row at these widths.
+   Placed AFTER the rule it overrides: both selectors have the same
+   specificity, so source order is what decides, and a media query adds none. */
+@media (max-width: 560px) {
+  .heroDepts li.heroDeptsBreak {
+    display: none;
+  }
+}
+
+/* One 3D layer shared by Hero → Connected → Modules (scroll story). The
+   canvas sticks to the viewport while those three sections scroll over it;
+   margin-bottom pulls the sections back up so they overlay it. */
+.story {
+  position: relative;
+}
+
+.storyCanvas {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  margin-bottom: -100vh;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.story > section {
+  position: relative;
+  z-index: 1;
+}
+
+/* Let the network show through the story sections' tinted backgrounds. */
+.story .sectionLight {
+  background: rgba(246, 247, 249, 0.55);
+}
+
+/* The final CTA sits in the 3D story too: keep its red glow but let the
+   network show through. */
+.story .cta {
+  background: radial-gradient(ellipse at 50% 120%, rgba(220, 38, 38, 0.1), transparent 60%), rgba(246, 247, 249, 0.45);
+}
+
+.story .ctaTitle,
+.story .ctaBody {
+  position: relative;
+  text-shadow: 0 0 24px rgba(246, 247, 249, 0.9);
+}
+
+/* The story canvas is sticky to the end of the CTA; keep the footer above it. */
+.footer {
+  position: relative;
+  z-index: 2;
+  background: var(--l-bg);
+}
+
+
+/* Public pages' content sits above the shared fixed 3D layer
+   (components/landing/PublicSceneLayer, z-index 0). The page's own white
+   background stays below it, so the network shows between content blocks. */
+.page > main {
+  position: relative;
+  z-index: 1;
 }

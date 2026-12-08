@@ -4,15 +4,15 @@ import { apiErrorResponse } from '@/lib/apiError';
 import { getClientIp } from '@/lib/requestIp';
 import { logAudit } from '@/lib/auditLogStore';
 import { isUuid } from '@/lib/db';
-import { isModuleAccessAllowed } from '@/lib/moduleConfigStore';
 import {
   PoRegisterUnavailableError,
   deletePoRegisterEntry,
   findPoRegisterEntry,
   updatePoRegisterEntry
 } from '@/lib/poRegisterStore';
-import { PO_REGISTER_MODULE_KEY, validatePoRegisterInput } from '@/lib/poRegisterShared';
+import { validatePoRegisterInput } from '@/lib/poRegisterShared';
 import { canDeletePoRegister } from '@/lib/poRegisterAccess';
+import { canUsePoRegister } from '@/lib/poRegisterGuard';
 
 // Edit (anyone with the module — dispatch/invoice details are filled in
 // later by whoever handles them) and delete (admins and the Back Office
@@ -25,7 +25,7 @@ function unavailable(error: unknown) {
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const viewer = await getViewerContext(request);
   if (!viewer) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  if (!(await isModuleAccessAllowed(PO_REGISTER_MODULE_KEY, { role: viewer.role, isPrivileged: viewer.isPrivileged }))) {
+  if (!(await canUsePoRegister(viewer))) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
   const { id } = await params;
@@ -55,7 +55,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
 export async function DELETE(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const viewer = await getViewerContext(request);
   if (!viewer) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  if (!(await isModuleAccessAllowed(PO_REGISTER_MODULE_KEY, { role: viewer.role, isPrivileged: viewer.isPrivileged }))) {
+  if (!(await canUsePoRegister(viewer))) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
   const { id } = await params;

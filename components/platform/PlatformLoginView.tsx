@@ -2,6 +2,7 @@
 
 import { FormEvent, useState } from 'react';
 import styles from './platform.module.css';
+import { usePublicScene } from '@/components/landing/publicScene';
 
 // /platform/login — password, then the authenticator code. On first login the
 // password step returns a setup key to add to an authenticator app (Google /
@@ -10,6 +11,8 @@ import styles from './platform.module.css';
 type Step = 'password' | 'setup' | 'code';
 
 export default function PlatformLoginView() {
+  // Shared 3D network (dark) behind the card — see components/landing/publicScene.ts.
+  usePublicScene('platform-login');
   const [step, setStep] = useState<Step>('password');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');

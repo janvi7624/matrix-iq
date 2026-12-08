@@ -1,0 +1,17 @@
+/* Fixed behind every public page's content (which sits at z-index 1+). The
+   opacity transition is what makes a page change feel like one continuous
+   scene: the network glides (in three.js) while its strength cross-fades. */
+.layer {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  transition: opacity 0.9s ease;
+  contain: strict;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .layer {
+    transition: none;
+  }
+}

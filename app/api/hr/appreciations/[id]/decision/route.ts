@@ -6,6 +6,7 @@ import { logAudit } from '@/lib/auditLogStore';
 import { notifyUsers } from '@/lib/notificationStore';
 import { findUserById } from '@/lib/userStore';
 import { sendEmail } from '@/lib/email/emailService';
+import { renderEmailShell } from '@/lib/email/templates/layout';
 import { isAppreciationDecider } from '@/lib/appreciationAccess';
 import { AppreciationsUnavailableError, decideAppreciation, findAppreciation } from '@/lib/appreciationStore';
 
@@ -75,10 +76,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         sendEmail({
           to: employee.email,
           subject: 'You have been appreciated!',
-          html: `<p>Dear ${escapeHtml(employee.name || employee.username)},</p>
+          html: renderEmailShell('You have been appreciated!', `<p>Dear ${escapeHtml(employee.name || employee.username)},</p>
 <p>Congratulations! <strong>${escapeHtml(updated.nominated_by_name)}</strong> has appreciated you.</p>
 <blockquote style="border-left:3px solid #dc2626;margin:12px 0;padding:4px 12px;color:#334155">${escapeHtml(updated.description).replace(/\n/g, '<br>')}</blockquote>
-<p>Keep up the great work!</p><p>— HR Team</p>`,
+<p>Keep up the great work!</p><p>— HR Team</p>`),
           text: `Congratulations! ${updated.nominated_by_name} has appreciated you.\n\n${updated.description}\n\n— HR Team`
         }).catch((error) => console.error('[appreciation] email failed:', error instanceof Error ? error.message : error));
       }

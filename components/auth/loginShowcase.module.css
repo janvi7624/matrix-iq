@@ -367,3 +367,13 @@
 /* "Quote approved" chip sat over the quotation total; park it top-left,
    clear of every scene's content. */
 .floatB { top: -14px; left: 160px; right: auto; bottom: auto; }
+
+/* Login sits on the shared 3D layer: content above it, and the backdrop a
+   touch translucent so the network glows through around the sign-in card. */
+.split {
+  z-index: 1;
+  background:
+    radial-gradient(60% 70% at 0% 0%, rgba(220, 38, 38, 0.06) 0%, transparent 60%),
+    radial-gradient(55% 60% at 100% 100%, rgba(59, 130, 246, 0.06) 0%, transparent 60%),
+    linear-gradient(160deg, rgba(255, 255, 255, 0.55) 0%, rgba(247, 248, 250, 0.5) 60%, rgba(241, 243, 246, 0.5) 100%);
+}
