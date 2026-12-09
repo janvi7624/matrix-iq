@@ -279,6 +279,12 @@ async function listLight(viewerUsername: string): Promise<ProjectRecord[]> {
   return rows.map(toRecord);
 }
 
+/** listLight with the ownership filter dropped — see projectStore.listLightUnscoped. */
+async function listLightAll(): Promise<ProjectRecord[]> {
+  const rows = await db.Project.findAll({ include: lightIncludes, order: [['created_at', 'DESC']] });
+  return rows.map(toRecord);
+}
+
 /** Exactly the columns app/api/dashboard/route.ts's own consumers read — see listLightForDashboard below. */
 const DASHBOARD_ATTRIBUTES = ['id', 'created_by', 'status', 'stage', 'lead_confirmation_status', 'approx_price', 'departments', 'department_amounts'];
 
@@ -1005,6 +1011,13 @@ export async function resolveProjectDeadlineTier(viewer: { username: string; rol
 export const projectStore = {
   list: async (viewerUsername: string, _viewerIsPrivileged: boolean) => (await list(viewerUsername)).map(normalizeProject),
   listLight: async (viewerUsername: string, _viewerIsPrivileged: boolean) => (await listLight(viewerUsername)).map(normalizeProject),
+  // Every project, with NO visibility scoping. The one caller is the
+  // quotation "Prepared By on behalf of" picker, whose whole purpose is
+  // raising a quotation on another sales person's deal — the project list
+  // has to match the people list, or the feature only half works. Its route
+  // gates this behind canActOnBehalf (lib/quotationOnBehalfAccess.ts); do
+  // not call it from anywhere that has not done the same check.
+  listLightUnscoped: async () => (await listLightAll()).map(normalizeProject),
   listLightForDashboard: async (viewerUsername: string) => (await listLightForDashboard(viewerUsername)).map(normalizeProject),
   listFiltered: listProjectsFiltered,
   getFacets: getProjectFacets,

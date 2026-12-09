@@ -7,3 +7,27 @@
 .over { color: var(--mx-danger) !important; font-weight: 700; font-size: 12.5px; }
 .under { color: var(--mx-success) !important; font-weight: 700; font-size: 12.5px; }
 .formFoot .over, .formFoot .under { font-size: 12.5px; }
+
+/* ---- Progress stepper + next-step actions ---- */
+.stepper { list-style: none; margin: 4px 0 14px; padding: 0; display: flex; align-items: flex-start; gap: 0; overflow-x: auto; }
+.step, .stepDone, .stepNow { position: relative; flex: 1 1 0; min-width: 78px; display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; }
+.step::before, .stepDone::before, .stepNow::before {
+  content: ''; position: absolute; top: 13px; right: 50%; width: 100%; height: 2px; background: var(--mx-border); z-index: 0;
+}
+.step:first-child::before, .stepDone:first-child::before, .stepNow:first-child::before { display: none; }
+.stepDone::before, .stepNow::before { background: var(--mx-success); }
+.stepDot {
+  position: relative; z-index: 1; width: 28px; height: 28px; border-radius: 999px; display: grid; place-items: center;
+  font-size: 12px; font-weight: 800; background: var(--mx-card); border: 2px solid var(--mx-border); color: var(--mx-ink-muted);
+}
+.stepDone .stepDot { background: var(--mx-success); border-color: var(--mx-success); color: #fff; }
+.stepNow .stepDot { border-color: var(--mx-brand, #dc2626); color: var(--mx-brand, #dc2626); box-shadow: 0 0 0 4px var(--mx-brand-subtle, rgba(220, 38, 38, 0.12)); }
+.stepLabel { font-size: 12px; font-weight: 600; color: var(--mx-ink-muted); }
+.stepNow .stepLabel { color: var(--mx-ink); font-weight: 800; }
+.nextBox, .nextBoxAlert { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 12px; background: var(--mx-surface-2, rgba(15, 23, 42, 0.03)); border: 1px solid var(--mx-border); }
+.nextBoxAlert { background: var(--mx-warning-subtle); border-color: var(--mx-warning); }
+.nextTitle { font-size: 13px; font-weight: 800; color: var(--mx-ink); }
+.nextButtons { display: flex; gap: 10px; flex-wrap: wrap; }
+.cancelledNote { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 10px; background: var(--mx-danger-subtle); color: var(--mx-danger); font-weight: 700; font-size: 13px; margin-bottom: 12px; }
+.manual { margin-top: 14px; }
+.manual > summary { cursor: pointer; font-size: 12.5px; font-weight: 700; color: var(--mx-ink-muted); margin-bottom: 10px; }

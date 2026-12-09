@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Clock, ExternalLink, FileText, Paperclip, RefreshCcw, Save, Upload } from 'lucide-react';
+import { Check, Clock, ExternalLink, FileText, Paperclip, RefreshCcw, Save, Upload, X } from 'lucide-react';
 import { TmsDeliveryStatus, TmsProcurementRecord, TmsPurchaseStatus, UserRole } from '@/lib/types';
 import { TMS_DELIVERY_STATUS_LABEL, TMS_DELIVERY_STATUS_TONE, TMS_PURCHASE_STATUS_LABEL, TMS_PURCHASE_STATUS_TONE } from '@/lib/tmsLabels';
 import AppShell from './AppShell';
@@ -20,6 +20,8 @@ import Select from './ui/Select';
 import Textarea from './ui/Textarea';
 import styles from './tmsDetail.module.css';
 import { SkeletonDetail } from './ui/Skeleton';
+import DecisionModal from './ui/DecisionModal';
+import { PROCUREMENT_STEPS, currentStepIndex, decisionPatch, nextActions, type ProcurementAction } from '@/lib/tmsProcurementFlow';
 
 function formatDate(iso: string): string {
   if (!iso) return '-';
@@ -40,8 +42,9 @@ interface TmsProcurementDetailViewProps {
 }
 
 export default function TmsProcurementDetailView({ procurementId, currentUser }: TmsProcurementDetailViewProps) {
-  void currentUser;
   const toast = useToast();
+  const [decision, setDecision] = useState<'approve' | 'reject' | null>(null);
+  const [decisionRemark, setDecisionRemark] = useState('');
   const [record, setRecord] = useState<TmsProcurementRecord | null>(null);
   const [status, setStatus] = useState('Loading...');
   const [uploading, setUploading] = useState(false);
@@ -106,6 +109,30 @@ export default function TmsProcurementDetailView({ procurementId, currentUser }:
 
   async function handleDeliveryStatusChange(next: TmsDeliveryStatus) {
     if (await patch({ deliveryStatus: next })) toast.success('Delivery status updated.');
+  }
+
+  async function runAction(action: ProcurementAction) {
+    if (action.tone === 'approve' && !action.patch) return openDecision('approve');
+    if (action.tone === 'reject') return openDecision('reject');
+    if (!action.patch || !record) return;
+    const body: Record<string, unknown> = { ...action.patch };
+    // Marking it received records today as the delivery date, unless one is set.
+    if (action.patch.deliveryStatus === 'received' && !record.actual_delivery_date) body.actualDeliveryDate = new Date().toISOString().slice(0, 10);
+    if (await patch(body)) toast.success(`${action.label} — saved.`);
+  }
+
+  function openDecision(d: 'approve' | 'reject') {
+    setDecisionRemark('');
+    setDecision(d);
+  }
+
+  async function confirmDecision() {
+    if (!record || !decision) return;
+    const ok = await patch(decisionPatch(record, decision, decisionRemark, currentUser.username, new Date().toISOString().slice(0, 10)));
+    if (ok) {
+      toast.success(decision === 'approve' ? 'Approved.' : 'Rejected — the request is cancelled.');
+      setDecision(null);
+    }
   }
 
   async function handleSaveDetails() {
@@ -174,6 +201,9 @@ export default function TmsProcurementDetailView({ procurementId, currentUser }:
     form.actualDeliveryDate !== record.actual_delivery_date ||
     form.remarks !== record.remarks;
   const fileName = (url: string) => decodeURIComponent(url.split('/').pop() || url);
+  const stepIndex = currentStepIndex(record);
+  const actions = nextActions(record);
+  const approvalDue = record.purchase_status === 'approval_pending';
 
   return (
     <AppShell title={record.item_name} subtitle={`${record.procurement_code} · ${record.project_name}`}>
@@ -214,28 +244,65 @@ export default function TmsProcurementDetailView({ procurementId, currentUser }:
 
       <div className={rd.layout}>
         <div className={rd.main}>
-          {/* ---- Status ---- */}
+          {/* ---- Where it is, and what to do next ---- */}
           <section className={`${rd.panel} ${rd.panelAction}`}>
-            <h3 className={rd.panelTitle}><RefreshCcw size={16} aria-hidden="true" /> Update status</h3>
-            <div className={pc.statusGrid}>
-              <label className={pc.statusField}>
-                <span className={rd.textLabel}>Purchase status</span>
-                <Select value={record.purchase_status} disabled={saving} onChange={(e) => handlePurchaseStatusChange(e.target.value as TmsPurchaseStatus)}>
-                  {(Object.keys(TMS_PURCHASE_STATUS_LABEL) as TmsPurchaseStatus[]).map((s) => (
-                    <option key={s} value={s}>{TMS_PURCHASE_STATUS_LABEL[s]}</option>
+            <h3 className={rd.panelTitle}><RefreshCcw size={16} aria-hidden="true" /> Progress</h3>
+            {stepIndex < 0 ? (
+              <div className={pc.cancelledNote}><X size={15} /> This request was cancelled or rejected.</div>
+            ) : (
+              <ol className={pc.stepper} aria-label="Procurement progress">
+                {PROCUREMENT_STEPS.map((step, i) => (
+                  <li key={step.key} className={i < stepIndex ? pc.stepDone : i === stepIndex ? pc.stepNow : pc.step} aria-current={i === stepIndex ? 'step' : undefined}>
+                    <span className={pc.stepDot}>{i < stepIndex ? <Check size={12} /> : i + 1}</span>
+                    <span className={pc.stepLabel}>{step.label}</span>
+                  </li>
+                ))}
+              </ol>
+            )}
+
+            {actions.length > 0 && (
+              <div className={approvalDue ? pc.nextBoxAlert : pc.nextBox}>
+                <div className={pc.nextTitle}>{approvalDue ? 'Waiting for your approval' : 'Next step'}</div>
+                <div className={pc.nextButtons}>
+                  {actions.map((a) => (
+                    <CommonButton
+                      key={a.key}
+                      size="md"
+                      variant={a.tone === 'approve' ? 'success' : a.tone === 'reject' ? 'destructiveSolid' : a.tone === 'primary' ? 'primary' : 'secondary'}
+                      leadingIcon={a.tone === 'approve' ? <Check size={15} /> : a.tone === 'reject' ? <X size={15} /> : undefined}
+                      disabled={saving}
+                      onClick={() => runAction(a)}
+                    >
+                      {a.label}
+                    </CommonButton>
                   ))}
-                </Select>
-              </label>
-              <label className={pc.statusField}>
-                <span className={rd.textLabel}>Delivery status</span>
-                <Select value={record.delivery_status} disabled={saving} onChange={(e) => handleDeliveryStatusChange(e.target.value as TmsDeliveryStatus)}>
-                  {(Object.keys(TMS_DELIVERY_STATUS_LABEL) as TmsDeliveryStatus[]).map((s) => (
-                    <option key={s} value={s}>{TMS_DELIVERY_STATUS_LABEL[s]}</option>
-                  ))}
-                </Select>
-              </label>
-            </div>
-            <p className={rd.hint}>Each change saves straight away.</p>
+                </div>
+                {actions.find((a) => a.hint) && <p className={rd.hint}>{actions.find((a) => a.hint)?.hint}</p>}
+              </div>
+            )}
+
+            <details className={pc.manual}>
+              <summary>Change status manually</summary>
+              <div className={pc.statusGrid}>
+                <label className={pc.statusField}>
+                  <span className={rd.textLabel}>Purchase status</span>
+                  <Select value={record.purchase_status} disabled={saving} onChange={(e) => handlePurchaseStatusChange(e.target.value as TmsPurchaseStatus)}>
+                    {(Object.keys(TMS_PURCHASE_STATUS_LABEL) as TmsPurchaseStatus[]).map((s) => (
+                      <option key={s} value={s}>{TMS_PURCHASE_STATUS_LABEL[s]}</option>
+                    ))}
+                  </Select>
+                </label>
+                <label className={pc.statusField}>
+                  <span className={rd.textLabel}>Delivery status</span>
+                  <Select value={record.delivery_status} disabled={saving} onChange={(e) => handleDeliveryStatusChange(e.target.value as TmsDeliveryStatus)}>
+                    {(Object.keys(TMS_DELIVERY_STATUS_LABEL) as TmsDeliveryStatus[]).map((s) => (
+                      <option key={s} value={s}>{TMS_DELIVERY_STATUS_LABEL[s]}</option>
+                    ))}
+                  </Select>
+                </label>
+              </div>
+              <p className={rd.hint}>For corrections only — each change saves straight away.</p>
+            </details>
           </section>
 
           {/* ---- Vendor, costs & delivery ---- */}
@@ -307,6 +374,23 @@ export default function TmsProcurementDetailView({ procurementId, currentUser }:
           </section>
         </aside>
       </div>
+      {decision && (
+        <DecisionModal
+          decision={decision}
+          title={decision === 'approve' ? 'Approve this purchase?' : 'Reject this purchase?'}
+          summary={[
+            { label: 'Item', value: `${record.item_name} × ${record.quantity}` },
+            { label: 'Project', value: record.project_name },
+            { label: 'Vendor', value: record.vendor },
+            { label: 'Cost', value: formatCurrency(record.quoted_cost || record.estimated_cost) }
+          ]}
+          remark={decisionRemark}
+          onRemarkChange={setDecisionRemark}
+          busy={saving}
+          onConfirm={confirmDecision}
+          onClose={() => setDecision(null)}
+        />
+      )}
     </AppShell>
   );
 }

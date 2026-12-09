@@ -7,6 +7,7 @@ import { ProjectPriority, ProjectRecord, ProjectStage, ProjectStatus, UserRecord
 import { requestTechnicalPerson } from '@/lib/projectTechnicalRequest';
 import { findSalesPersonCandidate, notifySalesPersonAssigned, SalesOwnerError } from '@/lib/projectSalesOwner';
 import { isTechnicalRole } from '@/lib/technicalRoles';
+import { canActOnBehalf } from '@/lib/quotationOnBehalfAccess';
 import { parseProjectIntake, ProjectIntakeError, projectNameBriefError, PROJECT_BRIEF_MAX } from '@/lib/projectIntake';
 import { resolveProjectLead } from '@/lib/projectLeadStore';
 import { parseOpportunityType } from '@/lib/projectLeadOptions';
@@ -95,7 +96,16 @@ export async function GET(request: NextRequest) {
       });
     }
 
-    const records = await projectStore.listLight(viewer.username, viewer.isPrivileged);
+    // ?scope=on-behalf — the quotation picker asking for every project, so
+    // someone who may prepare a quotation for another sales person can also
+    // reach that person's deal. Gated by the SAME allowlist that unlocks the
+    // Prepared By picker, so it grants nothing the viewer did not already
+    // have there, and changes nobody else's list: any other caller, and any
+    // viewer not on the allowlist, takes the normal scoped path.
+    const records =
+      params.get('scope') === 'on-behalf' && canActOnBehalf(viewer.username)
+        ? await projectStore.listLightUnscoped()
+        : await projectStore.listLight(viewer.username, viewer.isPrivileged);
 
     // The remarks merge is a SECOND query, and a DISTINCT ON across the whole
     // project_timeline_events table at that. Exactly one caller reads what it

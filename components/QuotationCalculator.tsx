@@ -294,10 +294,13 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
   }, []);
 
   useEffect(() => {
-    fetchCached('/api/projects', OPTIONS_TTL_MS)
+    // Someone allowed to prepare a quotation FOR another sales person needs
+    // that person's projects in the picker too, or the Prepared By choice has
+    // nothing to attach to. The route ignores the param for everyone else.
+    fetchCached(canActOnBehalf(currentUser.username) ? '/api/projects?scope=on-behalf' : '/api/projects', OPTIONS_TTL_MS)
       .then((data: ProjectRecord[]) => setProjects(data))
       .catch(() => setProjects([]));
-  }, []);
+  }, [currentUser.username]);
 
   useEffect(() => {
     fetchCached('/api/products')

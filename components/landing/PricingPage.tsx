@@ -157,7 +157,7 @@ export default function PricingPage({ plans = PLANS }: { plans?: Plan[] }) {
                     {plans.map((p) => <td key={p.id}>{p.support}</td>)}
                   </tr>
                   {MODULE_GROUPS.map((group) => (
-                    <ModuleRows key={group.title} title={group.title} modules={group.modules} />
+                    <ModuleRows key={group.title} title={group.title} modules={group.modules} plans={plans} />
                   ))}
                 </tbody>
               </table>
@@ -200,16 +200,16 @@ export default function PricingPage({ plans = PLANS }: { plans?: Plan[] }) {
   );
 }
 
-function ModuleRows({ title, modules }: { title: string; modules: (typeof MODULE_GROUPS)[number]['modules'] }) {
+function ModuleRows({ title, modules, plans }: { title: string; modules: (typeof MODULE_GROUPS)[number]['modules']; plans: Plan[] }) {
   return (
     <>
       <tr className={styles.group}>
-        <td colSpan={PLANS.length + 1}>{title}</td>
+        <td colSpan={plans.length + 1}>{title}</td>
       </tr>
       {modules.map((m) => (
         <tr key={m.key}>
           <td>{m.name}</td>
-          {PLANS.map((p) => (
+          {plans.map((p) => (
             <td key={p.id}>
               {planIncludesModule(p, m.key) ? (
                 <Check size={18} className={styles.tick} aria-label="Included" />

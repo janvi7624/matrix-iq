@@ -3,7 +3,7 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { usePersistentFilter } from '@/lib/persistentFilter';
 import Link from '@/components/ui/AppLink';
-import { Plus, ShoppingCart } from 'lucide-react';
+import { Check, Plus, ShoppingCart, X } from 'lucide-react';
 import { TmsProcurementRecord, TmsProjectRecord, TmsPurchaseStatus, UserRole } from '@/lib/types';
 import { TMS_DELIVERY_STATUS_LABEL, TMS_PURCHASE_STATUS_LABEL, TMS_PURCHASE_STATUS_TONE } from '@/lib/tmsLabels';
 import AppShell from './AppShell';
@@ -26,6 +26,8 @@ import Textarea from './ui/Textarea';
 import FilterBar from './ui/FilterBar';
 import Table, { TableColumn } from './ui/Table';
 import { ClearFiltersButton, RefreshButton } from './ui/ListControls';
+import DecisionModal from './ui/DecisionModal';
+import { decisionPatch } from '@/lib/tmsProcurementFlow';
 
 const EMPTY_FORM = { projectId: '', itemName: '', partNumber: '', quantity: '1', vendor: '', estimatedCost: '', requiredDate: '', remarks: '' };
 
@@ -39,8 +41,35 @@ interface TmsProcurementViewProps {
 }
 
 export default function TmsProcurementView({ currentUser }: TmsProcurementViewProps) {
-  void currentUser;
   const toast = useToast();
+  // Approve / reject straight from the list — no need to open each record.
+  const [deciding, setDeciding] = useState<{ record: TmsProcurementRecord; decision: 'approve' | 'reject' } | null>(null);
+  const [decisionRemark, setDecisionRemark] = useState('');
+  const [decisionBusy, setDecisionBusy] = useState(false);
+
+  async function confirmDecision() {
+    if (!deciding) return;
+    setDecisionBusy(true);
+    try {
+      const body = decisionPatch(deciding.record, deciding.decision, decisionRemark, currentUser.username, new Date().toISOString().slice(0, 10));
+      const res = await fetch(`/api/tms/procurement/${deciding.record.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (!res.ok) {
+        const err = await res.json().catch(() => null);
+        throw new Error(err?.error || String(res.status));
+      }
+      toast.success(deciding.decision === 'approve' ? `${deciding.record.procurement_code} approved.` : `${deciding.record.procurement_code} rejected.`);
+      setDeciding(null);
+      await load();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not save the decision.');
+    } finally {
+      setDecisionBusy(false);
+    }
+  }
+  const openDecision = (record: TmsProcurementRecord, decision: 'approve' | 'reject') => {
+    setDecisionRemark('');
+    setDeciding({ record, decision });
+  };
   const [records, setRecords] = useState<TmsProcurementRecord[]>([]);
   const [projects, setProjects] = useState<TmsProjectRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -210,7 +239,22 @@ export default function TmsProcurementView({ currentUser }: TmsProcurementViewPr
         </div>
       )
     },
-    { key: 'actions', header: '', headerClassName: pc.cAction, render: (r) => <CommonButton variant="link" size="sm" href={`/tms/procurement/${r.id}`}>View</CommonButton> }
+    {
+      key: 'actions',
+      header: '',
+      headerClassName: pc.cAction,
+      render: (r) =>
+        r.purchase_status === 'approval_pending' ? (
+          <div className={pc.rowDecide}>
+            <CommonButton variant="success" size="sm" leadingIcon={<Check size={14} />} onClick={() => openDecision(r, 'approve')} aria-label={`Approve ${r.procurement_code}`}>
+              Approve
+            </CommonButton>
+            <CommonButton variant="destructive" size="sm" iconOnly leadingIcon={<X size={14} />} onClick={() => openDecision(r, 'reject')} aria-label={`Reject ${r.procurement_code}`} title="Reject" />
+          </div>
+        ) : (
+          <CommonButton variant="link" size="sm" href={`/tms/procurement/${r.id}`}>View</CommonButton>
+        )
+    }
   ];
 
   return (
@@ -218,7 +262,7 @@ export default function TmsProcurementView({ currentUser }: TmsProcurementViewPr
       <div className={pc.statRow}>
         <StatTile label="All records" value={v(records.length)} onClick={() => pick('all')} active={bucket === 'all'} />
         <StatTile label="Pending" value={v(count('pending'))} tone="brand" onClick={() => pick('pending')} active={bucket === 'pending'} />
-        <StatTile label="Approval pending" value={v(count('approval'))} tone={count('approval') ? 'warning' : 'default'} onClick={() => pick('approval')} active={bucket === 'approval'} />
+        <StatTile label="Needs approval" value={v(count('approval'))} tone={count('approval') ? 'warning' : 'default'} onClick={() => pick('approval')} active={bucket === 'approval'} />
         <StatTile label="Approved / ordered" value={v(count('ordered'))} tone="info" onClick={() => pick('ordered')} active={bucket === 'ordered'} />
         <StatTile label="Awaiting delivery" value={v(count('delivery'))} tone={count('delivery') ? 'danger' : 'default'} onClick={() => pick('delivery')} active={bucket === 'delivery'} />
         <StatTile label="Received" value={v(count('received'))} tone="success" onClick={() => pick('received')} active={bucket === 'received'} />
@@ -323,6 +367,23 @@ export default function TmsProcurementView({ currentUser }: TmsProcurementViewPr
             </Field>
           </form>
         </Modal>
+      )}
+      {deciding && (
+        <DecisionModal
+          decision={deciding.decision}
+          title={`${deciding.decision === 'approve' ? 'Approve' : 'Reject'} ${deciding.record.procurement_code}?`}
+          summary={[
+            { label: 'Item', value: `${deciding.record.item_name} × ${deciding.record.quantity}` },
+            { label: 'Project', value: deciding.record.project_name },
+            { label: 'Vendor', value: deciding.record.vendor },
+            { label: 'Cost', value: (deciding.record.quoted_cost || deciding.record.estimated_cost) ? `₹${(deciding.record.quoted_cost || deciding.record.estimated_cost).toLocaleString('en-IN')}` : '' }
+          ]}
+          remark={decisionRemark}
+          onRemarkChange={setDecisionRemark}
+          busy={decisionBusy}
+          onConfirm={confirmDecision}
+          onClose={() => setDeciding(null)}
+        />
       )}
     </AppShell>
   );
