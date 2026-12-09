@@ -21,7 +21,7 @@ function iconOptionLabel(key: string): string {
 // The fields this page may change. Everything else on a ModuleConfigRecord
 // (key, href, isCustom, …) is read-only here, so the dirty check and the
 // save payload both work off exactly this list and can't drift apart.
-const EDITABLE_FIELDS = ['label', 'icon', 'enabled', 'visibleToRoles'] as const;
+const EDITABLE_FIELDS = ['label', 'icon', 'enabled', 'visibleToRoles', 'visibleToDepartments'] as const;
 
 function sameRoleSet(a: UserRole[], b: UserRole[]): boolean {
   if (a.length !== b.length) return false;
@@ -29,13 +29,26 @@ function sameRoleSet(a: UserRole[], b: UserRole[]): boolean {
   return b.every((role) => set.has(role));
 }
 
+function sameNameSet(a: string[] | undefined, b: string[] | undefined): boolean {
+  const x = a ?? [];
+  const y = b ?? [];
+  return x.length === y.length && y.every((n) => x.includes(n));
+}
+
 function hasFieldChanges(draft: ModuleConfigRecord, saved: ModuleConfigRecord): boolean {
   return (
+    !sameNameSet(draft.visibleToDepartments, saved.visibleToDepartments) ||
     draft.label !== saved.label ||
     draft.icon !== saved.icon ||
     draft.enabled !== saved.enabled ||
     !sameRoleSet(draft.visibleToRoles, saved.visibleToRoles)
   );
+}
+
+/** Every active department, plus any name a module still lists that no longer exists (shown, so it can be removed). */
+function departmentOptions(departments: string[], chosen: string[] | undefined): { value: string; label: string; description?: string }[] {
+  const stale = (chosen ?? []).filter((d) => !departments.includes(d));
+  return [...departments.map((d) => ({ value: d, label: d })), ...stale.map((d) => ({ value: d, label: d, description: 'No such department any more' }))];
 }
 
 function groupBySection(list: ModuleConfigRecord[]): Map<string, ModuleConfigRecord[]> {
@@ -65,6 +78,7 @@ export default function ModuleManagerPage() {
   const [saved, setSaved] = useState<ModuleConfigRecord[]>([]);
   const [draft, setDraft] = useState<ModuleConfigRecord[]>([]);
   const [roles, setRoles] = useState<RoleRecord[]>([]);
+  const [departments, setDepartments] = useState<string[]>([]);
   const [status, setStatus] = useState('Loading...');
   const [saving, setSaving] = useState(false);
   const [q, setQ] = usePersistentFilter('admin.modules.search', '');
@@ -72,13 +86,15 @@ export default function ModuleManagerPage() {
 
   const load = useCallback(async () => {
     try {
-      const [modulesRes, rolesRes] = await Promise.all([fetch('/api/admin/modules'), fetch('/api/admin/roles')]);
+      const [modulesRes, rolesRes, deptRes] = await Promise.all([fetch('/api/admin/modules'), fetch('/api/admin/roles'), fetch('/api/admin/departments')]);
       if (!modulesRes.ok) throw new Error(String(modulesRes.status));
       const data: ModuleConfigRecord[] = await modulesRes.json();
       const rolesData: RoleRecord[] = rolesRes.ok ? await rolesRes.json() : [];
       setSaved(data);
       setDraft(data);
       setRoles(rolesData.filter((r) => r.status === 'active'));
+      const deptData: { name: string; status?: string }[] = deptRes.ok ? await deptRes.json() : [];
+      setDepartments(deptData.filter((d) => d.status !== 'inactive').map((d) => d.name));
       setStatus('');
     } catch {
       setStatus('Could not load modules. Refresh to try again.');
@@ -243,7 +259,7 @@ export default function ModuleManagerPage() {
       </div>
 
       <p className={pageStyles.hint}>
-        Turning a module off hides it for everyone (its data is kept). The role columns choose who sees it while it&apos;s on. Nothing is applied until you press <strong>Save changes</strong>.
+        Turning a module off hides it for everyone (its data is kept). The role columns choose who sees it while it&apos;s on, and <strong>Departments</strong> narrows it to employees of those departments (none chosen = every department). Admins and Super Admins always see everything. Nothing is applied until you press <strong>Save changes</strong>.
       </p>
 
       {status === 'Loading...' && <SkeletonTable rows={8} columns={5} />}
@@ -272,6 +288,7 @@ export default function ModuleManagerPage() {
                     <th className={pageStyles.colOrder}>Order</th>
                     <th className={pageStyles.colModule}>Module</th>
                     <th className={pageStyles.colEnabled}>Enabled</th>
+                    <th className={pageStyles.colDepartments}>Departments</th>
                     {roles.map((r) => (
                       <th key={r.key} className={pageStyles.colRole} title={r.label}>
                         {r.label}
@@ -354,6 +371,21 @@ export default function ModuleManagerPage() {
                               <span className={pageStyles.switchThumb} />
                             </span>
                           </button>
+                        </td>
+
+                        <td className={pageStyles.colDepartments}>
+                          <Dropdown
+                            multiselect
+                            size="sm"
+                            fullWidth
+                            searchable
+                            disabled={!m.enabled}
+                            ariaLabel={`Departments that see ${m.label}`}
+                            placeholder="All departments"
+                            value={m.visibleToDepartments ?? []}
+                            onChange={(v) => editModule(m.id, { visibleToDepartments: v })}
+                            options={departmentOptions(departments, m.visibleToDepartments)}
+                          />
                         </td>
 
                         {roles.map((r) => (

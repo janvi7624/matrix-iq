@@ -3,6 +3,7 @@ import { OfficeOperationExpenseRecord } from './types';
 import { fetchLogo } from './demoSummaryExport';
 import { POWERED_BY, docCreator, fitLogo } from './documentBranding';
 import type { OrgBranding } from './orgBrandingShared';
+import { NANTA_ORG_ID } from './tenant/organizations';
 
 // Office Operation Expense sheet — styling conventions originally borrowed
 // from the Reimbursement voucher's own Excel export (since replaced by
@@ -24,7 +25,8 @@ const MONTH_NAMES = ['', 'January', 'February', 'March', 'April', 'May', 'June',
 
 const SHEET_TITLE = 'Office Operation Expense';
 const DEPARTMENT = 'HR';
-const APPROVED_BY = 'Hardik Acharya';
+// NANTA's approver; other organizations' sheets leave it blank to sign by hand.
+const NANTA_APPROVED_BY = 'Hardik Acharya';
 
 const INDIAN_NUM_FMT = '#,##,##0.00';
 
@@ -233,7 +235,7 @@ export async function exportOfficeOperationExpensesXlsx(data: {
   const headerRows: [string, string, string, string][] = [
     ['Voucher No.', voucherNo(data), 'Expense Period', periodLabel(data)],
     ['Department', DEPARTMENT, 'Total Entries', String(data.records.length)],
-    ['Prepared By', data.preparedBy || '', 'Approved By', APPROVED_BY]
+    ['Prepared By', data.preparedBy || '', 'Approved By', !data.branding || data.branding.orgId === NANTA_ORG_ID ? NANTA_APPROVED_BY : '']
   ];
   // The label spans the first TWO columns. Column A is sized for the narrow
   // "Sr No." data column, which is too tight for "Voucher No." / "Prepared By"

@@ -6,7 +6,8 @@ import { useToast } from './ui/ToastProvider';
 import CommonButton from './ui/CommonButton';
 import CommonChip from './ui/CommonChip';
 import { SkeletonTable } from './ui/Skeleton';
-import { OFFICE_LOCATIONS, PAID_BY_OPTIONS } from '@/lib/officeOperationExpenseOptions';
+import { OFFICE_LOCATIONS, paidByOptionsFor } from '@/lib/officeOperationExpenseOptions';
+import { useOrgBranding } from '@/lib/shellDataStore';
 import {
   OfficeExpenseOptionsLike,
   OfficeExpenseRow,
@@ -41,6 +42,7 @@ interface Props {
 }
 
 export default function OfficeOperationExpenseBulkForm({ onClose, onSaved }: Props) {
+  const paidByOptions = paidByOptionsFor(useOrgBranding()?.orgId);
   const toast = useToast();
   const [options, setOptions] = useState<OfficeExpenseOptionsLike | null>(null);
   const [optionsError, setOptionsError] = useState('');
@@ -259,7 +261,7 @@ export default function OfficeOperationExpenseBulkForm({ onClose, onSaved }: Pro
                         onChange={(e) => updateRow(row.key, { remarks: e.target.value, remarksOther: '' })}
                       >
                         <option value="">Select…</option>
-                        {PAID_BY_OPTIONS.map((p) => <option key={p} value={p}>{p}</option>)}
+                        {paidByOptions.map((p) => <option key={p} value={p}>{p}</option>)}
                       </Select>
                     </td>
                     <td className={styles.bulkColRemove}>

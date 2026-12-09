@@ -18,3 +18,16 @@
 .topBar h2 { margin: 0; }
 .modalForm { display: flex; flex-direction: column; gap: 16px; }
 .modalForm > * { margin: 0; }
+
+/* Features dialog (components/DepartmentFeaturesDialog.tsx) */
+.featuresBody { display: flex; flex-direction: column; gap: 14px; }
+.featuresHint { margin: 0; font-size: 13px; color: var(--mx-text-muted, #64748b); line-height: 1.5; }
+.featuresError { color: #b91c1c; font-size: 13px; }
+.featuresToolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.featuresCount { font-size: 12px; color: var(--mx-text-muted, #64748b); font-weight: 500; }
+.featuresSection { border: 1px solid var(--mx-border); border-radius: 10px; padding: 10px 14px 12px; margin: 0; }
+.featuresLegend { display: flex; align-items: center; gap: 10px; padding: 0 6px; font-weight: 600; font-size: 13.5px; }
+.featuresLink { background: none; border: 0; padding: 0; color: var(--mx-primary, #dc2626); font-size: 12px; font-weight: 600; cursor: pointer; }
+.featuresLink:hover { text-decoration: underline; }
+.featuresGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 6px 14px; margin-top: 6px; }
+.featureItem { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 3px 0; cursor: pointer; }

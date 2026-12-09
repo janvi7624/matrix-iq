@@ -9,7 +9,8 @@ import PageBackButton from './ui/PageBackButton';
 import { useToast } from './ui/ToastProvider';
 import { SkeletonForm } from './ui/Skeleton';
 import { OfficeOperationExpenseRecord } from '@/lib/types';
-import { OFFICE_LOCATIONS, PAID_BY_OPTIONS } from '@/lib/officeOperationExpenseOptions';
+import { OFFICE_LOCATIONS, PAID_BY_OPTIONS, paidByOptionsFor } from '@/lib/officeOperationExpenseOptions';
+import { useOrgBranding } from '@/lib/shellDataStore';
 import calcStyles from './calculator.module.css';
 import styles from './officeOperationExpenses.module.css';
 import rd from './tmsRecordDetail.module.css';
@@ -84,6 +85,7 @@ interface OfficeOperationExpenseFormProps {
 }
 
 export default function OfficeOperationExpenseForm({ editId }: OfficeOperationExpenseFormProps) {
+  const paidByOptions = paidByOptionsFor(useOrgBranding()?.orgId);
   const router = useRouter();
   const toast = useToast();
 
@@ -418,7 +420,7 @@ export default function OfficeOperationExpenseForm({ editId }: OfficeOperationEx
               <div className={oe.subBlock}>
                 <label className={styles.fieldLabel}>Paid by *</label>
                 <div className={oe.paidBy} role="radiogroup" aria-label="Paid by">
-                  {PAID_BY_OPTIONS.map((p) => (
+                  {paidByOptions.map((p) => (
                     <button
                       key={p}
                       type="button"

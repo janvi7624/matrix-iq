@@ -16,8 +16,30 @@ async function resolve(store: { get(name: string): { value: string } | undefined
   const { SESSION_COOKIE, verifySessionToken } = await import('../auth');
   const session = await verifySessionToken(store.get(SESSION_COOKIE)?.value);
   if (!session) return null;
+  // The user's own row decides, not the token: a token can say NANTA for
+  // someone in another organization (issued before multi-organization
+  // support, or while scoping was off, when every user read as NANTA's), and
+  // trusting it showed that person NANTA's records. One primary-key lookup,
+  // once per request (cached below).
+  const fromUser = await userOrganizationId(session.sub);
   // Tokens issued before multi-organization support carry no orgId: NANTA's.
-  return session.orgId || NANTA_ORG_ID;
+  return fromUser || session.orgId || NANTA_ORG_ID;
+}
+
+/** users.organization_id for one user, read without any org filter (it is what tells us the org). null if unknown. */
+export async function userOrganizationId(userId: string): Promise<string | null> {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId || '')) return null;
+  const { tenantScopingMode, runUnscoped } = await import('./context');
+  if (tenantScopingMode() === 'off') return null;
+  try {
+    const { sequelize } = await import('../db');
+    const rows = (await runUnscoped(() =>
+      sequelize.query('SELECT organization_id FROM users WHERE id = :id LIMIT 1', { replacements: { id: userId }, type: 'SELECT' })
+    )) as { organization_id: string | null }[];
+    return rows[0]?.organization_id ?? null;
+  } catch {
+    return null;
+  }
 }
 
 export async function requestOrgId(): Promise<string | null> {

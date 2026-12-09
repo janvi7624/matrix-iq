@@ -6,6 +6,7 @@ import { cached, invalidateCache } from './memoCache';
 import { getTenantContext } from './tenant/context';
 import { NANTA_ORG_ID } from './tenant/organizations';
 import { requestOrgId } from './tenant/requestOrg';
+import { modulePath } from './modulePathGate';
 import { TMS_ROLE_KEYS, TMS_DEPARTMENTS } from './tmsConstants';
 import { SALES_DEPARTMENTS } from './technicalRoles';
 import { AI_ADMIN_ROLES } from './ai/aiAccess';
@@ -801,6 +802,53 @@ function toRecord(row: Model): ModuleConfigRecord {
 // so "can't see it in the sidebar" and "can't reach its page/API" can never
 // drift apart. A privileged viewer bypasses this entirely, mirroring the
 // existing isModuleAccessAllowed precedent for isPrivileged.
+/**
+ * Paths of features this viewer's department may not see (Module Manager's
+ * Departments column / Department Master's Features), for the page gate in
+ * AppShell. Only department limits — role visibility keeps working as before.
+ */
+export async function departmentBlockedPaths(viewer: { isPrivileged: boolean; department?: string | null; partnerId?: string | null }): Promise<string[]> {
+  if (viewer.isPrivileged || viewer.partnerId) return [];
+  const all = await listModuleConfigs();
+  const paths = all
+    .filter((m) => m.enabled && m.visibleToDepartments?.length && !departmentAllowsModule(m, viewer.department, false))
+    .map((m) => modulePath(m.href));
+  return [...new Set(paths)];
+}
+
+/** Keys whose access comes from a special rule rather than visibleToRoles; the department limit is applied to them separately. */
+function DEPARTMENT_CHECKED_SPECIAL(key: string): boolean {
+  return key === PRODUCT_MANAGER_KEY || key === 'po-register' || key === FEEDBACK_MODULE_KEY || isHrExpenseModule(key) || isPartnerWorkspaceModule(key);
+}
+
+const requestDepartmentCache = new WeakMap<object, Promise<string | null>>();
+
+/**
+ * The signed-in user's department name, for module checks whose caller didn't
+ * pass one. null outside a request or when the user has none. Once per request.
+ */
+async function requestUserDepartment(): Promise<string | null> {
+  let store: { get(name: string): { value: string } | undefined };
+  try {
+    const { cookies } = await import('next/headers');
+    store = (await cookies()) as unknown as typeof store;
+  } catch {
+    return null;
+  }
+  let pending = requestDepartmentCache.get(store);
+  if (!pending) {
+    pending = (async () => {
+      const { SESSION_COOKIE, verifySessionToken } = await import('./auth');
+      const session = await verifySessionToken(store.get(SESSION_COOKIE)?.value);
+      if (!session) return null;
+      const { findUserById } = await import('./userStore');
+      return (await findUserById(session.sub))?.department || null;
+    })().catch(() => null);
+    requestDepartmentCache.set(store, pending);
+  }
+  return pending;
+}
+
 export function departmentAllowsModule(config: ModuleConfigRecord, department: string | undefined | null, isPrivileged: boolean): boolean {
   if (isPrivileged) return true;
   if (!config.visibleToDepartments?.length) return true;
@@ -1003,6 +1051,9 @@ export async function listVisibleModules(viewer: {
     if (MANAGER_GATED_KEYS.has(m.key)) return (viewer.isPrivileged || !!viewer.isDepartmentManager) && departmentAllowsModule(m, viewer.department, true);
     // "My Products" is for Product Managers only — people who manage at
     // least one product — whatever their role, and with no isPrivileged bypass.
+    // The special rules below still honour a department limit set in
+    // Module Manager / Department Master (same as isModuleAccessAllowed).
+    if (DEPARTMENT_CHECKED_SPECIAL(m.key) && !departmentAllowsModule(m, viewer.department, viewer.isPrivileged)) return false;
     if (m.key === PRODUCT_MANAGER_KEY) return !!viewer.isProductManager;
     if (m.key === 'po-register') return poRegisterTeam;
     // Granted to named individuals, not to a role — so visibleToRoles can't
@@ -1058,6 +1109,17 @@ export async function isModuleAccessAllowed(
   if (viewer.partnerId) return PARTNER_RESTRICTED_KEYS.has(key) && partnerTileAllowsRole(config, viewer.role);
   if (PARTNER_RESTRICTED_KEYS.has(key)) return false;
 
+  // Department limit (Module Manager's Departments column / Department
+  // Master's Features). Many callers pass only role + isPrivileged; for them
+  // the department is looked up from the signed-in user, and only when this
+  // module is actually limited — otherwise a person in an allowed department
+  // would be refused just because the caller didn't say which one they're in.
+  const department =
+    viewer.department !== undefined ? viewer.department : config.visibleToDepartments?.length ? await requestUserDepartment() : undefined;
+  // Keys decided by a special rule below (named people, involvement,
+  // product ownership…) still honour the department limit.
+  if (DEPARTMENT_CHECKED_SPECIAL(key) && !departmentAllowsModule(config, department, viewer.isPrivileged)) return false;
+
   // Named-individual grants (lib/hrExpenseAccess.ts). Checked before every
   // role rule below, including the isPrivileged bypass, so a 'manager'
   // can't reach HR/Admin spend through it.
@@ -1074,7 +1136,7 @@ export async function isModuleAccessAllowed(
   // 'technical-manager').
   if (MANAGER_GATED_KEYS.has(key)) {
     if (!(viewer.isPrivileged || viewer.isDepartmentManager)) return false;
-    return departmentAllowsModule(config, viewer.department, true);
+    return departmentAllowsModule(config, department, true);
   }
 
   // Same Product-Manager-only rule as the tile list.
@@ -1099,7 +1161,7 @@ export async function isModuleAccessAllowed(
             ? AI_ADMIN_ROLES.includes(viewer.role)
             : viewer.isPrivileged;
 
-  if (!departmentAllowsModule(config, viewer.department, isPrivilegedHere)) return false;
+  if (!departmentAllowsModule(config, department, isPrivilegedHere)) return false;
   if (isPrivilegedHere) return true;
   return config.visibleToRoles.includes(viewer.role);
 }
@@ -1111,6 +1173,70 @@ export async function updateModuleConfig(id: string, patch: Partial<Omit<ModuleC
   await row.update(patch as never);
   await invalidateModules();
   return toRecord(row);
+}
+
+/**
+ * Pure: a module's new department list after deciding whether `department`
+ * may see it. null = no change; 'only-this' = it can't be hidden from this
+ * department without emptying the list (which would mean "every department").
+ */
+export function nextDepartmentList(list: string[], department: string, allow: boolean, otherDepartments: string[]): string[] | null | 'only-this' {
+  const sees = list.length === 0 || list.includes(department);
+  if (allow) return sees ? null : [...list, department];
+  if (!sees) return null;
+  const rest = list.length === 0 ? otherDepartments : list.filter((d) => d !== department);
+  return rest.length ? rest : 'only-this';
+}
+
+/** A department was renamed: every module that names it follows the new name, so its people keep their access. */
+export async function renameDepartmentInModules(oldName: string, newName: string): Promise<void> {
+  if (!oldName || !newName || oldName === newName) return;
+  const orgId = await moduleOrgId();
+  const rows = await db.ModuleConfig.findAll({ where: orgWhere(orgId) });
+  let changed = false;
+  for (const row of rows) {
+    const list = (row.get('visibleToDepartments') as string[] | null) ?? [];
+    if (!list.includes(oldName)) continue;
+    await row.update({ visibleToDepartments: [...new Set(list.map((d) => (d === oldName ? newName : d)))] } as never);
+    changed = true;
+  }
+  if (changed) await invalidateModules();
+}
+
+/**
+ * Department Master → "Features": which modules this department's people
+ * may see. Per module:
+ *   - chosen, and the module is limited to other departments → add this one;
+ *   - not chosen, and the module is open to every department → limit it to
+ *     every OTHER department (allDepartments minus this one);
+ *   - not chosen, and the module lists this department → remove it. If that
+ *     empties the list, the module would read as "every department" again,
+ *     so it is left out of the change and reported instead.
+ * Roles still apply on top; admins see everything regardless.
+ */
+export async function setDepartmentModules(
+  department: string,
+  allowedKeys: string[],
+  allDepartments: string[]
+): Promise<{ updated: number; onlyThisDepartment: string[] }> {
+  const orgId = await moduleOrgId();
+  const allow = new Set(allowedKeys);
+  const others = allDepartments.filter((d) => d !== department);
+  const rows = await db.ModuleConfig.findAll({ where: orgWhere(orgId) });
+  let updated = 0;
+  const onlyThisDepartment: string[] = [];
+  for (const row of rows) {
+    const key = row.get('key') as string;
+    const list = (row.get('visibleToDepartments') as string[] | null) ?? [];
+    const next = nextDepartmentList(list, department, allow.has(key), others);
+    if (next === 'only-this') onlyThisDepartment.push(row.get('label') as string);
+    else if (next) {
+      await row.update({ visibleToDepartments: next } as never);
+      updated += 1;
+    }
+  }
+  if (updated) await invalidateModules();
+  return { updated, onlyThisDepartment };
 }
 
 export async function reorderModules(orderedIds: string[]): Promise<void> {

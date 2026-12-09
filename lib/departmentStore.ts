@@ -167,8 +167,14 @@ export async function updateDepartment(id: string, patch: DepartmentUpdateInput,
   const updater = await db.User.findOne({ where: { username: updatedBy } as never });
   const attrs: Record<string, unknown> = { name: patch.name, description: patch.description, status: patch.status, updatedBy: updater ? updater.get('id') : null };
   if (patch.managerIds) attrs.managerIds = patch.managerIds;
+  const oldName = row.get('name') as string;
   await row.update(attrs as never);
   invalidateCache(DEPARTMENTS_CACHE_KEY);
+  // Modules limited to departments list them by name.
+  if (patch.name && patch.name !== oldName) {
+    const { renameDepartmentInModules } = await import('./moduleConfigStore');
+    await renameDepartmentInModules(oldName, patch.name);
+  }
   return (await findDepartmentById(id)) ?? null;
 }
 

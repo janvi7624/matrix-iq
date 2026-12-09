@@ -4,6 +4,8 @@ import { UserRole } from './types';
 import { resolveIsPrivileged } from './permissions';
 import { findUserStatusById } from './userStore';
 import { getOrgStatus, orgIsBlocked } from './tenant/orgStatus';
+import { tenantScopingMode } from './tenant/context';
+import { NANTA_ORG_ID } from './tenant/organizations';
 
 export interface ViewerContext {
   userId: string;
@@ -71,6 +73,11 @@ export async function getViewerContext(request: NextRequest, options?: ViewerCon
   // A paused or deleted organization (Platform panel) — its people's
   // already-issued sessions stop on their next call, like a deactivated user.
   if (currentUser.organizationId && orgIsBlocked(await getOrgStatus(currentUser.organizationId))) return null;
+  // A token naming a different organization than the user's own row (issued
+  // before multi-organization support, or while scoping was off, when every
+  // user read as NANTA's) is stale: sign in again rather than act in the
+  // wrong organization.
+  if (tenantScopingMode() !== 'off' && currentUser.organizationId && currentUser.organizationId !== (session.orgId || NANTA_ORG_ID)) return null;
   // Deny-by-default for external partner accounts — see ViewerContextOptions.
   // Resolved from the users row rather than session.partnerId: a token claim
   // is fine for route-area gating in proxy.ts, but this is the check every

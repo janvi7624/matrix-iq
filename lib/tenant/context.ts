@@ -61,12 +61,19 @@ export type TenantScopingMode = 'off' | 'observe' | 'enforce';
 
 /**
  * TENANT_SCOPING env:
- *   off      (default) — nothing changes; safe before the migration has run.
- *   observe  — filter by org when the context is known; log (don't throw) a
- *              query that has none. Run here until the logs are clean.
+ *   observe  (default) — filter by org when the context is known; log (don't
+ *              throw) a query that has none.
  *   enforce  — a tenant query without an org context throws (fail closed).
+ *   off      — only when set explicitly: no filtering at all. Every
+ *              organization would see every other's data, so with it off
+ *              only NANTA may sign in (app/api/auth/login).
+ *
+ * The default used to be off, which meant a server whose environment simply
+ * lacked the variable showed NANTA's records to every other organization.
+ * Scoping now has to be switched off on purpose.
  */
 export function tenantScopingMode(): TenantScopingMode {
   const value = (process.env.TENANT_SCOPING || '').trim().toLowerCase();
-  return value === 'observe' || value === 'enforce' ? value : 'off';
+  if (value === 'off' || value === 'enforce') return value;
+  return 'observe';
 }

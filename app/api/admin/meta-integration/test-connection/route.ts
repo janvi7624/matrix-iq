@@ -6,6 +6,7 @@ import { touchConnectionTest } from '@/lib/metaIntegrationConfigStore';
 import { logAudit } from '@/lib/auditLogStore';
 import { getClientIp } from '@/lib/requestIp';
 import { apiErrorResponse } from '@/lib/apiError';
+import { requestOrgId } from '@/lib/tenant/requestOrg';
 
 function isMetaAdmin(role: string): boolean {
   return role === 'superadmin' || role === 'admin';
@@ -16,7 +17,7 @@ export async function POST(request: NextRequest) {
   if (!session || !isMetaAdmin(session.role)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
   try {
-    if (!isMetaFullyConfigured()) {
+    if (!isMetaFullyConfigured(await requestOrgId())) {
       const message = 'Meta integration is not fully configured — set META_APP_ID, META_APP_SECRET, META_VERIFY_TOKEN, META_PAGE_ID, and META_PAGE_ACCESS_TOKEN.';
       await touchConnectionTest(false, message);
       await logAudit({ by: session.username, role: session.role, entityType: 'meta_integration', entityId: '', action: 'Connection test failed (not configured)', previousStatus: '', newStatus: '', ip: getClientIp(request) });

@@ -129,6 +129,7 @@
 .colOrder { width: 56px; text-align: center !important; }
 .colModule { min-width: 260px; }
 .colEnabled { width: 72px; }
+.colDepartments { width: 200px; min-width: 180px; }
 /* Role columns: small, normal-case names that wrap only between words
    ("Technical / Manager"), never in the middle of one. */
 .table th.colRole {

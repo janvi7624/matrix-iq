@@ -8,6 +8,8 @@
 // every event (no secret to verify a signature against), the admin page
 // shows "Not configured", and nothing else in the app breaks.
 
+import { NANTA_ORG_ID } from './tenant/organizations';
+
 export interface MetaEnvConfig {
   appId: string;
   appSecret: string;
@@ -34,9 +36,17 @@ export interface MetaCredentialStatus {
   pageAccessToken: boolean;
 }
 
+// The env credentials are NANTA's own Facebook page. Another organization
+// must not see them as "connected", test them, or pull that page's leads —
+// it has no Meta connection of its own yet.
+function envBelongsTo(orgId: string | null | undefined): boolean {
+  return !orgId || orgId === NANTA_ORG_ID;
+}
+
 // Presence-only — never the values themselves. This is what the admin
 // settings page's GET response is built from.
-export function metaCredentialStatus(): MetaCredentialStatus {
+export function metaCredentialStatus(orgId?: string | null): MetaCredentialStatus {
+  if (!envBelongsTo(orgId)) return { appId: false, appSecret: false, verifyToken: false, pageId: false, pageAccessToken: false };
   const env = getMetaEnvConfig();
   return {
     appId: Boolean(env.appId),
@@ -47,8 +57,8 @@ export function metaCredentialStatus(): MetaCredentialStatus {
   };
 }
 
-export function isMetaFullyConfigured(): boolean {
-  const status = metaCredentialStatus();
+export function isMetaFullyConfigured(orgId?: string | null): boolean {
+  const status = metaCredentialStatus(orgId);
   return status.appId && status.appSecret && status.verifyToken && status.pageId && status.pageAccessToken;
 }
 

@@ -2,7 +2,7 @@
 
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { DepartmentRecord } from '@/lib/types';
-import { ArrowDown, ArrowUp, Plus, Pencil, Power, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, LayoutGrid, Plus, Pencil, Power, Trash2 } from 'lucide-react';
 import AppShell from '@/components/AppShell';
 import CommonButton from '@/components/ui/CommonButton';
 import historyStyles from '@/components/quotationHistory.module.css';
@@ -16,6 +16,7 @@ import RowActions from '@/components/ui/RowActions';
 import SearchInput from '@/components/ui/SearchInput';
 import Modal from '@/components/ui/Modal';
 import { usePersistentFilter } from '@/lib/persistentFilter';
+import DepartmentFeaturesDialog from '@/components/DepartmentFeaturesDialog';
 
 export default function DepartmentMasterPage() {
   const [departments, setDepartments] = useState<DepartmentRecord[]>([]);
@@ -29,6 +30,7 @@ export default function DepartmentMasterPage() {
   const [editState, setEditState] = useState<{ name: string; description: string; managerIds: string[] } | null>(null);
   const [rowError, setRowError] = useState<Record<string, string>>({});
   const [users, setUsers] = useState<{ id: string; username: string; name: string }[]>([]);
+  const [featuresFor, setFeaturesFor] = useState<DepartmentRecord | null>(null);
   const toast = useToast();
   const confirm = useConfirm();
 
@@ -172,7 +174,7 @@ export default function DepartmentMasterPage() {
   }
 
   return (
-    <AppShell fillPage title="Department Master" subtitle="Administration › departments used across user profiles — no code change required.">
+    <AppShell fillPage title="Department Master" subtitle="Administration › departments, their managers, and which features their employees can see.">
         <div className={pageStyles.topBar}>
           <h2 className={`${calcStyles.h2} ${calcStyles.h2Flush}`}>Departments</h2>
           <CommonButton variant="primary" size="md" leadingIcon={<Plus />} onClick={() => setShowAdd(true)}>Add department</CommonButton>
@@ -204,6 +206,8 @@ export default function DepartmentMasterPage() {
             </form>
           </Modal>
         )}
+
+        {featuresFor && <DepartmentFeaturesDialog departmentId={featuresFor.id} departmentName={featuresFor.name} onClose={() => setFeaturesFor(null)} />}
 
         <div className={historyStyles.toolbar}>
           <SearchInput placeholder="Search departments..." value={q} onChange={(v) => setQ(v)} />
@@ -277,6 +281,7 @@ export default function DepartmentMasterPage() {
                             label={`Actions for ${d.name}`}
                             actions={[
                               { key: 'edit', label: 'Edit', icon: <Pencil />, onClick: () => startEdit(d) },
+                              { key: 'features', label: 'Features', icon: <LayoutGrid />, onClick: () => setFeaturesFor(d) },
                               { key: 'status', label: d.status === 'active' ? 'Deactivate' : 'Activate', icon: <Power />, onClick: () => toggleStatus(d) },
                               { key: 'delete', label: 'Delete', icon: <Trash2 />, destructive: true, onClick: () => handleDelete(d) }
                             ]}

@@ -3,6 +3,7 @@ import { getSessionFromRequest } from '@/lib/auth';
 import { getMetaIntegrationConfig, updateMetaIntegrationConfig } from '@/lib/metaIntegrationConfigStore';
 import { metaCredentialStatus } from '@/lib/metaConfig';
 import { apiErrorResponse } from '@/lib/apiError';
+import { requestOrgId } from '@/lib/tenant/requestOrg';
 
 // Base auth + admin/superadmin/manager gating happens in proxy.ts (matcher:
 // /api/admin/:path*), but Meta credentials/routing config must be even
@@ -20,7 +21,7 @@ export async function GET(request: NextRequest) {
 
   try {
     const config = await getMetaIntegrationConfig();
-    return NextResponse.json({ config, credentials: metaCredentialStatus() });
+    return NextResponse.json({ config, credentials: metaCredentialStatus(await requestOrgId()) });
   } catch (error) {
     return apiErrorResponse(error);
   }
@@ -44,7 +45,7 @@ export async function PATCH(request: NextRequest) {
       },
       session.username
     );
-    return NextResponse.json({ config: updated, credentials: metaCredentialStatus() });
+    return NextResponse.json({ config: updated, credentials: metaCredentialStatus(await requestOrgId()) });
   } catch (error) {
     return apiErrorResponse(error);
   }

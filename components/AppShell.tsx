@@ -3,6 +3,7 @@ import PortalHeader from './PortalHeader';
 import SessionTimeoutWatcher from './SessionTimeoutWatcher';
 import FilterModuleWatcher from './FilterModuleWatcher';
 import Sidebar from './Sidebar';
+import ModuleAccessGate from './ModuleAccessGate';
 import type { CommonHeaderAction, CommonHeaderMenuItem } from './ui/CommonHeader';
 import historyStyles from './quotationHistory.module.css';
 import shellStyles from './sidebar.module.css';
@@ -45,7 +46,7 @@ export default function AppShell({ title, subtitle, headerActions, headerMenu, f
         <div className={shellStyles.shellScroll}>
           <main className={shellStyles.shellMain}>
             <AnnouncementBanner />
-            {fillPage ? <div className="mx-fill-page">{children}</div> : children}
+            <ModuleAccessGate>{fillPage ? <div className="mx-fill-page">{children}</div> : children}</ModuleAccessGate>
           </main>
         </div>
       </div>

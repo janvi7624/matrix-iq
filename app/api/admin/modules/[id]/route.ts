@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { updateModuleConfig } from '@/lib/moduleConfigStore';
+import { listModuleConfigs, updateModuleConfig } from '@/lib/moduleConfigStore';
+import { listDepartments } from '@/lib/departmentStore';
 import { listRoles } from '@/lib/roleStore';
 import { UserRole } from '@/lib/types';
 import { apiErrorResponse } from '@/lib/apiError';
@@ -20,6 +21,15 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     if (Array.isArray(body.visibleToRoles)) {
       const validKeys = new Set((await listRoles()).map((r) => r.key));
       patch.visibleToRoles = body.visibleToRoles.filter((r: unknown): r is UserRole => validKeys.has(r as string));
+    }
+
+    if (Array.isArray(body.visibleToDepartments)) {
+      // Names of this organization's departments (empty = every department).
+      // A name the module already lists is kept even if that department has
+      // since gone, so saving another field never silently widens access.
+      const current = (await listModuleConfigs()).find((m) => m.id === id);
+      const allowed = new Set([...(await listDepartments()).map((d) => d.name), ...(current?.visibleToDepartments ?? [])]);
+      patch.visibleToDepartments = [...new Set(body.visibleToDepartments.filter((d: unknown): d is string => typeof d === 'string' && allowed.has(d)))];
     }
 
     const updated = await updateModuleConfig(id, patch);

@@ -38,6 +38,8 @@ export interface SidebarPayload {
   modules: ModuleConfigRecord[];
   viewer: ShellViewer | null;
   badges: Record<string, number>;
+  /** Paths of features this viewer's department may not open (lib/modulePathGate.ts). */
+  blockedPaths?: string[];
   /**
    * The signed-in organization's branding (lib/orgBranding.ts) — header logo,
    * name, and the letterhead the browser-built PDFs/Excel files print. Rides

@@ -7,7 +7,8 @@ import { apiErrorResponse } from '@/lib/apiError';
 import { resolveIsPrivileged } from '@/lib/permissions';
 import { isConfiguredPartnerCreator } from '@/lib/partnerAccess';
 import { isUserADepartmentManager } from '@/lib/departmentStore';
-import { runAsOrg } from '@/lib/tenant/context';
+import { runAsOrg, tenantScopingMode } from '@/lib/tenant/context';
+import { NANTA_ORG_ID } from '@/lib/tenant/organizations';
 import { orgAllowsLogin } from '@/lib/tenant/hostOrg';
 import { resolveLoginOrganization } from '@/lib/tenant/orgUsername';
 import { getOrgBranding } from '@/lib/orgBranding';
@@ -37,6 +38,12 @@ export async function POST(request: NextRequest) {
   }
   if (!org || !orgAllowsLogin(org.status)) {
     return NextResponse.json({ error: 'There is no organization at this address.' }, { status: 404 });
+  }
+  // With scoping off nothing is filtered by organization: anyone outside
+  // NANTA would see NANTA's records. Refuse rather than leak.
+  if (org.id !== NANTA_ORG_ID && tenantScopingMode() === 'off') {
+    console.error('[login] refused a sign-in for another organization: TENANT_SCOPING is off on this server.');
+    return NextResponse.json({ error: 'This organization is not available on this server yet. Please contact support.' }, { status: 503 });
   }
 
   return runAsOrg(org.id, () => login(username, password, ip, org));

@@ -72,12 +72,15 @@ describe('resolveScope', () => {
 });
 
 describe('mode and tables', () => {
-  it('defaults to off, so nothing changes before the migration', () => {
+  it('defaults to observe, so a server missing the setting still separates organizations', () => {
     vi.stubEnv('TENANT_SCOPING', '');
-    expect(tenantScopingMode()).toBe('off');
-    vi.stubEnv('TENANT_SCOPING', 'observe');
     expect(tenantScopingMode()).toBe('observe');
     vi.stubEnv('TENANT_SCOPING', 'nonsense');
+    expect(tenantScopingMode()).toBe('observe');
+    vi.stubEnv('TENANT_SCOPING', 'enforce');
+    expect(tenantScopingMode()).toBe('enforce');
+    // Off only when asked for by name.
+    vi.stubEnv('TENANT_SCOPING', 'OFF');
     expect(tenantScopingMode()).toBe('off');
   });
 

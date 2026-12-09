@@ -14,6 +14,8 @@
 // 'Pantry' deliberately absent — pantry spend is tracked as an Item Name
 // (see OFFICE_EXPENSE_ITEMS below) rather than a usecase, so it isn't
 // recorded at two different levels of the same entry.
+import { NANTA_ORG_ID } from './tenant/organizations';
+
 export const OFFICE_EXPENSE_USECASES = [
   'Office',
   'Employee',
@@ -148,3 +150,14 @@ export function isValidOfficeLocation(value: string): value is OfficeLocation {
 // out of pocket doesn't need this list edited first.
 export const PAID_BY_OPTIONS = ['Hardik Acharya', 'Pragnesh Trivedi', 'Accounts Team', 'Other'] as const;
 export type PaidByOption = (typeof PAID_BY_OPTIONS)[number];
+
+/**
+ * The "Paid by" choices for one organization. The named people above are
+ * NANTA's staff, so only NANTA sees them; every other organization (and the
+ * moment before the signed-in organization is known) gets the generic choices
+ * and types a name through 'Other'.
+ */
+export function paidByOptionsFor(orgId: string | null | undefined): readonly string[] {
+  return orgId === NANTA_ORG_ID ? PAID_BY_OPTIONS : GENERIC_PAID_BY_OPTIONS;
+}
+const GENERIC_PAID_BY_OPTIONS: readonly string[] = ['Accounts Team', 'Other'];

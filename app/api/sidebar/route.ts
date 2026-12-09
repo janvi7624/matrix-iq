@@ -9,7 +9,7 @@ import { marketingRequestStore } from '@/lib/marketingRequestStore';
 import { isMarketingManager, canAssignLeads } from '@/lib/permissions';
 import { demoScheduleStore } from '@/lib/demoScheduleStore';
 import { deliveryChallanStore } from '@/lib/deliveryChallanStore';
-import { listVisibleModules } from '@/lib/moduleConfigStore';
+import { departmentBlockedPaths, listVisibleModules } from '@/lib/moduleConfigStore';
 import { isProductManager } from '@/lib/productManagerStore';
 import { resolvePartnerStakeholder } from '@/lib/partnerWorkspaceAccess';
 import { findPartnerById } from '@/lib/partnerStore';
@@ -200,8 +200,13 @@ export async function GET(request: NextRequest) {
     }
     if (travelBadge) badges['travel-schedule'] = travelBadge;
 
+    // Pages of features this department may not see — AppShell refuses them
+    // even when opened by URL (lib/modulePathGate.ts).
+    const blockedPaths = await departmentBlockedPaths({ isPrivileged: viewer.isPrivileged, department: user?.department ?? '' });
+
     return NextResponse.json({
       modules,
+      blockedPaths,
       viewer: user ? { username: viewer.username, name: user.name, role: viewer.role, department: user.department, designation: user.designation, isPartner: false, isPrivileged: viewer.isPrivileged } : null,
       badges,
       branding
