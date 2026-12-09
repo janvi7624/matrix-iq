@@ -12,6 +12,19 @@ vi.mock('../../lib/dailyReportConfigStore', () => ({ getDailyReportConfig: () =>
 // These tests are about the scheduling chain, not the monthly review. The
 // real job reaches the database and sends mail, so it is stubbed — without
 // this the tick awaits it before the assertions can see the sweep run.
+// The sweep runs its job list once per ORGANIZATION (lib/tenant/jobs.ts).
+// Left unmocked, forEachJobOrganization first asks the database which
+// organizations are active — and in the default 'observe' scoping mode that
+// is a real sequelize.query. Under fake timers that promise never settles,
+// so advanceTimersByTimeAsync returned before the tick ever reached the
+// mocked sweep and every assertion below saw zero calls. Stubbed for the
+// same reason the scheduler and config store are: these tests are about the
+// scheduling chain, not about tenancy.
+vi.mock('../../lib/tenant/jobs', () => ({
+  forEachJobOrganization: async (_label: string, job: () => Promise<unknown>) => [{ orgId: 'test-org', result: await job() }],
+  listJobOrganizationIds: async () => ['test-org'],
+  cronResponseBody: (results: unknown[]) => results
+}));
 vi.mock('../../lib/monthlySummaryJobs', () => ({
   runMonthlySummaries: vi.fn(async () => ({ dailyReport: { error: 'stubbed' }, backOffice: { error: 'stubbed' } }))
 }));
