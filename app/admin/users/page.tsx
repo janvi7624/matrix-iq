@@ -9,7 +9,6 @@ import AppShell from '@/components/AppShell';
 import EmployeeDirectory, { type UserActivity } from '@/components/EmployeeDirectory';
 import EmployeeEditDialog, { type EmployeeEditPayload } from '@/components/ui/EmployeeEditDialog';
 import EmployeeExitView from '@/components/EmployeeExitView';
-import UserSetupIssuesPanel from '@/components/UserSetupIssuesPanel';
 import Modal from '@/components/ui/Modal';
 import historyStyles from '@/components/quotationHistory.module.css';
 import calcStyles from '@/components/calculator.module.css';
@@ -707,24 +706,6 @@ export default function ManageUsersPage() {
             <Button variant="ghost" onClick={() => { setAddOpen(false); setCreateError(''); }}>Cancel</Button>
           </div>
         </form>
-      )}
-
-      {/* Org-wide setup check — Admin / Super Admin only (its API enforces it too).
-          Keyed on `users` so it re-checks after every save on this page. */}
-      {isAdminTier && (
-        <UserSetupIssuesPanel
-          refreshKey={users}
-          canEdit={(id) => {
-            const user = users.find((u) => u.id === id);
-            return !!user && canManageUser(user);
-          }}
-          onEdit={(id) => {
-            const user = users.find((u) => u.id === id);
-            if (!user) return;
-            setEditError('');
-            setEditingUser(user);
-          }}
-        />
       )}
 
       <EmployeeDirectory

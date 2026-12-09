@@ -277,6 +277,8 @@ function drawReport(wr: Writer, report: DailyReportRecord, template: TemplateDef
     .filter((f) => !f.hidden && isFieldVisible(f, report.payload))
     .map((f) => [f.label, fieldText(f, report.payload[f.key], report.header_derived)])
     .filter(([, v]) => v !== '');
+  // A header-level project link (AV): its name is a hidden field.
+  if (template.workLink && report.payload.work_link_name && report.payload.work_link !== 'other') headerRows.unshift(['Project', String(report.payload.work_link_name)]);
   if (headerRows.length) {
     wr.table({
       body: headerRows,
@@ -286,10 +288,44 @@ function drawReport(wr: Writer, report: DailyReportRecord, template: TemplateDef
 
   let wroteContent = headerRows.length > 0;
 
-  if (template.layout === 'rows') {
+  if (template.layout === 'matrix') {
+    const measures = template.measures ?? [];
+    const channels = template.channels ?? [];
+    if (measures.length && channels.length) {
+      const totals = computeMatrixTotals(template, report.matrix);
+      const body = measures
+        .filter((m) => totals.byMeasure[m] > 0)
+        .map((m) => [m, ...channels.map((c) => String(Number(report.matrix?.[m]?.[c]) || 0)), String(totals.byMeasure[m])]);
+      if (body.length) {
+        wr.table({
+          head: [['Activity', ...channels, 'Total']],
+          body,
+          foot: [['Total', ...channels.map((c) => String(totals.byChannel[c])), String(totals.overall)]],
+          footStyles: { fillColor: BAND, textColor: INK, fontStyle: 'bold' },
+          showFoot: 'lastPage',
+          columnStyles: Object.fromEntries([
+            ...channels.map((_, i): [number, Record<string, unknown>] => [i + 1, { halign: 'center', cellWidth: 24 }]),
+            [channels.length + 1, { halign: 'center', cellWidth: 24, fontStyle: 'bold' }] as [number, Record<string, unknown>]
+          ])
+        }, 3);
+        wroteContent = true;
+      }
+    }
+  }
+
+  // Legacy: filed before the template became rows-based (AV) — the payload is its one entry.
+  if (template.layout === 'rows' && !report.entries.length && !template.headerFields.length && Object.keys(report.payload ?? {}).length) {
+    report = { ...report, entries: [{ data: report.payload, derived: report.header_derived } as (typeof report.entries)[number]] };
+  }
+  // Entries: every 'rows' template, plus the "Project work" list a matrix /
+  // narrative template carries alongside its own unchanged form.
+  if (template.rowFields.length) {
     // Task ID (the auto entry code) is left out of the PDF for every
     // department — it is an internal reference nobody reading the report uses.
     const fields = template.rowFields.filter((f) => !f.hidden && !(f.type === 'computed' && f.computed === 'entry_code'));
+    // The linked project / request's name is a hidden field — printed as the
+    // first column so the PDF says what each entry was for.
+    if (template.workLink) fields.unshift({ key: 'work_link_name', label: 'Project / Request', type: 'text' });
     if (report.entries.length && fields.length) {
       // Columns every entry left blank are dropped, so a wide template does
       // not print as a page of empty columns.
@@ -364,29 +400,6 @@ function drawReport(wr: Writer, report: DailyReportRecord, template: TemplateDef
         columnStyles: rowColumnStyles
       }, 3);
       wroteContent = true;
-    }
-  } else if (template.layout === 'matrix') {
-    const measures = template.measures ?? [];
-    const channels = template.channels ?? [];
-    if (measures.length && channels.length) {
-      const totals = computeMatrixTotals(template, report.matrix);
-      const body = measures
-        .filter((m) => totals.byMeasure[m] > 0)
-        .map((m) => [m, ...channels.map((c) => String(Number(report.matrix?.[m]?.[c]) || 0)), String(totals.byMeasure[m])]);
-      if (body.length) {
-        wr.table({
-          head: [['Activity', ...channels, 'Total']],
-          body,
-          foot: [['Total', ...channels.map((c) => String(totals.byChannel[c])), String(totals.overall)]],
-          footStyles: { fillColor: BAND, textColor: INK, fontStyle: 'bold' },
-          showFoot: 'lastPage',
-          columnStyles: Object.fromEntries([
-            ...channels.map((_, i): [number, Record<string, unknown>] => [i + 1, { halign: 'center', cellWidth: 24 }]),
-            [channels.length + 1, { halign: 'center', cellWidth: 24, fontStyle: 'bold' }] as [number, Record<string, unknown>]
-          ])
-        }, 3);
-        wroteContent = true;
-      }
     }
   }
 

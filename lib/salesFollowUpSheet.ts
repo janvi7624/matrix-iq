@@ -4,6 +4,7 @@ import { STAGE_LABEL } from './projectStages';
 import { FOLLOW_UP_DAYS } from './followUp';
 import { LEAD_CLOSED_OUTCOMES, type ProjectStage } from './types';
 import { SALES_DEPARTMENTS } from './technicalRoles';
+import { listDepartmentManagers } from './departmentStore';
 
 // The Sales "Everyday Follow-up Sheet": everything a sales person has to
 // follow up on TODAY, in one checklist — emailed every morning
@@ -14,6 +15,9 @@ import { SALES_DEPARTMENTS } from './technicalRoles';
 //               or already past
 //   Call-backs  leads assigned to them with a call-back date today or past
 //               (not yet a project, not closed)
+//   Leads       leads assigned to them that have never been called at all
+//               (no outcome recorded, no call-back booked) — the step BEFORE
+//               a call-back exists, which is why they appeared on no sheet
 //   Quotations  quotations they prepared, sent to the client, with no
 //               follow-up logged for FOLLOW_UP_DAYS (lib/followUp.ts)
 
@@ -42,6 +46,18 @@ export interface SheetCallback {
   lastRemark: string;
 }
 
+/** A lead assigned to this person with no call outcome recorded yet. */
+export interface SheetLead {
+  id: string;
+  name: string;
+  company: string;
+  phone: string;
+  /** Date the lead was assigned — what "waiting" is measured from. */
+  assignedOn: string;
+  daysWaiting: number;
+  source: string;
+}
+
 export interface SheetQuotation {
   id: string;
   number: string;
@@ -55,11 +71,12 @@ export interface FollowUpSheet {
   date: string;
   deals: SheetDeal[];
   callbacks: SheetCallback[];
+  leads: SheetLead[];
   quotations: SheetQuotation[];
 }
 
 export function sheetItemCount(sheet: FollowUpSheet): number {
-  return sheet.deals.length + sheet.callbacks.length + sheet.quotations.length;
+  return sheet.deals.length + sheet.callbacks.length + sheet.leads.length + sheet.quotations.length;
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -70,7 +87,7 @@ const dateOnly = (v: unknown): string => (v ? String(v instanceof Date ? v.toISO
 
 /** One sales person's checklist for `today` (an IST yyyy-mm-dd). */
 export async function buildFollowUpSheet(user: { id: string; username: string }, today: string, now = new Date()): Promise<FollowUpSheet> {
-  const [projectRows, leadRows, quotationRows] = await Promise.all([
+  const [projectRows, leadRows, uncalledLeadRows, quotationRows] = await Promise.all([
     db.Project.findAll({
       where: {
         created_by: user.id,
@@ -89,6 +106,24 @@ export async function buildFollowUpSheet(user: { id: string; username: string },
       } as never,
       attributes: ['id', 'name', 'company', 'mobile', 'callback_at', 'call_remark'],
       order: [['callback_at', 'ASC']]
+    }),
+    // Never called: no outcome recorded AND no call-back booked. The
+    // call-back query above owns every lead that HAS a date, so the two
+    // lists can never show the same lead twice.
+    //
+    // call_outcome is NEVER null on a real row — an uncalled lead carries the
+    // empty string, which is how the column is written on capture. Matching
+    // on null alone returned nothing at all. Both are tested so a future row
+    // that does leave it null still shows up.
+    db.Lead.findAll({
+      where: {
+        assigned_to_id: user.id,
+        project_id: null,
+        callback_at: null,
+        [Op.or]: [{ call_outcome: null }, { call_outcome: '' }]
+      } as never,
+      attributes: ['id', 'name', 'company', 'mobile', 'source', 'assigned_at', 'created_at'],
+      order: [['created_at', 'ASC']]
     }),
     db.Quotation.findAll({
       where: {
@@ -126,6 +161,21 @@ export async function buildFollowUpSheet(user: { id: string; username: string },
     };
   });
 
+  const leads: SheetLead[] = uncalledLeadRows.map((r) => {
+    // assigned_at is null on leads assigned before that column existed, so
+    // created_at stands in — otherwise those rows would show "0 days".
+    const from = dateOnly(r.get('assigned_at')) || dateOnly(r.get('created_at'));
+    return {
+      id: r.get('id') as string,
+      name: (r.get('name') as string) || 'Lead',
+      company: (r.get('company') as string) || '',
+      phone: (r.get('mobile') as string) || '',
+      assignedOn: from,
+      daysWaiting: Math.max(0, daysBetween(from, today)),
+      source: (r.get('source') as string) || ''
+    };
+  });
+
   const quotations: SheetQuotation[] = quotationRows
     .map((r) => {
       const anchor = (r.get('last_follow_up_at') as string | Date | null) || (r.get('created_at') as string | Date);
@@ -142,14 +192,14 @@ export async function buildFollowUpSheet(user: { id: string; username: string },
     .filter((q) => q.daysSince >= FOLLOW_UP_DAYS)
     .sort((a, b) => b.daysSince - a.daysSince);
 
-  return { date: today, deals, callbacks, quotations };
+  return { date: today, deals, callbacks, leads, quotations };
 }
 
 /** Active members of the Sales departments, with an email address or not. */
-export async function listSalesTeam(): Promise<{ id: string; username: string; name: string; email: string }[]> {
+export async function listSalesTeam(): Promise<{ id: string; username: string; name: string; email: string; department: string }[]> {
   const rows = await db.User.findAll({
     where: { department: { [Op.in]: SALES_DEPARTMENTS } } as never,
-    attributes: ['id', 'username', 'name', 'email', 'status']
+    attributes: ['id', 'username', 'name', 'email', 'status', 'department']
   });
   return rows
     .filter((r) => r.get('status') !== 'inactive')
@@ -157,6 +207,64 @@ export async function listSalesTeam(): Promise<{ id: string; username: string; n
       id: r.get('id') as string,
       username: r.get('username') as string,
       name: (r.get('name') as string) || (r.get('username') as string),
-      email: (r.get('email') as string) || ''
+      email: (r.get('email') as string) || '',
+      department: (r.get('department') as string) || ''
     }));
+}
+
+// ---------------------------------------------------------------------------
+// Manager / admin view — "whose follow-ups are still pending".
+//
+// The sheet itself stays personal (one person's own items, saved through
+// their own records). This only answers the supervision question, and it
+// answers it by running the SAME buildFollowUpSheet per person rather than a
+// second, team-shaped query that could drift from it.
+// ---------------------------------------------------------------------------
+
+export interface TeamFollowUpMember {
+  id: string;
+  username: string;
+  name: string;
+  department: string;
+  sheet: FollowUpSheet;
+  pending: number;
+}
+
+/**
+ * The sales people this viewer may oversee: everyone for a privileged role,
+ * otherwise the members of whichever Sales departments they manage (per
+ * Department Master). An empty list means "no team view for you".
+ */
+export async function visibleFollowUpTeam(viewer: { username: string; isPrivileged: boolean }): Promise<{ id: string; username: string; name: string; email: string; department: string }[]> {
+  const team = await listSalesTeam();
+  if (viewer.isPrivileged) return team;
+  const managersByDepartment = await listDepartmentManagers();
+  const managed = SALES_DEPARTMENTS.filter((d) => (managersByDepartment[d] || []).some((m) => m.username === viewer.username));
+  if (!managed.length) return [];
+  return team.filter((m) => managed.includes(m.department));
+}
+
+/**
+ * One sheet per team member, heaviest first. People with nothing pending are
+ * dropped — a supervision list is about what is outstanding, and keeping the
+ * empty rows would bury the people who need chasing.
+ *
+ * Cost note: this runs buildFollowUpSheet per member, so it is four queries
+ * each. That is deliberate (one builder, no duplicate logic) and fine for an
+ * on-demand manager view; it is not something to put on a dashboard that
+ * loads for everyone.
+ */
+export async function buildTeamFollowUpSheets(
+  viewer: { username: string; isPrivileged: boolean },
+  today: string,
+  now = new Date()
+): Promise<TeamFollowUpMember[]> {
+  const team = await visibleFollowUpTeam(viewer);
+  const members = await Promise.all(
+    team.map(async (m) => {
+      const sheet = await buildFollowUpSheet({ id: m.id, username: m.username }, today, now);
+      return { id: m.id, username: m.username, name: m.name, department: m.department, sheet, pending: sheetItemCount(sheet) };
+    })
+  );
+  return members.filter((m) => m.pending > 0).sort((a, b) => b.pending - a.pending || a.name.localeCompare(b.name));
 }

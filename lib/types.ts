@@ -1242,7 +1242,7 @@ export interface ProjectTechnicalRequestView extends ProjectTechnicalRequestReco
   can_withdraw: boolean;
 }
 
-export type CustomerResponseType = 'interested' | 'not_interested' | 'need_revision' | 'need_new_quotation' | 'budget_issue' | 'competitor';
+export type CustomerResponseType = 'interested' | 'not_interested' | 'need_revision' | 'need_new_quotation' | 'budget_issue' | 'competitor' | 'other';
 
 export interface CustomerResponseRecord {
   id: string;
@@ -1252,6 +1252,8 @@ export interface CustomerResponseRecord {
   demo_id: string;
   feedback: string;
   response_type: CustomerResponseType | '';
+  /** The typed-in answer when response_type is 'other'; '' otherwise. */
+  response_other: string;
   expected_decision_date: string;
   remarks: string;
 }

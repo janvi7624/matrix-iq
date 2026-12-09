@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from '@/components/ui/AppLink';
-import { Info, X } from 'lucide-react';
+import { Info, Lightbulb, X } from 'lucide-react';
 import { useModalBehavior } from '@/lib/useModalBehavior';
 import { ProjectRecord } from '@/lib/types';
 import { STAGE_LABEL } from '@/lib/projectStages';
@@ -35,6 +35,8 @@ interface DepartmentHealthResponse {
   band: HealthBand;
   breakdown: MetricRow[];
   formula: string;
+  /** How to raise the score (lib/departmentScoring.ts IMPROVE_FOR); absent for a department with no advice written. */
+  improve?: string;
   thresholds: { green: number; yellow: number };
   teamSize: number;
   scoredCount: number;
@@ -173,6 +175,13 @@ export default function DepartmentHealthDetail({ department, onClose, myProjects
               <Info size={14} className={styles.formulaIcon} />
               <span>{data.formula}</span>
             </div>
+
+            {data.improve && (
+              <div className={styles.improve}>
+                <Lightbulb size={14} className={styles.formulaIcon} />
+                <span>{data.improve}</span>
+              </div>
+            )}
 
             {data.breakdown.length > 0 && (
               <>
@@ -356,6 +365,8 @@ export default function DepartmentHealthDetail({ department, onClose, myProjects
           designation={openPerson.designation}
           score={openPerson.score}
           metrics={openPerson.metrics}
+          formula={data?.formula}
+          improve={data?.improve}
           onClose={() => setOpenPerson(null)}
         />
       )}

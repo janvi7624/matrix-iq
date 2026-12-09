@@ -105,6 +105,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       band: result.band,
       breakdown: result.breakdown,
       formula: result.formula,
+      improve: result.improve,
       thresholds: BAND_THRESHOLDS,
       teamSize: team.length,
       scoredCount: members.filter((m) => m.score !== null).length,

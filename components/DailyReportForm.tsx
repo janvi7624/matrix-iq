@@ -24,6 +24,7 @@ import { useSalesAutoDetail } from './useSalesAutoDetail';
 import TmsTaskPicker, { TmsLinkableTask } from './TmsTaskPicker';
 import TmsLinkedTaskPanel from './TmsLinkedTaskPanel';
 import TmsNewTaskProjectSelect, { TmsProjectOption, SalesProjectOption } from './TmsNewTaskProjectSelect';
+import WorkLinkSelect, { type WorkLinkOptions } from './WorkLinkSelect';
 
 interface GemSalesProjectOption extends SalesProjectOption {
   client: string;
@@ -330,7 +331,9 @@ function FieldControl({ field, row, path, issues, disabled, onFieldChange, deriv
 
 export default function DailyReportForm({ template, value, onChange, issues = {}, disabled = false, reportDate, employeeId }: DailyReportFormProps) {
   const confirm = useConfirm();
-  const entries = value.entries ?? [];
+  // Sales / AV's project-work list always shows one row to fill — it is part
+  // of the report, not an optional add-on. An untouched row is dropped on save.
+  const entries = value.entries?.length ? value.entries : template.layout !== 'rows' && template.rowFields.length ? [{}] : [];
 
   // The auto-cell detail popup — which records actually made up a clicked
   // "4". Shared with DailyReportReadView, which needs the identical
@@ -387,6 +390,28 @@ export default function DailyReportForm({ template, value, onChange, issues = {}
       cancelled = true;
     };
   }, [template.supportsTmsTaskLink, employeeId]);
+
+  // "Which project / request was this for" — options for templates with workLink.
+  const workLinkKinds = template.workLink?.kinds.join(',') ?? '';
+  const [workLinkOptions, setWorkLinkOptions] = useState<WorkLinkOptions | null>(null);
+  useEffect(() => {
+    if (!workLinkKinds) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const params = new URLSearchParams({ kinds: workLinkKinds });
+        if (employeeId) params.set('employeeId', employeeId);
+        const response = await fetch(`/api/daily-reports/work-links?${params.toString()}`);
+        const body: { options?: WorkLinkOptions } = response.ok ? await response.json() : {};
+        if (!cancelled) setWorkLinkOptions(body.options ?? {});
+      } catch {
+        if (!cancelled) setWorkLinkOptions({});
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [workLinkKinds, employeeId]);
 
   // GEM Sales: Sales Project picker + staff names for "Internal Team" picks.
   const needsGemOptions = !!template.supportsSalesProjectLink || template.rowFields.some((f) => f.dynamicOptions === 'employees');
@@ -555,11 +580,305 @@ export default function DailyReportForm({ template, value, onChange, issues = {}
     onChange({ ...value, matrix });
   }
 
+  // The entry list — every 'rows' template's body, and for Sales / AV the
+  // project-work list that belongs to the report (AV shows it first, as the
+  // day's project; Sales under its grid).
+  const showEntries = template.layout === 'rows' || template.rowFields.length > 0;
+  const entriesSection = showEntries ? (
+          <>
+            {template.layout !== 'rows' && (
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, margin: '0 0 4px' }}>
+                <h3 className={styles.sectionTitle} style={{ margin: 0, fontSize: 15 }}>Project worked on today *</h3>
+                {!disabled && (
+                  <Button variant="secondary" icon={<Plus size={15} />} onClick={addEntry} disabled={!!template.maxEntries && entries.length >= template.maxEntries}>
+                    Add Task
+                  </Button>
+                )}
+              </div>
+            )}
+            {issues.entries && <div className={styles.errorText} role="alert">{issues.entries}</div>}
+            <div className={styles.entryList}>
+              {entries.map((entry, index) => {
+                const derived = computeDerivedValues(template, reportDate, entry, index, today);
+                // A row the system generated (its autoEntryActivity marker —
+                // a `hidden` field — is set) is re-derived fresh on every
+                // save, so nothing on it is worth hand-editing or reordering:
+                // locked, the rows-layout counterpart to the Sales grid's
+                // "Auto" cells.
+                const isAutoRow = template.rowFields.some((f) => f.hidden && f.locksRowWhenSet !== false && asString(entry[f.key]) !== '');
+                // A row locked because the EMPLOYEE linked a TMS task is not
+                // the same thing as a row the system generated. Both have
+                // read-only fields, but a link is a choice a person made and
+                // can get wrong — so it has to be reversible. Previously the
+                // entry tools were hidden for every locked row alike, which
+                // meant linking the wrong task left that row stuck in the
+                // report with no way to unlink, delete or re-link it.
+                const isTmsLinked = !!template.supportsTmsTaskLink && asString(entry.tms_task_id) !== '';
+                return (
+                  <div className={styles.entryCard} key={index}>
+                    <div className={styles.entryHead}>
+                      <span className={styles.entryIndex}>
+                        {template.entryNoun ?? 'Entry'} {index + 1}
+                        {derived.task_code && <span className={styles.entryCode}>{derived.task_code}</span>}
+                        {isAutoRow && (
+                          // "Auto" is wrong for a TMS-linked row: nothing was
+                          // automatic about it — the employee chose the task.
+                          // Labelling it as though the system produced it is
+                          // part of why the row read as untouchable.
+                          <span className={styles.autoMeasureBadge} title={template.autoRowHint ?? 'Filled in automatically — not editable.'}>
+                            {isTmsLinked ? 'TMS' : 'Auto'}
+                          </span>
+                        )}
+                      </span>
+                      {!disabled && (!isAutoRow || isTmsLinked) && (
+                        <div className={styles.entryTools}>
+                          {template.supportsTmsTaskLink && (
+                            <CommonButton
+                              variant="ghost"
+                              size="sm"
+                              iconOnly
+                              leadingIcon={<Link2 size={15} />}
+                              onClick={() => setTmsPickerTarget(index)}
+                              aria-label={
+                                isTmsLinked
+                                  ? `Link ${template.entryNoun ?? 'entry'} ${index + 1} to a different TMS task`
+                                  : `Link ${template.entryNoun ?? 'entry'} ${index + 1} to an existing TMS task`
+                              }
+                              title={isTmsLinked ? 'Link to a different TMS task' : 'Link to an existing TMS task'}
+                            />
+                          )}
+                          {isTmsLinked && (
+                            <CommonButton
+                              variant="ghost"
+                              size="sm"
+                              iconOnly
+                              leadingIcon={<Unlink size={15} />}
+                              onClick={() => unlinkTmsTask(index)}
+                              aria-label={`Unlink ${template.entryNoun ?? 'entry'} ${index + 1} from its TMS task`}
+                              title="Unlink from TMS — keeps the text, makes the row editable again"
+                            />
+                          )}
+                          <CommonButton
+                            variant="ghost"
+                            size="sm"
+                            iconOnly
+                            leadingIcon={<ArrowUp size={15} />}
+                            onClick={() => moveEntry(index, -1)}
+                            disabled={index === 0}
+                            aria-label={`Move ${template.entryNoun ?? 'entry'} ${index + 1} up`}
+                          />
+                          <CommonButton
+                            variant="ghost"
+                            size="sm"
+                            iconOnly
+                            leadingIcon={<ArrowDown size={15} />}
+                            onClick={() => moveEntry(index, 1)}
+                            disabled={index === entries.length - 1}
+                            aria-label={`Move ${template.entryNoun ?? 'entry'} ${index + 1} down`}
+                          />
+                          <CommonButton
+                            variant="destructive"
+                            size="sm"
+                            iconOnly
+                            leadingIcon={<Trash2 size={15} />}
+                            onClick={() => removeEntry(index)}
+                            disabled={template.layout !== 'rows' && entries.length <= 1}
+                            aria-label={`Remove ${template.entryNoun ?? 'entry'} ${index + 1}`}
+                          />
+                        </div>
+                      )}
+                    </div>
+                    <div className={styles.entryGrid}>
+                      {template.workLink && (
+                        <WorkLinkSelect
+                          id={`work-link-${index}`}
+                          kinds={template.workLink.kinds}
+                          options={workLinkOptions}
+                          value={asString(entry.work_link)}
+                          savedName={asString(entry.work_link_name)}
+                          error={issues[`entries.${index}.work_link`]}
+                          disabled={disabled}
+                          onChange={(next, name) => {
+                            const patch: Record<string, unknown> = { work_link: next, work_link_name: next === 'other' ? '' : name };
+                            // A free-text project field left blank takes the picked name.
+                            const projectField = template.rowFields.find((f) => f.key === 'project' && !f.hidden);
+                            if (projectField && name && !asString(entry.project)) patch.project = name;
+                            patchEntry(index, patch);
+                          }}
+                        />
+                      )}
+                      {template.rowFields.map((field) => (
+                        <Fragment key={field.key}>
+                          <FieldControl
+                            field={field}
+                            row={entry}
+                            path={`entries.${index}`}
+                            issues={issues}
+                            disabled={disabled || (isAutoRow && !field.editableWhenAuto)}
+                            derived={derived}
+                            employeeOptions={employeeOptions}
+                            onFieldChange={(key, next) => setEntry(index, key, next)}
+                          />
+                          {field.key === 'gem_team_activity' && template.supportsSalesProjectLink && (
+                            <div className={`${calcStyles.field} ${WIDTH_CLASS.lg}`}>
+                              <label className={calcStyles.label} htmlFor={`gem-sales-project-${index}`}>Sales Project{isAutoRow ? '' : ' *'}</label>
+                              <Select
+                                id={`gem-sales-project-${index}`}
+                                value={asString(entry.sales_project_id)}
+                                disabled={disabled || isAutoRow}
+                                onChange={(e) => {
+                                  const id = e.target.value;
+                                  const picked = gemSalesProjects?.find((p) => p.id === id);
+                                  const patch: Record<string, unknown> = { sales_project_id: id, sales_project: id === 'other' ? '' : picked?.name ?? '' };
+                                  if (id !== 'other') { patch.other_client_name = ''; patch.other_client_contact = ''; }
+                                  if (picked) {
+                                    // Prefill only fields this activity shows and the employee left blank.
+                                    const fill: Record<string, string> = {
+                                      client: picked.client,
+                                      client_vendor_name: picked.client,
+                                      contact_organization_name: picked.contactPerson ? `${picked.contactPerson}${picked.client && picked.client !== picked.contactPerson ? ` (${picked.client})` : ''}` : picked.client,
+                                      client_organization: picked.client,
+                                      client_project_name: picked.projectName || picked.client,
+                                      location: picked.address,
+                                      project_value: picked.quoteValue
+                                    };
+                                    for (const [key, val] of Object.entries(fill)) {
+                                      const f = template.rowFields.find((rf) => rf.key === key);
+                                      if (val && f && isFieldVisible(f, entry) && !asString(entry[key])) patch[key] = val;
+                                    }
+                                  }
+                                  patchEntry(index, patch);
+                                }}
+                              >
+                                <option value="">{gemSalesProjects === null ? 'Loading projects…' : '— Select sales project —'}</option>
+                                <option value="other">Other — client not in a sales project</option>
+                                {asString(entry.sales_project_id) && asString(entry.sales_project_id) !== 'other' && !gemSalesProjects?.some((p) => p.id === asString(entry.sales_project_id)) && (
+                                  <option value={asString(entry.sales_project_id)}>{asString(entry.sales_project) || 'Linked project'}</option>
+                                )}
+                                {(gemSalesProjects ?? []).map((p) => (
+                                  <option key={p.id} value={p.id}>{p.name}</option>
+                                ))}
+                              </Select>
+                              {issues[`entries.${index}.sales_project_id`] && <div className={calcStyles.error ?? calcStyles.small} style={{ color: 'var(--mx-danger, #b42318)' }}>{issues[`entries.${index}.sales_project_id`]}</div>}
+                              <div className={calcStyles.small}>{asString(entry.sales_project_id) === 'other' ? 'Enter the client\'s name and email / contact number below.' : 'Client details fill in from the project, and this activity shows as a task on the project\'s page.'}</div>
+                            </div>
+                          )}
+                          {/* Sits right where "Project / Category" used to
+                              render as a plain field — same visual slot, now a
+                              bespoke, per-employee-data-backed control instead
+                              of a static options list (see its own comment on
+                              why: lib/dailyReportTemplates.ts's `project`). */}
+                          {field.key === 'task_description' && template.supportsTmsTaskLink && (
+                            <TmsNewTaskProjectSelect
+                              projects={tmsProjects}
+                              salesProjects={salesProjects}
+                              error={tmsProjectsError}
+                              projectId={asString(entry.tms_project_id)}
+                              salesProjectId={asString(entry.sales_project_id)}
+                              projectName={asString(entry.project)}
+                              locked={disabled || isAutoRow}
+                              onChange={({ projectId, salesProjectId, projectName }) =>
+                                patchEntry(index, { tms_project_id: projectId, sales_project_id: salesProjectId, project: projectName })
+                              }
+                            />
+                          )}
+                        </Fragment>
+                      ))}
+                      {isTmsLinked && (
+                        <a
+                          className={styles.tmsLinkOut}
+                          href={`/tms/tasks/${asString(entry.tms_task_id)}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          View in TMS ↗
+                        </a>
+                      )}
+                      {!disabled && isTmsLinked && (
+                        <TmsLinkedTaskPanel
+                          // Keyed by the TASK, not the row position. Without
+                          // this the panel kept its instance — and its editor
+                          // state — when rows were deleted or reordered, so a
+                          // "Save to TMS" could write one task's text onto a
+                          // different task that had shifted into that index.
+                          key={asString(entry.tms_task_id)}
+                          taskId={asString(entry.tms_task_id)}
+                          taskName={asString(entry.task_description)}
+                          description={asString(entry.task_description)}
+                          priority={reverseAiPriority(asString(entry.priority))}
+                          currentDeadline={asString(entry.due_date)}
+                          tmsStatusLabel={asString(entry.tms_status_label)}
+                          progressLabel={asString(entry.tms_progress_percent)}
+                          onPatch={(patch) => patchEntry(index, patch)}
+                        />
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+  
+            {!disabled && (
+              <div className={styles.footerActions}>
+                <Button
+                  variant="secondary"
+                  icon={<Plus size={15} />}
+                  onClick={addEntry}
+                  disabled={!!template.maxEntries && entries.length >= template.maxEntries}
+                >
+                  {template.layout !== 'rows' ? 'Add Task' : `Add ${template.entryNoun ?? 'Entry'}`}
+                </Button>
+                {template.supportsTmsTaskLink && (
+                  <Button
+                    variant="secondary"
+                    icon={<Link2 size={15} />}
+                    onClick={() => setTmsPickerTarget('new')}
+                    disabled={!!template.maxEntries && entries.length >= template.maxEntries}
+                  >
+                    Link TMS Task
+                  </Button>
+                )}
+                {entries.length === 0 && (
+                  <span className={styles.savedHint}>
+                    Add at least {template.minEntries ?? 1} {(template.entryNoun ?? 'entry').toLowerCase()} before submitting.
+                  </span>
+                )}
+              </div>
+            )}
+            {tmsPickerTarget !== null && (
+              <TmsTaskPicker
+                employeeId={employeeId}
+                alreadyLinkedTaskIds={entries.map((e) => asString(e.tms_task_id)).filter(Boolean)}
+                onClose={() => setTmsPickerTarget(null)}
+                onSelect={handleTmsTaskSelected}
+              />
+            )}
+          </>
+  ) : null;
+
   return (
     <div>
+      {/* Sales: the project worked on comes first, above the activity grid. */}
+      {template.layout !== 'rows' && entriesSection}
+
       {template.headerFields.length > 0 && (
         <div className={styles.formGrid}>
-          {template.headerFields.map((field) => (
+          {template.headerFields.map((field) =>
+            field.key === 'work_link' && template.workLink ? (
+              <WorkLinkSelect
+                key={field.key}
+                id="header-work-link"
+                kinds={template.workLink.kinds}
+                options={workLinkOptions}
+                value={asString(value.header?.work_link)}
+                savedName={asString(value.header?.work_link_name)}
+                error={issues['header.work_link']}
+                disabled={disabled}
+                onChange={(next, name) =>
+                  onChange({ ...value, header: { ...value.header, work_link: next, work_link_name: next === 'other' ? '' : name, ...(next === 'other' ? {} : { work_link_other: '' }) } })
+                }
+              />
+            ) : (
             <FieldControl
               key={field.key}
               field={field}
@@ -570,7 +889,8 @@ export default function DailyReportForm({ template, value, onChange, issues = {}
               onFieldChange={setHeader}
               derived={headerDerived}
             />
-          ))}
+            )
+          )}
         </div>
       )}
 
@@ -662,248 +982,7 @@ export default function DailyReportForm({ template, value, onChange, issues = {}
         </div>
       )}
 
-      {template.layout === 'rows' && (
-        <>
-          {issues.entries && <div className={styles.errorText} role="alert">{issues.entries}</div>}
-          <div className={styles.entryList}>
-            {entries.map((entry, index) => {
-              const derived = computeDerivedValues(template, reportDate, entry, index, today);
-              // A row the system generated (its autoEntryActivity marker —
-              // a `hidden` field — is set) is re-derived fresh on every
-              // save, so nothing on it is worth hand-editing or reordering:
-              // locked, the rows-layout counterpart to the Sales grid's
-              // "Auto" cells.
-              const isAutoRow = template.rowFields.some((f) => f.hidden && f.locksRowWhenSet !== false && asString(entry[f.key]) !== '');
-              // A row locked because the EMPLOYEE linked a TMS task is not
-              // the same thing as a row the system generated. Both have
-              // read-only fields, but a link is a choice a person made and
-              // can get wrong — so it has to be reversible. Previously the
-              // entry tools were hidden for every locked row alike, which
-              // meant linking the wrong task left that row stuck in the
-              // report with no way to unlink, delete or re-link it.
-              const isTmsLinked = !!template.supportsTmsTaskLink && asString(entry.tms_task_id) !== '';
-              return (
-                <div className={styles.entryCard} key={index}>
-                  <div className={styles.entryHead}>
-                    <span className={styles.entryIndex}>
-                      {template.entryNoun ?? 'Entry'} {index + 1}
-                      {derived.task_code && <span className={styles.entryCode}>{derived.task_code}</span>}
-                      {isAutoRow && (
-                        // "Auto" is wrong for a TMS-linked row: nothing was
-                        // automatic about it — the employee chose the task.
-                        // Labelling it as though the system produced it is
-                        // part of why the row read as untouchable.
-                        <span className={styles.autoMeasureBadge} title={template.autoRowHint ?? 'Filled in automatically — not editable.'}>
-                          {isTmsLinked ? 'TMS' : 'Auto'}
-                        </span>
-                      )}
-                    </span>
-                    {!disabled && (!isAutoRow || isTmsLinked) && (
-                      <div className={styles.entryTools}>
-                        {template.supportsTmsTaskLink && (
-                          <CommonButton
-                            variant="ghost"
-                            size="sm"
-                            iconOnly
-                            leadingIcon={<Link2 size={15} />}
-                            onClick={() => setTmsPickerTarget(index)}
-                            aria-label={
-                              isTmsLinked
-                                ? `Link ${template.entryNoun ?? 'entry'} ${index + 1} to a different TMS task`
-                                : `Link ${template.entryNoun ?? 'entry'} ${index + 1} to an existing TMS task`
-                            }
-                            title={isTmsLinked ? 'Link to a different TMS task' : 'Link to an existing TMS task'}
-                          />
-                        )}
-                        {isTmsLinked && (
-                          <CommonButton
-                            variant="ghost"
-                            size="sm"
-                            iconOnly
-                            leadingIcon={<Unlink size={15} />}
-                            onClick={() => unlinkTmsTask(index)}
-                            aria-label={`Unlink ${template.entryNoun ?? 'entry'} ${index + 1} from its TMS task`}
-                            title="Unlink from TMS — keeps the text, makes the row editable again"
-                          />
-                        )}
-                        <CommonButton
-                          variant="ghost"
-                          size="sm"
-                          iconOnly
-                          leadingIcon={<ArrowUp size={15} />}
-                          onClick={() => moveEntry(index, -1)}
-                          disabled={index === 0}
-                          aria-label={`Move ${template.entryNoun ?? 'entry'} ${index + 1} up`}
-                        />
-                        <CommonButton
-                          variant="ghost"
-                          size="sm"
-                          iconOnly
-                          leadingIcon={<ArrowDown size={15} />}
-                          onClick={() => moveEntry(index, 1)}
-                          disabled={index === entries.length - 1}
-                          aria-label={`Move ${template.entryNoun ?? 'entry'} ${index + 1} down`}
-                        />
-                        <CommonButton
-                          variant="destructive"
-                          size="sm"
-                          iconOnly
-                          leadingIcon={<Trash2 size={15} />}
-                          onClick={() => removeEntry(index)}
-                          aria-label={`Remove ${template.entryNoun ?? 'entry'} ${index + 1}`}
-                        />
-                      </div>
-                    )}
-                  </div>
-                  <div className={styles.entryGrid}>
-                    {template.rowFields.map((field) => (
-                      <Fragment key={field.key}>
-                        <FieldControl
-                          field={field}
-                          row={entry}
-                          path={`entries.${index}`}
-                          issues={issues}
-                          disabled={disabled || (isAutoRow && !field.editableWhenAuto)}
-                          derived={derived}
-                          employeeOptions={employeeOptions}
-                          onFieldChange={(key, next) => setEntry(index, key, next)}
-                        />
-                        {field.key === 'gem_team_activity' && template.supportsSalesProjectLink && (
-                          <div className={`${calcStyles.field} ${WIDTH_CLASS.lg}`}>
-                            <label className={calcStyles.label} htmlFor={`gem-sales-project-${index}`}>Sales Project{isAutoRow ? '' : ' *'}</label>
-                            <Select
-                              id={`gem-sales-project-${index}`}
-                              value={asString(entry.sales_project_id)}
-                              disabled={disabled || isAutoRow}
-                              onChange={(e) => {
-                                const id = e.target.value;
-                                const picked = gemSalesProjects?.find((p) => p.id === id);
-                                const patch: Record<string, unknown> = { sales_project_id: id, sales_project: id === 'other' ? '' : picked?.name ?? '' };
-                                if (id !== 'other') { patch.other_client_name = ''; patch.other_client_contact = ''; }
-                                if (picked) {
-                                  // Prefill only fields this activity shows and the employee left blank.
-                                  const fill: Record<string, string> = {
-                                    client: picked.client,
-                                    client_vendor_name: picked.client,
-                                    contact_organization_name: picked.contactPerson ? `${picked.contactPerson}${picked.client && picked.client !== picked.contactPerson ? ` (${picked.client})` : ''}` : picked.client,
-                                    client_organization: picked.client,
-                                    client_project_name: picked.projectName || picked.client,
-                                    location: picked.address,
-                                    project_value: picked.quoteValue
-                                  };
-                                  for (const [key, val] of Object.entries(fill)) {
-                                    const f = template.rowFields.find((rf) => rf.key === key);
-                                    if (val && f && isFieldVisible(f, entry) && !asString(entry[key])) patch[key] = val;
-                                  }
-                                }
-                                patchEntry(index, patch);
-                              }}
-                            >
-                              <option value="">{gemSalesProjects === null ? 'Loading projects…' : '— Select sales project —'}</option>
-                              <option value="other">Other — client not in a sales project</option>
-                              {asString(entry.sales_project_id) && asString(entry.sales_project_id) !== 'other' && !gemSalesProjects?.some((p) => p.id === asString(entry.sales_project_id)) && (
-                                <option value={asString(entry.sales_project_id)}>{asString(entry.sales_project) || 'Linked project'}</option>
-                              )}
-                              {(gemSalesProjects ?? []).map((p) => (
-                                <option key={p.id} value={p.id}>{p.name}</option>
-                              ))}
-                            </Select>
-                            {issues[`entries.${index}.sales_project_id`] && <div className={calcStyles.error ?? calcStyles.small} style={{ color: 'var(--mx-danger, #b42318)' }}>{issues[`entries.${index}.sales_project_id`]}</div>}
-                            <div className={calcStyles.small}>{asString(entry.sales_project_id) === 'other' ? 'Enter the client\'s name and email / contact number below.' : 'Client details fill in from the project, and this activity shows as a task on the project\'s page.'}</div>
-                          </div>
-                        )}
-                        {/* Sits right where "Project / Category" used to
-                            render as a plain field — same visual slot, now a
-                            bespoke, per-employee-data-backed control instead
-                            of a static options list (see its own comment on
-                            why: lib/dailyReportTemplates.ts's `project`). */}
-                        {field.key === 'task_description' && template.supportsTmsTaskLink && (
-                          <TmsNewTaskProjectSelect
-                            projects={tmsProjects}
-                            salesProjects={salesProjects}
-                            error={tmsProjectsError}
-                            projectId={asString(entry.tms_project_id)}
-                            salesProjectId={asString(entry.sales_project_id)}
-                            projectName={asString(entry.project)}
-                            locked={disabled || isAutoRow}
-                            onChange={({ projectId, salesProjectId, projectName }) =>
-                              patchEntry(index, { tms_project_id: projectId, sales_project_id: salesProjectId, project: projectName })
-                            }
-                          />
-                        )}
-                      </Fragment>
-                    ))}
-                    {isTmsLinked && (
-                      <a
-                        className={styles.tmsLinkOut}
-                        href={`/tms/tasks/${asString(entry.tms_task_id)}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        View in TMS ↗
-                      </a>
-                    )}
-                    {!disabled && isTmsLinked && (
-                      <TmsLinkedTaskPanel
-                        // Keyed by the TASK, not the row position. Without
-                        // this the panel kept its instance — and its editor
-                        // state — when rows were deleted or reordered, so a
-                        // "Save to TMS" could write one task's text onto a
-                        // different task that had shifted into that index.
-                        key={asString(entry.tms_task_id)}
-                        taskId={asString(entry.tms_task_id)}
-                        taskName={asString(entry.task_description)}
-                        description={asString(entry.task_description)}
-                        priority={reverseAiPriority(asString(entry.priority))}
-                        currentDeadline={asString(entry.due_date)}
-                        tmsStatusLabel={asString(entry.tms_status_label)}
-                        progressLabel={asString(entry.tms_progress_percent)}
-                        onPatch={(patch) => patchEntry(index, patch)}
-                      />
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          {!disabled && (
-            <div className={styles.footerActions}>
-              <Button
-                variant="secondary"
-                icon={<Plus size={15} />}
-                onClick={addEntry}
-                disabled={!!template.maxEntries && entries.length >= template.maxEntries}
-              >
-                Add {template.entryNoun ?? 'Entry'}
-              </Button>
-              {template.supportsTmsTaskLink && (
-                <Button
-                  variant="secondary"
-                  icon={<Link2 size={15} />}
-                  onClick={() => setTmsPickerTarget('new')}
-                  disabled={!!template.maxEntries && entries.length >= template.maxEntries}
-                >
-                  Link TMS Task
-                </Button>
-              )}
-              {entries.length === 0 && (
-                <span className={styles.savedHint}>
-                  Add at least {template.minEntries ?? 1} {(template.entryNoun ?? 'entry').toLowerCase()} before submitting.
-                </span>
-              )}
-            </div>
-          )}
-          {tmsPickerTarget !== null && (
-            <TmsTaskPicker
-              employeeId={employeeId}
-              alreadyLinkedTaskIds={entries.map((e) => asString(e.tms_task_id)).filter(Boolean)}
-              onClose={() => setTmsPickerTarget(null)}
-              onSelect={handleTmsTaskSelected}
-            />
-          )}
-        </>
-      )}
+      {template.layout === 'rows' && entriesSection}
 
       {autoDetailModal}
     </div>

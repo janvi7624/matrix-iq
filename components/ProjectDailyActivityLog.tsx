@@ -18,10 +18,13 @@ interface ActivityEntry {
 const str = (v: unknown) => (Array.isArray(v) ? v.join(', ') : typeof v === 'string' ? v.trim() : v == null ? '' : String(v));
 
 // The first descriptive text a row carries — differs by activity.
-const SUMMARY_KEYS = ['purpose_brief', 'activity_brief', 'task_description', 'comm_outcome_next_action', 'onsite_outcome_feedback', 'documents_required', 'inoffice_outcome_action_items'];
+const SUMMARY_KEYS = ['work_done', 'completed_work', 'task_details', 'work_progress', 'work_link_other', 'purpose_brief', 'activity_brief', 'task_description', 'comm_outcome_next_action', 'onsite_outcome_feedback', 'documents_required', 'inoffice_outcome_action_items'];
 const STATUS_KEYS = ['current_status', 'submission_status', 'document_preparation_status', 'status'];
 const WHO_KEYS = ['client_vendor_name', 'client', 'contact_organization_name', 'client_organization', 'vendor_name'];
 const TEAM_KEYS = ['communication_team_members', 'participant_team_members', 'visit_team_members'];
+
+// Which department's report an entry came from, for the Activity column.
+const TEMPLATE_LABEL: Record<string, string> = { sales: 'Sales', gem_sales: 'GeM Sales', av: 'AV', rnd: 'R&D', robotics: 'Robotics', ai: 'AI', marketing: 'Marketing' };
 
 function firstOf(data: Record<string, unknown>, keys: string[]): string {
   for (const k of keys) {
@@ -40,7 +43,17 @@ function formatDate(iso: string): string {
  * Daily-report rows (GEM Sales activity, etc.) that their authors linked to
  * this Sales Project — listed as the project's task log, newest first.
  */
-export default function ProjectDailyActivityLog({ projectId }: { projectId: string }) {
+export default function ProjectDailyActivityLog({
+  projectId,
+  endpoint,
+  emptyText
+}: {
+  projectId?: string;
+  /** Defaults to the Sales Project log; TMS projects and marketing requests pass their own. */
+  endpoint?: string;
+  emptyText?: string;
+}) {
+  const url = endpoint ?? `/api/projects/${projectId}/daily-activity`;
   const [entries, setEntries] = useState<ActivityEntry[] | null>(null);
   const [error, setError] = useState('');
 
@@ -48,7 +61,7 @@ export default function ProjectDailyActivityLog({ projectId }: { projectId: stri
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch(`/api/projects/${projectId}/daily-activity`);
+        const res = await fetch(url);
         const body = await res.json();
         if (cancelled) return;
         if (!res.ok) setError(body.error || 'Could not load daily report tasks.');
@@ -60,14 +73,14 @@ export default function ProjectDailyActivityLog({ projectId }: { projectId: stri
     return () => {
       cancelled = true;
     };
-  }, [projectId]);
+  }, [url]);
 
   if (error) return <div className={historyStyles.detailPanel}><div className={calcStyles.small}>{error}</div></div>;
   if (entries === null) return <div className={historyStyles.detailPanel}><div className={calcStyles.small}>Loading…</div></div>;
   if (entries.length === 0) {
     return (
       <div className={historyStyles.detailPanel}>
-        <div className={calcStyles.small}>No daily report activity is linked to this project yet. Pick this project in the &ldquo;Sales Project&rdquo; field of a GEM daily report entry and it will appear here.</div>
+        <div className={calcStyles.small}>{emptyText ?? 'No daily report activity is linked to this project yet. When someone picks this project on an entry of their daily report, it appears here.'}</div>
       </div>
     );
   }
@@ -89,7 +102,7 @@ export default function ProjectDailyActivityLog({ projectId }: { projectId: stri
           </thead>
           <tbody>
             {entries.map((e) => {
-              const activity = str(e.data.gem_team_activity) || str(e.data.project) || '—';
+              const activity = str(e.data.gem_team_activity) || [TEMPLATE_LABEL[e.template_key] ?? '', str(e.data.project)].filter(Boolean).join(' · ') || '—';
               const who = firstOf(e.data, WHO_KEYS);
               const team = firstOf(e.data, TEAM_KEYS);
               const summary = firstOf(e.data, SUMMARY_KEYS);

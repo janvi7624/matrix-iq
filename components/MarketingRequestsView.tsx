@@ -59,6 +59,7 @@ import { RefreshButton } from './ui/ListControls';
 import SearchInput from './ui/SearchInput';
 import Dropdown, { inSelection } from './ui/Dropdown';
 import Select from './ui/Select';
+import ProjectDailyActivityLog from './ProjectDailyActivityLog';
 
 interface MarketingRequestsViewProps {
   currentUser: { id?: string; username: string; role: UserRole; isPrivileged: boolean };
@@ -1446,6 +1447,16 @@ function MarketingRequestRow({
                 </Button>
               </div>
             </div>
+
+            {!r.partner_id && r.status !== 'draft' && (
+              <div style={{ marginTop: 16 }}>
+                <div style={{ fontWeight: 600, marginBottom: 8 }}>Daily Report Log</div>
+                <ProjectDailyActivityLog
+                  endpoint={`/api/marketing-requests/${r.id}/daily-activity`}
+                  emptyText="No daily report entries are linked to this request yet. When a Marketing team member picks this request on their daily report, the entry appears here."
+                />
+              </div>
+            )}
 
             {canDelete && (
               <div className={styles.deleteSection}>

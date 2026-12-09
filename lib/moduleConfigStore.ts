@@ -267,7 +267,7 @@ const SEED_MODULES: Omit<ModuleConfigRecord, 'id'>[] = [
   // quotations too, and need the nav entry to find them again. See
   // MY_QUOTATIONS_TMS_ACCESS_KEY below.
   { key: 'my-quotations', label: 'Existing Quotations', desc: "Every quotation you've created, with status, versions, and follow-ups.", icon: 'clipboard-list', href: '/my-quotations', section: 'Sales', order: 3, enabled: true, isCustom: false, visibleToRoles: SALES_ROLES_WITH_TMS },
-  { key: 'quotation-requests', label: 'Partner Quotation Requests', desc: 'Partners asking us to price something — prepare a quotation or decline with a reason.', icon: 'file-text', href: '/quotation-requests', section: 'Sales', order: 5, enabled: true, isCustom: false, visibleToRoles: SALES_ROLES_WITH_TMS },
+  { key: 'quotation-requests', label: 'Partner Quotation Requests', desc: 'Partners asking us to price something — prepare a quotation or decline with a reason.', icon: 'file-text', href: '/quotation-requests', section: 'Partners', order: 3, enabled: true, isCustom: false, visibleToRoles: SALES_ROLES_WITH_TMS },
   { key: 'site-visits', label: 'Site Visit Report', desc: 'Register a visit and keep logging project updates over time.', icon: 'map-pin', href: '/site-visits', section: 'Sales', order: 4, enabled: true, isCustom: false, visibleToRoles: SALES_ROLES_WITH_TMS },
   { key: 'leads', label: 'Lead Capture / Inquiry', desc: 'Scan a business card at an event, or bulk-import from CSV or multiple photos, and qualify each lead on the spot.', icon: 'contact', href: '/leads', section: 'Sales', order: 6, enabled: true, isCustom: false, visibleToRoles: SALES_ROLES_WITH_TMS },
   { key: 'demo-schedule', label: 'Demo Schedule', desc: 'Request and approve product demos.', icon: 'monitor', href: '/demo-schedule', section: 'Sales', order: 7, enabled: true, isCustom: false, visibleToRoles: SALES_ROLES_WITH_TMS },
@@ -366,8 +366,8 @@ const SEED_MODULES: Omit<ModuleConfigRecord, 'id'>[] = [
   // order: 10, not 9 — 9 was this tile's original seed value, freed up for
   // the new 'billing' tile above. See the reconcile loop's matching guard
   // for why an already-seeded row still ends up at 10 too.
-  { key: 'partners', label: 'Partner Management', desc: 'Channel partners, distributors and dealers — accounts, access, assigned relationship manager, and everything they have submitted.', icon: 'share-2', href: '/admin/partners', section: 'Sales', order: 10, enabled: true, isCustom: false, visibleToRoles: PARTNER_INTERNAL_ROLES },
-  { key: 'partner-analytics', label: 'Partner Analytics', desc: 'Compare partner performance — submissions, conversion, demos and won business.', icon: 'bar-chart', href: '/admin/partners/analytics', section: 'Reports', order: 5, enabled: true, isCustom: false, visibleToRoles: PARTNER_INTERNAL_ROLES },
+  { key: 'partners', label: 'Partner Management', desc: 'Channel partners, distributors and dealers — accounts, access, assigned relationship manager, and everything they have submitted.', icon: 'share-2', href: '/admin/partners', section: 'Partners', order: 1, enabled: true, isCustom: false, visibleToRoles: PARTNER_INTERNAL_ROLES },
+  { key: 'partner-analytics', label: 'Partner Analytics', desc: 'Compare partner performance — submissions, conversion, demos and won business.', icon: 'bar-chart', href: '/admin/partners/analytics', section: 'Partners', order: 4, enabled: true, isCustom: false, visibleToRoles: PARTNER_INTERNAL_ROLES },
   // Granted by INVOLVEMENT, not by role — visibleToRoles is bypassed for
   // this key entirely (see isPartnerWorkspaceModule in listVisibleModules).
   // The list is kept to the admin tier only so that if the involvement
@@ -378,7 +378,7 @@ const SEED_MODULES: Omit<ModuleConfigRecord, 'id'>[] = [
   // administrative view under /admin, this is a salesperson's own book of
   // partners outside it. Same records, different question — "every partner
   // we have" versus "the partners I brought in".
-  { key: PARTNER_WORKSPACE_MODULE_KEY, label: 'Partner', desc: 'Your partners — onboarding documents to approve, and everything they have submitted.', icon: 'handshake', href: '/partners', section: 'Sales', order: 11, enabled: true, isCustom: false, visibleToRoles: ['superadmin', 'admin'] },
+  { key: PARTNER_WORKSPACE_MODULE_KEY, label: 'Partner', desc: 'Your partners — onboarding documents to approve, and everything they have submitted.', icon: 'handshake', href: '/partners', section: 'Partners', order: 2, enabled: true, isCustom: false, visibleToRoles: ['superadmin', 'admin'] },
   // Vendor / partner company assessment with a VP/GM Sales -> Finance -> MD
   // approval chain. Anyone may submit; who sees what is decided in
   // lib/vendorAssessmentAccess.ts.
@@ -687,6 +687,17 @@ const PARTNER_RESECTION: Record<string, { from: string; section: string; oldOrde
   'partner-marketing-requests': { from: PARTNER_SECTION, section: PARTNER_MARKETING_SECTION, oldOrder: 7, order: 2 }
 };
 
+// Staff-side partner pages split out of Sales (and Partner Analytics out of
+// Reports) into their own Partners section, so they are easy to find.
+// Same guard as PARTNER_RESECTION: section and order only move while the row
+// still holds the seeded value, so an admin's Module Manager edit stands.
+const PARTNERS_RESECTION: Record<string, { from: string; oldOrder: number; order: number }> = {
+  partners: { from: 'Sales', oldOrder: 10, order: 1 },
+  [PARTNER_WORKSPACE_MODULE_KEY]: { from: 'Sales', oldOrder: 11, order: 2 },
+  'quotation-requests': { from: 'Sales', oldOrder: 5, order: 3 },
+  'partner-analytics': { from: 'Reports', oldOrder: 5, order: 4 }
+};
+
 const OLD_TASK_PLANNER_SECTION = 'Administration';
 const NEW_TASK_PLANNER_SECTION = 'Workspace';
 // After My Tasks (0) and Team Tasks (1).
@@ -835,6 +846,12 @@ async function ensureSeededAndReconciled(orgId: string): Promise<void> {
     if (partnerMove) {
       if (plain.section === partnerMove.from) attrs.section = partnerMove.section;
       if (plain.order === partnerMove.oldOrder) attrs.order = partnerMove.order;
+    }
+    const partnersMove = PARTNERS_RESECTION[key];
+    if (partnersMove && plain.section === partnersMove.from) {
+      attrs.section = 'Partners';
+      // 'partners' may still hold 9 (the 9 -> 10 move above applies in the same pass).
+      if (plain.order === partnersMove.oldOrder || (key === 'partners' && plain.order === 9)) attrs.order = partnersMove.order;
     }
     // Order is reset on its own condition rather than inside the move above:
     // the two reconciliations are independent, and a row whose section has

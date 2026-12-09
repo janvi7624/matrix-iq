@@ -4,6 +4,7 @@ import { Suspense, useEffect, useMemo, useState } from 'react';
 import { usePersistentFilter } from '@/lib/persistentFilter';
 import { useSearchParams } from 'next/navigation';
 import { DomainKey, LeadCallOutcome, LeadHandoverOutcome, LeadOrigin, LeadPriority, LeadRecord, LeadSource, UserRole, LEAD_CALL_OUTCOMES } from '@/lib/types';
+import type { LeadPersonStats } from '@/lib/leadStore';
 import { LEAD_ORIGIN_OPTIONS, LEAD_ORIGIN_UNSET_LABEL, leadOriginLabel } from '@/lib/leadSources';
 import { LEAD_REFERENCE_OPTIONS, LeadReference } from '@/lib/leadReferenceOptions';
 import { LEAD_DOMAIN_TILES, LEAD_SUB_INTERESTS, LEAD_FOLLOW_UP_ACTIONS, LEAD_BUDGET_OPTIONS, LEAD_PRIORITY_META } from '@/lib/leadInterestOptions';
@@ -271,6 +272,7 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
     callStats: { toCall: number; suitable: number; notSuitable: number; completed: number; callbackDue: number };
     metaFormOptions: string[];
     metaCampaignOptions: string[];
+    byPerson?: LeadPersonStats[];
   } | null>(null);
   const [metaInfoLead, setMetaInfoLead] = useState<LeadRecord | null>(null);
   // The row's "View Full Details" action — everything the row itself no
@@ -1232,6 +1234,68 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
                   <span className={leadStyles.ovBarCount}>{o.n}</span>
                 </button>
               ))}
+          </div>
+        </section>
+      )}
+
+      {mode === 'overview' && stats?.byPerson && stats.byPerson.length > 0 && (
+        <section className={leadStyles.ovPanel}>
+          <div className={leadStyles.ovHead}>
+            <h3 className={leadStyles.ovTitle}>Salesperson performance</h3>
+            <span className={leadStyles.ovHint}>Captured = leads they created · other columns = leads they own (assigned, or captured and not yet assigned)</span>
+          </div>
+          <div className={leadStyles.ovPeopleWrap}>
+            <table className={leadStyles.ovPeople}>
+              <thead>
+                <tr>
+                  <th>Salesperson</th>
+                  <th>Captured</th>
+                  <th>Owned</th>
+                  <th>Not called</th>
+                  <th>Called</th>
+                  <th>Suitable</th>
+                  <th>Not suitable</th>
+                  <th>Call-back due</th>
+                  <th>Converted</th>
+                  <th>Hot</th>
+                  <th>Call rate</th>
+                </tr>
+              </thead>
+              <tbody>
+                {stats.byPerson.map((p) => {
+                  const rate = p.owned ? Math.round((p.called / p.owned) * 100) : 0;
+                  const clickable = !!p.userId && p.owned > 0;
+                  return (
+                    <tr
+                      key={p.username}
+                      className={clickable ? leadStyles.ovPeopleClickable : undefined}
+                      onClick={clickable ? () => { setMode('list'); setAssigneeFilter([p.userId]); } : undefined}
+                      title={clickable ? `Show leads assigned to ${p.name}` : undefined}
+                    >
+                      <td className={leadStyles.ovPeopleName}>
+                        <span className={leadStyles.ovAvatar} aria-hidden="true">{p.name.charAt(0).toUpperCase()}</span>
+                        {p.name}
+                      </td>
+                      <td>{p.captured}</td>
+                      <td><strong>{p.owned}</strong></td>
+                      <td className={p.toCall ? leadStyles.ovWarn : undefined}>{p.toCall}</td>
+                      <td>{p.called}</td>
+                      <td className={p.suitable ? leadStyles.ovGood : undefined}>{p.suitable}</td>
+                      <td>{p.notSuitable}</td>
+                      <td className={p.callbackDue ? leadStyles.ovBad : undefined}>{p.callbackDue}</td>
+                      <td className={p.converted ? leadStyles.ovGood : undefined}>{p.converted}</td>
+                      <td>{p.hot}</td>
+                      <td>
+                        <span className={leadStyles.ovRate}>
+                          <span className={leadStyles.ovBarTrack} aria-hidden="true"><span className={leadStyles.ovBarFill} style={{ width: `${rate}%` }} /></span>
+                          {rate}%
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         </section>
       )}

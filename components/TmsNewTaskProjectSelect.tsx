@@ -133,6 +133,7 @@ export default function TmsNewTaskProjectSelect({
               with its neighbours. */}
           <Select value={selectValue} searchable onChange={(e) => handleChange(e.target.value)} placeholder={`Select project (${totalAll})`}>
             <option value="">— Select —</option>
+            <option value={OTHER_VALUE}>Other (not tracked in TMS)</option>
             {tmsShown.length > 0 && (
               <optgroup label="TMS Projects">
                 {tmsShown.map((p) => (
@@ -150,7 +151,6 @@ export default function TmsNewTaskProjectSelect({
                 ))}
               </optgroup>
             )}
-            <option value={OTHER_VALUE}>Other (not tracked in TMS)</option>
           </Select>
         </>
       )}

@@ -410,3 +410,20 @@
    row each tile stretched to the full width and they stacked). */
 .statsRow { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; align-items: stretch; }
 .statsRow > * { min-width: 0; width: auto; }
+
+/* Overview → Salesperson performance table. */
+.ovHint { font-size: 12px; color: var(--mx-ink-muted); text-align: right; }
+.ovPeopleWrap { overflow-x: auto; }
+.ovPeople { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.ovPeople th { padding: 8px 10px; font-size: 11.5px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--mx-ink-muted); text-align: right; white-space: nowrap; border-bottom: 1px solid var(--mx-border); }
+.ovPeople td { padding: 9px 10px; text-align: right; color: var(--mx-ink); border-bottom: 1px solid var(--mx-border); white-space: nowrap; }
+.ovPeople th:first-child, .ovPeople td:first-child { text-align: left; }
+.ovPeople tbody tr:last-child td { border-bottom: none; }
+.ovPeopleClickable { cursor: pointer; }
+.ovPeopleClickable:hover td { background: var(--mx-surface-sunken); }
+.ovPeopleName { display: flex; align-items: center; gap: 10px; font-weight: 600; }
+.ovAvatar { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; flex-shrink: 0; border-radius: var(--mx-radius-full); background: color-mix(in srgb, var(--mx-brand) 12%, transparent); color: var(--mx-brand); font-size: 12px; font-weight: 700; }
+.ovGood { color: var(--mx-success) !important; font-weight: 700; }
+.ovWarn { color: var(--mx-warning, #b45309) !important; font-weight: 700; }
+.ovBad { color: var(--mx-danger, #b91c1c) !important; font-weight: 700; }
+.ovRate { display: inline-grid; grid-template-columns: 70px 40px; align-items: center; gap: 8px; }

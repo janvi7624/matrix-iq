@@ -16,6 +16,7 @@ import { tmsTaskStore } from './tmsTaskStore';
 import { tmsProcurementStore } from './tmsProcurementStore';
 import { db } from './db';
 import { generalTaskStore } from './generalTaskStore';
+import { findHrManagers, listDepartmentManagers } from './departmentStore';
 import { getAllPaymentItems } from './accountsPaymentStore';
 import {
   GeneralTaskRecord,
@@ -189,6 +190,13 @@ export interface ScoreResult {
   members: MemberScore[];
   /** Plain-language description of what this department's score measures. */
   formula: string;
+  /**
+   * What the person reading the score can actually DO to raise it — the
+   * 'how', next to the formula's 'what'. Paired with each formula below in
+   * IMPROVE_FOR, so adding a department's formula without its advice simply
+   * leaves this undefined rather than printing another department's.
+   */
+  improve?: string;
 }
 
 export interface TeamMember {
@@ -210,7 +218,8 @@ function naResult(team: TeamMember[] = [], formula = NO_FORMULA): ScoreResult {
     // Still list the roster so an "unscored" department can be inspected —
     // knowing who is in it is useful even when there's no number.
     members: team.map((m) => ({ id: m.id, username: m.username, score: null, metrics: [] })),
-    formula
+    formula,
+    improve: IMPROVE_FOR.get(formula)
   };
 }
 
@@ -272,7 +281,7 @@ function finalize(members: MemberScore[], breakdown: BreakdownRow[], formula: st
   if (avg === null) {
     // Nobody has scoreable activity — 'na' band, but keep the roster and the
     // formula so the detail view can explain *why* there's no number.
-    return { score: 0, band: 'na', breakdown: [], members, formula };
+    return { score: 0, band: 'na', breakdown: [], members, formula, improve: IMPROVE_FOR.get(formula) };
   }
   const score = Math.round(avg);
   return {
@@ -286,7 +295,8 @@ function finalize(members: MemberScore[], breakdown: BreakdownRow[], formula: st
       if (b.score === null) return -1;
       return b.score - a.score;
     }),
-    formula
+    formula,
+    improve: IMPROVE_FOR.get(formula)
   };
 }
 
@@ -824,11 +834,16 @@ const HR_CLOSED_STATUSES = new Set(['completed', 'approved', 'cancelled', 'rejec
 
 async function scoreHrTeam(team: TeamMember[], cache: ScoringDataCache): Promise<ScoreResult> {
   if (!team.length) return naResult(team, HR_FORMULA);
-  const [tasks, sheets, adminEntries] = await Promise.all([
+  const [tasks, sheets, adminEntries, allManagers] = await Promise.all([
     getHrTasks(cache),
     getReimbursementSheets(cache),
-    getAdminExpenseEntries(cache)
+    getAdminExpenseEntries(cache),
+    listDepartmentManagers()
   ]);
+  // Only the HR department's managers can give HR approval (the same rule as
+  // app/api/reimbursement/sheet/[id]/hr-decide), so only they carry the
+  // waiting-approval backlog. Everyone else on HR is scored on their own work.
+  const approverIds = new Set(findHrManagers(allManagers).map((u) => u.id));
   const today = new Date().toISOString().slice(0, 10);
   const windowAgo = new Date(Date.now() - HR_APPROVAL_TARGET_DAYS * 86_400_000).toISOString().slice(0, 10);
 
@@ -882,7 +897,9 @@ async function scoreHrTeam(team: TeamMember[], cache: ScoringDataCache): Promise
       });
 
     totalOnTime += onTime; totalLate += late; totalOverdue += overdueOpen;
-    const denominator = onTime + late + overdueOpen + backlog;
+    const isApprover = approverIds.has(m.id);
+    const charged = isApprover ? backlog : 0;
+    const denominator = onTime + late + overdueOpen + charged;
     return {
       id: m.id,
       username: m.username,
@@ -891,7 +908,7 @@ async function scoreHrTeam(team: TeamMember[], cache: ScoringDataCache): Promise
         { label: 'Handled on time', value: `${onTime} / ${denominator}`, items: onTimeItems },
         { label: 'Handled late', value: String(late), items: lateItems },
         { label: 'Own work past deadline', value: String(overdueOpen), items: overdueItems },
-        { label: 'Team awaiting HR approval', value: String(backlog), items: backlogItems }
+        ...(isApprover ? [{ label: 'Team awaiting HR approval', value: String(backlog), items: backlogItems }] : [])
       ]
     };
   });
@@ -902,6 +919,48 @@ async function scoreHrTeam(team: TeamMember[], cache: ScoringDataCache): Promise
   ];
   return finalize(members, breakdown, HR_FORMULA);
 }
+
+// ---------------------------------------------------------------------------
+// How to raise the score — the "how" that pairs with each formula's "what".
+//
+// Written per department rather than derived from the tiles, because the
+// tiles do not all mean the same thing: Sales' first tile is won/lost (not
+// the score ratio), TMS has a tile that is explicitly NOT scored, and
+// Administration's second tile is a plain count, not a drag on the number.
+// Anything generated from the numbers alone would therefore be wrong for
+// three of the seven departments. A formula with no entry here simply shows
+// no advice.
+// ---------------------------------------------------------------------------
+const IMPROVE_FOR = new Map<string, string>([
+  [
+    SALES_FORMULA,
+    'To raise it: close open deals rather than leaving them open, move quotations to approved, and clear follow-ups before they go overdue. All three rates count equally, so the weakest one is the fastest to improve.'
+  ],
+  [
+    TECH_FORMULA,
+    'To raise it: set an end date on anything open without one, finish work that is past its date, and deliver current work before its end date. Giving an undated item a realistic date moves it out of the penalty immediately.'
+  ],
+  [
+    MARKETING_FORMULA,
+    'To raise it: complete requests on or before their needed-by date, and clear anything already open past its deadline — those count against the score for as long as they stay open.'
+  ],
+  [
+    BACKOFFICE_FORMULA,
+    'To raise it: move Delivery Challans out of "prepared" — dispatch, return or close them. A DC left in preparation counts against the score until it moves.'
+  ],
+  [
+    ACCOUNTS_FORMULA,
+    'To raise it: settle payment-queue items before their due date, and clear anything already unpaid past due. The overdue queue is charged to every member, so clearing it lifts the whole team at once — it is usually the single biggest lever.'
+  ],
+  [
+    ADMINISTRATION_FORMULA,
+    `To raise it: admin-approve BOM requests within ${ADMINISTRATION_TARGET_DAYS} days of the technical manager's approval. Only requests you have already acted on count, so acting sooner — not more often — is what moves the number.`
+  ],
+  [
+    HR_FORMULA,
+    `To raise it: approve reimbursement sheets and admin-expense entries within ${HR_APPROVAL_TARGET_DAYS} days, and close out your own HR tasks by their deadline. Anything left awaiting an HR decision past the window is charged to every member of the team, so a score sitting at 0% with nothing handled late usually means the shared queue — not your own work — is holding it down; clearing that queue is the fastest fix.`
+  ]
+]);
 
 const DEPARTMENT_SCORERS: Record<string, (team: TeamMember[], cache: ScoringDataCache) => Promise<ScoreResult>> = {
   // Each department is scored on the module it actually works in.

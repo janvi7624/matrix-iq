@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
 import Link from '@/components/ui/AppLink';
+import { Info, Lightbulb } from 'lucide-react';
 import Modal, { ModalOkButton } from './ui/Modal';
 import StatusBadge, { StatusTone } from './ui/StatusBadge';
 import StatCard, { StatCardGrid } from './ui/StatCard';
@@ -78,10 +79,17 @@ interface PersonPerformanceDashboardProps {
   // "pipeline contribution" figure already shown on screen.
   score: number | null;
   metrics: MetricRow[];
+  // What the score measures, and what to do about it — both come from the
+  // department scorer (lib/departmentScoring.ts) via the Department Health
+  // API, so this panel never has to restate a formula it does not own.
+  // Without them the tiles show numbers with no way to tell what a low score
+  // is counting or which tile is the lever.
+  formula?: string;
+  improve?: string;
   onClose: () => void;
 }
 
-export default function PersonPerformanceDashboard({ username, name, department, designation, score, metrics, onClose }: PersonPerformanceDashboardProps) {
+export default function PersonPerformanceDashboard({ username, name, department, designation, score, metrics, formula, improve, onClose }: PersonPerformanceDashboardProps) {
   const [data, setData] = useState<PersonReview | null>(null);
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
@@ -141,6 +149,18 @@ export default function PersonPerformanceDashboard({ username, name, department,
                 Pipeline contribution{score !== null ? ` — ${score}%` : ''}
                 {metrics.some((m) => m.items && m.items.length > 0) ? (metricFilter ? ' — click a tile again to hide the list' : ' — click a tile to see what it counts') : ''}
               </h3>
+              {formula && (
+                <div className={styles.formula}>
+                  <Info size={14} className={styles.formulaIcon} />
+                  <span>{formula}</span>
+                </div>
+              )}
+              {improve && (
+                <div className={styles.improve}>
+                  <Lightbulb size={14} className={styles.formulaIcon} />
+                  <span>{improve}</span>
+                </div>
+              )}
               <StatCardGrid className={styles.totalsGrid}>
                 {metrics.map((m) =>
                   m.items && m.items.length > 0 ? (

@@ -248,7 +248,11 @@ export async function GET(request: NextRequest) {
     const headlineKpis = {
       totalLeads: leads.length,
       totalQuotations: quotationsForViewer.length,
-      totalQuotationValue: quotationsForViewer.reduce((sum, q) => sum + (Number(q.total) || 0), 0)
+      // Open quotations only: one marked Won (approved) or Lost (rejected) is
+      // decided and no longer value in play, so it drops out of this total.
+      totalQuotationValue: quotationsForViewer
+        .filter((q) => q.status !== 'approved' && q.status !== 'rejected')
+        .reduce((sum, q) => sum + (Number(q.total) || 0), 0)
     };
 
     const kpis = {

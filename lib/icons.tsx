@@ -73,7 +73,9 @@ export const SECTION_ICON: Record<string, LucideIcon> = {
   Accounts: ReceiptIndianRupee,
   // After-sales support — its own section, distinct from Operations
   // (Back Office). See SUPPORT_RESECTION_KEY in lib/moduleConfigStore.ts.
-  Support: Wrench
+  Support: Wrench,
+  // Staff-side partner pages, split out of Sales (PARTNERS_RESECTION in lib/moduleConfigStore.ts).
+  Partners: Handshake
 };
 
 export const DEFAULT_SECTION_ICON: LucideIcon = FolderKanban;

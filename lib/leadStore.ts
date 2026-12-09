@@ -974,6 +974,29 @@ export interface LeadStats {
   /** Distinct Form/Campaign names across the viewer's Meta Lead Ads leads — the "Where from: Meta" filter's two dropdowns. */
   metaFormOptions: string[];
   metaCampaignOptions: string[];
+  /** Per-salesperson breakdown for the Overview's performance table. */
+  byPerson: LeadPersonStats[];
+}
+
+/**
+ * One salesperson's lead work. Captured counts leads they created; every
+ * other column counts leads they own — the assignee, or the creator while
+ * the lead is still unassigned — so each lead is counted against one owner.
+ */
+export interface LeadPersonStats {
+  /** User id when known (assigned leads) — used to filter the list; '' otherwise. */
+  userId: string;
+  username: string;
+  name: string;
+  captured: number;
+  owned: number;
+  toCall: number;
+  called: number;
+  suitable: number;
+  notSuitable: number;
+  callbackDue: number;
+  converted: number;
+  hot: number;
 }
 
 export interface MetaLeadAnalyticsBucket {
@@ -1068,7 +1091,50 @@ export async function computeLeadStats(viewerUsername: string, viewerIsPrivilege
     } else if (isMyCallRow(l, viewerUserId, canAssign)) callStats.toCall += 1;
   }
 
+  const people = new Map<string, LeadPersonStats>();
+  const person = (username: string): LeadPersonStats => {
+    let p = people.get(username);
+    if (!p) {
+      p = { userId: '', username, name: '', captured: 0, owned: 0, toCall: 0, called: 0, suitable: 0, notSuitable: 0, callbackDue: 0, converted: 0, hot: 0 };
+      people.set(username, p);
+    }
+    return p;
+  };
+  for (const l of leads) {
+    if (l.created_by) person(l.created_by).captured += 1;
+    const ownerName = l.assigned_to || l.created_by;
+    if (!ownerName) continue;
+    const o = person(ownerName);
+    if (l.assigned_to && l.assigned_to_id) {
+      o.userId = l.assigned_to_id;
+      if (l.assigned_to_name) o.name = l.assigned_to_name;
+    }
+    o.owned += 1;
+    if (l.priority === 'hot') o.hot += 1;
+    if (l.project_id) o.converted += 1;
+    if (l.call_outcome) o.called += 1;
+    if (l.call_outcome === 'suitable') o.suitable += 1;
+    else if (l.call_outcome === 'not_suitable') o.notSuitable += 1;
+    else if (l.call_outcome === 'callback' && l.callback_at && l.callback_at <= todayKey) o.callbackDue += 1;
+    else if (!l.call_outcome && !l.project_id) o.toCall += 1;
+  }
+  // Creators who were never assigned anything have no name on the lead row.
+  const unnamed = [...people.values()].filter((p) => !p.name).map((p) => p.username);
+  if (unnamed.length) {
+    const rows = await db.User.findAll({ where: { username: unnamed } as never, attributes: ['id', 'username', 'name'], paranoid: false });
+    for (const r of rows) {
+      const p = people.get(r.get('username') as string);
+      if (!p) continue;
+      p.name = (r.get('name') as string) || p.username;
+      if (!p.userId) p.userId = r.get('id') as string;
+    }
+  }
+  const byPerson = [...people.values()]
+    .map((p) => ({ ...p, name: p.name || p.username }))
+    .sort((a, b) => b.owned + b.captured - (a.owned + a.captured) || a.name.localeCompare(b.name));
+
   return {
+    byPerson,
     total: leads.length,
     today: leads.filter((l) => new Date(l.created_at).toDateString() === todayStr).length,
     hot: leads.filter((l) => l.priority === 'hot').length,

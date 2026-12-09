@@ -1,6 +1,7 @@
 'use client';
 
-import { FormEvent, KeyboardEvent, useEffect, useMemo, useState } from 'react';
+import { FormEvent, KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import Link from '@/components/ui/AppLink';
 import { AlertTriangle, ArrowRightLeft, FileText, Handshake, Lock, MapPin, MessageSquare, Monitor, Package, Paperclip, Receipt, StickyNote, UserPlus, Users, Wrench, Clock, Hourglass, Download, Pencil, CheckCircle2, XCircle, Check, X, Printer, MoreVertical, PlayCircle, PauseCircle, Trophy } from 'lucide-react';
 import {
@@ -228,7 +229,7 @@ function formatDateTime(iso: string): string {
 const EMPTY_NEGOTIATION = { discussionDate: '', person: '', discussion: '', offerGiven: '', discount: '', revisedPrice: '', expectedClosure: '', remarks: '' };
 const EMPTY_PO = { poNumber: '', poDate: '', amount: '', advanceReceived: '', paymentTerms: '', remarks: '' };
 const EMPTY_INSTALLATION = { installationDate: '', assignedEngineer: '', remarks: '' };
-const EMPTY_RESPONSE = { feedback: '', responseType: '' as CustomerResponseRecord['response_type'], expectedDecisionDate: '', remarks: '' };
+const EMPTY_RESPONSE = { feedback: '', responseType: '' as CustomerResponseRecord['response_type'], responseOther: '', expectedDecisionDate: '', remarks: '' };
 
 interface ProjectDetailViewProps {
   projectId: string;
@@ -1092,6 +1093,29 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
     setLostReason('');
     setCloseLostOpen(true);
   }
+
+  // ?action=close opens the SAME Close dialog the toolbar opens — no second
+  // copy of the Won/Lost gates (PO + technical person for Won, a written
+  // reason for Lost), which is the whole point: callers elsewhere link here
+  // instead of re-implementing a flow that would then drift. Fires once, and
+  // only after the project has loaded, since the dialog needs the project.
+  const closeParam = useSearchParams().get('action') === 'close';
+  const closeAutoOpened = useRef(false);
+  useEffect(() => {
+    // The SAME guard the toolbar's Close button carries (canEdit && !isClosed)
+    // — a deep link must not open a dialog the button itself would not offer.
+    // isClosed itself is declared further down (it needs `project`, which only
+    // exists after the !data early return), so its test is repeated here
+    // rather than referenced: naming it in this effect's dependency array
+    // would read the const during render, before its own declaration runs.
+    if (!closeParam || closeAutoOpened.current || !data || !canEdit) return;
+    const p = data.project;
+    if (p.stage === 'closed_lost' || p.status === 'lost' || p.status === 'won' || p.stage === 'completed') return;
+    closeAutoOpened.current = true;
+    setCloseChoice('');
+    setLostReason('');
+    setCloseLostOpen(true);
+  }, [closeParam, data, canEdit]);
 
   async function handleConfirmClose() {
     if (!data || !closeChoice) return;
@@ -2293,7 +2317,7 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
             <div className={historyStyles.miniCardTitle}>Customer Response ({responses.length})</div>
             {responses.length === 0 ? <div className={historyStyles.miniCardEmpty}>No response logged yet.</div> : responses.map((r) => (
               <div key={r.id} className={historyStyles.miniCardRow}>
-                <div>{formatDate(r.created_at)} — {r.response_type ? r.response_type.replace(/_/g, ' ') : 'No decision yet'}</div>
+                <div>{formatDate(r.created_at)} — {r.response_type === 'other' ? `Other: ${r.response_other}` : r.response_type ? r.response_type.replace(/_/g, ' ') : 'No decision yet'}</div>
                 {r.remarks && <div className={calcStyles.small}>Remark: {r.remarks}</div>}
               </div>
             ))}
@@ -2306,7 +2330,11 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
                 <option value="need_new_quotation">Need new quotation</option>
                 <option value="budget_issue">Budget issue</option>
                 <option value="competitor">Competitor</option>
+                <option value="other">Other</option>
               </Select>
+              {respForm.responseType === 'other' && (
+                <input className={`${calcStyles.formControl} ${calcStyles.mb6}`} required maxLength={500} placeholder="Describe the customer response" value={respForm.responseOther} onChange={(e) => setRespForm((f) => ({ ...f, responseOther: e.target.value }))} />
+              )}
               <textarea className={`${calcStyles.formControl} ${calcStyles.mb6}`} rows={2} placeholder="Feedback" value={respForm.feedback} onChange={(e) => setRespForm((f) => ({ ...f, feedback: e.target.value }))} />
               <textarea className={`${calcStyles.formControl} ${calcStyles.mb6}`} rows={2} placeholder="Remarks (optional)" value={respForm.remarks} onChange={(e) => setRespForm((f) => ({ ...f, remarks: e.target.value }))} />
               <CommonButton variant="primary" type="submit" disabled={busySection === 'response'}>{busySection === 'response' ? 'Saving…' : 'Log response'}</CommonButton>

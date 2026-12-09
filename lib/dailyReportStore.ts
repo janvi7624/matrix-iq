@@ -376,7 +376,10 @@ export async function saveReport(input: SaveReportInput): Promise<SaveReportResu
 
   // strict only on submit: a draft is explicitly a private scratchpad and
   // must be saveable half-finished.
-  const validation = validateReportPayload(resolved.template, payload, input.mode === 'submit');
+  // The scheduler's unattended auto-submit files whatever is there — nobody is
+  // present to pick a project or fill a required box, so it is checked like a
+  // draft (shape only), never left unsubmitted for missing human input.
+  const validation = validateReportPayload(resolved.template, payload, input.mode === 'submit' && !input.auto);
   if (!validation.ok) {
     throw new DailyReportValidationError(
       input.mode === 'submit' ? 'This report is not complete yet.' : 'This report could not be saved.',

@@ -1,6 +1,6 @@
 'use client';
 
-import { createElement, Fragment, useEffect, useMemo, useState } from 'react';
+import { createElement, Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import Link from '@/components/ui/AppLink';
 import { DemoScheduleRecord, ModuleConfigRecord, ProjectHandoverRecord, ProjectRecord, UserRole } from '@/lib/types';
 import type { SalesTeamSummaryRow } from '@/lib/salesTeamSummary';
@@ -198,6 +198,22 @@ export default function Dashboard({ currentUser }: DashboardProps) {
   const [healthSortOrder, setHealthSortOrder] = usePersistentFilter<'priority' | 'top' | 'alpha'>('dashboard.health.sort', 'priority');
   const [healthViewMode, setHealthViewMode] = usePersistentFilter<'cards' | 'leaderboard'>('dashboard.health.viewMode', 'cards');
   const [healthSearchQuery, setHealthSearchQuery] = usePersistentFilter('dashboard.health.search', '');
+
+  // The three summary cards above the department list are navigation, not
+  // toggles. Setting the band alone was a silent no-op whenever the card's
+  // own band was already active — which for 'Overall Health' is the default
+  // and the persisted state, so its View button appeared dead on every fresh
+  // load. Clearing the search too (a stale query could otherwise leave 'view
+  // ALL departments' showing one) and scrolling the list into view means a
+  // click always produces visible feedback.
+  const showHealthBand = useCallback((band: 'all' | 'red' | 'yellow' | 'green') => {
+    setHealthBandFilter(band);
+    setHealthSearchQuery('');
+    // After the filter has re-rendered the list, not before.
+    requestAnimationFrame(() => {
+      document.getElementById('department-health-list')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }, [setHealthBandFilter, setHealthSearchQuery]);
   const [copiedHealthToast, setCopiedHealthToast] = useState(false);
 
   // Module Directory Controls
@@ -964,7 +980,7 @@ export default function Dashboard({ currentUser }: DashboardProps) {
                 tone="info"
                 value={`${healthStats.avgScore}% Overall Health`}
                 label={`Across ${healthStats.total} monitored departments`}
-                onClick={() => setHealthBandFilter('all')}
+                onClick={() => showHealthBand('all')}
                 title="View all departments"
                 actionLabel="View all departments"
               />
@@ -975,7 +991,7 @@ export default function Dashboard({ currentUser }: DashboardProps) {
                   tone="danger"
                   value={`${healthStats.riskDept.department} (${healthStats.riskDept.score}%)`}
                   label={`Requires immediate review (${healthStats.redCount} at risk)`}
-                  onClick={() => setHealthBandFilter('red')}
+                  onClick={() => showHealthBand('red')}
                   title="Filter to departments needing attention"
                   actionLabel="Filter to departments needing attention"
                 />
@@ -994,13 +1010,15 @@ export default function Dashboard({ currentUser }: DashboardProps) {
                   tone="success"
                   value={`${healthStats.topDept.department} (${healthStats.topDept.score}%)`}
                   label="Highest operational health score"
-                  onClick={() => setHealthBandFilter('green')}
+                  onClick={() => showHealthBand('green')}
                   title="Filter to top performing departments"
                   actionLabel="Filter to top performing departments"
                 />
               )}
             </div>
           )}
+
+          <div id="department-health-list" className={styles.healthListAnchor} />
 
           {filteredAndSortedGauges.length > 0 ? (
             healthViewMode === 'cards' ? (
@@ -1646,7 +1664,7 @@ function KpiRow({
       // sum of the viewer's visible QUOTATION totals and links to
       // /my-quotations. Two different, individually-correct metrics were
       // sharing one ambiguous label; the label now says which one this is.
-      label: 'Quotation Value',
+      label: 'Open Quotation Value',
       value: headlineKpis ? formatMoney(headlineKpis.totalQuotationValue) : '—',
       href: '/my-quotations'
     },

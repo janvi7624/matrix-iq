@@ -4,7 +4,7 @@ import { customerResponseStore } from '@/lib/customerResponseStore';
 import { apiErrorResponse } from '@/lib/apiError';
 import { CustomerResponseRecord, CustomerResponseType } from '@/lib/types';
 
-const VALID_TYPES: (CustomerResponseType | '')[] = ['', 'interested', 'not_interested', 'need_revision', 'need_new_quotation', 'budget_issue', 'competitor'];
+const VALID_TYPES: (CustomerResponseType | '')[] = ['', 'interested', 'not_interested', 'need_revision', 'need_new_quotation', 'budget_issue', 'competitor', 'other'];
 
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const viewer = await getViewerContext(request);
@@ -16,7 +16,11 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
 
   const patch: Partial<CustomerResponseRecord> = {};
   if (typeof body.feedback === 'string') patch.feedback = body.feedback.trim();
-  if (VALID_TYPES.includes(body.responseType)) patch.response_type = body.responseType;
+  if (VALID_TYPES.includes(body.responseType)) {
+    patch.response_type = body.responseType;
+    patch.response_other = body.responseType === 'other' && typeof body.responseOther === 'string' ? body.responseOther.trim().slice(0, 500) : '';
+    if (body.responseType === 'other' && !patch.response_other) return NextResponse.json({ error: 'Describe the response for Other' }, { status: 400 });
+  }
   if (typeof body.expectedDecisionDate === 'string') patch.expected_decision_date = body.expectedDecisionDate;
   if (typeof body.remarks === 'string') patch.remarks = body.remarks.trim();
 

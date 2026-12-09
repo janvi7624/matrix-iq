@@ -2368,3 +2368,11 @@ a.kpiCardNew:hover .kpiHoverArrow {
     .modulesHeadRight { flex-wrap: wrap; width: 100%; justify-content: space-between; }
     .moduleSearchWrap.moduleSearchWrap { flex: 1 1 100%; width: 100%; }
 }
+
+/* Zero-height scroll target for the department list. Offset so a smooth
+   scroll from the summary cards does not tuck the first row under the
+   sticky app header. */
+.healthListAnchor {
+    height: 0;
+    scroll-margin-top: 96px;
+}

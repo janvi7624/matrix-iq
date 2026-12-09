@@ -39,6 +39,43 @@ a.itemTitle:hover { color: var(--mx-brand-text); }
 }
 .badgeToday { background: var(--mx-warning-subtle); color: var(--mx-warning); }
 .badgeOverdue { background: var(--mx-danger-subtle); color: var(--mx-danger); }
+/* A lead assigned today is not late — it is new. Neutral/info, never red. */
+.badgeNew { flex-shrink: 0; font-size: var(--mx-text-badge); font-weight: 700; padding: 3px 10px; border-radius: 999px; white-space: nowrap; background: var(--mx-info-subtle); color: var(--mx-blue-800); }
+
+/* Status + open-record row. The due badge above says WHEN it is due; this
+   says in words whether it has been dealt with, and gives the way into the
+   record. Separated from .entry so it stays visible after the row is saved,
+   when the feedback form is replaced by .doneLine. */
+.rowActions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.statusPending,
+.statusDone {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--mx-text-badge);
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.statusPending { background: var(--mx-warning-subtle); color: var(--mx-warning); }
+.statusDone { background: var(--mx-success-subtle); color: var(--mx-success); }
+
+/* The buttons beside the status chip. Wraps rather than squeezing, so a
+   call-back row (three buttons) stays usable on a narrow screen. */
+.rowButtons { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+@media (max-width: 560px) {
+  .rowActions { align-items: flex-start; }
+}
 
 .entry { display: flex; flex-direction: column; gap: 8px; }
 .feedback {
@@ -75,3 +112,75 @@ a.itemTitle:hover { color: var(--mx-brand-text); }
   .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
   .itemHead { flex-direction: column; }
 }
+
+/* ---------- My sheet / Team tabs ---------- */
+.toolbarRight { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+.tabs {
+  display: inline-flex;
+  padding: 3px;
+  gap: 2px;
+  border-radius: 999px;
+  background: var(--mx-surface-sunken, rgba(0,0,0,0.05));
+  border: 1px solid var(--mx-border);
+}
+
+.tab,
+.tabOn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 0;
+  cursor: pointer;
+  padding: 5px 13px;
+  border-radius: 999px;
+  font-size: var(--mx-text-meta);
+  font-weight: 700;
+  background: transparent;
+  color: var(--mx-ink-muted);
+}
+
+.tab:hover { color: var(--mx-ink); }
+.tabOn { background: var(--mx-card); color: var(--mx-brand-text); box-shadow: 0 1px 2px rgba(0,0,0,0.08); }
+.tab:focus-visible,
+.tabOn:focus-visible { outline: 2px solid var(--mx-brand); outline-offset: 2px; }
+
+/* ---- Team view: filters + collapsible person cards ---- */
+.filterBar { display: grid; grid-template-columns: minmax(220px, 2fr) repeat(3, minmax(160px, 1fr)); gap: 10px; align-items: center; }
+@media (max-width: 900px) { .filterBar { grid-template-columns: 1fr 1fr; } }
+.chipRow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.chip,
+.chipOn {
+  display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px;
+  border: 1px solid var(--mx-border, rgba(15, 23, 42, 0.12)); background: var(--mx-card); color: var(--mx-ink-muted);
+  font-size: 13px; font-weight: 600; cursor: pointer; transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+.chip:hover { color: var(--mx-ink); border-color: var(--mx-ink-muted); }
+.chipOn { background: var(--mx-brand-subtle, #fee2e2); color: var(--mx-brand-text, #b91c1c); border-color: currentColor; }
+.chipCount { font-size: 11px; font-weight: 800; padding: 0 6px; border-radius: 999px; background: rgba(15, 23, 42, 0.06); }
+.chipToggle { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--mx-ink-muted); cursor: pointer; margin-left: 4px; }
+.chipSpacer { flex: 1; }
+
+.personCard {
+  display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 16px;
+  background: var(--mx-card); border: 1px solid var(--mx-border, rgba(15, 23, 42, 0.08));
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+.personHead {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 4px; border: 0; background: none;
+  cursor: pointer; text-align: left; color: var(--mx-ink); border-radius: 10px;
+}
+.personHead:hover { background: rgba(15, 23, 42, 0.03); }
+.avatar {
+  flex-shrink: 0; width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center;
+  background: var(--mx-brand, #dc2626); color: #fff; font-size: 12.5px; font-weight: 800;
+}
+.personName { display: flex; flex-direction: column; font-size: 15px; font-weight: 800; min-width: 0; }
+.personDept { font-size: 12px; font-weight: 600; color: var(--mx-ink-muted); }
+.personChips { margin-left: auto; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.miniChip {
+  display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px;
+  background: rgba(15, 23, 42, 0.05); color: var(--mx-ink-muted); font-size: 12px; font-weight: 700;
+}
+.personTotal { font-size: 12.5px; font-weight: 800; color: var(--mx-ink); padding-left: 4px; }
+.itemCompact { padding-top: 10px; padding-bottom: 10px; }

@@ -88,6 +88,53 @@ function FieldBlock({ field, text }: { field: DailyReportFieldDef; text: string 
   );
 }
 
+
+/** The entries of a report, one card each — shared by every layout that has them. */
+function EntryList({ report, template, today, noun }: { report: DailyReportRecord; template: TemplateDefinition; today: string; noun: string }) {
+  return (
+    <div className={styles.readEntryList}>
+      {report.entries.map((entry, index) => {
+        const data = (entry.data ?? {}) as Record<string, unknown>;
+        // The STORED derived values, not a fresh computation. Days Left
+        // and Overdue are both relative to "today", so re-deriving them
+        // would make a report from last week read differently now than
+        // it did when it was filed — and this view's whole job is to
+        // show what was filed. Recomputed only as a fallback for a row
+        // saved before derived values were stored.
+        const derived = {
+          ...computeDerivedValues(template, report.report_date, data, index, today),
+          ...((entry.derived ?? {}) as Record<string, unknown>)
+        };
+        const fields = readableFields(template.rowFields, data, derived);
+        const code = asText(derived.task_code);
+        // The link's name is a hidden field — shown here, once, as the
+        // entry's "for" rather than as a row in the field list.
+        const linked = asText(data.work_link) && asText(data.work_link) !== 'other' ? asText(data.work_link_name) || 'Linked record' : '';
+        return (
+          <article key={entry.id ?? index} className={styles.readEntry}>
+            <header className={styles.readEntryHead}>
+              <span className={styles.readEntryIndex}>
+                {noun} {index + 1}
+              </span>
+              {code && <span className={styles.readEntryCode}>{code}</span>}
+              {linked && <span className={styles.readEntryCode} title="Linked to">↳ {linked}</span>}
+            </header>
+            <dl className={styles.readFieldList}>
+              {fields
+                // The code is already in the header above; repeating it
+                // as a field is noise.
+                .filter(({ field }) => field.key !== 'task_code')
+                .map(({ field, text }) => (
+                  <FieldBlock key={field.key} field={field} text={text} />
+                ))}
+            </dl>
+          </article>
+        );
+      })}
+    </div>
+  );
+}
+
 export default function DailyReportReadView({
   report,
   template,
@@ -103,6 +150,9 @@ export default function DailyReportReadView({
   // see useSalesAutoDetail's own comment for why this view needs it too.
   const { openAutoDetail, modal: autoDetailModal } = useSalesAutoDetail(report.report_date, employeeId);
   const headerFields = readableFields(template.headerFields, report.payload, report.header_derived);
+  // A header-level project link (AV) — its name is a hidden field, shown first.
+  const headerLink = asText(report.payload?.work_link) && asText(report.payload?.work_link) !== 'other' ? asText(report.payload?.work_link_name) : '';
+  if (headerLink) headerFields.unshift({ field: { key: 'work_link_name', label: 'Project', type: 'text' }, text: headerLink });
 
   // ---------------------------------------------------------------- matrix
   if (template.layout === 'matrix') {
@@ -205,12 +255,20 @@ export default function DailyReportReadView({
           </dl>
         )}
 
+        {report.entries.length > 0 && <EntryList report={report} template={template} today={today} noun={template.entryNoun ?? 'Entry'} />}
+
         {autoDetailModal}
       </div>
     );
   }
 
   // ------------------------------------------------------------------ rows
+  // A report filed before its template became rows-based (AV used to be one
+  // narrative per day) has its fields in the payload and no entries — shown
+  // as its single entry so it still reads in full.
+  if (template.layout === 'rows' && !report.entries.length && !template.headerFields.length && Object.keys(report.payload ?? {}).length) {
+    report = { ...report, entries: [{ id: report.id, data: report.payload, derived: report.header_derived } as (typeof report.entries)[number]] };
+  }
   if (template.layout === 'rows') {
     const noun = template.entryNoun ?? 'Entry';
     return (
@@ -235,42 +293,7 @@ export default function DailyReportReadView({
         {report.entries.length === 0 ? (
           <p className={styles.readEmptyNote}>No {noun.toLowerCase()}s were recorded for this day.</p>
         ) : (
-          <div className={styles.readEntryList}>
-            {report.entries.map((entry, index) => {
-              const data = (entry.data ?? {}) as Record<string, unknown>;
-              // The STORED derived values, not a fresh computation. Days Left
-              // and Overdue are both relative to "today", so re-deriving them
-              // would make a report from last week read differently now than
-              // it did when it was filed — and this view's whole job is to
-              // show what was filed. Recomputed only as a fallback for a row
-              // saved before derived values were stored.
-              const derived = {
-                ...computeDerivedValues(template, report.report_date, data, index, today),
-                ...((entry.derived ?? {}) as Record<string, unknown>)
-              };
-              const fields = readableFields(template.rowFields, data, derived);
-              const code = asText(derived.task_code);
-              return (
-                <article key={entry.id ?? index} className={styles.readEntry}>
-                  <header className={styles.readEntryHead}>
-                    <span className={styles.readEntryIndex}>
-                      {noun} {index + 1}
-                    </span>
-                    {code && <span className={styles.readEntryCode}>{code}</span>}
-                  </header>
-                  <dl className={styles.readFieldList}>
-                    {fields
-                      // The code is already in the header above; repeating it
-                      // as a field is noise.
-                      .filter(({ field }) => field.key !== 'task_code')
-                      .map(({ field, text }) => (
-                        <FieldBlock key={field.key} field={field} text={text} />
-                      ))}
-                  </dl>
-                </article>
-              );
-            })}
-          </div>
+          <EntryList report={report} template={template} today={today} noun={noun} />
         )}
       </div>
     );
@@ -288,6 +311,7 @@ export default function DailyReportReadView({
           ))}
         </dl>
       )}
+      {report.entries.length > 0 && <EntryList report={report} template={template} today={today} noun={template.entryNoun ?? 'Entry'} />}
     </div>
   );
 }

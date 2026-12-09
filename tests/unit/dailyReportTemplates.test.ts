@@ -107,12 +107,13 @@ describe('the specified formats', () => {
     expect(robotics.rowFields.find((f) => f.key === 'work_progress')?.type).toBe('textarea');
   });
 
-  it('gives AV one narrative record per day rather than rows', () => {
+  it('gives AV one full site report per task', () => {
     const av = BUILT_IN_TEMPLATES.av;
-    expect(av.layout).toBe('narrative');
-    expect(av.rowFields).toHaveLength(0);
-    for (const key of ['location', 'planned_work', 'completed_work', 'work_in_progress', 'meetings', 'issues', 'support_required']) {
-      expect(av.headerFields.some((f) => f.key === key)).toBe(true);
+    expect(av.layout).toBe('rows');
+    expect(av.headerFields).toHaveLength(0);
+    expect(av.rowFields.some((f) => f.key === 'work_link' && f.required)).toBe(true);
+    for (const key of ['task_code', 'location', 'planned_work', 'completed_work', 'work_in_progress', 'meetings', 'issues', 'support_required']) {
+      expect(av.rowFields.some((f) => f.key === key)).toBe(true);
     }
   });
 
@@ -214,11 +215,9 @@ describe('the specified formats', () => {
   });
 
   it('leaves the one-record-a-day templates without one', () => {
-    // Sales is a numeric grid and AV is a single narrative — there are no
-    // rows for an id to identify.
-    for (const key of ['sales', 'av'] as const) {
-      expect(BUILT_IN_TEMPLATES[key].rowFields).toHaveLength(0);
-    }
+    // Sales is a numeric grid and AV is a single narrative — their only rows
+    // are the "Project work" list, which carries no Task ID of its own.
+    expect(BUILT_IN_TEMPLATES.sales.rowFields.some((f) => f.key === 'task_code')).toBe(false);
   });
 
   it('expects no fields at all for an unconfigured department', () => {
@@ -408,7 +407,7 @@ describe('validation rules', () => {
 
   it('requires R&D time spent to be a non-negative whole number', () => {
     const rnd = BUILT_IN_TEMPLATES.rnd;
-    const base = { task_description: 'Bench-tested the gripper.', impact: 'High', priority: 'High', status: 'In Progress', time_spent_hours: '-3' };
+    const base = { task_description: 'Bench-tested the gripper.', impact: 'High', priority: 'High', status: 'In Progress', time_spent_hours: '-3', work_link: 'other', work_link_other: 'Lab upkeep' };
     expect(validateReportPayload(rnd, payload({ entries: [base] }), true).issues.some((i) => i.path === 'entries.0.time_spent_hours')).toBe(true);
     expect(validateReportPayload(rnd, payload({ entries: [{ ...base, time_spent_hours: '2.5' }] }), true).issues.some((i) => i.path === 'entries.0.time_spent_hours')).toBe(true);
     expect(validateReportPayload(rnd, payload({ entries: [{ ...base, time_spent_hours: '6' }] }), true).ok).toBe(true);
@@ -420,7 +419,9 @@ describe('R&D priority and status', () => {
   const base = {
     task_description: 'Bench-tested the gripper.',
     impact: 'High',
-    time_spent_hours: '6'
+    time_spent_hours: '6',
+    work_link: 'other',
+    work_link_other: 'Lab upkeep'
   };
 
   it('offers the same priority list as every other sheet', () => {
@@ -599,7 +600,7 @@ describe('the sales grid', () => {
   const sales = BUILT_IN_TEMPLATES.sales;
 
   it('treats a blank cell as zero rather than demanding 21 zeros', () => {
-    const result = validateReportPayload(sales, payload({ matrix: { 'Customer Calls': { AI: '4' } } }), true);
+    const result = validateReportPayload(sales, payload({ matrix: { 'Customer Calls': { AI: '4' } }, entries: [{ work_link: 'other', work_link_other: 'Internal work', work_done: 'Followed up two deals.' }] }), true);
     expect(result.ok).toBe(true);
     expect(result.normalized.matrix['Customer Calls']).toEqual({ AI: 4, AV: 0, Robotics: 0 });
     // Every specified measure is present in the stored shape, not just the
@@ -619,7 +620,7 @@ describe('the sales grid', () => {
     expect(bare.ok).toBe(false);
     expect(bare.issues.some((i) => i.path === 'matrix')).toBe(true);
     // The notes field is the deliberate escape hatch for a genuinely quiet day.
-    const explained = validateReportPayload(sales, payload({ header: { notes: 'On customer site all day, no new activity logged.' } }), true);
+    const explained = validateReportPayload(sales, payload({ header: { notes: 'On customer site all day, no new activity logged.' }, entries: [{ work_link: 'other', work_link_other: 'Internal work', work_done: 'Followed up two deals.' }] }), true);
     expect(explained.ok).toBe(true);
   });
 
@@ -834,7 +835,7 @@ describe('per-department overrides', () => {
     expect(resolved.rowFields.find((f) => f.key === 'status')?.options).toEqual(['In Progress', 'Completed', 'Blocked']);
     expect(resolved.rowFields.map((f) => f.key)).toEqual(BUILT_IN_TEMPLATES.marketing.rowFields.map((f) => f.key));
     // And the override is what then gets enforced.
-    const result = validateReportPayload(resolved, { header: {}, matrix: {}, entries: [{ task_description: 'x', status: 'Blocked' }] }, true);
+    const result = validateReportPayload(resolved, { header: {}, matrix: {}, entries: [{ task_description: 'x', status: 'Blocked', work_link: 'other', work_link_other: 'Internal' }] }, true);
     expect(result.ok).toBe(true);
   });
 
@@ -1130,5 +1131,38 @@ describe('GEM Sales — activity-conditional fields', () => {
     const base = { gem_team_activity: 'Proposal Creation', client: 'X', location: 'Y', sales_person: 'Y', activity_brief: 'Z' };
     expect(validateReportPayload(gem, gemPayload([{ ...base, project_value: '-5' }]), true).ok).toBe(false);
     expect(validateReportPayload(gem, gemPayload([{ ...base, project_value: '125000.50' }]), true).ok).toBe(true);
+  });
+});
+
+describe('work link — which project / request an entry was for', () => {
+  const rnd = BUILT_IN_TEMPLATES.rnd;
+  const row = { task_description: 'Bench-tested the gripper.', impact: 'High', priority: 'High', status: 'In Progress', time_spent_hours: '6' };
+  const TMS_ID = '11111111-2222-4333-8444-555555555555';
+
+  it('is required on every entry', () => {
+    const issues = validateReportPayload(rnd, payload({ entries: [row] }), true).issues.map((i) => i.path);
+    expect(issues).toContain('entries.0.work_link');
+  });
+
+  it('requires the text box when Other is picked', () => {
+    const issues = validateReportPayload(rnd, payload({ entries: [{ ...row, work_link: 'other' }] }), true).issues.map((i) => i.path);
+    expect(issues).toContain('entries.0.work_link_other');
+  });
+
+  it('stores the linked id under its own key so the record page can find it', () => {
+    const result = validateReportPayload(rnd, payload({ entries: [{ ...row, work_link: `tms_project:${TMS_ID}`, work_link_name: 'Gripper v2', sales_project_id: 'stale' }] }), true);
+    expect(result.ok).toBe(true);
+    expect(result.normalized.entries[0].linked_tms_project_id).toBe(TMS_ID);
+    expect(result.normalized.entries[0].sales_project_id).toBeUndefined();
+  });
+
+  it('rejects a kind the department cannot link to', () => {
+    const result = validateReportPayload(rnd, payload({ entries: [{ ...row, work_link: `marketing_request:${TMS_ID}` }] }), true);
+    expect(result.issues.map((i) => i.path)).toContain('entries.0.work_link');
+  });
+
+  it('makes Sales name at least one project worked on', () => {
+    const result = validateReportPayload(BUILT_IN_TEMPLATES.sales, payload({ matrix: { 'Customer Calls': { AI: '4' } } }), true);
+    expect(result.issues.map((i) => i.path)).toContain('entries');
   });
 });

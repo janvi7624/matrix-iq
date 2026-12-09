@@ -70,6 +70,12 @@ export function renderFollowUpSheetEmail(name: string, sheet: FollowUpSheet): { 
     (c) => `<tr>${check()}<td style="${TD}"><strong>${escapeHtml(c.name)}</strong>${c.company ? `<div style="${SUB}">${escapeHtml(c.company)}</div>` : ''}${c.lastRemark ? `<div style="${SUB}">Last call: ${escapeHtml(c.lastRemark)}</div>` : ''}</td>
       <td style="${TD} white-space:nowrap;">${escapeHtml(c.phone || '-')}</td><td style="${TD} ${overdueStyle(c.daysOverdue)} white-space:nowrap;">${dueText(c.daysOverdue)}</td></tr>`
   );
+  // Never-called leads: "waiting" is time since assignment, not an overdue
+  // date, so they are always amber rather than red — nothing is late yet.
+  const leadRows = sheet.leads.map(
+    (l) => `<tr>${check()}<td style="${TD}"><strong>${escapeHtml(l.name)}</strong>${l.company ? `<div style="${SUB}">${escapeHtml(l.company)}</div>` : ''}${l.source ? `<div style="${SUB}">Source: ${escapeHtml(l.source)}</div>` : ''}</td>
+      <td style="${TD} white-space:nowrap;">${escapeHtml(l.phone || '-')}</td><td style="${TD} color:#b45309; font-weight:700; white-space:nowrap;">${l.daysWaiting === 0 ? 'Assigned today' : `${l.daysWaiting} day${l.daysWaiting === 1 ? '' : 's'} waiting`}</td></tr>`
+  );
   const quotationRows = sheet.quotations.map(
     (q) => `<tr>${check()}<td style="${TD}"><strong>${escapeHtml(q.number)}</strong>${q.client ? `<div style="${SUB}">${escapeHtml(q.client)}</div>` : ''}</td>
       <td style="${TD} white-space:nowrap;">${escapeHtml(inr(q.total))}</td><td style="${TD} color:#b91c1c; font-weight:700; white-space:nowrap;">${q.daysSince} days since ${q.lastFollowUp ? 'last follow-up' : 'sent'}</td></tr>`
@@ -84,6 +90,7 @@ export function renderFollowUpSheetEmail(name: string, sheet: FollowUpSheet): { 
       ) +
       section('Deals to follow up', ['Deal', 'Stage', 'Due'], dealRows) +
       section('Call-backs due', ['Lead', 'Phone', 'Due'], callbackRows) +
+      section('New leads to call', ['Lead', 'Phone', 'Waiting'], leadRows) +
       section('Quotations awaiting a follow-up', ['Quotation', 'Value', 'Waiting'], quotationRows) +
       `<div style="height:24px;"></div>` +
       renderButton(appUrl('/follow-ups'), 'Fill follow-up feedback', BRAND.accentColor) +
@@ -93,6 +100,7 @@ export function renderFollowUpSheetEmail(name: string, sheet: FollowUpSheet): { 
   const lines: string[] = [];
   if (sheet.deals.length) lines.push('DEALS', ...sheet.deals.map((d) => `[ ] ${d.name}${d.client ? ` (${d.client})` : ''} — ${d.stage} — ${dueText(d.daysOverdue)}`), '');
   if (sheet.callbacks.length) lines.push('CALL-BACKS', ...sheet.callbacks.map((c) => `[ ] ${c.name}${c.company ? ` (${c.company})` : ''} — ${c.phone || '-'} — ${dueText(c.daysOverdue)}`), '');
+  if (sheet.leads.length) lines.push('NEW LEADS TO CALL', ...sheet.leads.map((l) => `[ ] ${l.name}${l.company ? ` (${l.company})` : ''} — ${l.phone || '-'} — ${l.daysWaiting === 0 ? 'assigned today' : `${l.daysWaiting} day(s) waiting`}`), '');
   if (sheet.quotations.length) lines.push('QUOTATIONS', ...sheet.quotations.map((q) => `[ ] ${q.number}${q.client ? ` (${q.client})` : ''} — ${inr(q.total)} — ${q.daysSince} days waiting`), '');
   const text = `Good morning ${name || 'there'},\n\nYou have ${total} follow-up(s) for ${prettyDate(sheet.date)}. Please follow up and fill in the feedback on your sheet.\n\n${lines.join('\n')}\nFill follow-up feedback: ${appUrl('/follow-ups')}`;
   return { subject, html, text };

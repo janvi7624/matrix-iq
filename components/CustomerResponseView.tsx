@@ -23,7 +23,7 @@ import { fetchCached, OPTIONS_TTL_MS } from '@/lib/fetchCached';
 import { SkeletonTable } from './ui/Skeleton';
 import { RefreshButton } from './ui/ListControls';
 
-const EMPTY_FORM = { projectId: '', demoId: '', feedback: '', responseType: '' as CustomerResponseType | '', expectedDecisionDate: '', remarks: '' };
+const EMPTY_FORM = { projectId: '', demoId: '', feedback: '', responseType: '' as CustomerResponseType | '', responseOther: '', expectedDecisionDate: '', remarks: '' };
 
 const TYPE_LABEL: Record<CustomerResponseType, string> = {
   interested: 'Interested',
@@ -31,7 +31,8 @@ const TYPE_LABEL: Record<CustomerResponseType, string> = {
   need_revision: 'Need revision',
   need_new_quotation: 'Need new quotation',
   budget_issue: 'Budget issue',
-  competitor: 'Competitor'
+  competitor: 'Competitor',
+  other: 'Other'
 };
 
 function formatDate(iso: string): string {
@@ -123,7 +124,7 @@ export default function CustomerResponseView({ currentUser }: CustomerResponseVi
     exportListToPdf(
       'Customer Responses',
       ['Date', 'Project', 'Type', 'Feedback', 'Expected Decision', 'Logged By'],
-      records.map((r) => [formatDate(r.created_at), r.project_id, r.response_type ? TYPE_LABEL[r.response_type] : '-', r.feedback, formatDate(r.expected_decision_date), r.created_by]),
+      records.map((r) => [formatDate(r.created_at), r.project_id, r.response_type ? (r.response_type === 'other' ? `Other: ${r.response_other}` : TYPE_LABEL[r.response_type]) : '-', r.feedback, formatDate(r.expected_decision_date), r.created_by]),
       `customer-responses-${new Date().toISOString().slice(0, 10)}.pdf`
     );
   }
@@ -131,7 +132,7 @@ export default function CustomerResponseView({ currentUser }: CustomerResponseVi
   const columns: TableColumn<CustomerResponseRecord>[] = [
     { key: 'date', header: 'Date', render: (r) => formatDate(r.created_at) },
     { key: 'project', header: 'Project', render: (r) => <Link href={`/projects/${r.project_id}`}>{r.project_id}</Link> },
-    { key: 'type', header: 'Type', render: (r) => (r.response_type ? TYPE_LABEL[r.response_type] : '-') },
+    { key: 'type', header: 'Type', render: (r) => (r.response_type ? (r.response_type === 'other' ? `Other: ${r.response_other}` : TYPE_LABEL[r.response_type]) : '-') },
     { key: 'feedback', header: 'Feedback', render: (r) => r.feedback || '-' },
     { key: 'expectedDecision', header: 'Expected Decision', render: (r) => formatDate(r.expected_decision_date) },
     { key: 'loggedBy', header: 'Logged By', render: (r) => r.created_by },
@@ -163,6 +164,11 @@ export default function CustomerResponseView({ currentUser }: CustomerResponseVi
                 ))}
               </Select>
             </Field>
+            {form.responseType === 'other' && (
+              <Field label="Other response">
+                <Input required maxLength={500} placeholder="Describe what the customer said" value={form.responseOther} onChange={(e) => setForm((f) => ({ ...f, responseOther: e.target.value }))} />
+              </Field>
+            )}
             <Field label="Expected decision date">
               <Input type="date" min={todayDateInputValue()} value={form.expectedDecisionDate} onChange={(e) => setForm((f) => ({ ...f, expectedDecisionDate: e.target.value }))} />
             </Field>

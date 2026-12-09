@@ -48,6 +48,8 @@ const fade = {
  * Once per browser session, always skippable (button, Esc, or scroll), and
  * never shown to reduced-motion users. `forceOpen` replays it on demand.
  */
+const AUTO_CLOSE_AFTER_LAST_MS = 5000;
+
 export default function LandingIntro({ replayToken = 0 }: { replayToken?: number }) {
   const [open, setOpen] = useState(false);
   const [scene, setScene] = useState(0);
@@ -81,17 +83,17 @@ export default function LandingIntro({ replayToken = 0 }: { replayToken?: number
     SCENES.forEach((s, i) => {
       if (i > 0) timers.current.push(window.setTimeout(() => setScene(i), s.at));
     });
-  }, []);
+    // Hand back to the homepage on its own once the last scene has had time to read.
+    timers.current.push(window.setTimeout(() => {
+      window.scrollTo({ top: 0 });
+      close();
+    }, SCENES[SCENES.length - 1].at + AUTO_CLOSE_AFTER_LAST_MS));
+  }, [close]);
 
+  // Plays only on request (the hero's "Watch the intro" button bumps
+  // replayToken) — never automatically when the homepage loads.
   useEffect(() => {
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    let seen = false;
-    try {
-      seen = sessionStorage.getItem(SESSION_KEY) === '1';
-    } catch {
-      /* ignore */
-    }
-    if (!seen || replayToken > 0) start();
+    if (replayToken > 0) start();
     return clear;
   }, [replayToken, start]);
 

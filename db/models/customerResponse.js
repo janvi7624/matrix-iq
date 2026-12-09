@@ -5,7 +5,9 @@ module.exports = (sequelize, DataTypes) => {
     project_id: { type: DataTypes.UUID },
     demo_id: { type: DataTypes.UUID },
     feedback: { type: DataTypes.TEXT },
-    response_type: { type: DataTypes.ENUM('interested', 'not_interested', 'need_revision', 'need_new_quotation', 'budget_issue', 'competitor') },
+    response_type: { type: DataTypes.ENUM('interested', 'not_interested', 'need_revision', 'need_new_quotation', 'budget_issue', 'competitor', 'other') },
+    // Free-text answer when response_type is 'other'.
+    response_other: { type: DataTypes.TEXT, allowNull: false, defaultValue: '' },
     expected_decision_date: { type: DataTypes.DATEONLY },
     remarks: { type: DataTypes.TEXT }
   }, {

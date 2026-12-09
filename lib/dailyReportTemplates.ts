@@ -294,6 +294,15 @@ export interface TemplateDefinition {
    */
   supportsSalesProjectLink?: boolean;
   /**
+   * Each entry must say what it was for: one of the listed record kinds the
+   * employee works on, or 'Other' with a description. Stored in the
+   * WORK_LINK_FIELDS below (added to rowFields by withWorkLink()); the
+   * linked record's page then lists these entries as its daily-report log.
+   * Works for every layout: a 'matrix' or 'narrative' template gets its
+   * entries as an extra "Project work" list under its own unchanged form.
+   */
+  workLink?: { kinds: WorkLinkKind[] };
+  /**
    * The auto-row badge's title text (DailyReportForm.tsx). Defaults to a
    * generic phrase when absent — set this when the generic wording
    * wouldn't name the real source correctly (GEM's rows come from a
@@ -324,6 +333,68 @@ const TASK_ID_FIELD: DailyReportFieldDef = {
   width: 'sm',
   help: 'Generated when the entry is saved.'
 };
+
+// ---------------------------------------------------------------------------
+// Work link — "which project / request was this for" on every entry.
+// ---------------------------------------------------------------------------
+export type WorkLinkKind = 'sales_project' | 'tms_project' | 'marketing_request';
+export const WORK_LINK_OTHER = 'other';
+/** The record-id field each kind is stored under — what a record's own log page queries. */
+export const WORK_LINK_ID_FIELD: Record<WorkLinkKind, string> = {
+  sales_project: 'sales_project_id',
+  tms_project: 'linked_tms_project_id',
+  marketing_request: 'marketing_request_id'
+};
+export const WORK_LINK_KIND_LABEL: Record<WorkLinkKind, string> = {
+  sales_project: 'Sales Project',
+  tms_project: 'TMS Project',
+  marketing_request: 'Marketing Request'
+};
+
+// work_link is the picker's value: 'other' or '<kind>:<record id>'. The
+// kind-specific id field beside it is derived from it on save
+// (normalizeWorkLink), so a record's log is one indexed-by-key lookup.
+// All locksRowWhenSet: false — a link is a choice, never a reason to lock
+// the row the way a system-generated row is locked.
+export const WORK_LINK_FIELDS: DailyReportFieldDef[] = [
+  { key: 'work_link', label: 'Project / Request', type: 'text', required: true, hidden: true, locksRowWhenSet: false, maxLength: 100 },
+  { key: 'work_link_name', label: 'Linked To', type: 'text', hidden: true, locksRowWhenSet: false, maxLength: 500 },
+  { key: 'sales_project_id', label: 'Sales Project', type: 'text', hidden: true, locksRowWhenSet: false, maxLength: 64 },
+  { key: 'linked_tms_project_id', label: 'TMS Project', type: 'text', hidden: true, locksRowWhenSet: false, maxLength: 64 },
+  { key: 'marketing_request_id', label: 'Marketing Request', type: 'text', hidden: true, locksRowWhenSet: false, maxLength: 64 },
+  { key: 'work_link_other', label: 'What was it for?', type: 'text', required: true, maxLength: 255, width: 'md', showWhen: { field: 'work_link', equals: [WORK_LINK_OTHER] } }
+];
+
+/** "What was done" for the entry list a matrix/narrative template gains. */
+const WORK_DONE_FIELD: DailyReportFieldDef = { key: 'work_done', label: 'What was done', type: 'textarea', required: true, maxLength: 2000, width: 'xl' };
+
+/** Inserts the work-link fields right after the row's Task ID (or first, when there is none). */
+function withWorkLink(rowFields: DailyReportFieldDef[]): DailyReportFieldDef[] {
+  const at = rowFields[0]?.key === 'task_code' ? 1 : 0;
+  return [...rowFields.slice(0, at), ...WORK_LINK_FIELDS, ...rowFields.slice(at)];
+}
+
+/**
+ * Parses and checks an entry's work_link against the template's allowed
+ * kinds, and fills the kind-specific id field from it (clearing the others).
+ * Returns an error message, or null when the value is fine / empty.
+ */
+export function normalizeWorkLink(template: TemplateDefinition, entry: Record<string, unknown>): string | null {
+  if (!template.workLink) return null;
+  const raw = typeof entry.work_link === 'string' ? entry.work_link.trim() : '';
+  for (const field of Object.values(WORK_LINK_ID_FIELD)) delete entry[field];
+  if (!raw) return null;
+  if (raw === WORK_LINK_OTHER) {
+    delete entry.work_link_name;
+    return null;
+  }
+  const sep = raw.indexOf(':');
+  const kind = raw.slice(0, sep) as WorkLinkKind;
+  const id = raw.slice(sep + 1);
+  if (sep < 1 || !template.workLink.kinds.includes(kind) || !/^[0-9a-f-]{36}$/i.test(id)) return 'Pick a project / request from the list, or choose Other.';
+  entry[WORK_LINK_ID_FIELD[kind]] = id;
+  return null;
+}
 
 export const HR_STATUS_OPTIONS = ['In Progress', 'Completed', 'Pending'];
 export const AI_STATUS_OPTIONS = ['In Progress', 'Completed', 'Pending'];
@@ -440,6 +511,9 @@ const SALES_TEMPLATE: TemplateDefinition = {
   label: 'Sales Daily Activity',
   description: 'Today’s activity counts per product vertical. Row, vertical and overall totals are calculated.',
   layout: 'matrix',
+  workLink: { kinds: ['sales_project'] },
+  entryNoun: 'Task',
+  minEntries: 1,
   measures: SALES_MEASURES,
   channels: SALES_CHANNELS,
   // The 6 measures with a real system of record, vs the 2 that stay manual.
@@ -459,7 +533,7 @@ const SALES_TEMPLATE: TemplateDefinition = {
     TASK_ID_FIELD,
     { key: 'notes', label: 'Notes', type: 'textarea', maxLength: 2000, placeholder: 'Context for today’s numbers — a large deal, a blocked follow-up, travel.', width: 'xl' }
   ],
-  rowFields: []
+  rowFields: withWorkLink([WORK_DONE_FIELD])
 };
 
 // GEM Sales — tender/bid-portal activity, a different business process from
@@ -1134,12 +1208,18 @@ const AV_TEMPLATE: TemplateDefinition = {
   key: 'av',
   codePrefix: 'AV',
   label: 'AV Daily Work Report',
-  description: 'One structured site report per day — what was planned, what got done, and what is blocking.',
-  layout: 'narrative',
-  headerFields: [
+  description: 'One structured site report per task — which project, what was planned, what got done, and what is blocking.',
+  // Each task is the full site report for one project; "Add Task" adds
+  // another. Reports filed when AV was one narrative per day keep their
+  // data in the payload — the read view / PDF still show it (legacy).
+  layout: 'rows',
+  workLink: { kinds: ['tms_project', 'sales_project'] },
+  entryNoun: 'Task',
+  minEntries: 1,
+  headerFields: [],
+  rowFields: withWorkLink([
     TASK_ID_FIELD,
     { key: 'location', label: 'Location / Site', type: 'text', required: true, maxLength: 255, width: 'lg' },
-    { key: 'project_reference', label: 'Project / Client (optional)', type: 'text', maxLength: 255, width: 'lg', help: 'Free text — the project code or client name this day was spent on.' },
     { key: 'time_spent_hours', label: 'Time Spent (hours)', type: 'number', integer: false, width: 'sm' },
     { key: 'planned_work', label: 'Planned Work', type: 'textarea', required: true, maxLength: 4000, width: 'xl' },
     { key: 'completed_work', label: 'Completed Work', type: 'textarea', required: true, maxLength: 4000, width: 'xl' },
@@ -1147,8 +1227,7 @@ const AV_TEMPLATE: TemplateDefinition = {
     { key: 'meetings', label: 'Meetings', type: 'textarea', maxLength: 4000, width: 'xl' },
     { key: 'issues', label: 'Issues / Challenges', type: 'textarea', maxLength: 4000, width: 'xl' },
     { key: 'support_required', label: 'Support Required', type: 'textarea', maxLength: 4000, width: 'xl' }
-  ],
-  rowFields: []
+  ])
 };
 
 const RND_TEMPLATE: TemplateDefinition = {
@@ -1159,8 +1238,9 @@ const RND_TEMPLATE: TemplateDefinition = {
   layout: 'rows',
   entryNoun: 'Task',
   minEntries: 1,
+  workLink: { kinds: ['tms_project', 'sales_project'] },
   headerFields: [],
-  rowFields: [
+  rowFields: withWorkLink([
     TASK_ID_FIELD,
     { key: 'task_description', label: 'Task Description', type: 'textarea', required: true, maxLength: 2000, width: 'xl' },
     { key: 'impact', label: 'Impact on Company', type: 'select', required: true, options: PRIORITY_OPTIONS, width: 'sm' },
@@ -1170,7 +1250,7 @@ const RND_TEMPLATE: TemplateDefinition = {
     { key: 'blockers', label: 'Blockers', type: 'textarea', maxLength: 2000, width: 'lg' },
     { key: 'project', label: 'Project / Experiment', type: 'text', maxLength: 255, width: 'md' },
     { key: 'notes', label: 'Notes', type: 'textarea', maxLength: 1000, width: 'lg' }
-  ]
+  ])
 };
 
 const AI_TEMPLATE: TemplateDefinition = {
@@ -1265,14 +1345,15 @@ const MARKETING_TEMPLATE: TemplateDefinition = {
   layout: 'rows',
   entryNoun: 'Task',
   minEntries: 1,
+  workLink: { kinds: ['marketing_request'] },
   headerFields: [],
-  rowFields: [
+  rowFields: withWorkLink([
     TASK_ID_FIELD,
     { key: 'task_description', label: 'Task Description', type: 'textarea', required: true, maxLength: 2000, width: 'xl' },
     { key: 'status', label: 'Status', type: 'select', required: true, options: MARKETING_STATUS_OPTIONS, width: 'sm' },
     { key: 'remark', label: 'Remark', type: 'textarea', maxLength: 1000, width: 'lg' },
     { key: 'due_date', label: 'Due Date', type: 'date', width: 'sm' }
-  ]
+  ])
 };
 
 const ROBOTICS_TEMPLATE: TemplateDefinition = {
@@ -1283,15 +1364,16 @@ const ROBOTICS_TEMPLATE: TemplateDefinition = {
   layout: 'rows',
   entryNoun: 'Task',
   minEntries: 1,
+  workLink: { kinds: ['tms_project', 'sales_project'] },
   headerFields: [],
-  rowFields: [
+  rowFields: withWorkLink([
     TASK_ID_FIELD,
     { key: 'project', label: 'Project / Client', type: 'text', required: true, maxLength: 255, width: 'md' },
     { key: 'task_details', label: 'Task Details', type: 'textarea', required: true, maxLength: 2000, width: 'xl' },
     { key: 'status', label: 'Status', type: 'select', required: true, options: ROBOTICS_STATUS_OPTIONS, width: 'sm' },
     { key: 'work_progress', label: 'Work Progress', type: 'textarea', required: true, maxLength: 4000, width: 'xl', help: 'What was achieved, what is being worked on now, and any challenges.' },
     { key: 'additional_activities', label: 'Additional Activities', type: 'textarea', maxLength: 2000, width: 'lg' }
-  ]
+  ])
 };
 
 const ACCOUNTS_TEMPLATE: TemplateDefinition = {
@@ -1746,6 +1828,10 @@ export function validateReportPayload(template: TemplateDefinition, input: Daily
     };
   }
 
+  if (template.headerFields.some((f) => f.key === 'work_link')) {
+    const linkProblem = normalizeWorkLink(template, (input.header ||= {}));
+    if (linkProblem) issues.push({ path: 'header.work_link', message: linkProblem });
+  }
   for (const field of template.headerFields) {
     validateField(field, input.header || {}, 'header', strict, issues);
     if (field.type === 'select' && field.multiple) {
@@ -1758,7 +1844,7 @@ export function validateReportPayload(template: TemplateDefinition, input: Daily
   }
 
   const entries: Record<string, unknown>[] = [];
-  if (template.layout === 'rows') {
+  if (template.layout === 'rows' || template.rowFields.length) {
     const raw = Array.isArray(input.entries) ? input.entries : [];
     if (raw.length > MAX_ENTRIES_PER_REPORT) {
       issues.push({ path: 'entries', message: `A report can hold at most ${MAX_ENTRIES_PER_REPORT} entries.` });
@@ -1775,6 +1861,8 @@ export function validateReportPayload(template: TemplateDefinition, input: Daily
       // wrong card. The client's array index is the only thing both sides
       // agree on.
       template.rowFields.forEach((field) => validateField(field, row, `entries.${index}`, strict, issues));
+      const linkProblem = normalizeWorkLink(template, row);
+      if (linkProblem) issues.push({ path: `entries.${index}.work_link`, message: linkProblem });
       const clean: Record<string, unknown> = {};
       template.rowFields.forEach((field) => {
         if (field.type === 'computed') return;

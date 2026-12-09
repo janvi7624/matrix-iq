@@ -1,0 +1,39 @@
+import { QueryTypes } from 'sequelize';
+import { sequelize } from './db';
+
+export interface LinkedDailyEntry {
+  entry_id: string;
+  report_id: string;
+  report_date: string;
+  submission_status: string;
+  template_key: string;
+  employee_name: string | null;
+  data: Record<string, unknown>;
+}
+
+// The id fields a daily-report entry is linked through
+// (lib/dailyReportTemplates.ts WORK_LINK_ID_FIELD, plus GEM's / AI's own
+// sales_project_id). Whitelisted: the key is interpolated into the SQL.
+const LINK_FIELDS = new Set(['sales_project_id', 'linked_tms_project_id', 'marketing_request_id']);
+
+/** Daily-report entries linked to one record, newest first — a record page's "Daily Reports" log. */
+export async function listLinkedDailyEntries(field: string, id: string): Promise<LinkedDailyEntry[]> {
+  if (!LINK_FIELDS.has(field)) throw new Error(`Unknown daily-report link field: ${field}`);
+  return sequelize.query<LinkedDailyEntry>(
+    `SELECT e.id AS entry_id, r.id AS report_id, r.report_date, r.submission_status, r.template_key, u.name AS employee_name, e.data
+       FROM daily_report_entries e
+       JOIN daily_reports r ON r.id = e.report_id
+       LEFT JOIN users u ON u.id = r.employee_id
+      WHERE e.data->>'${field}' = :id
+     UNION ALL
+     -- One-report-a-day templates (AV) link the whole report, in its payload.
+     SELECT r.id AS entry_id, r.id AS report_id, r.report_date, r.submission_status, r.template_key, u.name AS employee_name,
+            r.payload AS data
+       FROM daily_reports r
+       LEFT JOIN users u ON u.id = r.employee_id
+      WHERE r.payload->>'${field}' = :id
+      ORDER BY report_date DESC
+      LIMIT 500`,
+    { replacements: { id }, type: QueryTypes.SELECT }
+  );
+}
