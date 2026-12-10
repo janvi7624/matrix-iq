@@ -8,7 +8,8 @@ import { SITE } from './landingContent';
 export const PUBLIC_SEO_PAGES = [
   { path: '/', name: 'Home', changeFrequency: 'weekly', priority: 1 },
   { path: '/pricing', name: 'Pricing', changeFrequency: 'monthly', priority: 0.9 },
-  { path: '/request-demo', name: 'Request a demo', changeFrequency: 'monthly', priority: 0.8 }
+  { path: '/request-demo', name: 'Request a demo', changeFrequency: 'monthly', priority: 0.8 },
+  { path: '/features', name: 'Features', changeFrequency: 'monthly', priority: 0.9 }
 ] as const;
 
 /**

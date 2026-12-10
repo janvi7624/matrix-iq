@@ -10,7 +10,7 @@ export default function SiteHeader({
   current,
   transparent = false
 }: {
-  current?: 'pricing' | 'login' | 'request-demo';
+  current?: 'pricing' | 'login' | 'request-demo' | 'features';
   transparent?: boolean;
 }) {
   return (
@@ -25,6 +25,13 @@ export default function SiteHeader({
         {CHAPTERS.slice(0, 5).map((c) => (
           <Link key={c.id} href={c.id === 'top' ? '/' : `/#${c.id}`}>{c.label}</Link>
         ))}
+        <Link
+          href="/features"
+          className={current === 'features' ? base.navCurrent : undefined}
+          aria-current={current === 'features' ? 'page' : undefined}
+        >
+          Features
+        </Link>
         <Link
           href="/pricing"
           className={current === 'pricing' ? base.navCurrent : undefined}

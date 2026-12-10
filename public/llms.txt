@@ -14,8 +14,8 @@ MatrixIQ is offered to organizations as a hosted, multi-user web application tha
 
 ## Main modules
 
-- Sales & CRM: lead capture (including business-card scanning on a phone), Facebook & Instagram lead ads arriving automatically, a pipeline from prospect to commit, follow-ups, site visits, client master and duplicate-client warnings.
-- AI lead intelligence: reads inquiries and scores intent, suggests the next best action, drafts replies and answers from the company's own knowledge.
+- Sales & CRM: lead capture (including business-card scanning on a phone, with fields read from the photo for the user to check), Facebook & Instagram lead ads arriving automatically, a pipeline from prospect to commit, follow-ups, site visits, client master and duplicate-client warnings.
+- AI lead intelligence (optional, enabled by an administrator): reads inquiries and scores intent, suggests the next best action, drafts replies and answers from the company's own knowledge.
 - Quotations & demos: product estimators, quotation versions and follow-ups, branded PDF and Excel quotations, demo approvals with dispatch and return, delivery challans.
 - Partner portal: partner and team logins; partners submit leads, request quotations, book demos, raise support tickets with SLA timers and download marketing materials.
 - Project delivery: phases, tasks and deadlines, bill of materials (BOM) approvals and procurement, purchase orders, installation, and a read-only view for the salesperson who sold the project.
@@ -23,6 +23,16 @@ MatrixIQ is offered to organizations as a hosted, multi-user web application tha
 - HR, expenses & culture: reimbursements routed manager → HR → accounts, travel, office and admin expenses, appreciation wall, birthdays, anniversaries and festival greetings.
 - Leadership & analytics: department health indicators, sales targets vs achievement, performance reviews and an executive report.
 - Platform: role and department permissions, audit trail, secure sessions with remote sign-out, stamped document downloads, and custom modules and fields without code.
+
+## Product pages
+
+- Features overview: https://matrix-iq.nantatech.com/features
+- CRM & lead management: https://matrix-iq.nantatech.com/features/crm
+- Quotation management: https://matrix-iq.nantatech.com/features/quotation-management
+- Project & task management: https://matrix-iq.nantatech.com/features/project-management
+- BOM & procurement: https://matrix-iq.nantatech.com/features/procurement
+- Partner portal: https://matrix-iq.nantatech.com/features/partner-portal
+- Workflow automation: https://matrix-iq.nantatech.com/features/workflow-automation
 
 ## How work flows
 

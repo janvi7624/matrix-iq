@@ -3,7 +3,7 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { usePersistentFilter } from '@/lib/persistentFilter';
 import Link from '@/components/ui/AppLink';
-import { Check, Plus, ShoppingCart, X } from 'lucide-react';
+import { Check, HelpCircle, Plus, ShoppingCart, User, X } from 'lucide-react';
 import { TmsProcurementRecord, TmsProjectRecord, TmsPurchaseStatus, UserRole } from '@/lib/types';
 import { TMS_DELIVERY_STATUS_LABEL, TMS_PURCHASE_STATUS_LABEL, TMS_PURCHASE_STATUS_TONE } from '@/lib/tmsLabels';
 import AppShell from './AppShell';
@@ -27,17 +27,17 @@ import FilterBar from './ui/FilterBar';
 import Table, { TableColumn } from './ui/Table';
 import { ClearFiltersButton, RefreshButton } from './ui/ListControls';
 import DecisionModal from './ui/DecisionModal';
-import { decisionPatch } from '@/lib/tmsProcurementFlow';
+import { PROCUREMENT_GUIDE, canDecideProcurement, decisionPatch, waitingOn, type ProcurementPeople } from '@/lib/tmsProcurementFlow';
 
 const EMPTY_FORM = { projectId: '', itemName: '', partNumber: '', quantity: '1', vendor: '', estimatedCost: '', requiredDate: '', remarks: '' };
 
-type Bucket = 'all' | 'pending' | 'approval' | 'ordered' | 'delivery' | 'received';
+type Bucket = 'all' | 'mine' | 'pending' | 'approval' | 'ordered' | 'delivery' | 'received';
 
 const fmtDate = (iso: string) =>
   iso ? new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
 
 interface TmsProcurementViewProps {
-  currentUser: { username: string; role: UserRole };
+  currentUser: { id: string; username: string; role: UserRole };
 }
 
 export default function TmsProcurementView({ currentUser }: TmsProcurementViewProps) {
@@ -156,9 +156,19 @@ export default function TmsProcurementView({ currentUser }: TmsProcurementViewPr
     }
   }
 
+  // Who approves each record: its project's manager.
+  const peopleFor = (r: TmsProcurementRecord): ProcurementPeople => {
+    const p = projects.find((x) => x.id === r.project_id);
+    return { approverId: p?.project_manager_id ?? '', approverName: p?.project_manager_name ?? '' };
+  };
+  const canDecide = (r: TmsProcurementRecord) => canDecideProcurement(currentUser, peopleFor(r));
+  const isMyApproval = (r: TmsProcurementRecord) => r.purchase_status === 'approval_pending' && peopleFor(r).approverId === currentUser.id;
+  const [showGuide, setShowGuide] = usePersistentFilter('tms.procurement.guide', true);
+
   // Tile buckets — each one filters the table.
   const inBucket = (r: TmsProcurementRecord, b: Bucket): boolean => {
     switch (b) {
+      case 'mine': return isMyApproval(r);
       case 'pending': return ['requested', 'quotation_required', 'quotation_received'].includes(r.purchase_status);
       case 'approval': return r.purchase_status === 'approval_pending';
       case 'ordered': return r.purchase_status === 'approved' || r.purchase_status === 'po_created' || r.purchase_status === 'ordered';
@@ -233,6 +243,7 @@ export default function TmsProcurementView({ currentUser }: TmsProcurementViewPr
       render: (r) => (
         <div className={pc.twoLine}>
           <StatusBadge tone={TMS_PURCHASE_STATUS_TONE[r.purchase_status]} label={TMS_PURCHASE_STATUS_LABEL[r.purchase_status]} />
+          {r.payment_status === 'paid' ? <span className={pc.sub}>Vendor paid</span> : ['approved', 'po_created', 'ordered'].includes(r.purchase_status) ? <span className={pc.sub}>Payment: with Accounts</span> : null}
           {r.delivery_status && r.delivery_status !== 'pending' && (
             <span className={pc.sub}>Delivery: {TMS_DELIVERY_STATUS_LABEL[r.delivery_status]}</span>
           )}
@@ -240,11 +251,27 @@ export default function TmsProcurementView({ currentUser }: TmsProcurementViewPr
       )
     },
     {
+      key: 'waiting',
+      header: 'Waiting on',
+      headerClassName: pc.cWaiting,
+      render: (r) => {
+        const w = waitingOn(r, peopleFor(r));
+        if (!w) return <span className={pc.muted}>{r.purchase_status === 'cancelled' ? 'Closed' : 'Done'}</span>;
+        const me = w.isApproval && peopleFor(r).approverId === currentUser.id;
+        return (
+          <div className={pc.twoLine}>
+            <span className={me ? pc.waitMe : w.isApproval ? pc.waitPerson : undefined}>{me ? 'You' : w.who}</span>
+            <span className={pc.sub}>{w.what}</span>
+          </div>
+        );
+      }
+    },
+    {
       key: 'actions',
       header: '',
       headerClassName: pc.cAction,
       render: (r) =>
-        r.purchase_status === 'approval_pending' ? (
+        r.purchase_status === 'approval_pending' && canDecide(r) ? (
           <div className={pc.rowDecide}>
             <CommonButton variant="success" size="sm" leadingIcon={<Check size={14} />} onClick={() => openDecision(r, 'approve')} aria-label={`Approve ${r.procurement_code}`}>
               Approve
@@ -259,10 +286,38 @@ export default function TmsProcurementView({ currentUser }: TmsProcurementViewPr
 
   return (
     <AppShell fillPage={!loadFailed} title="Procurement" subtitle="Purchase and delivery tracking from approved BOM requests.">
+      {showGuide ? (
+        <section className={pc.guide} aria-label="How procurement works">
+          <div className={pc.guideHead}>
+            <HelpCircle size={16} aria-hidden="true" />
+            <strong>How procurement works — who does what, and where</strong>
+            <span className={pc.grow} />
+            <CommonButton variant="link" size="sm" onClick={() => setShowGuide(false)}>Hide</CommonButton>
+          </div>
+          <ol className={pc.guideSteps}>
+            {PROCUREMENT_GUIDE.map((g) => (
+              <li key={g.step}>
+                <strong>{g.step}</strong>
+                <span className={pc.guideWho}><User size={12} aria-hidden="true" /> {g.who}</span>
+                <span className={pc.guideWhere}>{g.where}</span>
+              </li>
+            ))}
+          </ol>
+          <p className={pc.guideWhere}>
+            Need something bought? Start at <Link href="/tms/bom-requests" className={pc.code}>BOM Requests</Link>. Purchases are approved by the
+            project manager of that project — if it says &ldquo;not set on project&rdquo;, ask an admin to set the project manager.
+          </p>
+        </section>
+      ) : (
+        <div className={pc.guideCollapsed}>
+          <CommonButton variant="link" size="sm" leadingIcon={<HelpCircle size={14} />} onClick={() => setShowGuide(true)}>How procurement works</CommonButton>
+        </div>
+      )}
       <div className={pc.statRow}>
+        <StatTile label="Waiting on me" value={v(count('mine'))} tone={count('mine') ? 'warning' : 'default'} onClick={() => pick('mine')} active={bucket === 'mine'} />
         <StatTile label="All records" value={v(records.length)} onClick={() => pick('all')} active={bucket === 'all'} />
         <StatTile label="Pending" value={v(count('pending'))} tone="brand" onClick={() => pick('pending')} active={bucket === 'pending'} />
-        <StatTile label="Needs approval" value={v(count('approval'))} tone={count('approval') ? 'warning' : 'default'} onClick={() => pick('approval')} active={bucket === 'approval'} />
+        <StatTile label="All approvals pending" value={v(count('approval'))} tone={count('approval') ? 'warning' : 'default'} onClick={() => pick('approval')} active={bucket === 'approval'} />
         <StatTile label="Approved / ordered" value={v(count('ordered'))} tone="info" onClick={() => pick('ordered')} active={bucket === 'ordered'} />
         <StatTile label="Awaiting delivery" value={v(count('delivery'))} tone={count('delivery') ? 'danger' : 'default'} onClick={() => pick('delivery')} active={bucket === 'delivery'} />
         <StatTile label="Received" value={v(count('received'))} tone="success" onClick={() => pick('received')} active={bucket === 'received'} />

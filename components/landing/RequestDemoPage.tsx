@@ -3,7 +3,7 @@
 import { FormEvent, useState } from 'react';
 import Link from '@/components/ui/AppLink';
 import { ArrowLeft, CheckCircle2, Clock, Mail, Phone, Sparkles } from 'lucide-react';
-import { INTEREST_OPTIONS, SITE, TEAM_SIZE_OPTIONS } from '@/lib/landingContent';
+import { INDUSTRY_OPTIONS, INTEREST_OPTIONS, SITE, TEAM_SIZE_OPTIONS } from '@/lib/landingContent';
 import { SiteFooter } from './LandingPage';
 import SiteHeader from './SiteHeader';
 import { usePublicScene } from '@/components/landing/publicScene';
@@ -18,6 +18,7 @@ const EMPTY = {
   mobile: '',
   email: '',
   city: '',
+  industry: '',
   teamSize: '',
   interests: [] as string[],
   preferredDate: '',
@@ -124,6 +125,13 @@ export default function RequestDemoPage() {
                   {field('email', 'Work email', { required: true, type: 'email', auto: 'email' })}
                   {field('designation', 'Designation', { auto: 'organization-title' })}
                   {field('city', 'City', { auto: 'address-level2' })}
+                  <label className={styles.field}>
+                    <span>Industry</span>
+                    <Select value={form.industry} onChange={(e) => set('industry', e.target.value)}>
+                      <option value="">Select…</option>
+                      {INDUSTRY_OPTIONS.map((i) => <option key={i} value={i}>{i}</option>)}
+                    </Select>
+                  </label>
                   <label className={styles.field}>
                     <span>Team size</span>
                     <Select value={form.teamSize} onChange={(e) => set('teamSize', e.target.value)}>

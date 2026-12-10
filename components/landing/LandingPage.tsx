@@ -359,6 +359,7 @@ export default function LandingPage() {
               {c.label}
             </a>
           ))}
+          <Link href="/features">Features</Link>
           <Link href="/pricing">Pricing</Link>
         </nav>
         <div className={styles.headerCtas}>
@@ -608,7 +609,7 @@ export function SiteFooter() {
           <Link href="/request-demo">Request a demo</Link>
           <Link href="/pricing">Pricing</Link>
           <Link href="/login">Login</Link>
-          <Link href="/#modules">Modules</Link>
+          <Link href="/features">Features</Link>
         </div>
       </div>
       <div className={`${styles.container} ${styles.copyright}`}>© {new Date().getFullYear()} {SITE.company}. All rights reserved.</div>

@@ -14,7 +14,8 @@ export const PAYMENT_SOURCE_LABEL: Record<PaymentSource, string> = {
   admin_expense: 'Admin Expense',
   office_expense: 'Office Operation Expense',
   bom_request: 'BOM Request',
-  travel_schedule: 'Travel Request'
+  travel_schedule: 'Travel Request',
+  tms_procurement: 'Procurement Purchase'
 };
 
 /**
@@ -33,6 +34,8 @@ export function paymentSourcePath(source: PaymentSource, sourceId: string): stri
       return `/tms/bom-requests/${sourceId}`;
     case 'travel_schedule':
       return `/travel-schedule/${sourceId}`;
+    case 'tms_procurement':
+      return `/tms/procurement/${sourceId}`;
     case 'reimbursement_sheet':
       return '/reimbursement';
     case 'office_expense':

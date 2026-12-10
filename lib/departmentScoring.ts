@@ -371,14 +371,19 @@ async function scoreSalesTeam(team: TeamMember[], cache: ScoringDataCache): Prom
 // aren't past their expected closing date.
 // ---------------------------------------------------------------------------
 const TECH_FORMULA =
-  'Everything the team owns in TMS — projects, tasks, BOM requests and procurement — as the share that is ON SCHEDULE: delivered by its end date, or still open and not yet due. Work delivered late, open past its date, or open with no end date at all counts against it. Projects still in planning with no end date set are listed but not scored — nothing has been committed to yet.';
+  'Everything the team owns in TMS — projects, tasks, confirming receipt of paid BOM requests, and procurement — as the share that is ON SCHEDULE: delivered by its end date, or still open and not yet due. Work delivered late, open past its date, or open with no end date at all counts against it. Projects still in planning with no end date set are listed but not scored — nothing has been committed to yet.';
 
 // AI, AV, Robotics and R&D are the TMS departments, so their health is the
 // whole TMS module and nothing outside it:
 //
 //   • TMS projects    managed or on the team of        → deadline
 //   • TMS tasks       assigned to them                 → due_date
-//   • BOM requests    they raised                      → required_date
+//   • BOM requests    they raised                      → only THEIR step: confirming
+//                                                       receipt within BOM_RECEIPT_DAYS of
+//                                                       Accounts paying. Time spent waiting on
+//                                                       the manager / management / finance /
+//                                                       Accounts / procurement is not their
+//                                                       fault and never counts against them.
 //   • Procurement     they raised                      → expected_delivery_date
 //
 // Anyone working a project contributes: project membership counts, not just
@@ -410,6 +415,8 @@ interface TechWorkItem {
 }
 
 const BOM_DONE_STATUSES = new Set(['received', 'completed']);
+const BOM_RECEIPT_DAYS = 3;
+const addDaysIso = (iso: string, days: number) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10); };
 const BOM_DEAD_STATUSES = new Set(['rejected']);
 
 async function scoreTechTeam(team: TeamMember[], cache: ScoringDataCache): Promise<ScoreResult> {
@@ -460,8 +467,12 @@ async function scoreTechTeam(team: TeamMember[], cache: ScoringDataCache): Promi
 
     for (const b of bomRequests) {
       if (b.requested_by_id !== memberId) continue;
-      const due = dateOnly(b.required_date);
-      items.push({ id: `bom:${b.id}`, label: `${b.bom_request_code} — ${b.item_name}`, due, doneOn: dateOnly(b.received_at), done: BOM_DONE_STATUSES.has(b.status), cancelled: BOM_DEAD_STATUSES.has(b.status), href: `/tms/bom-requests/${b.id}` });
+      // Only the requester's own step is scored: once Accounts has paid, they
+      // confirm receipt. Before payment the request is with someone else.
+      const paidOn = dateOnly(b.payment_marked_at);
+      if (!paidOn || BOM_DEAD_STATUSES.has(b.status)) continue;
+      const due = addDaysIso(paidOn, BOM_RECEIPT_DAYS);
+      items.push({ id: `bom:${b.id}`, label: `${b.bom_request_code} — ${b.item_name} (confirm receipt)`, due, doneOn: dateOnly(b.received_at), done: BOM_DONE_STATUSES.has(b.status), cancelled: false, href: `/tms/bom-requests/${b.id}` });
     }
 
     return items;

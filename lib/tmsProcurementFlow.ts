@@ -99,3 +99,73 @@ export function decisionPatch(
     ? { purchaseStatus: 'approved', ...(remarks !== undefined ? { remarks } : {}) }
     : { purchaseStatus: 'cancelled', deliveryStatus: 'cancelled', remarks };
 }
+
+// ---------------------------------------------------------------------------
+// Who acts at each step — so every screen can say "waiting on <name>" instead
+// of leaving people to guess whose turn it is.
+//
+// The approver of a procurement purchase is the PROJECT MANAGER of the
+// project it is for. Admins / superadmins may also decide (an override for
+// when the manager is away). Everything else — asking vendors, PO, ordering,
+// receiving — is the tech team's job (whoever raised the request / works on the project).
+// ---------------------------------------------------------------------------
+
+export interface ProcurementPeople {
+  /** Project manager of the record's project — the approver. */
+  approverId: string;
+  approverName: string;
+}
+
+export function isProcurementOverrideRole(role: string): boolean {
+  return role === 'admin' || role === 'superadmin';
+}
+
+/** May this user approve / reject the purchase? */
+export function canDecideProcurement(viewer: { id: string; role: string }, people: ProcurementPeople): boolean {
+  if (isProcurementOverrideRole(viewer.role)) return true;
+  return !!people.approverId && people.approverId === viewer.id;
+}
+
+export interface WaitingOn {
+  /** Who, in words: a person's name or a team. */
+  who: string;
+  /** What they need to do, short. */
+  what: string;
+  /** The approval step — the one step a specific person owns. */
+  isApproval: boolean;
+}
+
+export function waitingOn(r: Pick<TmsProcurementRecord, 'purchase_status' | 'delivery_status'>, people: ProcurementPeople): WaitingOn | null {
+  const team = 'Tech team';
+  const approver = people.approverName ? `${people.approverName} (Project Manager)` : 'Project Manager (not set on project)';
+  switch (r.purchase_status) {
+    case 'requested': return { who: team, what: 'Get a vendor quotation or send for approval', isApproval: false };
+    case 'quotation_required': return { who: team, what: 'Collect the vendor quotation', isApproval: false };
+    case 'quotation_received': return { who: team, what: 'Send for approval', isApproval: false };
+    case 'approval_pending': return { who: approver, what: 'Approve or reject', isApproval: true };
+    case 'approved': return { who: team, what: 'Raise PO / place order', isApproval: false };
+    case 'po_created': return { who: team, what: 'Place the order', isApproval: false };
+    case 'ordered':
+      return r.delivery_status === 'received' ? null : { who: team, what: 'Mark items received when they arrive', isApproval: false };
+    case 'cancelled': return null;
+  }
+}
+
+/** The amount that will actually be paid: final, else quoted, else the estimate. */
+export function payableAmount(r: Pick<TmsProcurementRecord, 'final_cost' | 'quoted_cost' | 'estimated_cost' | 'quantity'>): { amount: number; basis: 'final' | 'quoted' | 'estimated' | 'none' } {
+  if (r.final_cost) return { amount: r.final_cost, basis: 'final' };
+  if (r.quoted_cost) return { amount: r.quoted_cost, basis: 'quoted' };
+  if (r.estimated_cost) return { amount: r.estimated_cost, basis: 'estimated' };
+  return { amount: 0, basis: 'none' };
+}
+
+/** Plain-language guide shown on the list page. */
+export const PROCUREMENT_GUIDE: { step: string; who: string; where: string }[] = [
+  { step: '1. Raise the need', who: 'Engineer / requester', where: 'BOM Requests → New request (or "New Procurement Entry" here)' },
+  { step: '2. Department approval', who: 'Your department manager', where: 'BOM Requests → open the request → Approve' },
+  { step: '3. Get vendor quotation', who: 'Tech team', where: 'Open the record → upload quotation → "Quotation received"' },
+  { step: '4. Purchase approval', who: 'Project Manager of that project (Admin can override)', where: 'Here → "Waiting on me" tile → Approve / Reject' },
+  { step: '5. PO & order', who: 'Tech team', where: 'Open the record → "PO created" → "Mark as ordered"' },
+  { step: '6. Vendor payment', who: 'Accounts team', where: 'Automatic — once approved it appears in Accounts → Payments; Accounts pays and marks it Paid there' },
+  { step: '7. Receive items', who: 'Tech team', where: 'Open the record → "Mark as received"' }
+];

@@ -198,3 +198,20 @@ export const INTEREST_OPTIONS = [
 ];
 
 export const TEAM_SIZE_OPTIONS = ['1–10', '11–50', '51–200', '201–500', '500+'];
+
+// What the VISITOR's company does — deliberately NOT the same vocabulary as
+// lib/types.ts's DomainKey ('av' | 'robotics' | 'ai' | 'si' | 'visitiq'),
+// which describes what NANTA sells and is what lead.interests filters on.
+// Mixing the two would corrupt that filter, which is why a website enquiry's
+// answers are stored in their own web_* columns.
+//
+// Kept short on purpose: five options complete better than twelve, and each
+// one here is actionable — the first two are the beachhead segment, the next
+// two its adjacencies, and anything else self-selects into 'Other'.
+export const INDUSTRY_OPTIONS = [
+  'AV & automation',
+  'Robotics',
+  'Manufacturing & engineering',
+  'IT & technology services',
+  'Other'
+];

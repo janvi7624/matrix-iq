@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Check, Clock, ExternalLink, FileText, Paperclip, RefreshCcw, Save, Upload, X } from 'lucide-react';
+import { Check, Clock, ExternalLink, FileText, IndianRupee, Paperclip, RefreshCcw, Save, Upload, Users, X } from 'lucide-react';
 import { TmsDeliveryStatus, TmsProcurementRecord, TmsPurchaseStatus, UserRole } from '@/lib/types';
 import { TMS_DELIVERY_STATUS_LABEL, TMS_DELIVERY_STATUS_TONE, TMS_PURCHASE_STATUS_LABEL, TMS_PURCHASE_STATUS_TONE } from '@/lib/tmsLabels';
 import AppShell from './AppShell';
@@ -21,7 +21,7 @@ import Textarea from './ui/Textarea';
 import styles from './tmsDetail.module.css';
 import { SkeletonDetail } from './ui/Skeleton';
 import DecisionModal from './ui/DecisionModal';
-import { PROCUREMENT_STEPS, currentStepIndex, decisionPatch, nextActions, type ProcurementAction } from '@/lib/tmsProcurementFlow';
+import { PROCUREMENT_STEPS, canDecideProcurement, currentStepIndex, decisionPatch, nextActions, payableAmount, waitingOn, type ProcurementAction } from '@/lib/tmsProcurementFlow';
 
 function formatDate(iso: string): string {
   if (!iso) return '-';
@@ -38,7 +38,7 @@ function formatCurrency(value: number): string {
 
 interface TmsProcurementDetailViewProps {
   procurementId: string;
-  currentUser: { username: string; role: UserRole };
+  currentUser: { id: string; username: string; role: UserRole };
 }
 
 export default function TmsProcurementDetailView({ procurementId, currentUser }: TmsProcurementDetailViewProps) {
@@ -46,6 +46,7 @@ export default function TmsProcurementDetailView({ procurementId, currentUser }:
   const [decision, setDecision] = useState<'approve' | 'reject' | null>(null);
   const [decisionRemark, setDecisionRemark] = useState('');
   const [record, setRecord] = useState<TmsProcurementRecord | null>(null);
+  const [approver, setApprover] = useState<{ id: string; name: string }>({ id: '', name: '' });
   const [status, setStatus] = useState('Loading...');
   const [uploading, setUploading] = useState(false);
   const [form, setForm] = useState({ vendor: '', quotedCost: '', finalCost: '', expectedDeliveryDate: '', actualDeliveryDate: '', remarks: '' });
@@ -60,8 +61,9 @@ export default function TmsProcurementDetailView({ procurementId, currentUser }:
         return;
       }
       if (!response.ok) throw new Error(String(response.status));
-      const body: TmsProcurementRecord = await response.json();
+      const body: TmsProcurementRecord & { approver?: { id: string; name: string } } = await response.json();
       setRecord(body);
+      setApprover(body.approver ?? { id: '', name: '' });
       setForm({
         vendor: body.vendor,
         quotedCost: body.quoted_cost ? String(body.quoted_cost) : '',
@@ -202,8 +204,14 @@ export default function TmsProcurementDetailView({ procurementId, currentUser }:
     form.remarks !== record.remarks;
   const fileName = (url: string) => decodeURIComponent(url.split('/').pop() || url);
   const stepIndex = currentStepIndex(record);
-  const actions = nextActions(record);
+  const people = { approverId: approver.id, approverName: approver.name };
+  const canDecide = canDecideProcurement(currentUser, people);
   const approvalDue = record.purchase_status === 'approval_pending';
+  // Only the approver (or an admin) sees Approve / Reject; everyone else is told whose turn it is.
+  const actions = approvalDue && !canDecide ? [] : nextActions(record);
+  const waiting = waitingOn(record, people);
+  const pay = payableAmount(record);
+  const iAmApprover = !!approver.id && approver.id === currentUser.id;
 
   return (
     <AppShell title={record.item_name} subtitle={`${record.procurement_code} · ${record.project_name}`}>
@@ -262,7 +270,7 @@ export default function TmsProcurementDetailView({ procurementId, currentUser }:
 
             {actions.length > 0 && (
               <div className={approvalDue ? pc.nextBoxAlert : pc.nextBox}>
-                <div className={pc.nextTitle}>{approvalDue ? 'Waiting for your approval' : 'Next step'}</div>
+                <div className={pc.nextTitle}>{approvalDue ? (iAmApprover ? 'Waiting for your approval' : 'Approve or reject (admin override)') : `Next step — ${waiting?.who ?? ''}`}</div>
                 <div className={pc.nextButtons}>
                   {actions.map((a) => (
                     <CommonButton
@@ -278,6 +286,17 @@ export default function TmsProcurementDetailView({ procurementId, currentUser }:
                   ))}
                 </div>
                 {actions.find((a) => a.hint) && <p className={rd.hint}>{actions.find((a) => a.hint)?.hint}</p>}
+              </div>
+            )}
+
+            {approvalDue && !canDecide && (
+              <div className={pc.nextBoxAlert}>
+                <div className={pc.nextTitle}>Waiting for approval from {approver.name || 'the project manager'}</div>
+                <p className={rd.hint}>
+                  {approver.name
+                    ? `Only ${approver.name} (project manager of ${record.project_name}) or an admin can approve this. They have been notified.`
+                    : 'This project has no project manager set, so nobody can approve it yet — ask an admin to set one on the project, or to approve it.'}
+                </p>
               </div>
             )}
 
@@ -349,6 +368,46 @@ export default function TmsProcurementDetailView({ procurementId, currentUser }:
         </div>
 
         <aside className={rd.side}>
+          <section className={rd.panel}>
+            <h3 className={rd.panelTitle}><Users size={16} aria-hidden="true" /> Who does what</h3>
+            <dl className={pc.people}>
+              <div><dt>Requested by</dt><dd>{record.created_by || '—'}</dd></div>
+              <div><dt>Approver</dt><dd>{approver.name ? `${approver.name} (Project Manager)` : <span className={pc.over}>No project manager set</span>}{iAmApprover && <span className={rd.tagWarn}>You</span>}</dd></div>
+              <div><dt>Quotation, PO, order, receiving</dt><dd>Tech team{record.created_by ? ` (${record.created_by})` : ''}</dd></div>
+              <div><dt>Vendor payment</dt><dd>Accounts team</dd></div>
+              <div><dt>Right now</dt><dd><strong>{waiting ? `${waiting.who} — ${waiting.what}` : record.purchase_status === 'cancelled' ? 'Closed (cancelled / rejected)' : 'Complete'}</strong></dd></div>
+            </dl>
+          </section>
+
+          <section className={rd.panel}>
+            <h3 className={rd.panelTitle}><IndianRupee size={16} aria-hidden="true" /> Payment</h3>
+            <div className={pc.payAmount}>{pay.amount ? formatCurrency(pay.amount) : '—'}</div>
+            <p className={rd.hint}>
+              {pay.basis === 'final' ? 'Final cost — this is what the vendor is paid.'
+                : pay.basis === 'quoted' ? 'Quoted cost — enter the final cost once the PO is agreed.'
+                : pay.basis === 'estimated' ? 'Estimate only — get a vendor quotation first.'
+                : 'No cost entered yet.'}
+            </p>
+            {record.payment_status === 'paid' ? (
+              <div className={pc.paidBox}>
+                <strong><Check size={14} aria-hidden="true" /> Paid {formatCurrency(record.paid_amount)} on {formatDate(record.payment_date)}</strong>
+                <span>
+                  {[record.payment_method, record.payment_reference && `Ref ${record.payment_reference}`, record.payment_marked_by_name && `by ${record.payment_marked_by_name}`].filter(Boolean).join(' · ')}
+                </span>
+                {record.payment_proofs.map((url) => (
+                  <a key={url} className={rd.link} href={url} target="_blank" rel="noreferrer">Payment proof</a>
+                ))}
+              </div>
+            ) : (
+              <p className={rd.hint}>
+                {['approved', 'po_created', 'ordered'].includes(record.purchase_status)
+                  ? <><strong>Unpaid.</strong> This is in Accounts → Payments now. Accounts pays the vendor and marks it paid there.</>
+                  : record.purchase_status === 'cancelled' ? 'Nothing to pay — this purchase was cancelled.'
+                  : 'Not payable yet — it goes to Accounts automatically once the purchase is approved.'}
+              </p>
+            )}
+          </section>
+
           <section className={rd.panel}>
             <h3 className={rd.panelTitle}>Documents / Quotation <span className={rd.count}>{record.documents.length}</span></h3>
             <label className={`${rd.drop} ${uploading ? rd.dropBusy : ''}`}>

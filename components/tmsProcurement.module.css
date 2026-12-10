@@ -27,3 +27,15 @@
 
 /* Approve / reject right in the row */
 .rowDecide { display: flex; align-items: center; gap: 6px; justify-content: flex-end; }
+
+/* Waiting-on column + how-it-works guide */
+.cWaiting { width: 190px; }
+.waitMe { font-weight: 800; color: var(--mx-warning, #b45309); }
+.waitPerson { font-weight: 700; }
+.guide { border: 1px solid var(--mx-border); border-radius: 12px; padding: 12px 14px; margin-bottom: 14px; background: var(--mx-surface-2, rgba(15, 23, 42, 0.03)); display: flex; flex-direction: column; gap: 10px; }
+.guideHead { display: flex; align-items: center; gap: 8px; font-size: 13.5px; }
+.guideSteps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; }
+.guideSteps li { display: flex; flex-direction: column; gap: 3px; padding: 8px 10px; border-radius: 10px; background: var(--mx-surface, #fff); border: 1px solid var(--mx-border); font-size: 12.5px; }
+.guideWho { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; color: var(--mx-brand, #2563eb); }
+.guideCollapsed { margin-bottom: 8px; }
+.guideWhere { font-size: 12px; color: var(--mx-ink-muted); margin: 0; line-height: 1.45; }

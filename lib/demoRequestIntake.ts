@@ -19,6 +19,7 @@ export interface DemoRequestInput {
   email: string;
   designation: string;
   city: string;
+  industry: string;
   teamSize: string;
   interests: string[];
   preferredDate: string;
@@ -41,8 +42,13 @@ export async function ingestDemoRequest(input: DemoRequestInput, ip: string): Pr
   const managers = await findSalesManagers();
   const owner = managers[0];
 
+  // These also go into notes, not only into the web_* columns. The columns are
+  // what rules and scoring read; the note is what a rep reads at a glance in
+  // the lead's own timeline, and dropping it would make the hand-off worse for
+  // the human while making it better for the machine.
   const noteLines = [
     'Website demo request (matrix-iq.nantatech.com).',
+    input.industry && `Industry: ${input.industry}`,
     input.teamSize && `Team size: ${input.teamSize}`,
     input.interests.length ? `Interested in: ${input.interests.join(', ')}` : '',
     input.preferredDate && `Preferred demo date: ${input.preferredDate}`,
@@ -58,6 +64,11 @@ export async function ingestDemoRequest(input: DemoRequestInput, ip: string): Pr
       company: input.company,
       city: input.city,
       cardImageUrl: '',
+      // Left empty deliberately. `interests` is DomainKey ('av' | 'robotics' |
+      // 'ai' | 'si' | 'visitiq') — what Nanta Tech sells — and is what the
+      // Leads interest filter queries. The website asks which MatrixIQ MODULES
+      // the visitor wants, a different vocabulary, so those answers go to
+      // web.interests below instead of being forced into this column.
       interests: [],
       subInterests: [],
       followUpActions: ['Schedule demo'],
@@ -65,7 +76,8 @@ export async function ingestDemoRequest(input: DemoRequestInput, ip: string): Pr
       budget: '',
       notes: noteLines.join('\n'),
       source: 'manual',
-      leadSource: 'website'
+      leadSource: 'website',
+      web: { industry: input.industry, teamSize: input.teamSize, interests: input.interests }
     },
     owner?.username || ''
   );
@@ -117,6 +129,7 @@ async function sendDemoEmails(input: DemoRequestInput, managerIds: string[]) {
     ['Mobile', input.mobile],
     ['Email', input.email],
     ['City', input.city],
+    ['Industry', input.industry],
     ['Team size', input.teamSize],
     ['Interested in', input.interests.join(', ')],
     ['Preferred date', input.preferredDate],

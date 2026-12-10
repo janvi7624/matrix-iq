@@ -3,6 +3,7 @@ import { payeeName } from './adminExpenseUnallocated';
 import { reimbursementSheetStore } from './reimbursementSheetStore';
 import { tmsBomRequestStore } from './tmsBomRequestStore';
 import { travelScheduleStore } from './travelScheduleStore';
+import { PAYABLE_PURCHASE_STATUSES, tmsProcurementStore } from './tmsProcurementStore';
 import { monthKeyBounds } from './dateHelpers';
 import { isBomAwaitingPayment } from './tmsBomApprovalChain';
 import { getAppConfig } from './appConfigStore';
@@ -57,7 +58,8 @@ const SOURCE_LABELS: Record<PaymentSource, string> = {
   admin_expense: 'Admin Expense',
   office_expense: 'Office Operation Expense',
   bom_request: 'BOM Request',
-  travel_schedule: 'Travel Booking'
+  travel_schedule: 'Travel Booking',
+  tms_procurement: 'Procurement (Vendor)'
 };
 
 function makePaymentId(source: PaymentSource, sourceId: string): string {
@@ -434,6 +436,41 @@ async function getBomRequestItems(): Promise<PaymentQueueItem[]> {
     });
 }
 
+// Procurement purchases: the vendor is paid once the project manager has
+// approved the purchase (approved / PO created / ordered). Amount is the
+// final cost, else the quoted cost, else the estimate.
+async function getProcurementItems(): Promise<PaymentQueueItem[]> {
+  const all = await tmsProcurementStore.readAll();
+  const payable = new Set<string>(PAYABLE_PURCHASE_STATUSES);
+  return all
+    .filter((r) => r.payment_status === 'paid' || payable.has(r.purchase_status))
+    .map((r) => {
+      const paid = r.payment_status === 'paid';
+      const amount = paid && r.paid_amount ? r.paid_amount : r.final_cost || r.quoted_cost || r.estimated_cost;
+      return {
+        paymentId: makePaymentId('tms_procurement', r.id),
+        source: 'tms_procurement',
+        sourceId: r.id,
+        sourceLabel: SOURCE_LABELS.tms_procurement,
+        payee: r.vendor || 'Vendor not entered',
+        description: `${r.item_name} × ${r.quantity} — ${r.project_name} (${r.procurement_code})`,
+        amount,
+        department: '',
+        requestedBy: r.created_by,
+        approvedBy: '',
+        approvedAt: r.updated_at || null,
+        dueDate: r.required_date || computeDueDate(r.updated_at || null),
+        status: paid ? 'paid' : 'payment_required',
+        paidAt: r.payment_date || null,
+        paidBy: r.payment_marked_by_name || null,
+        paymentMethod: r.payment_method || null,
+        paymentReference: r.payment_reference || null,
+        holdReason: null,
+        createdAt: r.created_at
+      } as PaymentQueueItem;
+    });
+}
+
 async function getTravelScheduleItems(): Promise<PaymentQueueItem[]> {
   const all = await travelScheduleStore.list('', true);
   return all
@@ -478,15 +515,16 @@ async function resolveUserNames(ids: string[]): Promise<Map<string, string>> {
 // ---------- Aggregation ----------
 
 export async function getAllPaymentItems(): Promise<PaymentQueueItem[]> {
-  const [sheets, adminExpenses, officeExpenses, bomRequests, travel, holds] = await Promise.all([
+  const [sheets, adminExpenses, officeExpenses, bomRequests, travel, procurement, holds] = await Promise.all([
     getReimbursementSheetItems(),
     getAdminExpenseItems(),
     getOfficeExpenseItems(),
     getBomRequestItems(),
     getTravelScheduleItems(),
+    getProcurementItems(),
     loadActiveHolds()
   ]);
-  const all = [...sheets, ...adminExpenses, ...officeExpenses, ...bomRequests, ...travel];
+  const all = [...sheets, ...adminExpenses, ...officeExpenses, ...bomRequests, ...travel, ...procurement];
   return all.map((item) => applyHold(item, holds));
 }
 
@@ -619,6 +657,24 @@ export async function payItem(
         ticket_documents: input.proofUrls || [],
         actual_cost: undefined,
         paidAt: paidAtFrom(input.paymentDate)
+      });
+      return updated ? { ok: true } : { ok: false, error: 'Payment could not be completed — it may already be paid' };
+    }
+    case 'tms_procurement': {
+      const existing = await tmsProcurementStore.findById(sourceId);
+      if (!existing) return { ok: false, error: 'Procurement record not found' };
+      if (existing.payment_status === 'paid') return { ok: false, error: 'This purchase is already paid' };
+      if (!(PAYABLE_PURCHASE_STATUSES as readonly string[]).includes(existing.purchase_status)) {
+        return { ok: false, error: 'This purchase is not approved yet — it cannot be paid' };
+      }
+      const amount = existing.final_cost || existing.quoted_cost || existing.estimated_cost;
+      const paidAt = /^\d{4}-\d{2}-\d{2}$/.test(input.paymentDate || '') ? input.paymentDate : new Date().toISOString().slice(0, 10);
+      const updated = await tmsProcurementStore.markPaid(sourceId, actor.id, {
+        amount,
+        paidAt,
+        method: input.paymentMethod || '',
+        reference: input.paymentReference || '',
+        proofUrls: input.proofUrls || []
       });
       return updated ? { ok: true } : { ok: false, error: 'Payment could not be completed — it may already be paid' };
     }
@@ -789,6 +845,10 @@ export async function resolveRequesterUsernames(source: PaymentSource, sourceId:
     }
     case 'travel_schedule': {
       const existing = await travelScheduleStore.findById(sourceId);
+      return existing?.created_by ? [existing.created_by] : [];
+    }
+    case 'tms_procurement': {
+      const existing = await tmsProcurementStore.findById(sourceId);
       return existing?.created_by ? [existing.created_by] : [];
     }
     default:

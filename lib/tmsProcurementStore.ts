@@ -22,7 +22,13 @@ const FIELDS = [
   { name: 'purchase_status' },
   { name: 'delivery_status' },
   { name: 'remarks' },
-  { name: 'documents', kind: 'json' as const }
+  { name: 'documents', kind: 'json' as const },
+  { name: 'payment_status' },
+  { name: 'paid_amount', kind: 'number' as const },
+  { name: 'payment_date', kind: 'nullable' as const },
+  { name: 'payment_method' },
+  { name: 'payment_reference' },
+  { name: 'payment_proofs', kind: 'json' as const }
 ];
 
 function isoOrEmpty(value: unknown): string {
@@ -39,7 +45,8 @@ function toAttr(value: unknown, kind: string): unknown {
 const creatorInclude = { model: db.User, as: 'creator', attributes: ['id', 'username'] };
 const projectInclude = { model: db.TmsProject, as: 'project', attributes: ['id', 'name'] };
 const bomRequestInclude = { model: db.TmsBomRequest, as: 'bomRequest', attributes: ['id', 'bom_request_code'] };
-const ALL_INCLUDES = [creatorInclude, projectInclude, bomRequestInclude];
+const paymentMarkerInclude = { model: db.User, as: 'paymentMarker', attributes: ['id', 'username', 'name'] };
+const ALL_INCLUDES = [creatorInclude, projectInclude, bomRequestInclude, paymentMarkerInclude];
 
 function toRecord(row: Model): TmsProcurementRecord {
   const plain = row.get({ plain: true }) as Record<string, unknown>;
@@ -49,6 +56,7 @@ function toRecord(row: Model): TmsProcurementRecord {
     created_by: (plain.creator as { username?: string } | null)?.username ?? '',
     project_name: (plain.project as { name?: string } | null)?.name ?? '',
     bom_request_code: (plain.bomRequest as { bom_request_code?: string } | null)?.bom_request_code ?? '',
+    payment_marked_by_name: ((plain.paymentMarker as { name?: string; username?: string } | null)?.name || (plain.paymentMarker as { username?: string } | null)?.username) ?? '',
     updated_at: isoOrEmpty(plain.updatedAt)
   };
   for (const { name, kind = 'string' } of FIELDS) {
@@ -104,6 +112,10 @@ async function findById(id: string): Promise<TmsProcurementRecord | undefined> {
 async function create(record: TmsProcurementRecord): Promise<TmsProcurementRecord> {
   const attrs: Record<string, unknown> = {};
   for (const { name, kind = 'string' } of FIELDS) attrs[name] = toAttr((record as unknown as Record<string, unknown>)[name], kind);
+  // Callers that build a record without the payment fields (BOM → procurement) start unpaid.
+  attrs.payment_status = attrs.payment_status || 'unpaid';
+  if (!Array.isArray(attrs.payment_proofs)) attrs.payment_proofs = [];
+  if (!attrs.paid_amount) attrs.paid_amount = null;
   const creator = await db.User.findOne({ where: { username: record.created_by } as never });
 
   const row = await db.TmsProcurement.create({ ...attrs, created_by: creator ? creator.get('id') : null } as never);
@@ -155,7 +167,36 @@ async function remove(id: string, viewerIsPrivilegedOrManages: boolean): Promise
   return true;
 }
 
-export const tmsProcurementStore = { list, readAll, findById, create, update, remove };
+/** Purchase states in which the vendor can be paid — after approval, before cancellation. */
+export const PAYABLE_PURCHASE_STATUSES = ['approved', 'po_created', 'ordered'] as const;
+
+/**
+ * Accounts records the vendor payment. Conditional single UPDATE so two
+ * clicks (or two Accounts users) can never both mark it paid, and a purchase
+ * that is not approved (or was cancelled meanwhile) can never be paid.
+ */
+async function markPaid(
+  id: string,
+  actorId: string,
+  input: { amount: number; paidAt: string; method: string; reference: string; proofUrls: string[] }
+): Promise<TmsProcurementRecord | null> {
+  if (!isUuid(id)) return null;
+  const [count] = await db.TmsProcurement.update(
+    {
+      payment_status: 'paid',
+      paid_amount: input.amount,
+      payment_date: input.paidAt,
+      payment_method: input.method,
+      payment_reference: input.reference,
+      payment_proofs: input.proofUrls,
+      payment_marked_by: isUuid(actorId) ? actorId : null
+    } as never,
+    { where: { id, payment_status: 'unpaid', purchase_status: [...PAYABLE_PURCHASE_STATUSES] } as never }
+  );
+  return count ? ((await findById(id)) ?? null) : null;
+}
+
+export const tmsProcurementStore = { list, readAll, findById, create, update, remove, markPaid };
 
 // PROC-<seq> — same "read everything, find the max sequence, +1" approach as
 // lib/deliveryChallanStore.ts's nextDcNumber().

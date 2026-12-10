@@ -9,6 +9,7 @@ import { sendProcurementLifecycleEmail } from '@/lib/email/notifications';
 import { tmsProjectStore } from '@/lib/tmsProjectStore';
 import { tmsBomRequestStore } from '@/lib/tmsBomRequestStore';
 import { findUserById, findUsersByUsernames } from '@/lib/userStore';
+import { canDecideProcurement } from '@/lib/tmsProcurementFlow';
 import { TmsDeliveryStatus, TmsProcurementRecord, TmsPurchaseStatus } from '@/lib/types';
 
 const VALID_PURCHASE_STATUS: TmsPurchaseStatus[] = ['requested', 'quotation_required', 'quotation_received', 'approval_pending', 'approved', 'po_created', 'ordered', 'cancelled'];
@@ -28,7 +29,10 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   try {
     const record = await tmsProcurementStore.findById(id);
     if (!record) return NextResponse.json({ error: 'Procurement record not found' }, { status: 404 });
-    return NextResponse.json(record);
+    // The approver (project manager), so the page can say whose turn it is
+    // even for a viewer who cannot open the project itself.
+    const project = await tmsProjectStore.findById(record.project_id);
+    return NextResponse.json({ ...record, approver: { id: project?.project_manager_id ?? '', name: project?.project_manager_name ?? '' } });
   } catch (error) {
     return apiErrorResponse(error);
   }
@@ -77,7 +81,44 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       deliveryStatusChanged = true;
     }
 
+    // Approve / reject belongs to the project's manager (admins may override).
+    const isDecision = existing.purchase_status === 'approval_pending' && !!patch.purchase_status && patch.purchase_status !== 'approval_pending';
+    const sentForApproval = purchaseStatusChanged && patch.purchase_status === 'approval_pending';
+    const decisionProject = isDecision || sentForApproval ? await tmsProjectStore.findById(existing.project_id) : undefined;
+    if (isDecision) {
+      const people = { approverId: decisionProject?.project_manager_id ?? '', approverName: decisionProject?.project_manager_name ?? '' };
+      if (!canDecideProcurement({ id: viewer.userId, role: viewer.role }, people)) {
+        const who = people.approverName ? `${people.approverName} (project manager)` : 'the project manager';
+        return NextResponse.json({ error: `Only ${who} or an admin can approve or reject this purchase.` }, { status: 403 });
+      }
+    }
+
     const updated = await tmsProcurementStore.update(id, patch);
+
+    // Tell the approver it is waiting on them.
+    if (sentForApproval && decisionProject?.project_manager_id && decisionProject.project_manager_id !== viewer.userId) {
+      const manager = await findUserById(decisionProject.project_manager_id);
+      if (manager?.username) {
+        await notifyUsers([manager.username], {
+          title: 'Purchase waiting for your approval',
+          body: `"${existing.item_name}" × ${existing.quantity} for ${existing.project_name} needs your approval`,
+          type: 'tms_procurement_status_changed',
+          entityType: 'tms_procurement',
+          entityId: id
+        });
+        if (manager.email) {
+          void sendProcurementLifecycleEmail({
+            name: manager.name,
+            email: manager.email,
+            urlPath: `/tms/procurement/${id}`,
+            event: 'procurement_status_changed',
+            itemLabel: existing.item_name,
+            projectName: existing.project_name,
+            detail: 'Waiting for your approval'
+          });
+        }
+      }
+    }
 
     if (purchaseStatusChanged || deliveryStatusChanged) {
       await logAudit({
@@ -98,7 +139,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     // several are internal quotation bookkeeping) — only the ones that
     // change what a stakeholder is waiting on: an order was placed, or the
     // whole line item was called off.
-    const isPurchaseNotifyWorthy = purchaseStatusChanged && ['po_created', 'ordered', 'cancelled'].includes(body.purchaseStatus);
+    const isPurchaseNotifyWorthy = purchaseStatusChanged && ['approved', 'po_created', 'ordered', 'cancelled'].includes(body.purchaseStatus);
 
     if (isDelivered || isPurchaseNotifyWorthy) {
       const [project, bomRequest] = await Promise.all([

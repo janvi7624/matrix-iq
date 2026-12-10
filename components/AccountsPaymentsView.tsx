@@ -37,7 +37,8 @@ const SOURCE_LABELS: Record<PaymentSource, string> = {
   admin_expense: 'Admin Expense',
   office_expense: 'Office Operation Expense',
   bom_request: 'BOM Request',
-  travel_schedule: 'Travel Booking'
+  travel_schedule: 'Travel Booking',
+  tms_procurement: 'Procurement (Vendor)'
 };
 
 const SOURCE_ORIGINAL_HREF: Record<PaymentSource, string> = {
@@ -45,7 +46,8 @@ const SOURCE_ORIGINAL_HREF: Record<PaymentSource, string> = {
   admin_expense: '/admin-expenses',
   office_expense: '/office-operation-expenses',
   bom_request: '/tms/bom-requests',
-  travel_schedule: '/travel-schedule'
+  travel_schedule: '/travel-schedule',
+  tms_procurement: '/tms/procurement'
 };
 
 const STATUS_LABEL: Record<string, string> = {
@@ -819,7 +821,7 @@ export default function AccountsPaymentsView({ currentUser }: Props) {
             <div className={styles.detailRow}>
               <span className={styles.detailLabel}>Source</span>
               <span className={styles.detailValue}>
-                {SOURCE_LABELS[selected.source]} — <a className={styles.originalLink} href={SOURCE_ORIGINAL_HREF[selected.source]}>Open Original Request</a>
+                {SOURCE_LABELS[selected.source]} — <a className={styles.originalLink} href={selected.source === 'tms_procurement' ? `/tms/procurement/${selected.sourceId}` : SOURCE_ORIGINAL_HREF[selected.source]}>Open Original Request</a>
               </span>
             </div>
 

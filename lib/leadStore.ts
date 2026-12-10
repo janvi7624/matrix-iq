@@ -47,6 +47,9 @@ const LEAD_FIELDS = [
   { name: 'meta_platform', kind: 'nullable' as const },
   { name: 'meta_created_at', kind: 'date' as const },
   { name: 'meta_raw_field_data', kind: 'json' as const },
+  { name: 'web_industry' },
+  { name: 'web_team_size' },
+  { name: 'web_interests', kind: 'json' as const },
   { name: 'assigned_to_id', kind: 'nullable' as const },
   { name: 'assigned_by_id', kind: 'nullable' as const },
   { name: 'assigned_at', kind: 'date' as const },
@@ -659,6 +662,17 @@ export interface CreateOrMergeLeadInput {
   // unaffected.
   leadSource?: LeadOrigin;
   meta?: CreateOrMergeLeadMetaInput;
+  // Public "Request a demo" answers. Optional, so every other call site
+  // (single capture, bulk import, Meta) is unaffected — exactly how `meta`
+  // above was added. Supplied only by lib/demoRequestIntake.ts.
+  web?: CreateOrMergeLeadWebInput;
+}
+
+export interface CreateOrMergeLeadWebInput {
+  industry: string;
+  teamSize: string;
+  /** MatrixIQ module names, NOT DomainKey — see LeadRecord.web_interests. */
+  interests: string[];
 }
 
 export interface CreateOrMergeLeadResult {
@@ -726,6 +740,14 @@ export async function createOrMergeLead(input: CreateOrMergeLeadInput, actorUser
       priority: input.priority || duplicate.priority,
       budget: input.budget || duplicate.budget,
       notes: combinedNotes,
+      // A second website enquiry from the same person refines what we know:
+      // the newer industry/team size wins when supplied, and the module
+      // interests accumulate rather than replace — the same union the
+      // `interests` field above uses, since someone asking about two modules
+      // across two visits is interested in both.
+      web_industry: input.web?.industry || duplicate.web_industry,
+      web_team_size: input.web?.teamSize || duplicate.web_team_size,
+      web_interests: input.web ? unionStrings(duplicate.web_interests ?? [], input.web.interests) : duplicate.web_interests,
       ...metaAttribution,
       updated_at: now
     });
@@ -769,6 +791,9 @@ export async function createOrMergeLead(input: CreateOrMergeLeadInput, actorUser
     meta_platform: input.meta?.platform || '',
     meta_created_at: input.meta?.createdAt || '',
     meta_raw_field_data: input.meta?.rawFieldData || [],
+    web_industry: input.web?.industry || '',
+    web_team_size: input.web?.teamSize || '',
+    web_interests: input.web?.interests || [],
     // A freshly captured lead is unassigned — a sales manager routes it.
     assigned_to_id: '',
     assigned_by_id: '',

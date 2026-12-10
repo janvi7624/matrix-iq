@@ -29,6 +29,14 @@ module.exports = (sequelize, DataTypes) => {
     },
     remarks: { type: DataTypes.TEXT },
     documents: { type: DataTypes.JSONB, allowNull: false, defaultValue: [] },
+    // Vendor payment, recorded by Accounts (Accounts → Payments).
+    payment_status: { type: DataTypes.STRING(20), allowNull: false, defaultValue: 'unpaid' },
+    paid_amount: { type: DataTypes.DECIMAL(14, 2) },
+    payment_date: { type: DataTypes.DATEONLY },
+    payment_method: { type: DataTypes.STRING(40) },
+    payment_reference: { type: DataTypes.STRING },
+    payment_proofs: { type: DataTypes.JSONB, allowNull: false, defaultValue: [] },
+    payment_marked_by: { type: DataTypes.UUID },
     created_by: { type: DataTypes.UUID }
   }, {
     tableName: 'tms_procurement',
@@ -38,6 +46,7 @@ module.exports = (sequelize, DataTypes) => {
 
   TmsProcurement.associate = (models) => {
     TmsProcurement.belongsTo(models.User, { foreignKey: 'created_by', as: 'creator' });
+    TmsProcurement.belongsTo(models.User, { foreignKey: 'payment_marked_by', as: 'paymentMarker' });
     TmsProcurement.belongsTo(models.TmsProject, { foreignKey: 'project_id', as: 'project' });
     TmsProcurement.belongsTo(models.TmsBomRequest, { foreignKey: 'bom_request_id', as: 'bomRequest' });
   };

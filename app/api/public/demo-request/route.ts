@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getClientIp } from '@/lib/requestIp';
 import { ingestDemoRequest } from '@/lib/demoRequestIntake';
-import { INTEREST_OPTIONS, TEAM_SIZE_OPTIONS } from '@/lib/landingContent';
+import { INDUSTRY_OPTIONS, INTEREST_OPTIONS, TEAM_SIZE_OPTIONS } from '@/lib/landingContent';
 
 // PUBLIC (no session) — the website's "Request a demo" form. Guarded by a
 // honeypot field, a per-IP rate limit and strict field validation. The reply
@@ -51,6 +51,10 @@ export async function POST(request: NextRequest) {
   if (Object.keys(errors).length) return NextResponse.json({ error: 'Please check the highlighted fields.', fields: errors }, { status: 400 });
 
   const interests = Array.isArray(body.interests) ? body.interests.filter((i: unknown): i is string => typeof i === 'string' && INTEREST_OPTIONS.includes(i)) : [];
+  // Allow-list, never free text: this is a public endpoint, and these three
+  // values are stored as structured columns that rules read, so anything not
+  // on the list becomes '' rather than being persisted as typed.
+  const industry = INDUSTRY_OPTIONS.includes(body.industry) ? (body.industry as string) : '';
   const teamSize = TEAM_SIZE_OPTIONS.includes(body.teamSize) ? (body.teamSize as string) : '';
   const preferredDate = /^\d{4}-\d{2}-\d{2}$/.test(str(body.preferredDate, 10)) ? str(body.preferredDate, 10) : '';
 
@@ -63,6 +67,7 @@ export async function POST(request: NextRequest) {
         email,
         designation: str(body.designation, 120),
         city: str(body.city, 80),
+        industry,
         teamSize,
         interests,
         preferredDate,

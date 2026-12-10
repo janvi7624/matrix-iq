@@ -1597,6 +1597,25 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
             <span className={leadStyles.metaLabel}>City</span><span>{viewLead.city || '—'}</span>
             <span className={leadStyles.metaLabel}>Company Address</span><span>{viewLead.company_address || '—'}</span>
             <span className={leadStyles.metaLabel}>Reference</span><span>{viewLead.reference || '—'}</span>
+            {/* Website "Request a demo" answers. Rendered only when present:
+                they are blank for every other source, and three permanent
+                em-dashes on a card that already has sixteen rows is noise. */}
+            {viewLead.web_industry && (
+              <>
+                <span className={leadStyles.metaLabel}>Industry</span><span>{viewLead.web_industry}</span>
+              </>
+            )}
+            {viewLead.web_team_size && (
+              <>
+                <span className={leadStyles.metaLabel}>Team size</span><span>{viewLead.web_team_size}</span>
+              </>
+            )}
+            {viewLead.web_interests?.length > 0 && (
+              <>
+                <span className={leadStyles.metaLabel}>Wants modules</span>
+                <span>{viewLead.web_interests.join(', ')}</span>
+              </>
+            )}
             <span className={leadStyles.metaLabel}>Interests</span>
             <span>{viewLead.interests.length ? viewLead.interests.join(', ') : '—'}</span>
             <span className={leadStyles.metaLabel}>Sub-interests</span>

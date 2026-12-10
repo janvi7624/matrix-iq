@@ -14,7 +14,8 @@ const AUDIT_ENTITY_TYPE: Record<PaymentSource, AuditLogEntry['entity_type']> = {
   admin_expense: 'reimbursement',
   office_expense: 'office_operation_expense',
   bom_request: 'tms_bom_request',
-  travel_schedule: 'travel_schedule'
+  travel_schedule: 'travel_schedule',
+  tms_procurement: 'tms_procurement'
 };
 
 // See the identical constant in ../hold/route.ts for why this is separate
@@ -24,7 +25,8 @@ const NOTIFY_ENTITY_TYPE: Record<PaymentSource, string> = {
   admin_expense: 'admin_expense',
   office_expense: 'office_expense_sheet',
   bom_request: 'tms_bom_request',
-  travel_schedule: 'travel_schedule'
+  travel_schedule: 'travel_schedule',
+  tms_procurement: 'tms_procurement'
 };
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ paymentId: string }> }) {

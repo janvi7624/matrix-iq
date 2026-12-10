@@ -48,6 +48,12 @@ module.exports = (sequelize, DataTypes) => {
     // Every raw field_data entry Meta sent, including custom/unmapped form
     // questions that don't map onto a MatrixIQ column — nothing is discarded.
     meta_raw_field_data: { type: DataTypes.JSONB, allowNull: false, defaultValue: [] },
+    // Public "Request a demo" form answers. web_interests holds MatrixIQ
+    // MODULE names, which is a different vocabulary from `interests` above
+    // (DomainKey) — see db/migrations/20261210150000-lead-website-enquiry-fields.js.
+    web_industry: { type: DataTypes.STRING(80), allowNull: false, defaultValue: '' },
+    web_team_size: { type: DataTypes.STRING(40), allowNull: false, defaultValue: '' },
+    web_interests: { type: DataTypes.JSONB, allowNull: false, defaultValue: [] },
     // Lead assignment — who owns working this lead, who assigned it, and when.
     // Separate from created_by, which stays "who captured it".
     assigned_to_id: { type: DataTypes.UUID },

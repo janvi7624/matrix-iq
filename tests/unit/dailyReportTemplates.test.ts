@@ -1150,9 +1150,9 @@ describe('work link — which project / request an entry was for', () => {
   });
 
   it('stores the linked id under its own key so the record page can find it', () => {
-    const result = validateReportPayload(rnd, payload({ entries: [{ ...row, work_link: `tms_project:${TMS_ID}`, work_link_name: 'Gripper v2', sales_project_id: 'stale' }] }), true);
+    const result = validateReportPayload(rnd, payload({ entries: [{ ...row, work_link: `tms_task:${TMS_ID}`, work_link_name: 'Gripper v2', sales_project_id: 'stale' }] }), true);
     expect(result.ok).toBe(true);
-    expect(result.normalized.entries[0].linked_tms_project_id).toBe(TMS_ID);
+    expect(result.normalized.entries[0].linked_tms_task_id).toBe(TMS_ID);
     expect(result.normalized.entries[0].sales_project_id).toBeUndefined();
   });
 

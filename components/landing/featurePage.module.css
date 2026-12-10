@@ -1,0 +1,156 @@
+/* /features and /features/<slug> — rendered inside landing.module.css's .page,
+   so every --l-* token comes from there. */
+
+.hero {
+  position: relative;
+  overflow: hidden;
+  padding: 130px clamp(16px, 4vw, 48px) 56px;
+}
+
+.crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 22px;
+  font-size: 13px;
+  color: var(--l-faint);
+}
+.crumbs a { color: var(--l-muted); }
+.crumbs a:hover { color: var(--l-red); }
+.crumbs [aria-current] { color: var(--l-ink); font-weight: 600; }
+
+.title {
+  max-width: 900px;
+  margin: 22px 0 18px;
+  font-size: clamp(36px, 5.2vw, 64px);
+  line-height: 1.04;
+  font-weight: 800;
+  letter-spacing: -0.035em;
+}
+.title span {
+  background: linear-gradient(90deg, #ef4444 0%, var(--l-red) 45%, #991b1b 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.lead {
+  max-width: 680px;
+  margin: 0;
+  font-size: clamp(16px, 1.4vw, 19px);
+  line-height: 1.6;
+  color: var(--l-muted);
+}
+
+.ctas { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 32px; }
+
+/* Workflow strip */
+.flowSection { padding: 8px clamp(16px, 4vw, 48px) 24px; }
+.flowTitle { margin: 0 0 18px; font-size: 13px; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; color: var(--l-faint); }
+.flow {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: none;
+}
+.flowStep {
+  position: relative;
+  padding: 18px 18px 16px;
+  border: 1px solid var(--l-line);
+  border-radius: 16px;
+  background: var(--l-card);
+  box-shadow: var(--l-shadow);
+}
+.flowStep strong { display: block; margin: 10px 0 4px; font-size: 15px; }
+.flowStep p { margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--l-muted); }
+.flowNum {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; border-radius: 999px;
+  background: rgba(220, 38, 38, 0.1); color: var(--l-red-2);
+  font-size: 13px; font-weight: 800;
+}
+
+/* Problems */
+.problems { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+.problem { padding: 22px; border-left: 3px solid var(--l-red); background: var(--l-bg-2); border-radius: 0 14px 14px 0; }
+.problem h3 { margin: 0 0 8px; font-size: 17px; }
+.problem p { margin: 0; font-size: 15px; line-height: 1.6; color: var(--l-muted); }
+
+/* Feature grid */
+.features { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+.feature {
+  padding: 24px;
+  border: 1px solid var(--l-line);
+  border-radius: 18px;
+  background: var(--l-card);
+  box-shadow: var(--l-shadow);
+  transition: transform 0.25s, border-color 0.25s;
+}
+.feature:hover { transform: translateY(-2px); border-color: rgba(220, 38, 38, 0.3); }
+.feature h3 { margin: 0 0 8px; font-size: 17px; }
+.feature p { margin: 0; font-size: 15px; line-height: 1.6; color: var(--l-muted); }
+
+/* Audience + benefits */
+.split { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: clamp(24px, 4vw, 56px); align-items: start; }
+.audience { display: flex; flex-direction: column; gap: 14px; margin: 8px 0 0; padding: 0; list-style: none; }
+.audience li { display: flex; flex-direction: column; gap: 2px; padding-bottom: 14px; border-bottom: 1px solid var(--l-line); }
+.audience strong { font-size: 16px; }
+.audience span { font-size: 15px; line-height: 1.55; color: var(--l-muted); }
+.benefitCard {
+  padding: 28px;
+  border-radius: 20px;
+  background: linear-gradient(160deg, #0f172a, #1e293b);
+  color: #e2e8f0;
+  box-shadow: 0 20px 50px -24px rgba(15, 23, 42, 0.6);
+}
+.benefitCard h3 { margin: 0 0 16px; font-size: 18px; color: #fff; }
+.benefitCard ul { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.benefitCard li { display: flex; gap: 10px; font-size: 15px; line-height: 1.5; }
+.benefitCard svg { flex-shrink: 0; margin-top: 2px; color: #f87171; }
+
+/* Related modules */
+.related { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+.relatedCard {
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 22px;
+  border: 1px solid var(--l-line);
+  border-radius: 18px;
+  background: var(--l-card);
+  color: var(--l-ink) !important;
+  text-decoration: none;
+  box-shadow: var(--l-shadow);
+  transition: transform 0.25s, border-color 0.25s;
+}
+.relatedCard:hover { transform: translateY(-2px); border-color: rgba(220, 38, 38, 0.35); }
+.relatedCard strong { font-size: 17px; }
+.relatedCard span { font-size: 14.5px; line-height: 1.55; color: var(--l-muted); }
+.relatedCard em { display: inline-flex; align-items: center; gap: 4px; margin-top: auto; font-style: normal; font-size: 14px; font-weight: 700; color: var(--l-red-2); }
+
+/* The base .cta is a full-height split for the homepage; here a compact centred band. */
+.cta { min-height: 0; text-align: center; justify-content: center; }
+.cta .container, .cta h2, .cta p { margin-left: auto; margin-right: auto; }
+
+@media (max-width: 860px) {
+  .split { grid-template-columns: 1fr; }
+}
+
+/* Homepage-style hero: full height, copy on the left, the 3D network on the right. */
+.hero { min-height: 100vh; display: flex; align-items: center; }
+.hero > .heroCopy { width: 100%; }
+.heroCopy .title, .heroCopy .lead { max-width: 620px; }
+
+/* Flow progress line, filled on scroll (data-flow-fill) like the homepage. */
+.flowTrack { position: relative; height: 3px; margin: 0 0 16px; border-radius: 999px; background: var(--l-line); overflow: hidden; }
+.flowTrack span { position: absolute; inset: 0; background: linear-gradient(90deg, var(--l-red), #f87171); transform-origin: left center; }
+
+@media (max-width: 899px) {
+  .hero { min-height: 0; padding-top: 120px; padding-bottom: clamp(220px, 34vw, 280px); }
+  .heroCopy .title, .heroCopy .lead { max-width: none; }
+}
+
+/* Problem cards sit on the translucent story background; keep them solid. */
+.problem { background: rgba(246, 247, 249, 0.85); }

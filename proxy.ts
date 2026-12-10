@@ -92,7 +92,7 @@ export async function proxy(request: NextRequest) {
     // with no session (app/page.tsx decides — a signed-in user gets the
     // dashboard there), plus pricing, the demo form and the SEO files. Its
     // submit API sits under /api/public/ above.
-    if (LOGGED_OUT_PUBLIC_PATHS.has(pathname)) return NextResponse.next();
+    if (LOGGED_OUT_PUBLIC_PATHS.has(pathname) || isPublicFeaturePath(pathname)) return NextResponse.next();
     if (isApi) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     const loginUrl = new URL('/login', request.url);
     loginUrl.searchParams.set('next', pathname);
@@ -158,6 +158,11 @@ export async function proxy(request: NextRequest) {
   }
 
   return NextResponse.next();
+}
+
+// Public product pages (app/features). Segment-bounded so '/featuresX' is not public.
+function isPublicFeaturePath(pathname: string): boolean {
+  return pathname === '/features' || pathname.startsWith('/features/');
 }
 
 const PLATFORM_PUBLIC_PATHS = new Set(['/platform/login', '/api/platform/auth/login', '/api/platform/auth/verify', '/api/platform/auth/logout']);

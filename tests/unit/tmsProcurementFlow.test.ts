@@ -29,3 +29,25 @@ describe('procurement flow', () => {
     });
   });
 });
+
+import { canDecideProcurement, payableAmount, waitingOn } from '../../lib/tmsProcurementFlow';
+
+describe('procurement — who acts', () => {
+  const people = { approverId: 'pm-1', approverName: 'Asha' };
+  it('only the project manager or an admin can decide', () => {
+    expect(canDecideProcurement({ id: 'pm-1', role: 'manager' }, people)).toBe(true);
+    expect(canDecideProcurement({ id: 'x', role: 'manager' }, people)).toBe(false);
+    expect(canDecideProcurement({ id: 'x', role: 'admin' }, people)).toBe(true);
+    expect(canDecideProcurement({ id: '', role: 'user' }, { approverId: '', approverName: '' })).toBe(false);
+  });
+  it('names the approver while approval is pending', () => {
+    const w = waitingOn({ purchase_status: 'approval_pending', delivery_status: 'pending' }, people);
+    expect(w?.isApproval).toBe(true);
+    expect(w?.who).toContain('Asha');
+    expect(waitingOn({ purchase_status: 'ordered', delivery_status: 'received' }, people)).toBeNull();
+  });
+  it('pays the final cost, else quoted, else estimate', () => {
+    expect(payableAmount({ final_cost: 0, quoted_cost: 500, estimated_cost: 400, quantity: 1 })).toEqual({ amount: 500, basis: 'quoted' });
+    expect(payableAmount({ final_cost: 0, quoted_cost: 0, estimated_cost: 0, quantity: 1 }).basis).toBe('none');
+  });
+});

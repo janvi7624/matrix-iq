@@ -650,7 +650,7 @@ export type ReimbursementSheetStatus =
 // new status value); only Admin Expense (Reimbursement.is_admin_entry rows)
 // and Office Operation Expense gained real payment_status columns, since
 // neither had any payment-tracking concept before this.
-export type PaymentSource = 'reimbursement_sheet' | 'admin_expense' | 'office_expense' | 'bom_request' | 'travel_schedule';
+export type PaymentSource = 'reimbursement_sheet' | 'admin_expense' | 'office_expense' | 'bom_request' | 'travel_schedule' | 'tms_procurement';
 export type PaymentQueueStatus = 'payment_required' | 'on_hold' | 'paid';
 
 export interface PaymentQueueItem {
@@ -1742,6 +1742,15 @@ export interface LeadRecord {
   meta_platform: 'fb' | 'ig' | '';
   meta_created_at: string;
   meta_raw_field_data: MetaLeadFieldDatum[];
+  // Public "Request a demo" form answers — blank for every other source.
+  // Stored as their own columns (not folded into `notes`, where they used to
+  // land as prose) so assignment rules and lead scoring can actually read
+  // them. web_interests holds MatrixIQ MODULE names from
+  // lib/landingContent.ts's INTEREST_OPTIONS — a different vocabulary from
+  // `interests` above, which is DomainKey. See lib/demoRequestIntake.ts.
+  web_industry: string;
+  web_team_size: string;
+  web_interests: string[];
   // ── Assignment ──────────────────────────────────────────────────────────
   // Who owns working this lead, set by a sales manager. Distinct from
   // created_by (who captured it) — a lead captured at a trade show by one rep
@@ -2234,6 +2243,14 @@ export interface TmsProcurementRecord {
   delivery_status: TmsDeliveryStatus;
   remarks: string;
   documents: string[];
+  /** Vendor payment, recorded by Accounts. */
+  payment_status: 'unpaid' | 'paid';
+  paid_amount: number;
+  payment_date: string;
+  payment_method: string;
+  payment_reference: string;
+  payment_proofs: string[];
+  payment_marked_by_name: string;
   updated_at: string;
 }
 

@@ -67,6 +67,13 @@ export async function POST(request: NextRequest) {
     delivery_status: 'pending',
     remarks: typeof body.remarks === 'string' ? body.remarks.trim() : '',
     documents: [],
+    payment_status: 'unpaid',
+    paid_amount: 0,
+    payment_date: '',
+    payment_method: '',
+    payment_reference: '',
+    payment_proofs: [],
+    payment_marked_by_name: '',
     updated_at: now
   };
 
