@@ -8,11 +8,17 @@ import { PARTNER_HOME } from '@/lib/partnerRoles';
 import type { Metadata } from 'next';
 import LandingPage from '@/components/landing/LandingPage';
 import { SITE } from '@/lib/landingContent';
+import { INDEXABLE, jsonLdHtml } from '@/lib/seo';
+import { BRAND } from '@/lib/branding';
 
 export const metadata: Metadata = {
   title: { absolute: SITE.seoTitle },
   description: SITE.seoDescription,
-  alternates: { canonical: '/' }
+  alternates: { canonical: '/' },
+  robots: INDEXABLE,
+  keywords: ['business management software', 'CRM software', 'quotation management software', 'project management software', 'task management', 'procurement and BOM approvals', 'partner portal', 'AI lead scoring', 'business workflow automation'],
+  openGraph: { title: SITE.seoTitle, description: SITE.seoDescription, url: '/', type: 'website', siteName: 'MatrixIQ' },
+  twitter: { card: 'summary_large_image', title: SITE.seoTitle, description: SITE.seoDescription }
 };
 
 const organizationJsonLd = {
@@ -21,10 +27,20 @@ const organizationJsonLd = {
     {
       '@type': 'Organization',
       name: SITE.company,
+      '@id': `${SITE.url}/#organization`,
       url: SITE.url,
+      logo: `${SITE.url}${BRAND.logo}`,
       email: SITE.email,
       telephone: SITE.phoneDisplay,
       address: { '@type': 'PostalAddress', streetAddress: SITE.addressLines.slice(0, 2).join(', '), addressLocality: 'Ahmedabad', postalCode: '380015', addressRegion: 'Gujarat', addressCountry: 'IN' }
+    },
+    {
+      '@type': 'WebSite',
+      '@id': `${SITE.url}/#website`,
+      name: 'MatrixIQ',
+      url: SITE.url,
+      inLanguage: 'en-IN',
+      publisher: { '@id': `${SITE.url}/#organization` }
     },
     {
       '@type': 'SoftwareApplication',
@@ -33,7 +49,7 @@ const organizationJsonLd = {
       operatingSystem: 'Web, Android, iOS, Windows, macOS',
       description: SITE.seoDescription,
       url: SITE.url,
-      publisher: { '@type': 'Organization', name: SITE.company }
+      publisher: { '@id': `${SITE.url}/#organization` }
     }
   ]
 };
@@ -46,7 +62,7 @@ export default async function Home() {
     return (
       <>
         <LandingPage />
-        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(organizationJsonLd) }} />
+        <script type="application/ld+json" dangerouslySetInnerHTML={jsonLdHtml(organizationJsonLd)} />
       </>
     );
   }

@@ -1,6 +1,9 @@
 import { Model } from 'sequelize';
 import { db, isUuid } from './db';
 import { cached, invalidateCache } from './memoCache';
+import { getTenantContext } from './tenant/context';
+import { NANTA_ORG_ID } from './tenant/organizations';
+import { requestOrgId } from './tenant/requestOrg';
 import { DailyReportConfigRecord } from './dailyReportTypes';
 import { DeadlinePolicy, isClockTime, isIsoDate, TRACKING_START_DATE } from './dailyReportTime';
 
@@ -105,15 +108,25 @@ function toRecord(row: Model): DailyReportConfigRecord {
   };
 }
 
-async function ensureRow(): Promise<void> {
-  const count = await db.DailyReportConfig.count();
-  if (count === 0) await db.DailyReportConfig.create({} as never);
+// Each organization has its own config row. Scope explicitly (job context ->
+// request org -> NANTA) so a process with TENANT_SCOPING off can never pick up
+// another org's row via an unordered findOne().
+async function configOrgId(): Promise<string> {
+  const ctx = getTenantContext();
+  if (ctx?.orgId) return ctx.orgId;
+  return (await requestOrgId()) || NANTA_ORG_ID;
+}
+
+async function ensureRow(orgId: string): Promise<void> {
+  const count = await db.DailyReportConfig.count({ where: { organization_id: orgId } as never });
+  if (count === 0) await db.DailyReportConfig.create({ organization_id: orgId } as never);
 }
 
 export async function getDailyReportConfig(): Promise<DailyReportConfigRecord> {
+  const orgId = await configOrgId();
   return cached(CONFIG_CACHE_KEY, CONFIG_CACHE_TTL_MS, async () => {
-    await ensureRow();
-    const row = await db.DailyReportConfig.findOne({ include: [updaterInclude] as never });
+    await ensureRow(orgId);
+    const row = await db.DailyReportConfig.findOne({ where: { organization_id: orgId } as never, include: [updaterInclude] as never });
     return toRecord(row as Model);
   });
 }
@@ -168,7 +181,6 @@ export interface DailyReportConfigPatch {
 // fixed-offset IST by design (see lib/dailyReportTime.ts), so accepting
 // another zone here would store a value nothing honours.
 export async function updateDailyReportConfig(patch: DailyReportConfigPatch, updatedByUserId: string | null): Promise<DailyReportConfigRecord> {
-  await ensureRow();
   const attrs: Record<string, unknown> = { updated_by: updatedByUserId };
 
   if (patch.working_days !== undefined) {
@@ -262,7 +274,9 @@ export async function updateDailyReportConfig(patch: DailyReportConfigPatch, upd
     attrs.exempt_employee_ids = ids;
   }
 
-  const row = await db.DailyReportConfig.findOne();
+  const orgId = await configOrgId();
+  await ensureRow(orgId);
+  const row = await db.DailyReportConfig.findOne({ where: { organization_id: orgId } as never });
   await (row as Model).update(attrs as never);
   invalidateCache(CONFIG_CACHE_KEY);
   return getDailyReportConfig();

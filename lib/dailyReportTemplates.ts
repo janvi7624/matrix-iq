@@ -337,17 +337,27 @@ const TASK_ID_FIELD: DailyReportFieldDef = {
 // ---------------------------------------------------------------------------
 // Work link — "which project / request was this for" on every entry.
 // ---------------------------------------------------------------------------
-export type WorkLinkKind = 'sales_project' | 'tms_project' | 'marketing_request';
+export type WorkLinkKind = 'sales_project' | 'tms_task' | 'marketing_request';
 export const WORK_LINK_OTHER = 'other';
 /** The record-id field each kind is stored under — what a record's own log page queries. */
 export const WORK_LINK_ID_FIELD: Record<WorkLinkKind, string> = {
   sales_project: 'sales_project_id',
-  tms_project: 'linked_tms_project_id',
+  tms_task: 'linked_tms_task_id',
   marketing_request: 'marketing_request_id'
 };
+
+/**
+ * Was 'tms_project'. AV / R&D / Robotics now link a day's work to the TMS
+ * TASK it was for, not the whole project — the same granularity AI already
+ * used via supportsTmsTaskLink, and the level at which the work actually
+ * happens. The field stays declared below so entries filed under the old
+ * kind keep parsing and are still cleared on re-save; nothing can SET it any
+ * more, because no template lists the kind.
+ */
+export const RETIRED_TMS_PROJECT_LINK_FIELD = 'linked_tms_project_id';
 export const WORK_LINK_KIND_LABEL: Record<WorkLinkKind, string> = {
   sales_project: 'Sales Project',
-  tms_project: 'TMS Project',
+  tms_task: 'TMS Task',
   marketing_request: 'Marketing Request'
 };
 
@@ -360,7 +370,9 @@ export const WORK_LINK_FIELDS: DailyReportFieldDef[] = [
   { key: 'work_link', label: 'Project / Request', type: 'text', required: true, hidden: true, locksRowWhenSet: false, maxLength: 100 },
   { key: 'work_link_name', label: 'Linked To', type: 'text', hidden: true, locksRowWhenSet: false, maxLength: 500 },
   { key: 'sales_project_id', label: 'Sales Project', type: 'text', hidden: true, locksRowWhenSet: false, maxLength: 64 },
+  // Historical only — see RETIRED_TMS_PROJECT_LINK_FIELD.
   { key: 'linked_tms_project_id', label: 'TMS Project', type: 'text', hidden: true, locksRowWhenSet: false, maxLength: 64 },
+  { key: 'linked_tms_task_id', label: 'TMS Task', type: 'text', hidden: true, locksRowWhenSet: false, maxLength: 64 },
   { key: 'marketing_request_id', label: 'Marketing Request', type: 'text', hidden: true, locksRowWhenSet: false, maxLength: 64 },
   { key: 'work_link_other', label: 'What was it for?', type: 'text', required: true, maxLength: 255, width: 'md', showWhen: { field: 'work_link', equals: [WORK_LINK_OTHER] } }
 ];
@@ -383,6 +395,7 @@ export function normalizeWorkLink(template: TemplateDefinition, entry: Record<st
   if (!template.workLink) return null;
   const raw = typeof entry.work_link === 'string' ? entry.work_link.trim() : '';
   for (const field of Object.values(WORK_LINK_ID_FIELD)) delete entry[field];
+  delete entry[RETIRED_TMS_PROJECT_LINK_FIELD];
   if (!raw) return null;
   if (raw === WORK_LINK_OTHER) {
     delete entry.work_link_name;
@@ -1213,7 +1226,7 @@ const AV_TEMPLATE: TemplateDefinition = {
   // another. Reports filed when AV was one narrative per day keep their
   // data in the payload — the read view / PDF still show it (legacy).
   layout: 'rows',
-  workLink: { kinds: ['tms_project', 'sales_project'] },
+  workLink: { kinds: ['tms_task', 'sales_project'] },
   entryNoun: 'Task',
   minEntries: 1,
   headerFields: [],
@@ -1238,7 +1251,7 @@ const RND_TEMPLATE: TemplateDefinition = {
   layout: 'rows',
   entryNoun: 'Task',
   minEntries: 1,
-  workLink: { kinds: ['tms_project', 'sales_project'] },
+  workLink: { kinds: ['tms_task', 'sales_project'] },
   headerFields: [],
   rowFields: withWorkLink([
     TASK_ID_FIELD,
@@ -1364,7 +1377,7 @@ const ROBOTICS_TEMPLATE: TemplateDefinition = {
   layout: 'rows',
   entryNoun: 'Task',
   minEntries: 1,
-  workLink: { kinds: ['tms_project', 'sales_project'] },
+  workLink: { kinds: ['tms_task', 'sales_project'] },
   headerFields: [],
   rowFields: withWorkLink([
     TASK_ID_FIELD,

@@ -67,8 +67,16 @@ export async function claimNotificationEvent(
     } as never);
     return { id: row.get('id') as string, employeeId, reportDate, eventKey };
   } catch (error) {
-    if ((error as { name?: string }).name === 'SequelizeUniqueConstraintError') return null;
-    throw error;
+    if ((error as { name?: string }).name !== 'SequelizeUniqueConstraintError') throw error;
+    // A dry-run preview only records what WOULD have been sent; it must not
+    // reserve the slot. A live claim takes over a prior 'dry_run' row.
+    if (dryRun) return null;
+    const [count, rows] = await db.DailyReportNotificationEvent.update(
+      { status: 'sent', due_at: dueAt, processed_at: new Date(), channels: {} } as never,
+      { where: { employee_id: employeeId, report_date: reportDate, event_key: eventKey, status: 'dry_run' } as never, returning: true }
+    );
+    if (!count) return null;
+    return { id: (rows[0] as { get(k: string): unknown }).get('id') as string, employeeId, reportDate, eventKey };
   }
 }
 

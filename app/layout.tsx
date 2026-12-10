@@ -37,6 +37,22 @@ export const metadata: Metadata = {
     description: BRAND.description,
     siteName: BRAND.appName,
     type: "website",
+    locale: "en_IN",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: BRAND.appName,
+    description: BRAND.description,
+  },
+  // Private by default: every signed-in page inherits noindex. The public
+  // marketing pages ('/', '/pricing', '/request-demo') opt back in with
+  // lib/seo.ts's INDEXABLE.
+  robots: { index: false, follow: false },
+  // Search Console / Bing Webmaster ownership tokens — set in the deployment
+  // env; nothing is emitted while they are unset.
+  verification: {
+    ...(process.env.GOOGLE_SITE_VERIFICATION ? { google: process.env.GOOGLE_SITE_VERIFICATION } : {}),
+    ...(process.env.BING_SITE_VERIFICATION ? { other: { "msvalidate.01": process.env.BING_SITE_VERIFICATION } } : {}),
   },
 };
 

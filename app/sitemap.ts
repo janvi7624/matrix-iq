@@ -1,12 +1,15 @@
 import type { MetadataRoute } from 'next';
-import { SITE } from '@/lib/landingContent';
+import { PUBLIC_CONTENT_UPDATED, PUBLIC_SEO_PAGES, absoluteUrl } from '@/lib/seo';
 
+// Public, indexable, canonical pages only. /login is deliberately absent
+// (crawlable so its noindex is seen, but not a page to rank), and so is every
+// signed-in route.
 export default function sitemap(): MetadataRoute.Sitemap {
-  const now = new Date();
-  return [
-    { url: `${SITE.url}/`, lastModified: now, changeFrequency: 'weekly', priority: 1 },
-    { url: `${SITE.url}/pricing`, lastModified: now, changeFrequency: 'monthly', priority: 0.9 },
-    { url: `${SITE.url}/request-demo`, lastModified: now, changeFrequency: 'monthly', priority: 0.8 },
-    { url: `${SITE.url}/login`, lastModified: now, changeFrequency: 'yearly', priority: 0.3 }
-  ];
+  const lastModified = new Date(PUBLIC_CONTENT_UPDATED);
+  return PUBLIC_SEO_PAGES.map((p) => ({
+    url: absoluteUrl(p.path),
+    lastModified,
+    changeFrequency: p.changeFrequency,
+    priority: p.priority
+  }));
 }

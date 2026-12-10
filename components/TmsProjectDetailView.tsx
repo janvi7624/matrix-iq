@@ -29,7 +29,6 @@ import SegmentedToggle from './ui/SegmentedToggle';
 import Table, { TableColumn } from './ui/Table';
 import TmsDeadlineExtendModal from './TmsDeadlineExtendModal';
 import ActivityTimeline from './ui/ActivityTimeline';
-import ProjectDailyActivityLog from './ProjectDailyActivityLog';
 import { TMS_MANAGER_TIER_ROLES } from '@/lib/tmsConstants';
 import { classifyDeadline, DEADLINE_BUCKET_BAND, DEADLINE_BUCKET_LABEL } from '@/lib/deadlineBuckets';
 import { BAND_COLOR } from './ui/HealthGauge';
@@ -124,7 +123,6 @@ const TABS = [
   { key: 'team', label: 'Team' },
   { key: 'deadline', label: 'Deadline History' },
   { key: 'activity', label: 'Activity' },
-  { key: 'dailyReports', label: 'Daily Reports' },
   { key: 'attachments', label: 'Attachments' }
 ] as const;
 type TabKey = (typeof TABS)[number]['key'];
@@ -1093,13 +1091,6 @@ export default function TmsProjectDetailView({ projectId, currentUser }: TmsProj
             empty="No activity recorded for this project yet."
           />
         </section>
-      )}
-
-      {tab === 'dailyReports' && (
-        <ProjectDailyActivityLog
-          endpoint={`/api/tms/projects/${project.id}/daily-activity`}
-          emptyText="No daily report entries are linked to this project yet. When an R&D, Robotics or AV team member picks this project on their daily report, the entry appears here."
-        />
       )}
 
       {/* ================= Deadline history ================= */}

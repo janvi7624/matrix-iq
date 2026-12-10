@@ -15,7 +15,7 @@ export type WorkLinkOptions = Partial<Record<WorkLinkKind, WorkLinkOption[]>>;
 
 const PLURAL: Record<WorkLinkKind, string> = {
   sales_project: 'Sales Projects',
-  tms_project: 'TMS Projects',
+  tms_task: 'TMS Tasks',
   marketing_request: 'Marketing Requests'
 };
 
@@ -45,7 +45,7 @@ export default function WorkLinkSelect({
   disabled?: boolean;
   onChange: (value: string, name: string) => void;
 }) {
-  const label = kinds.length === 1 ? WORK_LINK_KIND_LABEL[kinds[0]] : 'Project';
+  const label = kinds.length === 1 ? WORK_LINK_KIND_LABEL[kinds[0]] : 'Project / Task';
   const all = kinds.flatMap((k) => (options?.[k] ?? []).map((o) => ({ ...o, value: `${k}:${o.id}` })));
   // A saved link the list no longer offers (closed project, reassigned
   // request) still has to show as selected rather than silently blank.

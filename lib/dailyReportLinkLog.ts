@@ -14,7 +14,12 @@ export interface LinkedDailyEntry {
 // The id fields a daily-report entry is linked through
 // (lib/dailyReportTemplates.ts WORK_LINK_ID_FIELD, plus GEM's / AI's own
 // sales_project_id). Whitelisted: the key is interpolated into the SQL.
-const LINK_FIELDS = new Set(['sales_project_id', 'linked_tms_project_id', 'marketing_request_id']);
+//
+// linked_tms_project_id is deliberately NOT here any more. TMS work is
+// logged against the TASK now, and a task's panel reads both link fields
+// itself (app/api/tms/tasks/[id]/daily-reports/route.ts) rather than going
+// through this helper. Old entries still carry the column; nothing reads it.
+const LINK_FIELDS = new Set(['sales_project_id', 'marketing_request_id']);
 
 /** Daily-report entries linked to one record, newest first — a record page's "Daily Reports" log. */
 export async function listLinkedDailyEntries(field: string, id: string): Promise<LinkedDailyEntry[]> {

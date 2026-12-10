@@ -3,7 +3,6 @@ import { Op } from 'sequelize';
 import { guardDailyReport, dailyReportErrorResponse, isGuardFailure } from '@/lib/dailyReportApi';
 import { resolveEmployeeAccess } from '@/lib/dailyReportAccess';
 import { listGemSalesProjects } from '@/lib/projectStore';
-import { tmsProjectStore } from '@/lib/tmsProjectStore';
 import { db } from '@/lib/db';
 import type { WorkLinkKind } from '@/lib/dailyReportTemplates';
 
@@ -16,33 +15,50 @@ export interface WorkLinkOption {
   mine?: boolean;
 }
 
-const KINDS: WorkLinkKind[] = ['sales_project', 'tms_project', 'marketing_request'];
+const KINDS: WorkLinkKind[] = ['sales_project', 'tms_task', 'marketing_request'];
 const CLOSED_TMS = ['completed', 'cancelled'];
+const CLOSED_TMS_TASK = ['completed', 'cancelled'];
 const CLOSED_MARKETING = ['draft', 'cancelled', 'rejected'];
 
-async function tmsOptions(employeeId: string): Promise<WorkLinkOption[]> {
-  // The employee's own projects (manager, creator, team member), then the
-  // rest of their department's open projects — R&D / Robotics / AV staff
-  // often help on a project they are not formally a member of.
-  const [mine, employee] = await Promise.all([
-    tmsProjectStore.listForMember(employeeId),
-    db.User.findByPk(employeeId, { attributes: ['departmentId'] })
-  ]);
-  const mineIds = new Set(mine.map((p) => p.id));
+// R&D / Robotics / AV link a day's work to the TMS TASK it was for, not the
+// whole project — the level the work actually happens at, and the same one
+// AI already used. The employee's own assigned tasks come first, then the
+// rest of their department's open tasks, since these teams routinely help on
+// a task they are not the named assignee of.
+//
+// The project name rides along as the hint: task names ("Install rack B")
+// are only meaningful next to the project they belong to.
+async function tmsTaskOptions(employeeId: string): Promise<WorkLinkOption[]> {
+  const employee = await db.User.findByPk(employeeId, { attributes: ['departmentId'] });
   const departmentId = employee?.get('departmentId') as string | undefined;
-  const others = departmentId
-    ? await db.TmsProject.findAll({
-        where: { department_id: departmentId, status: { [Op.notIn]: CLOSED_TMS } } as never,
-        attributes: ['id', 'name', 'status'],
-        order: [['name', 'ASC']]
-      })
-    : [];
-  return [
-    ...mine.filter((p) => !CLOSED_TMS.includes(p.status)).map((p) => ({ id: p.id, name: p.name, hint: p.department_name, mine: true })),
-    ...others
-      .filter((r) => !mineIds.has(r.get('id') as string))
-      .map((r) => ({ id: r.get('id') as string, name: String(r.get('name') || ''), hint: 'Department project' }))
-  ];
+
+  const rows = await db.TmsTask.findAll({
+    where: {
+      status: { [Op.notIn]: CLOSED_TMS_TASK },
+      [Op.or]: [{ assignee_id: employeeId }, ...(departmentId ? [{ department_id: departmentId }] : [])]
+    } as never,
+    attributes: ['id', 'name', 'status', 'assignee_id'],
+    include: [{ model: db.TmsProject, as: 'project', attributes: ['name', 'status'] }],
+    order: [['updated_at', 'DESC']],
+    limit: 400
+  });
+
+  return rows
+    // A task on a closed project is not work anyone is still doing.
+    .filter((r) => {
+      const project = r.get('project') as { get: (k: string) => unknown } | null;
+      return !project || !CLOSED_TMS.includes(String(project.get('status') || ''));
+    })
+    .map((r) => {
+      const project = r.get('project') as { get: (k: string) => unknown } | null;
+      return {
+        id: r.get('id') as string,
+        name: String(r.get('name') || 'Untitled task'),
+        hint: [String(project?.get('name') || ''), String(r.get('status') || '').replace(/_/g, ' ')].filter(Boolean).join(' · '),
+        mine: r.get('assignee_id') === employeeId
+      };
+    })
+    .sort((a, b) => Number(b.mine) - Number(a.mine));
 }
 
 async function marketingOptions(employeeId: string): Promise<WorkLinkOption[]> {
@@ -67,7 +83,7 @@ async function marketingOptions(employeeId: string): Promise<WorkLinkOption[]> {
 }
 
 // What a daily-report entry can be linked to ("which project / request was
-// this for") — the employee's sales projects, TMS projects or marketing
+// this for") — the employee's sales projects, TMS tasks or marketing
 // requests, by the kinds their template allows. Same access gate as the
 // other daily-report option routes: may this viewer edit this employee's report.
 export async function GET(request: NextRequest) {
@@ -87,8 +103,8 @@ export async function GET(request: NextRequest) {
         if (kind === 'sales_project') {
           const projects = await listGemSalesProjects(employeeId);
           options.sales_project = projects.map((p) => ({ id: p.id, name: p.name, hint: p.status }));
-        } else if (kind === 'tms_project') {
-          options.tms_project = await tmsOptions(employeeId);
+        } else if (kind === 'tms_task') {
+          options.tms_task = await tmsTaskOptions(employeeId);
         } else {
           options.marketing_request = await marketingOptions(employeeId);
         }

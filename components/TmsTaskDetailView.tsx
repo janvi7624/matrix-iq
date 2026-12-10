@@ -32,6 +32,11 @@ interface TaskDetailResponse {
 }
 
 interface LinkedDailyReportEntry {
+  // 'project' marks a legacy entry filed against the whole project before
+  // AV/R&D/Robotics moved to the task picker — see the API route's comment.
+  // It is shown on every task of that project, so it must be labelled.
+  scope?: 'task' | 'project';
+  projectName?: string;
   reportId: string;
   reportDate: string;
   employeeName: string;
@@ -510,13 +515,21 @@ export default function TmsTaskDetailView({ taskId, currentUser }: TmsTaskDetail
             <section className={td.panel}>
               <h3 className={td.panelTitle}>Linked daily reports <span className={td.count}>{linkedReports.length}</span></h3>
               <ul className={td.list}>
-                {linkedReports.map((entry) => (
-                  <li key={`${entry.reportId}-${entry.reportDate}`} className={td.listRow}>
+                {/* One report can hold several entries for the same task, so
+                    reportId alone is not unique here — index keeps keys stable
+                    for a list that is only ever replaced wholesale. */}
+                {linkedReports.map((entry, i) => (
+                  <li key={`${entry.reportId}-${i}`} className={td.listRow}>
                     <div className={td.listMain}>
                       <span className={td.listTitle}>
                         {entry.employeeName}
                         <span className={td.tlStatus}>{entry.status || 'reported'}</span>
                         {entry.progressPercent && <span className={td.pct}>{entry.progressPercent}</span>}
+                        {entry.scope === 'project' && (
+                          <span className={td.tagWarn} title={`Filed against the project${entry.projectName ? ` "${entry.projectName}"` : ''}, not this specific task`}>
+                            project-level
+                          </span>
+                        )}
                       </span>
                       {entry.notes && <span className={td.tlText}>{entry.notes}</span>}
                     </div>

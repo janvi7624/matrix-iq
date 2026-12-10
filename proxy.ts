@@ -65,7 +65,7 @@ const PUBLIC_PATHS = new Set([
 const PUBLIC_PREFIXES = ['/api/public/'];
 // Reachable without a session, but still run through the normal gates for a
 // signed-in user (so '/' keeps the mustChangePassword / partner redirects).
-const LOGGED_OUT_PUBLIC_PATHS = new Set(['/', '/pricing', '/request-demo', '/sitemap.xml', '/robots.txt', '/opengraph-image']);
+const LOGGED_OUT_PUBLIC_PATHS = new Set(['/', '/pricing', '/request-demo', '/sitemap.xml', '/robots.txt', '/llms.txt', '/opengraph-image', '/twitter-image']);
 // Reachable even while a bulk-imported account is force-locked to changing
 // its temporary password — see the mustChangePassword gate below.
 const CHANGE_PASSWORD_ALLOWED_PATHS = new Set(['/change-password', '/api/auth/change-password', '/api/auth/change-password/skip', '/api/auth/me', '/api/auth/heartbeat']);

@@ -5,6 +5,7 @@
 module.exports = (sequelize, DataTypes) => {
   const DailyReportConfig = sequelize.define('DailyReportConfig', {
     id: { type: DataTypes.UUID, defaultValue: DataTypes.UUIDV4, primaryKey: true, allowNull: false },
+    organization_id: { type: DataTypes.UUID, allowNull: true },
     timezone: { type: DataTypes.STRING, allowNull: false, defaultValue: 'Asia/Kolkata' },
     // Day-of-week numbers, 0 = Sunday. Mon–Sat by default, so Sunday is
     // never a reporting date and never attracts a reminder or a warning.
