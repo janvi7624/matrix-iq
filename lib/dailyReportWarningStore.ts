@@ -399,7 +399,12 @@ export async function buildWarningSummary(employeeId: string, month: string, thr
     loadEscalatedKeys([employeeId], [month])
   ]);
   const warnings = rows.map(toRecord);
-  const active = warnings.filter((w) => w.status === 'ACTIVE').length;
+  const activeWarnings = warnings.filter((w) => w.status === 'ACTIVE');
+  const active = activeWarnings.length;
+  // A 'zero_total' warning is a report that WAS filed, on time, with a zero
+  // activity total — so the banner must not call it missed. Every other
+  // source ('scheduler', 'leave_rejected') is a genuinely unfiled day.
+  const activeNotMissed = activeWarnings.filter((w) => w.source === 'zero_total').length;
   const escalated = escalations.has(escalationKey(employeeId, month));
   return {
     month_key: month,
@@ -407,7 +412,7 @@ export async function buildWarningSummary(employeeId: string, month: string, thr
     waived_count: warnings.length - active,
     threshold,
     escalated,
-    banner: warningBanner(active, threshold, escalated),
+    banner: warningBanner(active, threshold, escalated, activeNotMissed),
     warnings
   };
 }

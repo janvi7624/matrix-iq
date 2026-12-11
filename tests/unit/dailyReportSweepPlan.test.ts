@@ -234,6 +234,30 @@ describe('the employee banner', () => {
     expect(warningBanner(2, 3, false).headline).toBe('2 of 3 missed this month');
   });
 
+  it('does not call a filed-but-zero-activity warning "missed"', () => {
+    // 2 active warnings, 1 of which is a zero_total (report WAS filed).
+    const banner = warningBanner(2, 3, false, 1);
+    expect(banner.headline).toBe('2 of 3 warnings this month');
+    expect(banner.headline).not.toContain('missed this month');
+    expect(banner.detail).toContain('1 missed, 1 filed with no recorded activity');
+  });
+
+  it('keeps the plain "missed" wording when every warning really is a missed day', () => {
+    expect(warningBanner(2, 3, false, 0).headline).toBe('2 of 3 missed this month');
+    expect(warningBanner(2, 3, false).detail).not.toContain('no recorded activity');
+  });
+
+  it('breaks the count down in the escalated banner too', () => {
+    const banner = warningBanner(3, 3, true, 2);
+    expect(banner.headline).toBe('HR informed');
+    expect(banner.detail).toContain('1 missed, 2 filed with no recorded activity');
+    expect(banner.detail).not.toContain('3 missed reports');
+  });
+
+  it('never reports negative missed days if the breakdown exceeds the count', () => {
+    expect(warningBanner(1, 3, false, 5).detail).toContain('0 missed');
+  });
+
   it('says "HR informed" once escalated, rather than continuing to count', () => {
     const banner = warningBanner(3, 3, true);
     expect(banner.headline).toBe('HR informed');

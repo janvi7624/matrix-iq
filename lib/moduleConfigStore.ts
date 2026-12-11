@@ -255,10 +255,10 @@ const SEED_MODULES: Omit<ModuleConfigRecord, 'id'>[] = [
   // role could be anything.
   { key: 'ai-knowledge', label: 'AI Knowledge', desc: 'Approved product knowledge the AI may cite, per department, with conflicts flagged.', icon: 'library', href: '/ai/knowledge', section: 'Administration', order: 95, enabled: true, isCustom: false, visibleToRoles: ['superadmin', 'admin'] },
   { key: 'admin-product-managers', label: 'Product Managers', desc: "Every Product Manager's Pending/Won/Lost rollup, by person.", icon: 'package', href: '/admin/product-managers', section: 'Administration', order: 96, enabled: true, isCustom: false, visibleToRoles: ['superadmin', 'admin'] },
-  // Sales' everyday follow-up checklist (deals, call-backs, quotations due
+  // Sales' everyday follow-up checklist (leads, deals, call-backs, quotations due
   // today) — also emailed each morning. Sales departments only; privileged
   // roles bypass the department gate as everywhere else.
-  { key: 'follow-ups', label: 'Follow-up Sheet', desc: "Today's follow-ups — deals, call-backs and quotations due — with a line for each one's feedback.", icon: 'clipboard-list', href: '/follow-ups', section: 'Sales', order: 0, enabled: true, isCustom: false, visibleToRoles: SALES_ROLES_WITH_TMS, visibleToDepartments: [...SALES_DEPARTMENTS] },
+  { key: 'follow-ups', label: 'Follow-up Sheet', desc: "Today's follow-ups — leads, deals, call-backs and quotations due — with a line for each one's feedback.", icon: 'clipboard-list', href: '/follow-ups', section: 'Sales', order: 0, enabled: true, isCustom: false, visibleToRoles: SALES_ROLES_WITH_TMS, visibleToDepartments: [...SALES_DEPARTMENTS] },
   { key: 'projects', label: 'Project Dashboard', desc: 'Every sales project — site visit to close — with a full pipeline timeline.', icon: 'folder-kanban', href: '/projects', section: 'Sales', order: 1, enabled: true, isCustom: false, visibleToRoles: SALES_ROLES_WITH_TMS },
   // my-quotations absorbed as a second tab on this same page — see
   // ABSORBED_INTO_MERGED_PAGE; key/visibleToRoles unchanged so each tab's own

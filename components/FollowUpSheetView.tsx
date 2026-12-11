@@ -450,7 +450,7 @@ export default function FollowUpSheetView({ currentUserName, canViewTeam = false
         ) : !sheet ? (
           <SkeletonTable rows={4} columns={3} />
         ) : total === 0 ? (
-          <EmptyState icon={CheckCircle2} title="No follow-ups due today" message="Nothing is due — deals, call-backs and quotations show up here on the day they need a follow-up." />
+          <EmptyState icon={CheckCircle2} title="No follow-ups due today" message="Nothing is due — leads, deals, call-backs and quotations show up here on the day they need a follow-up." />
         ) : (
           <>
             <div className={styles.stats}>

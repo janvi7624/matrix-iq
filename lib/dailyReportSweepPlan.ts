@@ -336,15 +336,31 @@ export interface WarningBanner {
  * words — "HR informed" must not appear in one place while another still
  * counts up to three.
  */
-export function warningBanner(activeCount: number, threshold: number, escalated: boolean): WarningBanner {
+export function warningBanner(activeCount: number, threshold: number, escalated: boolean, activeNotMissed = 0): WarningBanner {
+  // activeNotMissed = active warnings that are NOT a missed report (today,
+  // only 'zero_total': filed on time, but the auto-fetched activity total was
+  // zero). Every warning counts the same toward the threshold, so the count
+  // itself is right — but calling a filed-on-time day "missed" is not, and
+  // that mislabelling is what made December's zero-total warnings unreadable
+  // (see the note on ZERO_TOTAL_WARNINGS_ENABLED in dailyReportScheduler.ts).
+  // Defaults to 0 so a caller that cannot tell the sources apart gets the
+  // previous wording rather than a wrong breakdown.
+  const missed = Math.max(0, activeCount - activeNotMissed);
+  const breakdown = activeNotMissed > 0
+    ? ` ${missed} missed, ${activeNotMissed} filed with no recorded activity.`
+    : '';
   if (escalated) {
     return {
       tone: 'escalated',
       headline: 'HR informed',
-      detail: `${activeCount} missed report${activeCount === 1 ? '' : 's'} this month. HR has been notified. File any outstanding report, or raise a leave claim for the dates you were away.`
+      detail: activeNotMissed > 0
+        ? `${activeCount} warning${activeCount === 1 ? '' : 's'} this month —${breakdown} HR has been notified. File any outstanding report, or raise a leave claim for the dates you were away.`
+        : `${activeCount} missed report${activeCount === 1 ? '' : 's'} this month. HR has been notified. File any outstanding report, or raise a leave claim for the dates you were away.`
     };
   }
-  const headline = `${activeCount} of ${threshold} missed this month`;
+  const headline = activeNotMissed > 0
+    ? `${activeCount} of ${threshold} warnings this month`
+    : `${activeCount} of ${threshold} missed this month`;
   if (activeCount === 0) {
     return { tone: 'clear', headline, detail: 'Every working day this month is accounted for. Keep it up.' };
   }
@@ -352,13 +368,13 @@ export function warningBanner(activeCount: number, threshold: number, escalated:
     return {
       tone: 'warning',
       headline,
-      detail: `One more missed report this month and HR is informed. If you were on leave on a missed date, raise a leave claim for it.`
+      detail: `${breakdown ? `${breakdown.trim()} ` : ''}One more ${breakdown ? 'warning' : 'missed report'} this month and HR is informed. If you were on leave on a missed date, raise a leave claim for it.`
     };
   }
   return {
     tone: 'notice',
     headline,
-    detail: `${threshold - activeCount} more missed reports this month would inform HR. If you were on leave on a missed date, raise a leave claim for it.`
+    detail: `${breakdown ? `${breakdown.trim()} ` : ''}${threshold - activeCount} more ${breakdown ? 'warnings' : 'missed reports'} this month would inform HR. If you were on leave on a missed date, raise a leave claim for it.`
   };
 }
 

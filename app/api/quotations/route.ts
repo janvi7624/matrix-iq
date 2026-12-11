@@ -35,7 +35,14 @@ export async function POST(request: NextRequest) {
   // privileged viewers: a Sales manager can quick-create a project for any rep
   // and quote it straight away, even outside the departments they manage.
   const projectId = typeof body.projectId === 'string' ? body.projectId.trim() : '';
-  if (projectId) {
+  // Every new quotation must belong to a project — an unlinked one drops out
+  // of the project's pipeline, follow-ups and the owner's reports (e.g. an
+  // on-behalf quote saved without the rep's project). Revisions are not
+  // gated here, so older unlinked quotations can still be revised.
+  if (!projectId) {
+    return NextResponse.json({ error: 'Pick the project this quotation is for (or create one with "+ Add New Project")' }, { status: 400 });
+  }
+  {
     if (!isUuid(projectId)) return NextResponse.json({ error: 'Invalid project id' }, { status: 400 });
     const project = await findProjectById(projectId);
     if (!project) return NextResponse.json({ error: 'Project not found' }, { status: 404 });

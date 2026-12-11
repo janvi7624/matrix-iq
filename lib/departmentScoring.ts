@@ -859,7 +859,17 @@ async function scoreHrTeam(team: TeamMember[], cache: ScoringDataCache): Promise
   const windowAgo = new Date(Date.now() - HR_APPROVAL_TARGET_DAYS * 86_400_000).toISOString().slice(0, 10);
 
   // Shared backlog: awaiting an HR decision for longer than the window.
-  const pendingSheets = sheets.filter((r) => r.status === 'manager_approved' && dateOnly(r.manager_action_at) && dateOnly(r.manager_action_at) < windowAgo);
+  //
+  // manager_action_at falls back to created_at — the same fallback the
+  // per-person on-time check below already uses. Some manager_approved sheets
+  // carry no manager_action_at (approved before the column was stamped), and
+  // requiring it dropped them from the backlog entirely: they were the oldest
+  // sheets waiting, and they were the ones not counted.
+  const pendingSheets = sheets.filter((r) => {
+    if (r.status !== 'manager_approved') return false;
+    const waitingSince = dateOnly(r.manager_action_at) || dateOnly(r.created_at);
+    return !!waitingSince && waitingSince < windowAgo;
+  });
   const pendingAdmin = adminEntries.filter((r) => r.approval_status === 'pending' && dateOnly(r.created_at) < windowAgo);
   const backlog = pendingSheets.length + pendingAdmin.length;
   const backlogItems: DrilldownItem[] = [

@@ -196,6 +196,13 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
       setStepError('Add at least one product (standard or custom) to the quote before continuing.');
       return;
     }
+    // Revisions of older quotations that were saved without a project are
+    // still allowed through; every NEW quotation must be linked (the create
+    // API enforces the same rule).
+    if (wizardStep === 0 && !revisingFrom && !projectId) {
+      setStepError('Choose the project this quotation is for. If the client has no project yet, use “+ Add New Project”.');
+      return;
+    }
     if (wizardStep === 1 && !details.clientName.trim() && !details.clientCompany.trim()) {
       setStepError("Enter the client's name or company before continuing.");
       return;
@@ -384,6 +391,36 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
   }, []);
 
   const selectedProject = useMemo(() => projects.find((p) => p.id === projectId) || null, [projects, projectId]);
+
+  function selectProject(next: string, project?: ProjectRecord | null) {
+    setProjectId(next);
+    if (project) {
+      // A project just made via "+ Add New Project" isn't in
+      // this list yet — upsert it so selectedProject resolves.
+      setProjects((prev) => (prev.some((p) => p.id === project.id) ? prev.map((p) => (p.id === project.id ? project : p)) : [project, ...prev]));
+      setDetails((d) => ({
+        ...d,
+        clientName: project.client_name || d.clientName,
+        clientCompany: project.company || d.clientCompany,
+        clientEmail: project.email || d.clientEmail,
+        clientPhone: project.phone || d.clientPhone,
+        clientAddress: project.address || d.clientAddress
+      }));
+    }
+    handleProjectOnBehalfChange(next);
+  }
+
+  // "This client already has a project" — when the client company typed on
+  // the Client Details step matches other existing projects than the one
+  // picked (or none is picked), offer them, so a quote isn't attached to the
+  // wrong deal or a duplicate one (e.g. an on-behalf quote missing the rep's
+  // own project).
+  const matchingClientProjects = useMemo(() => {
+    const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+    const company = norm(details.clientCompany || '');
+    if (company.length < 3) return [];
+    return projects.filter((p) => p.id !== projectId && norm(p.company || '') === company).slice(0, 3);
+  }, [projects, projectId, details.clientCompany]);
 
   const nextId = useRef(1);
   const presetNonce = useRef(1);
@@ -855,31 +892,15 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
                 for. A Proposal reads its project via ProjectSelect too — the
                 form pre-fills from it and writes missing details back. */}
             <div className={`${styles.sectionPanel} ${pro.panel}`}>
-              <StepLabel step={2} done={!!projectId} title="Which project is this for? (optional)" subtitle="Pick a project to fill the client details automatically. Skip it if there is none." />
+              <StepLabel step={2} done={!!projectId} title="Which project is this for?" subtitle="Every quotation must belong to a project. Search for the client's project, or use “+ Add New Project” if this client has none yet." />
               <div className={`${styles.row} ${styles.columns}`}>
                 <div className={styles.field}>
                   <label className={styles.label} htmlFor="projectSelect">Project</label>
                   <ProjectSelect
                     id="projectSelect"
                     value={projectId}
-                    placeholder="-- No project (client details below stay independent) --"
-                    onChange={(next, project) => {
-                      setProjectId(next);
-                      if (project) {
-                        // A project just made via "+ Add New Project" isn't in
-                        // this list yet — upsert it so selectedProject resolves.
-                        setProjects((prev) => (prev.some((p) => p.id === project.id) ? prev.map((p) => (p.id === project.id ? project : p)) : [project, ...prev]));
-                        setDetails((d) => ({
-                          ...d,
-                          clientName: project.client_name || d.clientName,
-                          clientCompany: project.company || d.clientCompany,
-                          clientEmail: project.email || d.clientEmail,
-                          clientPhone: project.phone || d.clientPhone,
-                          clientAddress: project.address || d.clientAddress
-                        }));
-                      }
-                      handleProjectOnBehalfChange(next);
-                    }}
+                    placeholder="-- Choose the project --"
+                    onChange={selectProject}
                   />
                   {selectedProject && <div className={styles.small}>Stage: {PROJECT_STAGE_LABEL[selectedProject.stage]}</div>}
                 </div>
@@ -1118,6 +1139,23 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
           <div className={`${historyStyles.wizardCard} ${pro.card}`}>
             <h2 className={`${historyStyles.wizardCardTitle} ${pro.cardTitle}`}><User size={22} /> Client Details</h2>
             <div className={`${historyStyles.wizardCardHint} ${pro.cardHint}`}>Who is this quotation for?</div>
+            {matchingClientProjects.length > 0 && (
+              <div className={pro.projectMatchHint} role="status">
+                <Info size={18} aria-hidden />
+                <div>
+                  <strong>{details.clientCompany.trim()} already has {matchingClientProjects.length === 1 ? 'a project' : 'other projects'}.</strong>
+                  {selectedProject ? ` This quotation is linked to “${selectedProject.project_name || selectedProject.company}”.` : ''} Is it for one of these instead?
+                  <ul>
+                    {matchingClientProjects.map((p) => (
+                      <li key={p.id}>
+                        <span>{p.project_name || p.company} — {p.sales_person_name || p.created_by}</span>
+                        <button type="button" onClick={() => selectProject(p.id, p)}>Link to this project</button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            )}
             <QuotationDetailsForm
               details={details}
               onChange={(patch) => setDetails((d) => ({ ...d, ...patch }))}
