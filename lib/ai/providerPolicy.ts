@@ -100,10 +100,11 @@ export function providerForEval(
  * turning the feature on for a pilot department turned it on for everybody.
  */
 export function aiEnabledForDepartment(
-  settings: Pick<AiSettings, 'enabled' | 'enabledDepartmentIds'>,
+  settings: Pick<AiSettings, 'enabled' | 'enabledDepartmentIds'> & Partial<Pick<AiSettings, 'allDepartments'>>,
   departmentId: string | null | undefined
 ): boolean {
   if (!settings.enabled) return false;
+  if (settings.allDepartments) return true;
   if (!departmentId) return false;
   return (settings.enabledDepartmentIds || []).includes(departmentId);
 }

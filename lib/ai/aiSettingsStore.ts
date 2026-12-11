@@ -65,6 +65,7 @@ export function normalizeAiSettings(stored: unknown): AiSettings {
     enabledDepartmentIds: Array.isArray(s.enabledDepartmentIds)
       ? asStringArray(s.enabledDepartmentIds)
       : d.enabledDepartmentIds,
+    allDepartments: asBool(s.allDepartments, d.allDepartments),
     provider: isAIProviderName(s.provider) ? s.provider : d.provider,
     model: typeof s.model === 'string' ? s.model : d.model,
     pricing: s.pricing === undefined ? d.pricing : asPricing(s.pricing),

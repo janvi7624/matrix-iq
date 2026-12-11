@@ -14,6 +14,7 @@ import { AiNotice, AiPill, AiRow, AiSection, AiSwitch, aiStyles } from './ai/AiU
 interface Settings {
   enabled: boolean;
   enabledDepartmentIds: string[];
+  allDepartments: boolean;
   provider: 'groq' | 'anthropic' | 'openai';
   model: string;
   knowledgeTokenBudget: number;
@@ -113,7 +114,7 @@ export default function AiSettingsView() {
     );
 
   const enabledCount = settings?.enabledDepartmentIds.length ?? 0;
-  const live = !!settings?.enabled && enabledCount > 0;
+  const live = !!settings?.enabled && (!!settings?.allDepartments || enabledCount > 0);
 
   const content = !settings ? (
     loadError ? <AiNotice tone="error">{loadError}</AiNotice> : <SkeletonRows rows={6} />
@@ -125,15 +126,18 @@ export default function AiSettingsView() {
         icon={Sparkles}
         title="Pilot"
         description="Analysis runs only where BOTH are on: the master switch and the department. The master switch alone does nothing."
-        aside={live ? <AiPill tone="on">Live in {enabledCount} dept{enabledCount === 1 ? '' : 's'}</AiPill> : <AiPill tone="off">Not running</AiPill>}
+        aside={live ? <AiPill tone="on">{settings.allDepartments ? 'Live in all departments' : `Live in ${enabledCount} dept${enabledCount === 1 ? '' : 's'}`}</AiPill> : <AiPill tone="off">Not running</AiPill>}
       >
         <AiRow label="AI analysis" help="Master switch for lead analysis across the app." autoWidth>
           <AiSwitch label="AI analysis enabled" checked={settings.enabled} disabled={saving} onChange={(v) => patch({ enabled: v })} />
         </AiRow>
-        <AiRow label="Pilot departments" help="Tap a department to switch AI on or off for it." autoWidth>
-          <span className={aiStyles.muted}>{enabledCount} selected</span>
+        <AiRow label="All departments" help="Every lead, including leads with no department." autoWidth>
+          <AiSwitch label="All departments" checked={settings.allDepartments} disabled={saving} onChange={(v) => patch({ allDepartments: v })} />
         </AiRow>
-        <div className={aiStyles.chips}>
+        {!settings.allDepartments && <AiRow label="Pilot departments" help="Tap a department to switch AI on or off for it." autoWidth>
+          <span className={aiStyles.muted}>{enabledCount} selected</span>
+        </AiRow>}
+        {!settings.allDepartments && <div className={aiStyles.chips}>
           {departments.map((d) => (
             <CommonChip
               key={d.id}
@@ -146,7 +150,7 @@ export default function AiSettingsView() {
             />
           ))}
           {departments.length === 0 && <span className={aiStyles.muted}>No departments loaded.</span>}
-        </div>
+        </div>}
       </AiSection>
 
       <AiSection icon={Cpu} title="Provider" description="Which AI service answers, and an optional model override.">
