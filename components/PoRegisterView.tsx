@@ -34,6 +34,9 @@ import {
   poPendingQty,
   poAmounts,
   poLines,
+  poLineProgress,
+  poDispatchedQty,
+  poDerivedStatus,
   parseGstin
 } from '@/lib/poRegisterShared';
 import { exportPoRegisterXlsx } from '@/lib/poRegisterXlsx';
@@ -76,6 +79,11 @@ function formatQty(n: number | null): string {
   return n === null || n === undefined ? '—' : Number(n).toLocaleString('en-IN', { maximumFractionDigits: 2 });
 }
 
+/** Rupees, for the PO Value column and the list totals. */
+function formatMoney(n: number): string {
+  return `₹${Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
 /** Item / Description in a table cell: the first two items, then "+N more" (full list on hover). */
 function ItemsCell({ text }: { text: string }) {
   const items = text.split('\n').map((l) => l.trim()).filter(Boolean);
@@ -96,7 +104,9 @@ function StatusPill({ status }: { status: PoOrderStatus }) {
 
 // ---------- create / edit form (full page, like New Marketing Request) ----------
 
-type FormState = Record<Exclude<keyof PoRegisterInput, 'line_items'>, string>;
+// The flat text fields only: products and shipments are their own arrays,
+// each with its own draft state (LineDraft / DispatchDraft).
+type FormState = Record<Exclude<keyof PoRegisterInput, 'line_items' | 'dispatches'>, string>;
 
 /** Row keys for the product list (React keys only). */
 let lineSeq = 1;
@@ -111,6 +121,25 @@ interface LineDraft {
   rate: string;
   note: string;
 }
+
+/**
+ * One shipment in the form. `qtys` is keyed by product model, so a shipment
+ * records how much of EACH product went out — "3 of the 6 now, 3 in ten
+ * days" is two of these, each with its own date and tracking number.
+ */
+interface DispatchDraft {
+  key: number;
+  id: string;
+  date: string;
+  tracking_id: string;
+  carrier: string;
+  invoice_number: string;
+  note: string;
+  qtys: Record<string, string>;
+}
+
+let dispatchSeq = 1;
+const nextDispatchKey = () => dispatchSeq++;
 
 function toForm(r: PoRegisterInput): FormState {
   return {
@@ -265,18 +294,77 @@ function PoRegisterForm({
   }
   const gstInfo = parseGstin(form.bill_to_gstin);
 
-  // Entering a dispatch qty moves an open order along by itself — Partially
-  // Dispatched below the PO qty, Completed at it. Still editable afterwards.
-  function setDispatchQty(value: string) {
-    setForm((f) => {
-      const next = { ...f, dispatch_qty: value };
-      const po = totalQty || Number(f.po_qty);
-      const sent = Number(value);
-      if (value !== '' && po > 0 && sent > 0 && f.order_status !== 'cancelled') {
-        next.order_status = sent >= po ? 'completed' : 'partially_dispatched';
+  // ---- Deliveries: one card per shipment ----
+  const [dispatches, setDispatches] = useState<DispatchDraft[]>(() =>
+    (record?.dispatches ?? []).map((d) => ({
+      key: nextDispatchKey(),
+      id: d.id,
+      date: d.date || '',
+      tracking_id: d.tracking_id || '',
+      carrier: d.carrier || '',
+      invoice_number: d.invoice_number || '',
+      note: d.note || '',
+      qtys: Object.fromEntries(d.items.map((i) => [i.model, i.qty === null ? '' : String(i.qty)]))
+    }))
+  );
+
+  /** The shipments as the shared helpers want them, for live totals. */
+  const dispatchPayload = useMemo(
+    () =>
+      dispatches.map((d) => ({
+        id: d.id,
+        date: d.date,
+        tracking_id: d.tracking_id.trim(),
+        carrier: d.carrier.trim(),
+        invoice_number: d.invoice_number.trim(),
+        note: d.note.trim(),
+        items: Object.entries(d.qtys)
+          .filter(([model, q]) => model && q !== '' && Number(q) > 0)
+          .map(([model, q]) => ({ model, qty: Number(q) }))
+      })),
+    [dispatches]
+  );
+
+  const orderedLines = useMemo(
+    () => lines.filter((l) => l.model.trim()).map((l) => ({ category: '', model: l.model.trim(), qty: l.qty === '' ? null : Number(l.qty), rate: null, note: '' })),
+    [lines]
+  );
+  const progress = useMemo(() => poLineProgress(orderedLines, dispatchPayload), [orderedLines, dispatchPayload]);
+  const sentQty = poDispatchedQty(dispatchPayload);
+  const pendingQty = Math.max(0, Math.round((totalQty - sentQty) * 100) / 100);
+
+  // The status the quantities imply. Shown, not silently applied, so the
+  // user can still see (and override) what the register will say.
+  const autoStatus = dispatchPayload.length
+    ? poDerivedStatus(form.order_status as PoOrderStatus, totalQty || null, dispatchPayload)
+    : (form.order_status as PoOrderStatus);
+
+  function updateDispatch(key: number, patch: Partial<DispatchDraft>) {
+    setDispatches((cur) => cur.map((d) => (d.key === key ? { ...d, ...patch } : d)));
+  }
+  function setDispatchQtyFor(key: number, model: string, value: string) {
+    setDispatches((cur) => cur.map((d) => (d.key === key ? { ...d, qtys: { ...d.qtys, [model]: value } } : d)));
+  }
+  function addDispatch() {
+    // Pre-fill each product with whatever is still owed, which is the common
+    // case ("send the rest"); the user trims it down for a part shipment.
+    const remaining = Object.fromEntries(progress.filter((p) => p.pending > 0).map((p) => [p.model, String(p.pending)]));
+    setDispatches((cur) => [
+      ...cur,
+      {
+        key: nextDispatchKey(),
+        id: `d${Date.now().toString(36)}${cur.length}`,
+        date: new Date().toISOString().slice(0, 10),
+        tracking_id: '',
+        carrier: form.dispatched_through || '',
+        invoice_number: '',
+        note: '',
+        qtys: remaining
       }
-      return next;
-    });
+    ]);
+  }
+  function removeDispatch(key: number) {
+    setDispatches((cur) => cur.filter((d) => d.key !== key));
   }
 
   async function handleSave() {
@@ -295,6 +383,9 @@ function PoRegisterForm({
           line_items: lines
             .filter((l) => l.model.trim())
             .map((l) => ({ category: l.category === CUSTOM_ITEM ? '' : l.category, model: l.model.trim(), qty: l.qty, rate: l.rate, note: l.note })),
+          // Shipments drive dispatch_date / dispatch_qty / order_status on
+          // the server (validatePoRegisterInput), so they are not sent.
+          dispatches: dispatchPayload.filter((d) => d.date && d.items.length),
           ...(shipDifferent ? {} : { ship_to_address: '', ship_to_gstin: '', ship_to_state: '' })
         })
       });
@@ -508,15 +599,121 @@ function PoRegisterForm({
         </div>
       </div>
 
-      <div className={styles.formSection}>Dispatch</div>
-      <div className={styles.formGrid}>
-        <Field label="Dispatch Date" htmlFor="po-dispatch-date">
-          <Input id="po-dispatch-date" type="date" value={form.dispatch_date} onChange={(e) => set('dispatch_date')(e.target.value)} />
-        </Field>
-        <Field label="Dispatch Qty" htmlFor="po-dispatch-qty">
-          <Input id="po-dispatch-qty" type="number" min={0} step="any" value={form.dispatch_qty} onChange={(e) => setDispatchQty(e.target.value)} />
-        </Field>
+      <div className={styles.formSection}>Deliveries</div>
+      <p className={styles.sectionHint}>
+        Add one entry per shipment, each with its own dispatch date and tracking ID. Part-deliver a PO by entering only the
+        quantities that actually went out — the rest stays pending and the order status follows by itself.
+      </p>
+
+      {orderedLines.length > 0 && (
+        <div className={styles.progressTable} role="table" aria-label="Delivery progress per product">
+          <div className={styles.progressHead} role="row">
+            <span role="columnheader">Product</span>
+            <span role="columnheader">Ordered</span>
+            <span role="columnheader">Delivered</span>
+            <span role="columnheader">Pending</span>
+          </div>
+          {progress.map((p) => (
+            <div key={p.model} className={styles.progressRow} role="row">
+              <span role="cell" className={styles.progressModel}>{p.model}</span>
+              <span role="cell">{formatQty(p.ordered)}</span>
+              <span role="cell">{formatQty(p.delivered)}</span>
+              <span role="cell" className={p.pending > 0 ? styles.progressPending : styles.progressDone}>
+                {p.pending > 0 ? formatQty(p.pending) : 'Complete'}
+              </span>
+            </div>
+          ))}
+          <div className={styles.progressFoot} role="row">
+            <span role="cell"><strong>Total</strong></span>
+            <span role="cell"><strong>{formatQty(totalQty)}</strong></span>
+            <span role="cell"><strong>{formatQty(sentQty)}</strong></span>
+            <span role="cell"><strong>{pendingQty > 0 ? formatQty(pendingQty) : 'Complete'}</strong></span>
+          </div>
+        </div>
+      )}
+
+      {dispatchPayload.length > 0 && autoStatus !== form.order_status && (
+        <div className={styles.autoStatusNote} aria-live="polite">
+          These quantities make this order <strong>{PO_STATUS_LABEL[autoStatus]}</strong> — it will be saved that way.
+        </div>
+      )}
+
+      <div className={styles.lines}>
+        {dispatches.map((d, i) => {
+          const shipped = Object.entries(d.qtys).filter(([, q]) => q !== '' && Number(q) > 0).reduce((s2, [, q]) => s2 + Number(q), 0);
+          return (
+            <div key={d.key} className={styles.lineCard}>
+              <div className={styles.lineHead}>
+                <span className={styles.lineNo}>{i + 1}</span>
+                <strong>Dispatch {i + 1}</strong>
+                {shipped > 0 && <span className={styles.lineAmount}>{formatQty(shipped)} units</span>}
+                <CommonButton
+                  variant="ghost"
+                  size="sm"
+                  iconOnly
+                  leadingIcon={<Trash2 />}
+                  aria-label={`Remove dispatch ${i + 1}`}
+                  title="Remove"
+                  onClick={() => removeDispatch(d.key)}
+                />
+              </div>
+              <div className={styles.formGrid}>
+                <Field label="Dispatch Date" htmlFor={`po-d-date-${d.key}`}>
+                  <Input id={`po-d-date-${d.key}`} type="date" value={d.date} onChange={(e) => updateDispatch(d.key, { date: e.target.value })} />
+                </Field>
+                <Field label="Tracking ID" htmlFor={`po-d-track-${d.key}`}>
+                  <Input
+                    id={`po-d-track-${d.key}`}
+                    value={d.tracking_id}
+                    placeholder="Courier AWB / docket no."
+                    onChange={(e) => updateDispatch(d.key, { tracking_id: e.target.value })}
+                  />
+                </Field>
+                <Field label="Carrier" htmlFor={`po-d-carrier-${d.key}`}>
+                  <Input
+                    id={`po-d-carrier-${d.key}`}
+                    value={d.carrier}
+                    placeholder="e.g. Blue Dart"
+                    onChange={(e) => updateDispatch(d.key, { carrier: e.target.value })}
+                  />
+                </Field>
+                <Field label="Invoice No. (this shipment)" htmlFor={`po-d-inv-${d.key}`}>
+                  <Input id={`po-d-inv-${d.key}`} value={d.invoice_number} onChange={(e) => updateDispatch(d.key, { invoice_number: e.target.value })} />
+                </Field>
+              </div>
+              <div className={styles.dispatchQtys}>
+                <span className={styles.dispatchQtysLabel}>Quantity sent in this shipment</span>
+                {orderedLines.length === 0 ? (
+                  <span className={styles.fieldHint}>Add the PO&apos;s products above first.</span>
+                ) : (
+                  <div className={styles.dispatchQtyGrid}>
+                    {progress.map((p) => (
+                      <Field key={p.model} label={p.model} htmlFor={`po-d-${d.key}-${p.model}`}>
+                        <Input
+                          id={`po-d-${d.key}-${p.model}`}
+                          type="number"
+                          min={0}
+                          step="any"
+                          placeholder="0"
+                          value={d.qtys[p.model] ?? ''}
+                          onChange={(e) => setDispatchQtyFor(d.key, p.model, e.target.value)}
+                        />
+                        <span className={styles.fieldHint}>of {formatQty(p.ordered)} ordered</span>
+                      </Field>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <Field label="Note" htmlFor={`po-d-note-${d.key}`}>
+                <Input id={`po-d-note-${d.key}`} value={d.note} onChange={(e) => updateDispatch(d.key, { note: e.target.value })} />
+              </Field>
+            </div>
+          );
+        })}
       </div>
+      <CommonButton variant="secondary" size="sm" leadingIcon={<Plus />} onClick={addDispatch}>
+        {dispatches.length ? 'Add another dispatch' : 'Record a dispatch'}
+      </CommonButton>
 
       <div className={styles.formSection}>Invoice</div>
       <div className={styles.formGrid}>
@@ -556,6 +753,10 @@ function DetailField({ label, children }: { label: string; children: React.React
 
 function PoRegisterDetail({ record, srNo, today, downloading, onDownload, onEdit, onDelete }: { record: Row; srNo: number | undefined; today: string; downloading: boolean; onDownload: () => void; onEdit: () => void; onDelete: () => void }) {
   const items = record.item_description.split('\n').map((l) => l.trim()).filter(Boolean);
+  const shipments = record.dispatches ?? [];
+  // Only worth a per-product breakdown once the PO has real line items;
+  // a legacy single-item row has nothing to break down.
+  const perProduct = shipments.length ? poLineProgress(poLines(record), shipments) : [];
   const poQty = Number(record.po_qty) || 0;
   const sent = Number(record.dispatch_qty) || 0;
   const pct = poQty > 0 ? Math.min(100, Math.round((sent / poQty) * 100)) : 0;
@@ -624,13 +825,66 @@ function PoRegisterDetail({ record, srNo, today, downloading, onDownload, onEdit
         <section className={styles.panel}>
           <div className={styles.panelHead}><h3 className={styles.panelTitle}>Dispatch & Invoice</h3></div>
           <dl className={styles.detailGrid}>
-            <DetailField label="Dispatch Date">{formatDate(record.dispatch_date)}</DetailField>
+            <DetailField label={shipments.length > 1 ? 'Latest Dispatch' : 'Dispatch Date'}>{formatDate(record.dispatch_date)}</DetailField>
             <DetailField label="Dispatch Qty">{formatQty(record.dispatch_qty)}</DetailField>
             <DetailField label="Invoice Number">{record.invoice_number || '—'}</DetailField>
             <DetailField label="Invoice Date">{formatDate(record.invoice_date)}</DetailField>
           </dl>
         </section>
       </div>
+
+      {(shipments.length > 0 || perProduct.length > 0) && (
+        <section className={`${styles.panel} ${styles.detailBlock}`}>
+          <div className={styles.panelHead}><h3 className={styles.panelTitle}>Deliveries</h3></div>
+
+          {perProduct.length > 0 && (
+            <div className={styles.progressTable} role="table" aria-label="Delivered per product">
+              <div className={styles.progressHead} role="row">
+                <span role="columnheader">Product</span>
+                <span role="columnheader">Ordered</span>
+                <span role="columnheader">Delivered</span>
+                <span role="columnheader">Pending</span>
+              </div>
+              {perProduct.map((p) => (
+                <div key={p.model} className={styles.progressRow} role="row">
+                  <span role="cell" className={styles.progressModel}>{p.model}</span>
+                  <span role="cell">{formatQty(p.ordered)}</span>
+                  <span role="cell">{formatQty(p.delivered)}</span>
+                  <span role="cell" className={p.pending > 0 ? styles.progressPending : styles.progressDone}>
+                    {p.pending > 0 ? formatQty(p.pending) : 'Complete'}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {shipments.length > 0 ? (
+            <ol className={styles.shipList}>
+              {shipments.map((d, i) => (
+                <li key={d.id || i} className={styles.shipRow}>
+                  <div className={styles.shipMain}>
+                    <strong className={styles.shipDate}>{formatDate(d.date)}</strong>
+                    <span className={styles.shipItems}>
+                      {d.items.map((it) => `${it.model} × ${formatQty(it.qty)}`).join(', ')}
+                    </span>
+                  </div>
+                  <div className={styles.shipMeta}>
+                    {d.tracking_id
+                      ? <span className={styles.trackChip} title="Tracking ID">{d.carrier ? `${d.carrier} · ` : ''}{d.tracking_id}</span>
+                      : <span className={styles.muted}>No tracking ID</span>}
+                    {d.invoice_number && <span className={styles.muted}>Invoice {d.invoice_number}</span>}
+                    {d.note && <span className={styles.muted}>{d.note}</span>}
+                  </div>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <div className={styles.panelEmpty}>
+              Nothing dispatched yet. Use Edit to record a shipment with its date and tracking ID.
+            </div>
+          )}
+        </section>
+      )}
 
       <section className={`${styles.panel} ${styles.detailBlock}`}>
         <div className={styles.panelHead}><h3 className={styles.panelTitle}>Remarks</h3></div>
@@ -851,12 +1105,39 @@ export default function PoRegisterView({ currentUserName = '' }: { currentUserNa
         </>
       )
     },
+    {
+      key: 'value',
+      header: 'PO Value',
+      // Inclusive of GST, which is what "what is this order worth" means to
+      // everyone reading the register. Right-aligned with tabular figures so
+      // the column can be scanned and compared down the page.
+      headerClassName: `${styles.nowrap} ${styles.num}`,
+      cellClassName: `${styles.nowrap} ${styles.num}`,
+      render: (r) => formatMoney(poAmounts(r).total)
+    },
     { key: 'status', header: 'Order Status', headerClassName: styles.nowrap, render: (r) => <StatusPill status={r.order_status} /> },
-    { key: 'dispatchDate', header: 'Dispatch Date', headerClassName: styles.nowrap, cellClassName: styles.nowrap, render: (r) => formatDate(r.dispatch_date) },
+    {
+      key: 'dispatchDate',
+      header: 'Dispatch Date',
+      headerClassName: styles.nowrap,
+      cellClassName: styles.nowrap,
+      // The latest shipment, with a count when a PO went out in parts, so a
+      // reader is not misled into thinking one date is the whole story.
+      render: (r) => (
+        <>
+          {formatDate(r.dispatch_date)}
+          {(r.dispatches?.length ?? 0) > 1 && <span className={styles.shipCount}>{r.dispatches.length} shipments</span>}
+        </>
+      )
+    },
     { key: 'remarks', header: 'Remarks', cellClassName: styles.desc, render: (r) => r.remarks || '—' },
     {
       key: 'actions',
       header: '',
+      // Pinned to the right edge, same as Leads: the ⋮ stays on screen while
+      // the other columns scroll sideways underneath it.
+      headerClassName: historyStyles.colActionsSticky,
+      cellClassName: historyStyles.colActionsSticky,
       render: (r) => (
         <RowActions
           label={`Actions for PO ${r.po_number}`}

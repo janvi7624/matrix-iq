@@ -20,6 +20,8 @@
 export const PAGE_ROUTES: readonly string[] = [
   '/',
   '/accounts/payments',
+  '/acquisition',
+  '/acquisition/[id]',
   '/admin-expenses',
   '/admin-expenses/[batchId]/edit',
   '/admin-expenses/new',

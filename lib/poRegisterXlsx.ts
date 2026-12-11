@@ -1,10 +1,11 @@
-import { PO_STATUS_LABEL, PoRegisterRecord } from './poRegisterShared';
+import { PO_STATUS_LABEL, PoRegisterRecord, poAmounts } from './poRegisterShared';
 import { ColumnSpec, generatedOn, sheetBrand, writeNantaSheet } from './demoSummaryExport';
 import { docCreator } from './documentBranding';
 import type { OrgBranding } from './orgBrandingShared';
 
-// "Regular PO Register" Excel — the same 13 columns, in the same order, as
-// the register template, laid out in NANTA's standard sheet format (the one
+// "Regular PO Register" Excel — the register template's columns in the same
+// order, plus PO Value and Tracking ID(s), laid out in NANTA's standard
+// sheet format (the one
 // Back Office → Demo & Expense Summary uses, via writeNantaSheet): yellow
 // title band with the logo, company line, yellow-label info block,
 // light-yellow header row, thin borders, zebra rows. Built in the browser
@@ -25,8 +26,12 @@ const COLUMNS: ColumnSpec[] = [
   { header: 'PO Qty', width: 9, align: 'right' },
   { header: 'Delivery Date', width: 13, align: 'center' },
   { header: 'Order Status', width: 18, align: 'center' },
+  { header: 'PO Value', width: 14, align: 'right' },
   { header: 'Dispatch Date', width: 13, align: 'center' },
   { header: 'Dispatch Qty', width: 11, align: 'right' },
+  // Every shipment's tracking number, newest last — a part-delivered PO has
+  // more than one, and the register is what people check them against.
+  { header: 'Tracking ID(s)', width: 22 },
   { header: 'Invoice Number', width: 18 },
   { header: 'Invoice Date', width: 13, align: 'center' },
   { header: 'Remarks', width: 30 }
@@ -71,8 +76,10 @@ export async function exportPoRegisterXlsx(rows: PoRegisterRecord[], ctx: PoRegi
       r.po_qty ?? '',
       fmtDate(r.delivery_date),
       PO_STATUS_LABEL[r.order_status] || r.order_status,
+      poAmounts(r).total,
       fmtDate(r.dispatch_date),
       r.dispatch_qty ?? '',
+      (r.dispatches ?? []).map((d) => d.tracking_id).filter(Boolean).join(', '),
       r.invoice_number,
       fmtDate(r.invoice_date),
       r.remarks

@@ -453,12 +453,16 @@ async function getReimbursementPivot(): Promise<ReimbursementPivot> {
     db.ReimbursementSheet.findAll({ attributes: ['created_by', 'year', 'month', 'status'] })
   ]);
 
-  // (employeeId, "YYYY-MM") -> is that sheet paid?
+  // (employeeId, "YYYY-MM") -> is that sheet paid / has it been submitted?
+  // A month still in draft (or with no sheet yet) is the employee's work in
+  // progress, not a claim — it stays out of the report until submitted.
   const paidSheets = new Set<string>();
+  const submittedSheets = new Set<string>();
   for (const s of sheets) {
     const p = s.get({ plain: true }) as Record<string, unknown>;
-    if (p.status !== 'payment_done') continue;
-    paidSheets.add(`${p.created_by}:${p.year}-${String(p.month).padStart(2, '0')}`);
+    const sheetKey = `${p.created_by}:${p.year}-${String(p.month).padStart(2, '0')}`;
+    if (p.status !== 'draft') submittedSheets.add(sheetKey);
+    if (p.status === 'payment_done') paidSheets.add(sheetKey);
   }
 
   const employeeNames = new Map<string, string>();
@@ -470,6 +474,7 @@ async function getReimbursementPivot(): Promise<ReimbursementPivot> {
     const creator = p.creator as Record<string, unknown> | undefined;
     const employeeId = creator?.id as string | undefined;
     if (!employeeId) continue;
+    if (!submittedSheets.has(`${employeeId}:${String(p.date).slice(0, 7)}`)) continue;
     employeeNames.set(employeeId, (creator?.name as string) || (creator?.username as string) || 'Unknown');
 
     const date = String(p.date);

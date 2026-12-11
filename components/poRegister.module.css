@@ -195,3 +195,93 @@
 @media (max-width: 560px) {
     .lineGrid { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* ---- Deliveries: partial dispatches, each with its own date + tracking ---- */
+
+.sectionHint { margin: 0 0 10px; font-size: 13px; color: var(--mx-ink-muted); max-width: 70ch; }
+
+/* Ordered / delivered / pending per product. A grid, not a <table>, so it
+   reflows on narrow screens while keeping the four columns aligned. */
+.progressTable {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  gap: 0;
+  border: 1px solid var(--mx-line);
+  border-radius: 10px;
+  overflow: hidden;
+  margin-bottom: 14px;
+  font-size: 13px;
+}
+.progressHead, .progressRow, .progressFoot { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
+.progressHead > span, .progressRow > span, .progressFoot > span { padding: 8px 12px; }
+.progressHead {
+  background: var(--mx-surface-2);
+  font-weight: 700;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--mx-ink-muted);
+}
+.progressHead > span:not(:first-child),
+.progressRow > span:not(:first-child),
+.progressFoot > span:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
+.progressRow { border-top: 1px solid var(--mx-line); }
+.progressFoot { border-top: 2px solid var(--mx-line); background: var(--mx-surface-2); }
+.progressModel { font-weight: 600; word-break: break-word; }
+.progressPending { color: var(--mx-warn, #b45309); font-weight: 700; }
+.progressDone { color: var(--mx-ok, #047857); font-weight: 600; }
+
+.autoStatusNote {
+  margin: 0 0 12px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--mx-line);
+  background: var(--mx-surface-2);
+  font-size: 13px;
+}
+
+.dispatchQtys { margin-top: 10px; }
+.dispatchQtysLabel {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--mx-ink-muted);
+}
+.dispatchQtyGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
+
+/* "2 shipments" under a dispatch date in the list. */
+.shipCount { display: block; font-size: 11px; color: var(--mx-ink-muted); }
+
+.shipList { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.shipRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border: 1px solid var(--mx-line);
+  border-radius: 10px;
+  font-size: 13px;
+}
+.shipMain { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; min-width: 0; }
+.shipDate { white-space: nowrap; }
+.shipItems { color: var(--mx-ink); word-break: break-word; }
+.shipMeta { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; font-size: 12px; }
+.trackChip {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--mx-surface-2);
+  border: 1px solid var(--mx-line);
+  font-variant-numeric: tabular-nums;
+  word-break: break-all;
+}
+
+@media (max-width: 640px) {
+  .progressTable { grid-template-columns: minmax(0, 1fr) auto auto auto; font-size: 12px; }
+  .progressHead > span, .progressRow > span, .progressFoot > span { padding: 7px 8px; }
+  .shipRow { flex-direction: column; }
+}

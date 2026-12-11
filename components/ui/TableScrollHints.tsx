@@ -75,9 +75,13 @@ export default function TableScrollHints() {
       const rect = el.getBoundingClientRect();
       let bottom = rect.bottom;
       for (let anc = el.parentElement; anc && anc !== page; anc = anc.parentElement) {
-        if (getComputedStyle(anc).overflowY === 'visible') continue;
         const ancRect = anc.getBoundingClientRect();
-        bottom = Math.min(bottom, ancRect.top + anc.clientTop + anc.clientHeight);
+        // A non-clipping wrapper squeezed shorter than the table still ends
+        // where its box ends: the rows past it spill under the next block
+        // (the pager) — which is just as "not visible", so count it too.
+        bottom = getComputedStyle(anc).overflowY === 'visible'
+          ? Math.min(bottom, ancRect.bottom)
+          : Math.min(bottom, ancRect.top + anc.clientTop + anc.clientHeight);
       }
       return Math.max(0, bottom - rect.top);
     }

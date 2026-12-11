@@ -2062,6 +2062,9 @@
     z-index: 1;
     background: var(--mx-surface);
 }
+/* The header cell is sticky both ways (top from .table th): keep it above
+   the pinned body cells that scroll up underneath it. */
+th.colActionsSticky { z-index: 2; }
 
 /* Shared vertical spacing between stacked blocks (app/globals.css → "Stack spacing"). */
 .tableWrap { composes: mx-block from global; }

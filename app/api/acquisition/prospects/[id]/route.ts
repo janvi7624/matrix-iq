@@ -1,0 +1,85 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { apiErrorResponse } from '@/lib/apiError';
+import { isUuid } from '@/lib/db';
+import { acquisitionContext } from '@/lib/acquisition/context';
+import { acquisitionPermissions } from '@/lib/acquisition/access';
+import { auditProspect, deny } from '@/lib/acquisition/http';
+import { validateProspect } from '@/lib/acquisition/prospectInput';
+import { activeProducts, currentInsights, deleteProspect, getProspect, listPitches, recentActivity, updateProspect } from '@/lib/acquisition/store';
+
+export const dynamic = 'force-dynamic';
+
+type Params = { params: Promise<{ id: string }> };
+
+// GET — everything the detail screen needs. Another organisation's id is a
+// plain 404 (the query filters on the session's organisation).
+export async function GET(request: NextRequest, { params }: Params) {
+  const gate = await acquisitionContext(request, 'view');
+  if (!gate.ok) return deny(gate.status, gate.error);
+  const { id } = await params;
+  if (!isUuid(id)) return deny(404, 'Not found');
+  try {
+    const { org, viewer } = gate.ctx;
+    const prospect = await getProspect(org, id);
+    if (!prospect) return deny(404, 'Not found');
+    const [insights, pitches, activity, products] = await Promise.all([
+      currentInsights(org, id),
+      listPitches(org, id),
+      recentActivity(org, id, 50),
+      activeProducts(org)
+    ]);
+    return NextResponse.json({
+      prospect,
+      insights,
+      pitches,
+      activity,
+      products: products.map((p) => ({ id: p.id, name: p.name, category: p.category })),
+      permissions: acquisitionPermissions(viewer.role),
+      viewer: { userId: viewer.userId }
+    });
+  } catch (error) {
+    return apiErrorResponse(error);
+  }
+}
+
+export async function PATCH(request: NextRequest, { params }: Params) {
+  const gate = await acquisitionContext(request, 'edit');
+  if (!gate.ok) return deny(gate.status, gate.error);
+  const { id } = await params;
+  if (!isUuid(id)) return deny(404, 'Not found');
+  try {
+    const v = validateProspect((await request.json().catch(() => null)) || {});
+    if (!v.ok || !v.value) return NextResponse.json({ error: v.errors.join(' '), errors: v.errors }, { status: 400 });
+    const existing = await getProspect(gate.ctx.org, id);
+    if (!existing) return deny(404, 'Not found');
+    if (existing.status === 'converted') return deny(409, 'A converted prospect is read-only.');
+    const outcome = await updateProspect(gate.ctx.org, id, v.value);
+    if (outcome === 'not_found') return deny(404, 'Not found');
+    if (outcome === 'duplicate') return deny(409, 'Another prospect already has this company name or website.');
+    await auditProspect(request, gate.ctx, id, 'Prospect edited', { remarks: v.value.companyName });
+    return NextResponse.json({ ok: true });
+  } catch (error) {
+    return apiErrorResponse(error);
+  }
+}
+
+// DELETE — hard delete (cascades insights and pitches). Converted prospects are
+// kept, because the CRM lead points back at them.
+export async function DELETE(request: NextRequest, { params }: Params) {
+  const gate = await acquisitionContext(request, 'edit');
+  if (!gate.ok) return deny(gate.status, gate.error);
+  const { id } = await params;
+  if (!isUuid(id)) return deny(404, 'Not found');
+  try {
+    const existing = await getProspect(gate.ctx.org, id);
+    if (!existing) return deny(404, 'Not found');
+    if (existing.status === 'converted') return deny(409, 'A converted prospect cannot be deleted.');
+    // Audited first: the activity query joins through the prospect, so the row
+    // stays in audit_logs (the permanent record) even after the prospect is gone.
+    await auditProspect(request, gate.ctx, id, 'Prospect deleted', { from: existing.status, remarks: existing.company_name });
+    await deleteProspect(gate.ctx.org, id);
+    return NextResponse.json({ ok: true });
+  } catch (error) {
+    return apiErrorResponse(error);
+  }
+}

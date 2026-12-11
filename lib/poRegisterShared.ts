@@ -33,6 +33,40 @@ export interface PoLineItem {
   note: string;
 }
 
+/** How much of one product went out in one shipment. */
+export interface PoDispatchItem {
+  /** Matches PoLineItem.model on the same PO. */
+  model: string;
+  qty: number | null;
+}
+
+/**
+ * One shipment against a PO.
+ *
+ * A PO is rarely delivered in one go — six products might go out as three
+ * now and three ten days later, each with its own courier and tracking
+ * number. The old single `dispatch_date` / `dispatch_qty` pair could only
+ * hold the LAST of those, so the earlier shipment's date and tracking were
+ * overwritten. Those two columns are still written (see poDispatchSummary)
+ * because the list, the Excel export and the PDF read them, but they are
+ * now DERIVED from this array rather than typed in.
+ */
+export interface PoDispatch {
+  /** Stable id so a row can be edited or removed without reordering. */
+  id: string;
+  /** yyyy-mm-dd. The day it actually left. */
+  date: string;
+  /** Courier / transporter AWB or docket number. Free text: formats vary per carrier. */
+  tracking_id: string;
+  /** Who carried it, e.g. "Blue Dart". Defaults to the PO's dispatched_through. */
+  carrier: string;
+  /** Per-product quantities in this shipment. */
+  items: PoDispatchItem[];
+  /** Invoice raised for this shipment, when billed per delivery. */
+  invoice_number: string;
+  note: string;
+}
+
 export interface PoRegisterInput {
   po_date: string; // yyyy-mm-dd
   po_number: string;
@@ -76,6 +110,12 @@ export interface PoRegisterInput {
   contact_details: string;
   /** Products on this PO. Empty on older rows — they use item_description / po_qty / unit_rate. */
   line_items: PoLineItem[];
+  /**
+   * Every shipment so far, oldest first. Empty on a PO dispatched before
+   * this was added — such a row still shows its old dispatch_date /
+   * dispatch_qty, so nothing already recorded disappears.
+   */
+  dispatches: PoDispatch[];
 }
 
 export interface PoRegisterRecord extends PoRegisterInput {
@@ -119,7 +159,8 @@ export const EMPTY_PO_REGISTER_INPUT: PoRegisterInput = {
   contact_details: '',
   unit_rate: null,
   tax_percent: 18,
-  line_items: []
+  line_items: [],
+  dispatches: []
 };
 
 /** The PO's products — its line items, or one line built from the legacy single-item columns. */
@@ -152,6 +193,99 @@ export function isPoOverdue(r: Pick<PoRegisterRecord, 'delivery_date' | 'order_s
 export function poPendingQty(r: Pick<PoRegisterRecord, 'po_qty' | 'dispatch_qty' | 'order_status'>): number {
   if (r.order_status === 'cancelled') return 0;
   return Math.max(0, (Number(r.po_qty) || 0) - (Number(r.dispatch_qty) || 0));
+}
+
+// ---------- dispatches ----------
+
+const qtyOf = (v: number | null | undefined) => Number(v) || 0;
+
+/** Total units shipped across every dispatch. */
+export function poDispatchedQty(dispatches: PoDispatch[]): number {
+  const n = dispatches.reduce((sum, d) => sum + d.items.reduce((s, i) => s + qtyOf(i.qty), 0), 0);
+  return Math.round(n * 100) / 100;
+}
+
+/**
+ * How much of each product has shipped, keyed by model.
+ *
+ * Keyed by model because that is what a dispatch item references and what
+ * the user picks in the form. Two lines with the SAME model on one PO are
+ * therefore counted together — correct for "ordered 6, shipped 3 then 3",
+ * which is the case this exists for.
+ */
+export function poDeliveredByModel(dispatches: PoDispatch[]): Map<string, number> {
+  const map = new Map<string, number>();
+  for (const d of dispatches) {
+    for (const item of d.items) {
+      if (!item.model) continue;
+      map.set(item.model, Math.round(((map.get(item.model) ?? 0) + qtyOf(item.qty)) * 100) / 100);
+    }
+  }
+  return map;
+}
+
+/** Per product: ordered, delivered and still owed. Drives the progress UI. */
+export function poLineProgress(lines: PoLineItem[], dispatches: PoDispatch[]): {
+  model: string;
+  ordered: number;
+  delivered: number;
+  pending: number;
+}[] {
+  const delivered = poDeliveredByModel(dispatches);
+  // Several lines may share a model, so ordered qty is summed per model and
+  // reported once — otherwise each line would claim the whole delivered qty.
+  const ordered = new Map<string, number>();
+  for (const l of lines) {
+    if (!l.model) continue;
+    ordered.set(l.model, (ordered.get(l.model) ?? 0) + qtyOf(l.qty));
+  }
+  return [...ordered.entries()].map(([model, orderedQty]) => {
+    const got = delivered.get(model) ?? 0;
+    return { model, ordered: orderedQty, delivered: got, pending: Math.max(0, Math.round((orderedQty - got) * 100) / 100) };
+  });
+}
+
+/**
+ * The status the quantities imply.
+ *
+ * 'cancelled' is never overridden — a cancelled order with part of it
+ * already shipped is still cancelled, and only a person can decide that.
+ * A PO with no quantity at all (qty left blank) cannot be judged complete,
+ * so it is left alone too.
+ */
+export function poDerivedStatus(
+  current: PoOrderStatus,
+  poQty: number | null,
+  dispatches: PoDispatch[]
+): PoOrderStatus {
+  if (current === 'cancelled') return 'cancelled';
+  const sent = poDispatchedQty(dispatches);
+  const ordered = Number(poQty) || 0;
+  if (sent <= 0) return current === 'partially_dispatched' || current === 'completed' ? 'pending' : current;
+  if (ordered > 0 && sent >= ordered) return 'completed';
+  return 'partially_dispatched';
+}
+
+/**
+ * The legacy single-dispatch columns, recomputed from the array.
+ *
+ * dispatch_date is the LATEST shipment (what "when did it last move?" means
+ * in the register), and invoice_number falls back to the PO's own when no
+ * shipment carried one, so an existing single-invoice PO is unaffected.
+ */
+export function poDispatchSummary(dispatches: PoDispatch[]): {
+  dispatch_date: string | null;
+  dispatch_qty: number | null;
+  latest_tracking_id: string;
+} {
+  if (!dispatches.length) return { dispatch_date: null, dispatch_qty: null, latest_tracking_id: '' };
+  const dated = dispatches.filter((d) => !!d.date).sort((a, b) => a.date.localeCompare(b.date));
+  const latest = dated[dated.length - 1];
+  return {
+    dispatch_date: latest ? latest.date : null,
+    dispatch_qty: poDispatchedQty(dispatches),
+    latest_tracking_id: latest ? latest.tracking_id : ''
+  };
 }
 
 // ---------- validation ----------
@@ -223,6 +357,57 @@ export function validatePoRegisterInput(body: unknown): { ok: true; value: PoReg
     poQty.value = lines.reduce<number | null>((sum, l) => (l.qty === null ? sum : (sum ?? 0) + l.qty), null);
   }
 
+  // Dispatches: one entry per shipment, each with its own date and tracking.
+  const rawDispatches = Array.isArray(b.dispatches) ? b.dispatches.slice(0, 100) : [];
+  const dispatches: PoDispatch[] = [];
+  for (const [i, raw] of rawDispatches.entries()) {
+    if (!raw || typeof raw !== 'object') continue;
+    const d = raw as Record<string, unknown>;
+    const date = optDate(d.date, `Dispatch ${i + 1} date`);
+    if (!date.ok) return date;
+    if (!date.value) return { ok: false, error: `Dispatch ${i + 1} needs a dispatch date.` };
+    const rawItems = Array.isArray(d.items) ? d.items.slice(0, 50) : [];
+    const items: PoDispatchItem[] = [];
+    for (const rawItem of rawItems) {
+      if (!rawItem || typeof rawItem !== 'object') continue;
+      const it = rawItem as Record<string, unknown>;
+      const model = str(it.model, 500);
+      if (!model) continue;
+      const q = optQty(it.qty, `Qty for ${model} in dispatch ${i + 1}`);
+      if (!q.ok) return q;
+      // A zero-qty row means "nothing of this product went in this
+      // shipment", which is the form's default for every unshipped line —
+      // storing them all would bloat the row for no gain.
+      if (!q.value) continue;
+      items.push({ model, qty: q.value });
+    }
+    if (!items.length) return { ok: false, error: `Dispatch ${i + 1} has no quantities — enter how much of each product went out.` };
+    dispatches.push({
+      id: str(d.id, 64) || `d${i + 1}-${date.value}`,
+      date: date.value,
+      tracking_id: str(d.tracking_id, 120),
+      carrier: str(d.carrier, 255),
+      items,
+      invoice_number: str(d.invoice_number, 120),
+      note: str(d.note, 500)
+    });
+  }
+  dispatches.sort((a, b2) => a.date.localeCompare(b2.date));
+
+  // Dispatches, when present, are the source of truth: the single
+  // dispatch_date / dispatch_qty columns are recomputed from them so the
+  // list, Excel export and PDF cannot disagree with the shipment history.
+  let effectiveStatus = status;
+  if (dispatches.length) {
+    const summary = poDispatchSummary(dispatches);
+    dispatch.value = summary.dispatch_date;
+    dispatchQty.value = summary.dispatch_qty;
+    effectiveStatus = poDerivedStatus(status, poQty.value, dispatches);
+    if (poQty.value !== null && summary.dispatch_qty !== null && summary.dispatch_qty > poQty.value) {
+      return { ok: false, error: `Dispatched qty (${summary.dispatch_qty}) is more than the PO qty (${poQty.value}).` };
+    }
+  }
+
   if (poQty.value !== null && dispatchQty.value !== null && dispatchQty.value > poQty.value) {
     return { ok: false, error: 'Dispatch Qty cannot be more than PO Qty.' };
   }
@@ -236,7 +421,7 @@ export function validatePoRegisterInput(body: unknown): { ok: true; value: PoReg
       item_description: lines.length ? lines.map((l) => l.model).join('\n') : str(b.item_description, 4000),
       po_qty: poQty.value,
       delivery_date: delivery.value,
-      order_status: status,
+      order_status: effectiveStatus,
       dispatch_date: dispatch.value,
       dispatch_qty: dispatchQty.value,
       invoice_number: str(b.invoice_number, 120),
@@ -262,7 +447,8 @@ export function validatePoRegisterInput(body: unknown): { ok: true; value: PoReg
       tax_percent: taxPct.value,
       customer_pan: str(b.customer_pan, 20).toUpperCase(),
       contact_details: str(b.contact_details, 1000),
-      line_items: lines
+      line_items: lines,
+      dispatches
     }
   };
 }

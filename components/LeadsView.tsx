@@ -11,7 +11,7 @@ import { LEAD_DOMAIN_TILES, LEAD_SUB_INTERESTS, LEAD_FOLLOW_UP_ACTIONS, LEAD_BUD
 import { FILTER_UNASSIGNED, FILTER_MINE, FILTER_UNSET } from '@/lib/leadFilters';
 import { setListParam } from '@/lib/listParam';
 import { todayDateInputValue } from '@/lib/dateHelpers';
-import { AlertTriangle, Ban, CalendarClock, CheckCircle2, Flame, Contact, Phone, PhoneCall, Share2, UserPlus, UserCheck, Pencil, Eye, Download, Printer, SlidersHorizontal } from 'lucide-react';
+import { AlertTriangle, Ban, CalendarClock, CheckCircle2, Flame, Contact, Phone, PhoneCall, Share2, UserPlus, UserCheck, Pencil, Eye, Download, Printer, SlidersHorizontal, Sparkles } from 'lucide-react';
 import AppShell from './AppShell';
 import LeadCaptureWizard from './LeadCaptureWizard';
 import LeadBulkImportWizard from './LeadBulkImportWizard';
@@ -281,6 +281,8 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
   // Captured By) plus the actions that used to clutter every row
   // regardless of state (View Project / To Project / Delete) now live here.
   const [viewLead, setViewLead] = useState<LeadRecord | null>(null);
+  // The row's "AI Analyse" action — the lead's AI Assistant in its own popup.
+  const [aiLead, setAiLead] = useState<LeadRecord | null>(null);
   const [showMoreFilters, setShowMoreFilters] = usePersistentFilter('leads.list.moreFiltersOpen', false);
   const [editingLead, setEditingLead] = useState<LeadRecord | null>(null);
   const [editForm, setEditForm] = useState({
@@ -1041,6 +1043,10 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
     {
       key: 'actions',
       header: '',
+      // Pinned to the right edge: the ⋮ stays on screen while the other
+      // columns scroll sideways underneath it.
+      headerClassName: historyStyles.colActionsSticky,
+      cellClassName: historyStyles.colActionsSticky,
       // Same compact pill style Projects' table already settled on
       // (historyStyles.rowAction/.rowActionPrimary) — short labels with a
       // full-sentence title tooltip instead of spelling everything out in
@@ -1063,7 +1069,8 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
               onClick: () => openCallLead(l)
             },
             { key: 'details', label: 'Details', icon: <Eye size={12} />, title: `View full details for ${l.name || l.company || 'this lead'}`, onClick: () => setViewLead(l) },
-            { key: 'edit', label: 'Edit', icon: <Pencil size={12} />, title: `Edit details for ${l.name || l.company || 'this lead'}`, onClick: () => openEditLead(l) }
+            { key: 'edit', label: 'Edit', icon: <Pencil size={12} />, title: `Edit details for ${l.name || l.company || 'this lead'}`, onClick: () => openEditLead(l) },
+            { key: 'ai', label: 'AI Analyse', icon: <Sparkles size={12} />, title: `Analyse ${l.name || l.company || 'this lead'} with AI`, onClick: () => setAiLead(l) }
           ]}
         />
       )
@@ -1584,6 +1591,7 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
               ) : viewLead.call_outcome === 'suitable' ? (
                 <ToolbarButton onClick={() => handleConvertToProject(viewLead.id)}>To Project</ToolbarButton>
               ) : null}
+              <CommonButton variant="secondary" leadingIcon={<Sparkles size={15} />} onClick={() => { setAiLead(viewLead); setViewLead(null); }}>AI Analyse</CommonButton>
               {isPrivileged && <DeleteButton onClick={() => { setViewLead(null); handleDelete(viewLead); }}>Delete</DeleteButton>}
               <ModalOkButton onClick={() => setViewLead(null)}>Close</ModalOkButton>
             </>
@@ -1643,7 +1651,18 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
               </>
             )}
           </div>
-          <LeadAiPanel key={viewLead.id} leadId={viewLead.id} />
+        </Modal>
+      )}
+
+      {aiLead && (
+        <Modal
+          title={`AI Analyse — ${aiLead.name || aiLead.company || 'Lead'}`}
+          ariaLabel="AI Analyse"
+          size="wide"
+          onClose={() => setAiLead(null)}
+          footer={<ModalOkButton onClick={() => setAiLead(null)}>Close</ModalOkButton>}
+        >
+          <LeadAiPanel key={aiLead.id} leadId={aiLead.id} showHeading={false} />
         </Modal>
       )}
 

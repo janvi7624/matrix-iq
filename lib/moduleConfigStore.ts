@@ -270,6 +270,10 @@ const SEED_MODULES: Omit<ModuleConfigRecord, 'id'>[] = [
   { key: 'my-quotations', label: 'Existing Quotations', desc: "Every quotation you've created, with status, versions, and follow-ups.", icon: 'clipboard-list', href: '/my-quotations', section: 'Sales', order: 3, enabled: true, isCustom: false, visibleToRoles: SALES_ROLES_WITH_TMS },
   { key: 'quotation-requests', label: 'Partner Quotation Requests', desc: 'Partners asking us to price something — prepare a quotation or decline with a reason.', icon: 'file-text', href: '/quotation-requests', section: 'Partners', order: 3, enabled: true, isCustom: false, visibleToRoles: SALES_ROLES_WITH_TMS },
   { key: 'site-visits', label: 'Site Visit Report', desc: 'Register a visit and keep logging project updates over time.', icon: 'map-pin', href: '/site-visits', section: 'Sales', order: 4, enabled: true, isCustom: false, visibleToRoles: SALES_ROLES_WITH_TMS },
+  // AI Client Acquisition (internal MVP, design Rev 3.6 §24). Roles mirror
+  // lib/acquisition/access.ts — the API checks those itself; this only
+  // decides who sees the tile. Nothing in this module sends messages.
+  { key: 'ai-acquisition', label: 'AI Client Acquisition', desc: 'Research, qualify and match target companies to our products, draft pitches for approval, and hand them to the CRM.', icon: 'target', href: '/acquisition', section: 'Sales', order: 5, enabled: true, isCustom: false, visibleToRoles: ['superadmin', 'admin', 'manager', 'user', 'marketing'] },
   { key: 'leads', label: 'Lead Capture / Inquiry', desc: 'Scan a business card at an event, or bulk-import from CSV or multiple photos, and qualify each lead on the spot.', icon: 'contact', href: '/leads', section: 'Sales', order: 6, enabled: true, isCustom: false, visibleToRoles: SALES_ROLES_WITH_TMS },
   { key: 'demo-schedule', label: 'Demo Schedule', desc: 'Request and approve product demos.', icon: 'monitor', href: '/demo-schedule', section: 'Sales', order: 7, enabled: true, isCustom: false, visibleToRoles: SALES_ROLES_WITH_TMS },
   // Read-only directory derived from Projects (+ their Quotations) —

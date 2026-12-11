@@ -1,8 +1,11 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Sparkles, Send, Copy, AlertTriangle } from 'lucide-react';
-import historyStyles from './quotationHistory.module.css';
+import { Sparkles, Send, Copy, Check, AlertTriangle, MessageSquare, Mail, Phone, Globe, FileText } from 'lucide-react';
+import CommonButton from './ui/CommonButton';
+import CommonChip from './ui/CommonChip';
+import Textarea from './ui/Textarea';
+import styles from './leadAiPanel.module.css';
 
 // AI Assistant section inside the lead details popup: log what the customer
 // said, run the analysis, read the score / next step / draft reply. Nothing
@@ -33,11 +36,11 @@ interface Analysis {
 }
 
 const CHANNELS = [
-  { value: 'whatsapp', label: 'WhatsApp' },
-  { value: 'email', label: 'Email' },
-  { value: 'call', label: 'Call notes' },
-  { value: 'web_form', label: 'Web form' },
-  { value: 'manual_paste', label: 'Other' }
+  { value: 'whatsapp', label: 'WhatsApp', icon: MessageSquare },
+  { value: 'email', label: 'Email', icon: Mail },
+  { value: 'call', label: 'Call notes', icon: Phone },
+  { value: 'web_form', label: 'Web form', icon: Globe },
+  { value: 'manual_paste', label: 'Other', icon: FileText }
 ];
 
 const BAND_COLOR: Record<string, string> = {
@@ -60,7 +63,7 @@ async function readError(response: Response): Promise<string> {
   return (data && (data.detail || data.error)) || `Request failed (${response.status})`;
 }
 
-export default function LeadAiPanel({ leadId }: { leadId: string }) {
+export default function LeadAiPanel({ leadId, showHeading = true }: { leadId: string; showHeading?: boolean }) {
   const [items, setItems] = useState<Interaction[]>([]);
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
   const [channel, setChannel] = useState('whatsapp');
@@ -131,143 +134,160 @@ export default function LeadAiPanel({ leadId }: { leadId: string }) {
     }
   }
 
-  const box: React.CSSProperties = { border: '1px solid var(--mx-border, #e5e7eb)', borderRadius: 8, padding: 12, marginTop: 10 };
+  const channelLabel = (v: string) => CHANNELS.find((c) => c.value === v)?.label || v;
 
   return (
-    <div style={{ marginTop: 18, borderTop: '1px solid var(--mx-border, #e5e7eb)', paddingTop: 14 }}>
-      <h3 className={historyStyles.h3Flush} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-        <Sparkles size={16} /> AI Assistant
-      </h3>
+    <section className={styles.panel}>
+      {showHeading && (
+        <h3 className={styles.heading}>
+          <Sparkles size={18} aria-hidden /> AI Assistant
+        </h3>
+      )}
 
-      {/* Conversation */}
-      <div style={box}>
-        <strong style={{ fontSize: 13 }}>Conversation ({items.length})</strong>
-        {items.length === 0 && (
-          <p className={historyStyles.sub} style={{ margin: '6px 0 0' }}>
-            Nothing logged yet. Paste what the customer said (WhatsApp chat, email, call notes) below.
-          </p>
-        )}
-        {items.map((m) => (
-          <div key={m.id} style={{ fontSize: 13, marginTop: 8, whiteSpace: 'pre-wrap' }}>
-            <span style={{ fontSize: 11, opacity: 0.7 }}>
-              {CHANNELS.find((c) => c.value === m.channel)?.label || m.channel}
-              {m.occurred_at ? ` · ${new Date(m.occurred_at).toLocaleString()}` : ''}
-            </span>
-            <div>{m.body}</div>
+      {/* Step 1 — conversation */}
+      <div className={styles.card}>
+        <div className={styles.cardHead}>
+          <span className={styles.step}>1</span>
+          <div>
+            <div className={styles.cardTitle}>Add what the customer said</div>
+            <div className={styles.cardHint}>Paste a WhatsApp chat, email or your call notes. Add as many messages as you have.</div>
           </div>
-        ))}
-
-        <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
-          <select value={channel} onChange={(e) => setChannel(e.target.value)} disabled={saving} aria-label="Channel">
-            {CHANNELS.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
-          </select>
+          <span className={styles.count}>{items.length} logged</span>
         </div>
-        <textarea
+
+        {items.length > 0 && (
+          <ul className={styles.thread}>
+            {items.map((m) => (
+              <li key={m.id} className={styles.message}>
+                <div className={styles.messageMeta}>
+                  <span className={styles.channelTag}>{channelLabel(m.channel)}</span>
+                  {m.occurred_at && <span>{new Date(m.occurred_at).toLocaleString()}</span>}
+                </div>
+                <div className={styles.messageBody}>{m.body}</div>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        <div className={styles.channelRow} role="group" aria-label="Where did this message come from?">
+          {CHANNELS.map((c) => {
+            const Icon = c.icon;
+            return (
+              <CommonChip
+                key={c.value}
+                size="sm"
+                selected={channel === c.value}
+                disabled={saving}
+                onClick={() => setChannel(c.value)}
+                label={<span className={styles.chipLabel}><Icon size={13} aria-hidden /> {c.label}</span>}
+              />
+            );
+          })}
+        </div>
+        <Textarea
+          className={styles.textarea}
           value={text}
           onChange={(e) => setText(e.target.value)}
           rows={4}
-          placeholder="Paste the customer's message here…"
-          style={{ width: '100%', marginTop: 8, boxSizing: 'border-box' }}
+          placeholder={`Paste the customer's ${channel === 'call' ? 'call notes' : channelLabel(channel)} message here…`}
           disabled={saving}
         />
-        <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
-          <button type="button" className={historyStyles.button} onClick={addConversation} disabled={saving || !text.trim()}>
-            <Send size={14} /> {saving ? 'Saving…' : 'Add to conversation'}
-          </button>
-          <button
-            type="button"
-            className={`${historyStyles.button} ${historyStyles.primary}`}
-            onClick={analyze}
-            disabled={analyzing || items.length === 0}
-            title={items.length === 0 ? 'Add the conversation first' : ''}
-          >
-            <Sparkles size={14} /> {analyzing ? 'Analyzing… (up to 30s)' : analysis ? 'Analyze again' : 'Analyze with AI'}
-          </button>
+        <div className={styles.actions}>
+          <CommonButton variant="secondary" leadingIcon={<Send size={15} />} onClick={addConversation} disabled={saving || !text.trim()} loading={saving}>
+            {saving ? 'Saving…' : 'Add message'}
+          </CommonButton>
         </div>
       </div>
 
-      {error && <p style={{ color: 'var(--mx-danger, #dc2626)', fontSize: 13, marginTop: 8 }}>{error}</p>}
+      {/* Step 2 — analyse */}
+      <div className={styles.card}>
+        <div className={styles.cardHead}>
+          <span className={styles.step}>2</span>
+          <div>
+            <div className={styles.cardTitle}>Let AI read it</div>
+            <div className={styles.cardHint}>
+              {items.length === 0 ? 'Add at least one message above first.' : 'Get a lead score, the next step and a draft reply. Nothing is sent to the customer.'}
+            </div>
+          </div>
+          <CommonButton
+            variant="primary"
+            leadingIcon={<Sparkles size={15} />}
+            onClick={analyze}
+            disabled={analyzing || items.length === 0}
+            loading={analyzing}
+          >
+            {analyzing ? 'Analysing… (up to 30s)' : analysis ? 'Analyse again' : 'Analyse with AI'}
+          </CommonButton>
+        </div>
 
-      {/* Result */}
-      {analysis && (
-        <div style={box}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            <span
-              style={{
-                background: BAND_COLOR[analysis.band] || '#6b7280',
-                color: '#fff',
-                borderRadius: 999,
-                padding: '2px 12px',
-                fontWeight: 700,
-                textTransform: 'uppercase',
-                fontSize: 12
-              }}
-            >
-              {analysis.band || '—'}
-            </span>
-            <span style={{ fontSize: 13 }}>Score <strong>{analysis.score}</strong></span>
-            {analysis.intent && <span style={{ fontSize: 13 }}>· {INTENT_LABEL[analysis.intent] || analysis.intent}</span>}
-            {analysis.analyzedAt && (
-              <span style={{ fontSize: 11, opacity: 0.7 }}>· {new Date(analysis.analyzedAt).toLocaleString()}</span>
+        {error && (
+          <p className={styles.error} role="alert">
+            <AlertTriangle size={15} aria-hidden /> {error}
+          </p>
+        )}
+
+        {analysis && (
+          <div className={styles.result}>
+            <div className={styles.resultTop}>
+              <span className={styles.band} style={{ background: BAND_COLOR[analysis.band] || '#6b7280' }}>{analysis.band || '—'}</span>
+              <span className={styles.score}>Score <strong>{analysis.score}</strong></span>
+              {analysis.intent && <span className={styles.intent}>{INTENT_LABEL[analysis.intent] || analysis.intent}</span>}
+              {analysis.analyzedAt && <span className={styles.when}>{new Date(analysis.analyzedAt).toLocaleString()}</span>}
+            </div>
+
+            {analysis.handoffRequired && (
+              <p className={styles.handoff}>
+                <AlertTriangle size={15} aria-hidden />
+                <span><strong>Needs a human check:</strong> {analysis.handoffReason}</span>
+              </p>
+            )}
+
+            {analysis.summary && (
+              <div className={styles.block}>
+                <h4>Summary</h4>
+                <p>{analysis.summary}</p>
+              </div>
+            )}
+
+            {analysis.nextBestAction && (
+              <div className={`${styles.block} ${styles.nextStep}`}>
+                <h4>Next step</h4>
+                <p>{analysis.nextBestAction}</p>
+              </div>
+            )}
+
+            {analysis.reasons?.length > 0 && (
+              <div className={styles.block}>
+                <h4>Why this score</h4>
+                <ul className={styles.reasons}>
+                  {analysis.reasons.map((r) => (
+                    <li key={r.rule_key}>
+                      <span className={r.points < 0 ? styles.minus : styles.plus}>{r.points > 0 ? `+${r.points}` : r.points}</span>
+                      <span>
+                        {r.label}
+                        {r.source_quote ? <span className={styles.quote}> — “{r.source_quote}”</span> : null}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {analysis.suggestedReply && (
+              <div className={styles.block}>
+                <div className={styles.replyHead}>
+                  <h4>Draft reply</h4>
+                  <CommonButton size="sm" variant="ghost" leadingIcon={copied ? <Check size={13} /> : <Copy size={13} />} onClick={copyReply}>
+                    {copied ? 'Copied' : 'Copy'}
+                  </CommonButton>
+                </div>
+                <p className={styles.reply}>{analysis.suggestedReply}</p>
+                <p className={styles.note}>Not sent to the customer. Review it, then send it yourself.</p>
+              </div>
             )}
           </div>
-
-          {analysis.handoffRequired && (
-            <p style={{ display: 'flex', gap: 6, alignItems: 'flex-start', color: '#b45309', fontSize: 13, margin: '10px 0 0' }}>
-              <AlertTriangle size={14} style={{ flexShrink: 0, marginTop: 2 }} />
-              <span><strong>Needs a human check:</strong> {analysis.handoffReason}</span>
-            </p>
-          )}
-
-          {analysis.summary && (
-            <>
-              <h4 style={{ margin: '12px 0 4px', fontSize: 13 }}>Summary</h4>
-              <p style={{ margin: 0, fontSize: 13 }}>{analysis.summary}</p>
-            </>
-          )}
-
-          {analysis.reasons?.length > 0 && (
-            <>
-              <h4 style={{ margin: '12px 0 4px', fontSize: 13 }}>Why this score</h4>
-              <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13 }}>
-                {analysis.reasons.map((r) => (
-                  <li key={r.rule_key}>
-                    <strong style={{ color: r.points < 0 ? 'var(--mx-danger, #dc2626)' : 'var(--mx-success, #16a34a)' }}>
-                      {r.points > 0 ? `+${r.points}` : r.points}
-                    </strong>{' '}
-                    {r.label}
-                    {r.source_quote ? <span style={{ opacity: 0.7 }}> — “{r.source_quote}”</span> : null}
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-
-          {analysis.nextBestAction && (
-            <>
-              <h4 style={{ margin: '12px 0 4px', fontSize: 13 }}>Next step</h4>
-              <p style={{ margin: 0, fontSize: 13 }}>{analysis.nextBestAction}</p>
-            </>
-          )}
-
-          {analysis.suggestedReply && (
-            <>
-              <h4 style={{ margin: '12px 0 4px', fontSize: 13, display: 'flex', alignItems: 'center', gap: 8 }}>
-                Draft reply
-                <button type="button" className={historyStyles.button} onClick={copyReply} style={{ padding: '2px 8px' }}>
-                  <Copy size={12} /> {copied ? 'Copied' : 'Copy'}
-                </button>
-              </h4>
-              <p style={{ margin: 0, fontSize: 13, whiteSpace: 'pre-wrap', background: 'var(--mx-surface-2, #f9fafb)', padding: 8, borderRadius: 6 }}>
-                {analysis.suggestedReply}
-              </p>
-              <p className={historyStyles.sub} style={{ margin: '4px 0 0', fontSize: 11 }}>
-                Not sent to the customer. Review it, then send it yourself.
-              </p>
-            </>
-          )}
-        </div>
-      )}
-    </div>
+        )}
+      </div>
+    </section>
   );
 }
