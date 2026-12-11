@@ -81,8 +81,22 @@ jobs:
       - name: Unit tests (Vitest)
         run: npm test
 
+      # `--with-deps` runs `apt-get update` first. Since ubuntu-latest moved
+      # to Ubuntu 26.04 ("resolute"), the Microsoft apt source that ships in
+      # the runner image 403s for that release:
+      #   packages.microsoft.com/ubuntu/26.04/prod resolute InRelease
+      #   403 Forbidden -> "repository is no longer signed" -> exit code 100
+      # which failed this step even though the browser download itself was
+      # fine. Nothing in this workflow installs from that repo, so it is
+      # dropped before the install. Deliberately NOT `|| true`: if apt breaks
+      # for some other reason we want the step to fail loudly rather than run
+      # the E2E suite against a half-installed browser.
       - name: Install Playwright browsers
-        run: npx playwright install --with-deps chromium
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft*.list \
+                     /etc/apt/sources.list.d/microsoft*.sources \
+                     /etc/apt/sources.list.d/*microsoft*
+          npx playwright install --with-deps chromium
 
       - name: E2E tests (Playwright)
         run: npx playwright test
