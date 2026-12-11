@@ -37,6 +37,7 @@ import { Field, FieldRow } from './ui/Field';
 import ProjectLeadField from './ui/ProjectLeadField';
 import OpportunityTypeField from './ui/OpportunityTypeField';
 import ProjectDepartmentField from './ui/ProjectDepartmentField';
+import LeadAiPanel from './LeadAiPanel';
 import { ProjectDepartment } from '@/lib/projectDepartmentOptions';
 import { useProjectLeads } from './ui/useProjectLeads';
 import { OpportunityType, nextLeadOnTypeChange } from '@/lib/projectLeadOptions';
@@ -1537,6 +1538,7 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
               </>
             )}
           </div>
+          <LeadAiPanel key={viewLead.id} leadId={viewLead.id} />
         </Modal>
       )}
 

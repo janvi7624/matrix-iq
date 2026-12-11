@@ -9,6 +9,7 @@ import historyStyles from './quotationHistory.module.css';
 interface Settings {
   enabled: boolean;
   enabledDepartmentIds: string[];
+  allDepartments: boolean;
   provider: 'groq' | 'anthropic' | 'openai';
   model: string;
   knowledgeTokenBudget: number;
@@ -114,7 +115,17 @@ export default function AiSettingsView() {
           AI analysis enabled
         </label>
 
-        <div className={historyStyles.chipGrid}>
+        <label className={historyStyles.permCheckboxLabel}>
+          <input
+            type="checkbox"
+            checked={settings.allDepartments}
+            disabled={saving}
+            onChange={(e) => patch({ allDepartments: e.target.checked })}
+          />
+          All departments (every lead, including leads with no department)
+        </label>
+
+        {!settings.allDepartments && <div className={historyStyles.chipGrid}>
           {departments.map((d) => (
             <button
               key={d.id}
@@ -129,7 +140,7 @@ export default function AiSettingsView() {
             </button>
           ))}
           {departments.length === 0 && <span className={historyStyles.mutedInline}>No departments loaded.</span>}
-        </div>
+        </div>}
       </div>
 
       <div className={historyStyles.historyCard}>

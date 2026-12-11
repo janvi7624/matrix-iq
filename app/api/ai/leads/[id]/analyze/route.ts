@@ -8,7 +8,7 @@ import { db, isUuid } from '@/lib/db';
 import { analyzeLead, staleRunCutoff } from '@/lib/ai/analyzeLead';
 import { getAiSettings } from '@/lib/ai/aiSettingsStore';
 import { claimRun, finishRun, sweepStaleRuns } from '@/lib/ai/aiRunStore';
-import { hasCurrentAssessment, saveAssessment } from '@/lib/ai/assessmentStore';
+import { findCurrentAssessment, hasCurrentAssessment, saveAssessment } from '@/lib/ai/assessmentStore';
 import { buildConversationText, loadApprovedKnowledge } from '@/lib/ai/leadConversationStore';
 import { resolveProvider } from '@/lib/ai/registry';
 import { ANALYSIS_PROMPT_VERSION, analysisSystemPrompt } from '@/lib/ai/analysisPrompt';
@@ -30,6 +30,39 @@ import { resolveLeadDepartmentId } from '@/lib/ai/leadDepartment';
  */
 export const maxDuration = 120;
 export const dynamic = 'force-dynamic';
+
+/** GET — the lead's saved (current) analysis, in the same shape POST returns, or null. */
+export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const viewer = await getViewerContext(request);
+  if (!viewer) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
+  const { id } = await params;
+  if (!isUuid(id)) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+
+  try {
+    if (!(await canViewLead(viewer.username, id))) {
+      return NextResponse.json({ error: 'Not found' }, { status: 404 });
+    }
+    const a = await findCurrentAssessment(id);
+    if (!a) return NextResponse.json(null);
+    return NextResponse.json({
+      band: a.score_band,
+      score: a.score_value,
+      reasons: a.score_reasons,
+      handoffRequired: a.handoff_required,
+      handoffReason: a.handoff_reason,
+      summary: a.summary,
+      intent: a.intent,
+      requirements: a.requirements,
+      nextBestAction: a.next_best_action,
+      suggestedReply: a.suggested_reply,
+      citations: a.citations,
+      analyzedAt: a.createdAt ?? a.created_at ?? null
+    });
+  } catch (error) {
+    return apiErrorResponse(error);
+  }
+}
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const viewer = await getViewerContext(request);

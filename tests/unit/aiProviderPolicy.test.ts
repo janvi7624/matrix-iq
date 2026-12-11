@@ -155,6 +155,13 @@ describe('department gating', () => {
     expect(aiEnabledForDepartment(s, '')).toBe(false);
   });
 
+  it('allDepartments covers every lead, including one with no department, but only with the master switch on', () => {
+    expect(aiEnabledForDepartment(settings({ enabled: true, enabledDepartmentIds: [], allDepartments: true }), 'd9')).toBe(true);
+    expect(aiEnabledForDepartment(settings({ enabled: true, enabledDepartmentIds: [], allDepartments: true }), null)).toBe(true);
+    expect(aiEnabledForDepartment(settings({ enabled: false, enabledDepartmentIds: [], allDepartments: true }), 'd9')).toBe(false);
+    expect(AI_SETTINGS_DEFAULTS.allDepartments).toBe(false);
+  });
+
   it('is off by default', () => {
     expect(AI_SETTINGS_DEFAULTS.enabled).toBe(false);
     expect(AI_SETTINGS_DEFAULTS.storeRawPrompts).toBe(false);

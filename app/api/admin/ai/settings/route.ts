@@ -81,6 +81,7 @@ export async function PATCH(request: NextRequest) {
 function readPatch(body: Record<string, unknown>): Partial<AiSettings> {
   const patch: Partial<AiSettings> = {};
   if (typeof body.enabled === 'boolean') patch.enabled = body.enabled;
+  if (typeof body.allDepartments === 'boolean') patch.allDepartments = body.allDepartments;
   if (Array.isArray(body.enabledDepartmentIds)) {
     patch.enabledDepartmentIds = body.enabledDepartmentIds.filter((v): v is string => typeof v === 'string');
   }

@@ -137,6 +137,8 @@ export interface AIPricing {
 export interface AiSettings {
   enabled: boolean;
   enabledDepartmentIds: string[];
+  /** On: every lead can be analysed, whatever its department — including a lead with none. */
+  allDepartments: boolean;
   provider: AIProviderName;
   model: string;
   pricing: Partial<Record<AIProviderName, AIPricing>>;
@@ -162,6 +164,7 @@ export interface AiSettings {
 export const AI_SETTINGS_DEFAULTS: AiSettings = {
   enabled: false,
   enabledDepartmentIds: [],
+  allDepartments: false,
   provider: 'groq',
   model: '',
   pricing: {},
