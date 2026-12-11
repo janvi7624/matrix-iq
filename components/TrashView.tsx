@@ -276,7 +276,7 @@ export default function TrashView() {
                 onChange={(e) => setDays(e.target.value)}
                 aria-label="Days"
               />
-              <span className={auditStyles.sub}>days ago</span>
+              <span className={trashStyles.daysSuffix}>days ago</span>
               <CommonButton variant="destructive" size="sm" loading={bulkBusy} disabled={bulkBusy || !data?.total} onClick={handleBulkPurge}>
                 Delete old {typeLabel.toLowerCase()}
               </CommonButton>

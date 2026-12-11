@@ -1,6 +1,7 @@
 module.exports = (sequelize, DataTypes) => {
   const MetaIntegrationConfig = sequelize.define('MetaIntegrationConfig', {
     id: { type: DataTypes.UUID, defaultValue: DataTypes.UUIDV4, primaryKey: true, allowNull: false },
+    organization_id: { type: DataTypes.UUID, allowNull: true },
     webhook_verified: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
     last_connection_test_at: { type: DataTypes.DATE },
     last_connection_test_ok: { type: DataTypes.BOOLEAN },

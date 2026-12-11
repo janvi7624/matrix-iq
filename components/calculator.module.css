@@ -411,6 +411,40 @@
 .spanAllMb4 { grid-column: 1 / -1; margin-bottom: 4px; }
 /* VisitIQ Estimator's "Add-ons" sub-heading — an .h2 used at h3 size. */
 .visitIqAddOnsHeading { font-size: 1rem; margin-top: 18px; }
+.visitIqIntro { margin: -4px 0 16px; padding-left: 16px; font-size: 0.92rem; color: var(--mx-ink-muted, #64748b); }
+.visitIqPlanCard {
+    margin: 16px 0 18px;
+    padding: 18px 20px;
+    border-radius: var(--mx-radius-xl);
+    background: #fff;
+    border: 1px solid #e5e7eb;
+    border-top: 3px solid var(--mx-brand);
+    box-shadow: var(--mx-shadow-sm);
+}
+.visitIqPlanHead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; margin-bottom: 14px; }
+.visitIqPlanName { font-size: 1.05rem; color: var(--mx-ink); }
+.visitIqPlanFor { font-size: 0.88rem; color: #64748b; }
+.visitIqSpecs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.visitIqSpec {
+    display: flex; flex-direction: column; gap: 4px;
+    padding: 10px 12px; border-radius: var(--mx-radius-lg);
+    background: #f8fafc; border: 1px solid #eef0f3;
+}
+.visitIqSpecLabel { font-size: 0.72rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: #64748b; }
+.visitIqSpecValue { font-size: 0.98rem; font-weight: 700; color: var(--mx-ink); }
+.visitIqFeatures { margin-top: 14px; }
+.visitIqFeatureList {
+    margin: 8px 0 0; padding: 0; list-style: none;
+    display: flex; flex-wrap: wrap; gap: 6px 8px;
+}
+.visitIqFeatureList li {
+    font-size: 0.84rem; color: #334155;
+    padding: 4px 10px; border-radius: 999px;
+    background: var(--mx-brand-subtle); border: 1px solid rgba(220, 38, 38, 0.18);
+}
+@media (max-width: 720px) {
+    .visitIqSpecs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .sectionPanelSpacedLg {
     margin-bottom: 24px;
 }

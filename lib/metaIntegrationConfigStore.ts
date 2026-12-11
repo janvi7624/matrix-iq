@@ -1,4 +1,5 @@
 import { db } from './db';
+import { configOrgId } from './tenant/configOrg';
 import { MetaAssignmentMode, MetaCampaignRoute, MetaIntegrationConfigRecord } from './types';
 
 // Singleton — always exactly one row, same pattern as lib/appConfigStore.ts.
@@ -42,9 +43,10 @@ function toRecord(row: import('sequelize').Model): MetaIntegrationConfigRecord {
 }
 
 async function getOrCreateRow() {
-  const existing = await db.MetaIntegrationConfig.findOne({ include: includes });
+  const orgId = await configOrgId();
+  const existing = await db.MetaIntegrationConfig.findOne({ where: { organization_id: orgId } as never, include: includes });
   if (existing) return existing;
-  const row = await db.MetaIntegrationConfig.create({} as never);
+  const row = await db.MetaIntegrationConfig.create({ organization_id: orgId } as never);
   return (await db.MetaIntegrationConfig.findByPk(row.get('id') as string, { include: includes })) as NonNullable<typeof row>;
 }
 

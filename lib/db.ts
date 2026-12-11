@@ -1,5 +1,6 @@
 import type { Model, ModelStatic, Sequelize } from 'sequelize';
 import { installTenantScoping } from './tenant/scoping';
+import { installDeleteAudit } from './deleteAudit';
 
 // db/models/*.js build up their exports object with dynamic `db[model.name] =
 // model` assignments (sequelize-cli's standard layout), so TypeScript can't
@@ -29,6 +30,7 @@ const rawDb = loadDb();
 
 declare global {
   var __nantaTenantScopingInstalled: boolean | undefined;
+  var __nantaDeleteAuditInstalled: boolean | undefined;
 }
 
 // Per-organization query scoping (lib/tenant/scoping.ts), installed once per
@@ -36,6 +38,16 @@ declare global {
 if (!global.__nantaTenantScopingInstalled) {
   global.__nantaTenantScopingInstalled = true;
   installTenantScoping(
+    Object.entries(rawDb)
+      .filter(([key, v]) => key !== 'sequelize' && key !== 'Sequelize' && typeof v === 'function' && 'getTableName' in v)
+      .map(([, v]) => v as ModelStatic<Model>)
+  );
+}
+
+// Who moved a record to Trash — one audit row per soft delete (lib/deleteAudit.ts).
+if (!global.__nantaDeleteAuditInstalled) {
+  global.__nantaDeleteAuditInstalled = true;
+  installDeleteAudit(
     Object.entries(rawDb)
       .filter(([key, v]) => key !== 'sequelize' && key !== 'Sequelize' && typeof v === 'function' && 'getTableName' in v)
       .map(([, v]) => v as ModelStatic<Model>)

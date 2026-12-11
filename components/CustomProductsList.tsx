@@ -1,4 +1,5 @@
 'use client';
+import ProductImageAttach from './ProductImageAttach';
 
 import { useEffect, useState } from 'react';
 import { CustomProduct, ProductRecord } from '@/lib/types';
@@ -17,6 +18,8 @@ interface CustomProductsListProps {
   onAddFromCatalog?: (product: ProductRecord) => void;
   onChangeItem: (id: number, patch: Partial<CustomProduct>) => void;
   onRemove: (id: number) => void;
+  /** The category picked in the quotation (av / robotics / ai / visitiq / si) — the picker opens on it. */
+  quotationDomain?: string;
 }
 
 // Unlike standard product pricing/markup/discount/margin (locked to
@@ -28,18 +31,39 @@ interface CustomProductsListProps {
 // Product Master's "category" is fine-grained (Delivery Robot, Cleaning
 // Robot, AI Analytics…). The picker first asks for the MASTER line of
 // business, derived from that text — no extra column or migration needed.
-const MASTER_ORDER = ['AV', 'AI', 'Robotics', 'VisitIQ', 'Software', 'Other'] as const;
+// The SAME categories as the quotation's "What are you quoting?" step
+// (QuotationCalculator DOMAIN_OPTIONS): AV, Robotics, AI, System Integration.
+// AI holds NTRA (AI video analytics), VisitIQ, MatrixIQ, MeetIQ and NTalk.
+const MASTER_ORDER = ['AV', 'Robotics', 'AI', 'System Integration', 'Other'] as const;
+export const AI_PRODUCT_LINES = ['NTRA (AI Video Analytics)', 'VisitIQ', 'MatrixIQ', 'MeetIQ', 'NTalk'] as const;
+
+/** Which AI product line a Product Master entry belongs to, or null if it is not AI. */
+function aiLineOf(p: ProductRecord): string | null {
+  const t = `${p.category || ''} ${p.name || ''}`.toLowerCase();
+  if (/visit\s?iq/.test(t)) return 'VisitIQ';
+  if (/matrix\s?iq/.test(t)) return 'MatrixIQ';
+  if (/meet\s?iq|nt-miq/.test(t)) return 'MeetIQ';
+  if (/ntalk|callbot|call bot/.test(t)) return 'NTalk';
+  if (/\bntra\b/.test(t) || /\bai\b|analytic|vision|artificial|surveillance/.test((p.category || '').toLowerCase())) return 'NTRA (AI Video Analytics)';
+  return null;
+}
+
 function masterCategoryOf(p: ProductRecord): string {
   const c = (p.category || '').toLowerCase();
+  if (aiLineOf(p)) return 'AI';
   if (/robot|mower|sweeper|quadruped|drone/.test(c)) return 'Robotics';
-  if (/visitiq|visit iq/.test(c)) return 'VisitIQ';
-  if (/ai|analytic|vision|artificial/.test(c)) return 'AI';
-  if (/av|audio|video|display|panel|camera|speaker|microphone|conferenc/.test(c)) return 'AV';
-  if (/software|licen/.test(c)) return 'Software';
+  if (/\bav\b|audio|video|display|panel|camera|speaker|microphone|conferenc|led|cable|standee/.test(c)) return 'AV';
+  if (/integration|\bsi\b/.test(c)) return 'System Integration';
   return 'Other';
 }
 
-export default function CustomProductsList({ products, onAdd, onAddFromCatalog, onChangeItem, onRemove }: CustomProductsListProps) {
+/** Sub-heading inside the product list: the AI product line, else Product Master's own category. */
+const subGroupOf = (p: ProductRecord) => aiLineOf(p) ?? (p.category?.trim() || 'General');
+
+/** Quotation domain key → picker category. */
+const DOMAIN_TO_MASTER: Record<string, string> = { av: 'AV', robotics: 'Robotics', ai: 'AI', visitiq: 'AI', si: 'System Integration' };
+
+export default function CustomProductsList({ products, onAdd, onAddFromCatalog, onChangeItem, onRemove, quotationDomain }: CustomProductsListProps) {
   const [catalog, setCatalog] = useState<ProductRecord[]>([]);
   const [pickedId, setPickedId] = useState('');
   const [catalogLoaded, setCatalogLoaded] = useState(false);
@@ -50,9 +74,23 @@ export default function CustomProductsList({ products, onAdd, onAddFromCatalog, 
   const categories = MASTER_ORDER.filter((m) => catalog.some((p) => catOf(p) === m));
   // Sub-category (Product Master's own "category", e.g. Delivery Robot) then name.
   const inCategory = category
-    ? catalog.filter((p) => catOf(p) === category).sort((a, b) => (a.category || '').localeCompare(b.category || '') || a.name.localeCompare(b.name))
+    ? catalog.filter((p) => catOf(p) === category).sort((a, b) => subGroupOf(a).localeCompare(subGroupOf(b)) || a.name.localeCompare(b.name))
     : [];
-  const subGroups = Array.from(new Set(inCategory.map((p) => p.category?.trim() || 'General')));
+  const subGroups = Array.from(new Set(inCategory.map(subGroupOf))).sort((a, b) => {
+    const ia = (AI_PRODUCT_LINES as readonly string[]).indexOf(a);
+    const ib = (AI_PRODUCT_LINES as readonly string[]).indexOf(b);
+    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b);
+  });
+
+  // Follow the quotation: when its category changes, open the picker on the same one.
+  const wanted = quotationDomain ? DOMAIN_TO_MASTER[quotationDomain] : '';
+  useEffect(() => {
+    if (wanted && catalog.some((p) => catOf(p) === wanted)) {
+      setCategory(wanted);
+      setPickedId('');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wanted, catalog.length]);
 
   useEffect(() => {
     fetchCached('/api/products')
@@ -114,7 +152,7 @@ export default function CustomProductsList({ products, onAdd, onAddFromCatalog, 
               <option value="">{category ? `Search or pick a ${category} product…` : 'Choose a category first'}</option>
               {subGroups.map((g) => (
                 <optgroup key={g} label={g}>
-                  {inCategory.filter((p) => (p.category?.trim() || 'General') === g).map((p) => (
+                  {inCategory.filter((p) => subGroupOf(p) === g).map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.name}{p.sku ? ` (${p.sku})` : ''} — ₹{p.sellingPrice.toLocaleString('en-IN')}
                     </option>
@@ -182,6 +220,7 @@ export default function CustomProductsList({ products, onAdd, onAddFromCatalog, 
                   onChange={(e) => onChangeItem(item.id, { remarks: e.target.value })}
                 />
               </div>
+              <ProductImageAttach value={item.imageUrl} onChange={(imageUrl) => onChangeItem(item.id, { imageUrl })} />
             </div>
           ))}
         </div>

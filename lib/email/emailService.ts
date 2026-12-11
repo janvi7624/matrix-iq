@@ -1,4 +1,5 @@
-import { SESClient, SendEmailCommand } from '@aws-sdk/client-ses';
+import { SESClient, SendEmailCommand, SendRawEmailCommand } from '@aws-sdk/client-ses';
+import { buildRawMime, embedLocalImages } from './inlineImages';
 
 // Centralized AWS SES sender — every feature (user creation now, quotations/
 // demos/approvals later) goes through this one function instead of touching
@@ -69,6 +70,30 @@ export async function sendEmail(input: SendEmailInput): Promise<void> {
     console.warn(
       `[email] AWS SES is not configured (missing AWS_REGION / AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY / AWS_SES_FROM_EMAIL) — skipped "${input.subject}" to ${toAddresses.join(', ')}`
     );
+    return;
+  }
+
+  // The logo (and any other image from public/) travels inside the mail, so
+  // Outlook/Gmail show it without a "show images" click. No embeddable image
+  // (or it could not be read) -> the plain send below, exactly as before.
+  const embedded = await embedLocalImages(input.html).catch(() => ({ html: input.html, images: [] }));
+  if (embedded.images.length) {
+    const raw = buildRawMime({
+      from: process.env.AWS_SES_FROM_EMAIL!,
+      to: toAddresses,
+      subject: input.subject,
+      html: embedded.html,
+      text: input.text,
+      images: embedded.images
+    });
+    const orgPromise = startEmailOrgResolution();
+    await getClient().send(new SendRawEmailCommand({
+      Source: process.env.AWS_SES_FROM_EMAIL,
+      Destinations: toAddresses,
+      ConfigurationSetName: process.env.SES_CONFIG_SET || undefined,
+      RawMessage: { Data: Buffer.from(raw, 'utf8') }
+    }));
+    countEmailsSent(orgPromise, toAddresses.length);
     return;
   }
 

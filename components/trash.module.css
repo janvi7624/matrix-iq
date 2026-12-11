@@ -14,19 +14,28 @@
 
 .bulkRow {
     display: flex;
-    align-items: flex-end;
+    align-items: center;
     flex-wrap: wrap;
     gap: 10px;
 }
 
 .daysInput {
-    width: 110px;
+    width: 96px;
+    height: 40px;
+    text-align: center;
+}
+
+.daysSuffix {
+    font-size: 13px;
+    color: var(--mx-ink-muted);
+    white-space: nowrap;
 }
 
 .actions {
     display: flex;
-    gap: 6px;
-    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: nowrap;
     justify-content: flex-end;
 }
 
@@ -35,8 +44,9 @@
 }
 
 .cActions {
-    width: 220px;
+    width: 320px;
     text-align: right;
+    white-space: nowrap;
 }
 
 .skipped {
@@ -73,5 +83,6 @@
 
     .actions {
         justify-content: flex-start;
+        flex-wrap: wrap;
     }
 }

@@ -91,6 +91,7 @@ export async function downloadQuotationFromRecord(record: QuotationRecord, brand
     installationIncluded: record.installation_included,
     deliveryPeriod: record.delivery_period,
     warrantyTerms: record.warranty_terms,
+    terms: record.terms,
     lineItems,
     productGroups,
     totals: {

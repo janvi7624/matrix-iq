@@ -1,7 +1,8 @@
 'use client';
+import { normalizeTermsChoice, standardTerms } from '@/lib/quotationTerms';
 
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { Bot, Building2, Check, History, Cable, Camera, ChevronLeft, Info, ChevronRight, FileSignature, Layers, Monitor, Package, PanelTop, Plus, Presentation, ScanFace, Send, Sparkles, SquarePen, Tv, User } from 'lucide-react';
+import { Bot, Building2, Check, History, Cable, Camera, ChevronLeft, Info, ChevronRight, FileSignature, LayoutDashboard, PhoneCall, Video, Layers, Monitor, Package, PanelTop, Plus, Presentation, ScanFace, Send, Sparkles, SquarePen, Tv, User } from 'lucide-react';
 import ChoiceCards, { ChoiceOption, StepLabel } from './ui/ChoiceCards';
 import Link from '@/components/ui/AppLink';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -24,6 +25,7 @@ import RoboticsEstimator from './estimators/RoboticsEstimator';
 import AiAnalyticsEstimator from './estimators/AiAnalyticsEstimator';
 import SiEstimator from './estimators/SiEstimator';
 import VisitIqEstimator from './estimators/VisitIqEstimator';
+import { MatrixIqEstimator, MeetIqEstimator, NtalkEstimator } from './estimators/AiServicesEstimators';
 import { buildOverrideMap, CatalogOverrideRow, OverrideMap } from '@/lib/catalogOverrides';
 import QuotationDetailsForm from './QuotationDetailsForm';
 import { TeamMemberOption } from './ui/TeamMemberSelect';
@@ -98,7 +100,7 @@ function defaultDetails(currentUser: CurrentUser): QuotationDetails {
     installationIncluded: false,
     deliveryPeriod: '',
     warrantyTerms: '',
-    customTerms: ''
+    terms: { excluded: [], custom: [] }
   };
 }
 
@@ -142,6 +144,9 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
   // selection looking like it's still pending or getting added twice.
   const [domain, setDomain] = useState<DomainKey | ''>('');
   const [avProjectType, setAvProjectType] = useState<AvProjectType | ''>('');
+  // AI department products. VisitIQ keeps its own domain key ('visitiq') so
+  // saved quotations and numbering are unchanged; the rest quote under 'ai'.
+  const [aiProduct, setAiProduct] = useState<AiProduct | ''>('');
   const [costInputs, setCostInputs] = useState<CostInputs>(DEFAULT_COST_INPUTS);
   const [details, setDetails] = useState<QuotationDetails>(() => defaultDetails(currentUser));
   const [cartItems, setCartItems] = useState<CartItem[]>([]);
@@ -238,7 +243,8 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
           freightIncluded: source.freight_included ?? d.freightIncluded,
           installationIncluded: source.installation_included ?? d.installationIncluded,
           deliveryPeriod: source.delivery_period || d.deliveryPeriod,
-          warrantyTerms: source.warranty_terms || d.warrantyTerms
+          warrantyTerms: source.warranty_terms || d.warrantyTerms,
+          terms: normalizeTermsChoice(source.terms)
         }));
 
         // Carry the last quote's actual line items over as editable Custom
@@ -266,7 +272,8 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
               unit: li.unit || '',
               qty: Number(li.qty) || 1,
               price: Number(li.rate) || 0,
-              remarks: g.remark || ''
+              remarks: g.remark || '',
+              ...(li.imageUrl ? { imageUrl: li.imageUrl } : {})
             }))
           );
           if (items.length) {
@@ -410,6 +417,7 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
   function handleDomainChange(next: DomainKey | '') {
     setDomain(next);
     setAvProjectType('');
+    setAiProduct(next === 'visitiq' ? 'visitiq' : '');
     setActiveResult(null);
     const domains = new Set(cartItems.map((i) => i.domainKey));
     if (next) domains.add(next);
@@ -423,7 +431,7 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
 
   const hasActivePriced = !!activeResult && activeResult.lineItems.length > 0;
   // Section numbers continue after the category / AV product pickers.
-  const pricingStep = domain === 'av' ? 5 : 4;
+  const pricingStep = domain === 'av' || domain === 'ai' || domain === 'visitiq' ? 5 : 4;
   const cartTotal = cartItems.reduce((sum, item) => sum + item.subtotal, 0);
   const customProductsTotal = customProducts.reduce((sum, item) => sum + Math.max(1, Math.round(item.qty) || 1) * (Number(item.price) || 0), 0);
 
@@ -441,7 +449,7 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
     // Force an explicit choice for the next product — leaving the just-added
     // configuration on screen reads as "still pending" to sales reps and
     // risks it being duplicated or mistaken for not-yet-added.
-    setDomain('');
+    setDomain(''); setAiProduct('');
     setAvProjectType('');
     setActiveResult(null);
     setInteractivePanelPreset(null);
@@ -486,6 +494,7 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
         installationIncluded: details.installationIncluded,
         deliveryPeriod: details.deliveryPeriod,
         warrantyTerms: details.warrantyTerms,
+        terms: details.terms,
         proposalKind: proposalValue.kind || null,
         proposal: proposalValue
       };
@@ -519,7 +528,8 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
       freightIncluded: details.freightIncluded,
       installationIncluded: details.installationIncluded,
       deliveryPeriod: details.deliveryPeriod,
-      warrantyTerms: details.warrantyTerms
+      warrantyTerms: details.warrantyTerms,
+      terms: details.terms
     };
   }
 
@@ -656,7 +666,7 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
         installationIncluded: details.installationIncluded,
         deliveryPeriod: details.deliveryPeriod,
         warrantyTerms: details.warrantyTerms,
-        customTerms: details.customTerms,
+        terms: details.terms,
         lineItems: composition.lineItems,
         productGroups: composition.productGroups,
         totals: composition.totals,
@@ -676,7 +686,7 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
   }
 
   function handleReset() {
-    setDomain('');
+    setDomain(''); setAiProduct('');
     setAvProjectType('');
     setCostInputs(DEFAULT_COST_INPUTS);
     // The project stays selected across Start Over, so keep its sales-person
@@ -706,6 +716,17 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
 
 
   const isAv = domain === 'av';
+  const isAiGroup = domain === 'ai' || domain === 'visitiq';
+  const aiSelected: AiProduct | '' = domain === 'visitiq' ? 'visitiq' : aiProduct;
+  function pickAiProduct(p: AiProduct) {
+    if (p === 'visitiq') {
+      if (domain !== 'visitiq') handleDomainChange('visitiq');
+    } else {
+      if (domain !== 'ai') handleDomainChange('ai');
+      setActiveResult(null);
+    }
+    setAiProduct(p);
+  }
   const showScaffolding = isAv && (avProjectType === 'standee' || avProjectType === 'led');
 
   const MODE_OPTIONS: ChoiceOption<'standard' | 'custom' | 'proposal'>[] = [
@@ -716,9 +737,15 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
   const DOMAIN_OPTIONS: ChoiceOption<DomainKey>[] = [
     { value: 'av', label: 'AV', hint: 'Displays, LED, panels, cameras, cables', icon: Tv },
     { value: 'robotics', label: 'Robotics', hint: 'Service & delivery robots', icon: Bot },
-    { value: 'ai', label: 'AI Video Analytics', hint: 'Video management system', icon: Sparkles },
-    { value: 'si', label: 'System Integration', hint: 'Integration projects', icon: Layers },
-    { value: 'visitiq', label: 'VisitIQ', hint: 'Visitor management system', icon: ScanFace }
+    { value: 'ai', label: 'AI', hint: 'NTRA, VisitIQ, MatrixIQ, MeetIQ, NTalk', icon: Sparkles },
+    { value: 'si', label: 'System Integration', hint: 'Integration projects', icon: Layers }
+  ];
+  const AI_PRODUCT_OPTIONS: ChoiceOption<AiProduct>[] = [
+    { value: 'ntra', label: 'NTRA', hint: 'AI video analytics', icon: Sparkles },
+    { value: 'visitiq', label: 'VisitIQ', hint: 'Visitor management (VMS)', icon: ScanFace },
+    { value: 'matrixiq', label: 'MatrixIQ', hint: 'Business platform — plans', icon: LayoutDashboard },
+    { value: 'meetiq', label: 'MeetIQ', hint: '₹3/min · min 5,000 min', icon: Video },
+    { value: 'ntalk', label: 'NTalk', hint: 'Callbot · ₹7/min', icon: PhoneCall }
   ];
   const AV_TYPE_OPTIONS: ChoiceOption<AvProjectType>[] = [
     { value: 'av-solution', label: 'AV Solution', hint: 'Suggest by room size', icon: Building2 },
@@ -881,9 +908,9 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
                         <option value="">-- Choose a product category --</option>
                         <option value="av">AV</option>
                         <option value="robotics">Robotics</option>
-                        <option value="ai">AI Video Analytics (Video Management System)</option>
+                        <option value="ai">AI — NTRA, MatrixIQ, MeetIQ, NTalk</option>
                         <option value="si">System Integration</option>
-                        <option value="visitiq">VisitIQ VMS (Visitor Management System)</option>
+                        <option value="visitiq">AI — VisitIQ VMS (Visitor Management System)</option>
                       </Select>
                     </div>
                     <div className={styles.field}>
@@ -907,7 +934,7 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
                 </details>
               ) : (
                 <>
-                <ChoiceCards step={3} title="What are you quoting?" subtitle="Tap the product category." options={DOMAIN_OPTIONS} value={domain} onChange={(d) => handleDomainChange(d)} compact />
+                <ChoiceCards step={3} title="What are you quoting?" subtitle="Tap the product category." options={DOMAIN_OPTIONS} value={domain === 'visitiq' ? 'ai' : domain} onChange={(d) => { if (!(d === 'ai' && isAiGroup)) handleDomainChange(d); }} compact />
                 <div className={`${styles.row} ${styles.columns}`}>
                   <div className={styles.field}>
                     <label className={styles.label} htmlFor="projectVertical">Client&apos;s industry (optional)</label>
@@ -935,13 +962,17 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
               <ChoiceCards step={4} title="Which AV product?" subtitle="Tap one — its settings open just below." options={AV_TYPE_OPTIONS} value={avProjectType} onChange={(t) => setAvProjectType(t)} compact />
             )}
 
-            {((!domain) || (isAv && !avProjectType)) && (
+            {isAiGroup && (
+              <ChoiceCards step={4} title="Which AI product?" subtitle="Tap one — its settings open just below." options={AI_PRODUCT_OPTIONS} value={aiSelected} onChange={(p) => pickAiProduct(p)} compact />
+            )}
+
+            {((!domain) || (isAv && !avProjectType) || (isAiGroup && !aiSelected)) && (
               <div className={`${styles.sectionPanel} ${pro.panel}`}>
                 <div className={`${styles.small} ${pro.hintLine}`}>
                   <Info size={16} aria-hidden="true" />
                   {!domain
                     ? (cartItems.length ? 'To add another product, select its category above. Otherwise, continue to Client Details.' : 'Select a product category above to begin the quotation.')
-                    : 'Select the AV product to be quoted.'}
+                    : isAiGroup ? 'Select the AI product to be quoted.' : 'Select the AV product to be quoted.'}
                 </div>
               </div>
             )}
@@ -990,9 +1021,12 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
             <InteractivePanelEstimator key={`ifp-${resetKey}`} active={isAv && avProjectType === 'interactive-panel'} costInputs={costInputs} onResultChange={setActiveResult} presetModel={interactivePanelPreset} overrides={overrides} />
             <CablesEstimator key={`cables-${resetKey}`} active={isAv && avProjectType === 'cables'} costInputs={costInputs} onResultChange={setActiveResult} presetModel={cablesPreset} overrides={overrides} />
             <RoboticsEstimator key={`robotics-${resetKey}`} active={domain === 'robotics'} onResultChange={setActiveResult} overrides={overrides} />
-            <AiAnalyticsEstimator key={`ai-${resetKey}`} active={domain === 'ai'} onResultChange={setActiveResult} canEditPricing={canEditPricing} overrides={overrides} />
+            <AiAnalyticsEstimator key={`ai-${resetKey}`} active={domain === 'ai' && aiProduct === 'ntra'} onResultChange={setActiveResult} canEditPricing={canEditPricing} overrides={overrides} />
             <SiEstimator key={`si-${resetKey}`} active={domain === 'si'} onResultChange={setActiveResult} />
             <VisitIqEstimator key={`visitiq-${resetKey}`} active={domain === 'visitiq'} onResultChange={setActiveResult} overrides={overrides} />
+            <MatrixIqEstimator key={`matrixiq-${resetKey}`} active={domain === 'ai' && aiProduct === 'matrixiq'} onResultChange={setActiveResult} />
+            <MeetIqEstimator key={`meetiq-${resetKey}`} active={domain === 'ai' && aiProduct === 'meetiq'} onResultChange={setActiveResult} />
+            <NtalkEstimator key={`ntalk-${resetKey}`} active={domain === 'ai' && aiProduct === 'ntalk'} onResultChange={setActiveResult} />
 
             {/* The product is configured: the one action that matters now sits
                 right under it, with what is being added and its value. */}
@@ -1045,6 +1079,9 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
                 onChangeRemark={(id, remark) => {
                   setCartItems((prev) => prev.map((p) => (p.id === id ? { ...p, remark } : p)));
                 }}
+                onChangeImage={(id, imageUrl) => {
+                  setCartItems((prev) => prev.map((p) => (p.id === id ? { ...p, imageUrl } : p)));
+                }}
               />
 
               <DiscountsList
@@ -1064,7 +1101,7 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
                 title={quotationMode === 'custom' ? 'Custom line items' : 'Additional items (optional)'}
                 subtitle="Add items from the Product Master, or enter any item that is not part of the standard catalogue."
               />
-              <CustomProductsList
+              <CustomProductsList quotationDomain={domain}
                 products={customProducts}
                 onAdd={() => setCustomProducts((prev) => [...prev, { id: nextId.current++, name: '', description: '', unit: '', qty: 1, price: 0, remarks: '' }])}
                 onAddFromCatalog={(product) => setCustomProducts((prev) => [...prev, { id: nextId.current++, name: product.name, description: '', unit: '', qty: product.defaultQty || 1, price: product.sellingPrice, remarks: '', productId: product.id }])}
@@ -1086,6 +1123,7 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
               onChange={(patch) => setDetails((d) => ({ ...d, ...patch }))}
               onBehalfOptions={onBehalfOptions ?? projectOnBehalfOptions ?? undefined}
               onBehalfHint={!onBehalfOptions && projectOnBehalfOptions ? TECHNICAL_ON_BEHALF_HINT : undefined}
+              standardTerms={standardTerms(publicConfig?.quotationTerms)}
             />
           </div>
         )}
@@ -1207,6 +1245,8 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
     </AppShell>
   );
 }
+
+type AiProduct = 'ntra' | 'visitiq' | 'matrixiq' | 'meetiq' | 'ntalk';
 
 export default function QuotationCalculator({ currentUser, canEditPricing, isPrivileged, embedded }: QuotationCalculatorProps) {
   return (

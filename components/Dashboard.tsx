@@ -812,7 +812,7 @@ export default function Dashboard({ currentUser }: DashboardProps) {
               )}
             </CommonButton>
           )}
-          <CommonButton href="/quotation" variant="primary" size="md" leadingIcon={<Plus size={16} strokeWidth={2.5} />}>
+          <CommonButton href="/quotation?tab=new" variant="primary" size="md" leadingIcon={<Plus size={16} strokeWidth={2.5} />}>
             New Quotation
           </CommonButton>
           <CommonButton href="/leads" variant="outlined" size="md" leadingIcon={<Contact size={15} />}>

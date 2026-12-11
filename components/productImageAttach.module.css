@@ -1,0 +1,21 @@
+.drop { display: flex; align-items: center; gap: 12px; width: 100%; margin-top: 8px; padding: 10px 14px; border: 1.5px dashed var(--mx-border-strong, #cbd5e1); border-radius: 12px; background: var(--mx-surface-2, #f8fafc); color: inherit; font: inherit; text-align: left; cursor: pointer; transition: border-color 0.15s, background 0.15s, box-shadow 0.15s; }
+.drop:hover, .dropOver { border-color: var(--mx-brand, #2563eb); background: var(--mx-brand-subtle, rgba(37, 99, 235, 0.06)); box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.08); }
+.drop:focus-visible { outline: 2px solid var(--mx-brand, #2563eb); outline-offset: 2px; }
+.drop:disabled { cursor: progress; opacity: 0.8; }
+.icon { flex: 0 0 auto; width: 38px; height: 38px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; background: var(--mx-brand, #2563eb); color: #fff; box-shadow: 0 2px 6px rgba(37, 99, 235, 0.3); }
+.dropText { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.dropTitle { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; font-size: 13.5px; }
+.optional { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; padding: 2px 7px; border-radius: 999px; background: var(--mx-surface, #fff); border: 1px solid var(--mx-border, #e2e8f0); color: var(--mx-ink-muted, #64748b); }
+.dropHint { font-size: 12px; color: var(--mx-ink-muted, #64748b); }
+
+.card { display: flex; align-items: center; gap: 12px; margin-top: 8px; padding: 8px 12px 8px 8px; border: 1px solid var(--mx-success, #16a34a); border-radius: 12px; background: var(--mx-success-subtle, rgba(22, 163, 74, 0.06)); }
+.thumb { width: 72px; height: 56px; object-fit: contain; border-radius: 8px; background: #fff; border: 1px solid var(--mx-border, #e2e8f0); }
+.cardBody { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cardTitle { font-weight: 700; font-size: 13px; color: var(--mx-success, #15803d); }
+.cardHint { font-size: 12px; color: var(--mx-ink-muted, #64748b); }
+.cardActions { display: flex; gap: 6px; margin-top: 4px; }
+.action { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--mx-border, #e2e8f0); background: var(--mx-surface, #fff); color: inherit; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.action:hover { border-color: var(--mx-brand, #2563eb); color: var(--mx-brand, #2563eb); }
+.danger:hover { border-color: var(--mx-danger, #dc2626); color: var(--mx-danger, #dc2626); }
+.spin { animation: spin 0.9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }

@@ -9,6 +9,8 @@ import { DomainResult, LineItem } from '@/lib/types';
 import { applyOverride, extraProductKeys, overrideMapKey, OverrideMap } from '@/lib/catalogOverrides';
 import CommonButton from '../ui/CommonButton';
 import styles from '../calculator.module.css';
+import sg from './suggestion.module.css';
+import { Check, Lightbulb } from 'lucide-react';
 import Select from '@/components/ui/Select';
 
 interface AiAnalyticsEstimatorProps {
@@ -93,7 +95,7 @@ export default function AiAnalyticsEstimator({ active, onResultChange, canEditPr
   const result = useMemo<DomainResult | null>(() => {
     let analyticsSubtotal = 0;
     const lineItems: LineItem[] = [];
-    let label = `AI Video Analytics — ${effectiveCameraCount} cameras`;
+    let label = `NTRA AI Video Analytics — ${effectiveCameraCount} cameras`;
 
     if (pricingMode === 'bundle') {
       const bundleFeatures = resolveBundleFeatureNames(selectedBundle);
@@ -107,7 +109,7 @@ export default function AiAnalyticsEstimator({ active, onResultChange, canEditPr
         amount,
         unit: `License${periodUnitSuffix}`
       });
-      label = `AI Video Analytics — ${selectedBundle.name} bundle — ${effectiveCameraCount} cameras`;
+      label = `NTRA AI Video Analytics — ${selectedBundle.name} bundle — ${effectiveCameraCount} cameras`;
     } else if (pricingMode === 'custom-bundle') {
       if (canEditPricing && customBundleQualifies) {
         const pickedNames: string[] = [];
@@ -127,7 +129,7 @@ export default function AiAnalyticsEstimator({ active, onResultChange, canEditPr
           amount,
           unit: `License${periodUnitSuffix}`
         });
-        label = `AI Video Analytics — Custom Bundle (${pickedNames.length} analytics) — ${effectiveCameraCount} cameras`;
+        label = `NTRA AI Video Analytics — Custom Bundle (${pickedNames.length} analytics) — ${effectiveCameraCount} cameras`;
       }
       // Fewer than CUSTOM_BUNDLE_MIN_FEATURES selected (or not privileged) ->
       // intentionally no line item yet; the UI below shows why.
@@ -228,7 +230,7 @@ export default function AiAnalyticsEstimator({ active, onResultChange, canEditPr
 
   return (
     <section className={`${styles.sectionPanel} ${active ? '' : styles.hidden}`}>
-      <h2 className={styles.h2}>AI Video Analytics Estimator</h2>
+      <h2 className={styles.h2}>NTRA — AI Video Analytics Estimator</h2>
       <div className={`${styles.row} ${styles.columns}`}>
         <div className={styles.field}>
           <label className={styles.label} htmlFor="aiCameraCount">Number of cameras</label>
@@ -347,11 +349,22 @@ export default function AiAnalyticsEstimator({ active, onResultChange, canEditPr
         <div className={styles.field}>
           <label className={styles.label} htmlFor="aiOneTimeCost">One-time implementation &amp; configuration cost (₹)</label>
           <input id="aiOneTimeCost" className={styles.formControl} type="number" step="any" min={0} value={oneTimeCost} onFocus={selectAllOnFocus} onChange={(e) => setOneTimeCost(parseFloat(e.target.value) || 0)} />
-          <div className={`${styles.small} ${styles.mt6}`}>
-            Recommended for {AI_SLAB_LABELS[slabIndex]}: {formatMoney(recommendedSetupCost)}{' '}
-            <CommonButton variant="secondary" size="sm" onClick={() => setOneTimeCost(recommendedSetupCost)}>
-              Use this
-            </CommonButton>
+          <div className={`${sg.box} ${oneTimeCost === recommendedSetupCost ? sg.applied : ''}`}>
+            <span className={sg.icon} aria-hidden="true">{oneTimeCost === recommendedSetupCost ? <Check size={17} strokeWidth={2.6} /> : <Lightbulb size={17} />}</span>
+            <span className={sg.body}>
+              <span className={sg.label}>Suggested for {AI_SLAB_LABELS[slabIndex]}</span>
+              <span className={sg.value}>
+                {formatMoney(recommendedSetupCost)}
+                <span>{oneTimeCost === recommendedSetupCost ? 'in use' : oneTimeCost ? `you entered ${formatMoney(oneTimeCost)}` : 'not applied yet'}</span>
+              </span>
+            </span>
+            {oneTimeCost === recommendedSetupCost ? (
+              <span className={sg.done}><Check size={15} strokeWidth={2.6} /> Applied</span>
+            ) : (
+              <button type="button" className={sg.btn} onClick={() => setOneTimeCost(recommendedSetupCost)}>
+                Apply {formatMoney(recommendedSetupCost)}
+              </button>
+            )}
           </div>
         </div>
         {showFeaturePicker && (

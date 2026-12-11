@@ -1,4 +1,5 @@
 import { Model } from 'sequelize';
+import { normalizeTermsChoice, type QuotationTermsChoice } from './quotationTerms';
 import { db, isUuid } from './db';
 import { QuotationRecord } from './types';
 import { computeEffectiveStatusClient, SHAREABLE_QUOTATION_STATUSES } from './quotationStatus';
@@ -219,7 +220,8 @@ const quotationAttributes = [
   'freight_included',
   'installation_included',
   'delivery_period',
-  'warranty_terms'
+  'warranty_terms',
+  'terms_json'
 ];
 
 /** Everything the client-side PDF generator needs, and nothing else. */
@@ -239,6 +241,7 @@ export interface PartnerQuotationPdfPayload {
   installationIncluded: boolean;
   deliveryPeriod: string;
   warrantyTerms: string;
+  terms: QuotationTermsChoice;
   // Already flattened into the exact shape generateQuotationPdf wants.
   //
   // Done here rather than in the browser so the raw products_json snapshot
@@ -279,6 +282,7 @@ function toPdfPayload(quotation: Record<string, unknown>): PartnerQuotationPdfPa
     installationIncluded: quotation.installation_included === true,
     deliveryPeriod: (quotation.delivery_period as string) ?? '',
     warrantyTerms: (quotation.warranty_terms as string) ?? '',
+    terms: normalizeTermsChoice(quotation.terms_json),
     ...flattenStoredProductGroups(parseStoredProductGroups(quotation.products_json)),
     totals: {
       subtotal: n(quotation.subtotal),

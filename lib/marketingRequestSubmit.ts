@@ -24,12 +24,17 @@ export interface NewRequestRouting {
 export async function resolveNewRequestRouting(productCategory: string): Promise<NewRequestRouting> {
   // New tickets default-route to the configured Marketing Owner
   const appConfig = await getAppConfig();
-  // With more than one Marketing member, a configured single owner would
-  // funnel every request to one person. Broadcast to the whole team instead
-  // and let whoever is free claim it; the owner only applies to a one-person team.
+  // Every new request is auto-assigned to the configured Marketing Owner
+  // (Application Settings) — whatever the team size. Only when no owner is
+  // configured: a one-person team gets it directly, a larger team is
+  // broadcast and whoever is free claims it.
   const marketingTeam = await listMarketingRoster();
-  const ownerUsername = marketingTeam.length > 1 ? '' : appConfig.marketingOwnerUsername || '';
-  const ownerId = ownerUsername ? appConfig.marketingOwnerId || '' : '';
+  const configured = appConfig.marketingOwnerUsername && appConfig.marketingOwnerId
+    ? { username: appConfig.marketingOwnerUsername, id: appConfig.marketingOwnerId }
+    : null;
+  const solo = !configured && marketingTeam.length === 1 ? { username: marketingTeam[0].username, id: marketingTeam[0].id } : null;
+  const ownerUsername = configured?.username || solo?.username || '';
+  const ownerId = configured?.id || solo?.id || '';
   // Technical verifier defaults to the category's department manager.
   const autoTech = await resolveCategoryDepartmentManager(productCategory);
   return { marketingTeam, ownerUsername, ownerId, autoTech };

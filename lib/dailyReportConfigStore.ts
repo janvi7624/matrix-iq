@@ -1,9 +1,7 @@
 import { Model } from 'sequelize';
 import { db, isUuid } from './db';
 import { cached, invalidateCache } from './memoCache';
-import { getTenantContext } from './tenant/context';
-import { NANTA_ORG_ID } from './tenant/organizations';
-import { requestOrgId } from './tenant/requestOrg';
+import { configOrgId } from './tenant/configOrg';
 import { DailyReportConfigRecord } from './dailyReportTypes';
 import { DeadlinePolicy, isClockTime, isIsoDate, TRACKING_START_DATE } from './dailyReportTime';
 
@@ -108,14 +106,6 @@ function toRecord(row: Model): DailyReportConfigRecord {
   };
 }
 
-// Each organization has its own config row. Scope explicitly (job context ->
-// request org -> NANTA) so a process with TENANT_SCOPING off can never pick up
-// another org's row via an unordered findOne().
-async function configOrgId(): Promise<string> {
-  const ctx = getTenantContext();
-  if (ctx?.orgId) return ctx.orgId;
-  return (await requestOrgId()) || NANTA_ORG_ID;
-}
 
 async function ensureRow(orgId: string): Promise<void> {
   const count = await db.DailyReportConfig.count({ where: { organization_id: orgId } as never });

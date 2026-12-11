@@ -48,6 +48,8 @@ module.exports = (sequelize, DataTypes) => {
     // the standard wording from Application Configuration.
     delivery_period: { type: DataTypes.TEXT, allowNull: false, defaultValue: '' },
     warranty_terms: { type: DataTypes.TEXT, allowNull: false, defaultValue: '' },
+    // Which standard T&C were un-ticked + the rep's custom terms — see lib/quotationTerms.ts.
+    terms_json: { type: DataTypes.JSONB },
     // Project / Tender Proposal — see the 20260929140000 migration and
     // lib/quotationProposal.ts. NULL on a Standard/Custom quotation.
     proposal_kind: { type: DataTypes.STRING(20) },

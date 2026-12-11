@@ -1,4 +1,5 @@
 import { Model, Op, QueryTypes, Transaction } from 'sequelize';
+import { normalizeTermsChoice } from './quotationTerms';
 import { QuotationEffectiveStatus, QuotationRecord, QuotationStatus } from './types';
 import { computeQuotationPrefix, formatQuotationNumber } from './quotationNumber';
 import { DomainKey } from './types';
@@ -70,6 +71,7 @@ function toRecord(row: Model): QuotationRecord {
     installation_included: Boolean(plain.installation_included),
     delivery_period: (plain.delivery_period as string) ?? '',
     warranty_terms: (plain.warranty_terms as string) ?? '',
+    terms: normalizeTermsChoice(plain.terms_json),
     proposal_kind: ((plain.proposal_kind as string) ?? '') as QuotationRecord['proposal_kind'],
     // Returned as a parsed object, unlike products_json which this store hands
     // back as a string — a proposal is read field by field by the form, not
@@ -111,6 +113,7 @@ export interface CreateQuotationInput {
   installationIncluded?: boolean;
   deliveryPeriod?: string;
   warrantyTerms?: string;
+  terms?: unknown;
   /** Project / Tender Proposal — see lib/quotationProposal.ts. */
   proposalKind?: 'project' | 'tender' | null;
   proposal?: ProposalDetails | null;
@@ -186,6 +189,7 @@ export async function createQuotation(input: CreateQuotationInput): Promise<Quot
     installation_included: input.installationIncluded === true,
     delivery_period: input.deliveryPeriod || '',
     warranty_terms: input.warrantyTerms || '',
+    terms_json: input.terms !== undefined ? normalizeTermsChoice(input.terms) : null,
     proposal_kind: input.proposalKind || null,
     proposal_json: input.proposal ?? null,
     last_follow_up_at: null,
@@ -244,6 +248,7 @@ export async function createQuotationRevision(sourceId: string, input: CreateQuo
     installation_included: input.installationIncluded !== undefined ? input.installationIncluded === true : rootPlain.installation_included,
     delivery_period: input.deliveryPeriod !== undefined ? input.deliveryPeriod || '' : rootPlain.delivery_period,
     warranty_terms: input.warrantyTerms !== undefined ? input.warrantyTerms || '' : rootPlain.warranty_terms,
+    terms_json: input.terms !== undefined ? normalizeTermsChoice(input.terms) : (rootPlain.terms_json ?? null),
     last_follow_up_at: null,
     original_quotation_id: rootId,
     revision_number: nextRevisionNumber,

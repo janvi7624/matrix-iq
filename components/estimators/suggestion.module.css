@@ -1,0 +1,12 @@
+.box { display: flex; align-items: center; gap: 12px; margin-top: 8px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--mx-border, #e2e8f0); background: var(--mx-surface-2, #f8fafc); }
+.applied { border-color: var(--mx-success, #16a34a); background: var(--mx-success-subtle, rgba(22, 163, 74, 0.06)); }
+.icon { flex: 0 0 auto; width: 34px; height: 34px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; background: rgba(245, 158, 11, 0.14); color: #b45309; }
+.applied .icon { background: rgba(22, 163, 74, 0.14); color: var(--mx-success, #15803d); }
+.body { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1 1 auto; }
+.label { font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--mx-ink-muted, #64748b); }
+.value { font-size: 15px; font-weight: 800; color: var(--mx-ink, #0f172a); }
+.value span { font-size: 12.5px; font-weight: 500; color: var(--mx-ink-muted, #64748b); margin-left: 6px; }
+.btn { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 9px; border: 0; background: var(--mx-brand, #2563eb); color: #fff; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; box-shadow: 0 2px 6px rgba(37, 99, 235, 0.25); }
+.btn:hover { filter: brightness(1.07); }
+.btn:focus-visible { outline: 2px solid var(--mx-brand, #2563eb); outline-offset: 2px; }
+.done { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 700; color: var(--mx-success, #15803d); }

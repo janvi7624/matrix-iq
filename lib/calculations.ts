@@ -54,7 +54,7 @@ export function composeQuote(params: {
   let cartTotal = 0;
   cartItems.forEach((item) => {
     const start = lineItems.length;
-    lineItems.push(...item.lineItems.map((li) => ({ ...li, productId: li.productId ?? matchCatalogProductId(li.description, catalog) })));
+    lineItems.push(...item.lineItems.map((li, i) => ({ ...li, productId: li.productId ?? matchCatalogProductId(li.description, catalog), ...(i === 0 && item.imageUrl ? { imageUrl: item.imageUrl } : {}) })));
     productGroups.push({ label: item.label, start, end: lineItems.length, remark: item.remark });
     cartTotal += item.subtotal;
   });
@@ -76,7 +76,8 @@ export function composeQuote(params: {
         rate: price,
         amount,
         unit: item.unit && item.unit.trim() ? item.unit.trim() : 'Nos',
-        productId: item.productId
+        productId: item.productId,
+        ...(item.imageUrl ? { imageUrl: item.imageUrl } : {})
       });
     });
     productGroups.push({ label: 'Custom products', start, end: lineItems.length });

@@ -56,6 +56,7 @@ interface PdfPayload {
   installationIncluded: boolean;
   deliveryPeriod: string;
   warrantyTerms: string;
+  terms?: import('@/lib/quotationTerms').QuotationTermsChoice;
   // Flattened server-side — see toPdfPayload in lib/partnerQuotationStore.ts.
   lineItems: PdfLineItem[];
   productGroups: ProductGroup[];
@@ -162,6 +163,7 @@ export default function PartnerQuotationsView({ partner }: { partner: PartnerRec
         installationIncluded: pdf.installationIncluded,
         deliveryPeriod: pdf.deliveryPeriod,
         warrantyTerms: pdf.warrantyTerms,
+        terms: pdf.terms,
         lineItems: pdf.lineItems,
         productGroups: pdf.productGroups,
         totals: pdf.totals,

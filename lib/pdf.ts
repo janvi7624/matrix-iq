@@ -2,28 +2,23 @@ import { LineItem, ProductGroup, Totals } from './types';
 import { GST_RATE_PERCENT, formatMoneyPdf, formatNumberPdf } from './format';
 import { addPoweredByFooter, customLetterhead, docLogoSource, effectiveCompanyOverride, fitLogo, loadImageAsPng } from './documentBranding';
 import type { OrgBranding } from './orgBrandingShared';
+import { DEFAULT_QUOTATION_TERMS, includedCustomTerms, isTermIncluded, type QuotationTermsChoice } from './quotationTerms';
 
-const QUOTATION_TERMS = [
-  '1. Any items other than mentioned in the above BOQ will be charged additional as per the feasibility of the solution.',
-  '2. Standard delivery period: 20-25 working days approx from the date of order. Installation after delivery.',
-  '3. Payment - 100% advance or as mutually agreed.',
-  "4. Above charges are only for supply of components. Installation is in the partner's scope; commissioning, if required, will be provided by NANTA Technology on a chargeable basis.",
-  '5. Any drawings / layout / placement details / DB level / modular reports will be charged additional under documentation charges.',
-  '6. All post-sales support and installation support is virtual (telephonic and remote support).',
-  '7. Onsite support charges will be extra after complete handover of the project.',
-  '8. Payment needs to be done as per agreed terms and cannot be put on hold for any performance-related issues.',
-  '9. NANTA Technology reserves the right to change the above quote at any given point of time.',
-  '10. Warranty will be guided by the OEM warranty terms for the items listed above and is void if not installed / operated per OEM guidelines.',
-  '11. Taxes will be charged as per applicable government terms.',
-  '12. The scope of supply includes only the items listed above. Prices are for the complete bill of material and are not valid for partial purchases.',
-  '13. SITC (Supply, Installation, Testing & Commissioning) is included in the above scope unless mentioned otherwise.'
-];
+const QUOTATION_TERMS = DEFAULT_QUOTATION_TERMS;
 
-function buildPdfTableRows(lineItems: LineItem[], productGroups: ProductGroup[]) {
+type PdfCell = string | { content: string; colSpan?: number; styles: Record<string, unknown>; imageUrl?: string };
+
+function buildPdfTableRows(lineItems: LineItem[], productGroups: ProductGroup[], withImages = false) {
   const groups = (productGroups || []).filter((g) => g.end > g.start);
-  const rows: (string | { content: string; colSpan: number; styles: Record<string, unknown> })[][] = [];
+  const rows: PdfCell[][] = [];
   let sr = 1;
-  const asRow = (item: LineItem) => [String(sr++), item.description, item.unit, String(item.qty), formatNumberPdf(item.rate), formatNumberPdf(item.amount)];
+  const cols = withImages ? 7 : 6;
+  const asRow = (item: LineItem): PdfCell[] => {
+    const row: PdfCell[] = [String(sr++), item.description, item.unit, String(item.qty), formatNumberPdf(item.rate), formatNumberPdf(item.amount)];
+    // A row with a picture is made tall enough to show it; the image itself is drawn in didDrawCell.
+    if (withImages) row.push(item.imageUrl ? { content: '', imageUrl: item.imageUrl, styles: { minCellHeight: IMAGE_ROW_HEIGHT } } : '');
+    return row;
+  };
 
   if (!groups.length) {
     lineItems.forEach((item) => rows.push(asRow(item)));
@@ -35,7 +30,7 @@ function buildPdfTableRows(lineItems: LineItem[], productGroups: ProductGroup[])
       rows.push([
         {
           content: `Product ${gi + 1}: ${group.label}`,
-          colSpan: 6,
+          colSpan: cols,
           styles: { fillColor: [243, 244, 246], fontStyle: 'bold', textColor: [17, 24, 39], halign: 'left' }
         }
       ]);
@@ -47,7 +42,7 @@ function buildPdfTableRows(lineItems: LineItem[], productGroups: ProductGroup[])
       rows.push([
         {
           content: `Remark: ${group.remark.trim()}`,
-          colSpan: 6,
+          colSpan: cols,
           styles: { fillColor: [255, 255, 255], fontStyle: 'italic', fontSize: 8.5, textColor: [107, 114, 128], halign: 'left' }
         }
       ]);
@@ -77,6 +72,10 @@ function loadImageAsDataURL(url: string): Promise<string> {
   });
 }
 
+/** Height (mm) of a table row that carries a product picture. */
+const IMAGE_ROW_HEIGHT = 34;
+const IMAGE_COL_WIDTH = 40;
+
 export interface QuotationPdfInput {
   quotationNumber: string;
   preparedBy: string;
@@ -94,6 +93,8 @@ export interface QuotationPdfInput {
   /** Quoted price already covers installation. */
   installationIncluded?: boolean;
   customTerms?: string;
+  /** Per-quotation T&C choice: un-ticked standard terms are left out, ticked custom terms added. */
+  terms?: QuotationTermsChoice | null;
   lineItems: LineItem[];
   productGroups: ProductGroup[];
   totals: Totals;
@@ -225,12 +226,27 @@ export async function generateQuotationPdf(input: QuotationPdfInput): Promise<vo
   fromLines.forEach((line, i) => doc.text(line, marginX + 4, boxY + boxTopPadding + i * boxLineHeight));
   toLines.forEach((line, i) => doc.text(line, marginX + boxWidth + 10, boxY + boxTopPadding + i * boxLineHeight));
 
-  const tableBody = buildPdfTableRows(input.lineItems, input.productGroups);
+  // Product pictures are optional: the Image column only exists when at least
+  // one line has one, so a quotation without pictures looks exactly as before.
+  const imageUrls = [...new Set(input.lineItems.map((li) => li.imageUrl).filter((u): u is string => !!u))];
+  const images = new Map<string, { dataUrl: string; width: number; height: number }>();
+  await Promise.all(
+    imageUrls.map(async (url) => {
+      try {
+        const png = await loadImageAsPng(url);
+        images.set(url, { dataUrl: png.dataUrl, width: png.width, height: png.height });
+      } catch {
+        // A picture that cannot be loaded is skipped, never fatal.
+      }
+    })
+  );
+  const withImages = images.size > 0;
+  const tableBody = buildPdfTableRows(input.lineItems.map((li) => (li.imageUrl && !images.has(li.imageUrl) ? { ...li, imageUrl: undefined } : li)), input.productGroups, withImages);
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   (doc as any).autoTable({
     startY: boxY + boxHeight + 8,
-    head: [['Sr.No', 'Description', 'Unit', 'Qty', 'Unit Rate', 'Amount']],
+    head: [withImages ? ['Sr.No', 'Description', 'Unit', 'Qty', 'Unit Rate', 'Amount', 'Image'] : ['Sr.No', 'Description', 'Unit', 'Qty', 'Unit Rate', 'Amount']],
     body: tableBody,
     theme: 'grid',
     styles: { font: 'helvetica', fontSize: 9.5, cellPadding: 3, textColor: [31, 41, 55], valign: 'middle', lineColor: [209, 213, 219], lineWidth: 0.2 },
@@ -242,7 +258,23 @@ export async function generateQuotationPdf(input: QuotationPdfInput): Promise<vo
       2: { cellWidth: 18, halign: 'center' },
       3: { cellWidth: 14, halign: 'center' },
       4: { cellWidth: 30, halign: 'right', font: 'courier', fontSize: 9 },
-      5: { cellWidth: 32, halign: 'right', font: 'courier', fontSize: 9, fontStyle: 'bold' }
+      5: { cellWidth: 32, halign: 'right', font: 'courier', fontSize: 9, fontStyle: 'bold' },
+      ...(withImages ? { 0: { cellWidth: 12, halign: 'center' }, 2: { cellWidth: 14, halign: 'center' }, 3: { cellWidth: 12, halign: 'center' }, 4: { cellWidth: 26, halign: 'right', font: 'courier', fontSize: 8.5 }, 5: { cellWidth: 28, halign: 'right', font: 'courier', fontSize: 8.5, fontStyle: 'bold' }, 6: { cellWidth: IMAGE_COL_WIDTH, halign: 'center' } } : {})
+    },
+    // Draw each product picture centred and scaled to fit its cell, keeping its shape.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    didDrawCell: (data: any) => {
+      if (!withImages || data.section !== 'body' || data.column.index !== 6) return;
+      const url = data.cell.raw && typeof data.cell.raw === 'object' ? (data.cell.raw as { imageUrl?: string }).imageUrl : undefined;
+      const img = url ? images.get(url) : undefined;
+      if (!img) return;
+      const pad = 2;
+      const boxW = data.cell.width - pad * 2;
+      const boxH = data.cell.height - pad * 2;
+      const scale = Math.min(boxW / img.width, boxH / img.height);
+      const w = img.width * scale;
+      const h = img.height * scale;
+      doc.addImage(img.dataUrl, 'PNG', data.cell.x + (data.cell.width - w) / 2, data.cell.y + (data.cell.height - h) / 2, w, h, undefined, 'FAST');
     },
     margin: { left: marginX, right: marginX }
   });
@@ -322,14 +354,17 @@ export async function generateQuotationPdf(input: QuotationPdfInput): Promise<vo
     y = 20;
   }
 
-  const customTermLines = (input.customTerms || '')
+  const customTermLines = input.terms ? includedCustomTerms(input.terms) : (input.customTerms || '')
     .split('\n')
     .map((line) => line.trim())
     .filter(Boolean);
   // termsOverride/QUOTATION_TERMS entries are raw text (no leading "N."),
   // strip any legacy embedded numeral just in case, then number everything
   // uniformly so custom terms continue the same sequence.
-  const baseTerms = (input.termsOverride?.length ? input.termsOverride : QUOTATION_TERMS).map((t) => t.replace(/^\d+\.\s*/, ''));
+  const baseTerms = (input.termsOverride?.length ? input.termsOverride : QUOTATION_TERMS)
+    .map((t) => t.replace(/^\d+\.\s*/, ''))
+    // Standard terms the rep un-ticked for this quotation are left out.
+    .filter((t) => !input.terms || isTermIncluded(input.terms, t));
   // Per-quotation overrides for the two lines that commonly get negotiated
   // per deal — everything else in the standard list stays fixed. Delivery
   // period keeps the template sentence (only the duration varies); warranty

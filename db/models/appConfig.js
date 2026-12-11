@@ -2,6 +2,8 @@
 module.exports = (sequelize, DataTypes) => {
   const AppConfig = sequelize.define('AppConfig', {
     id: { type: DataTypes.UUID, defaultValue: DataTypes.UUIDV4, primaryKey: true, allowNull: false },
+    // One row per organization — lib/appConfigStore.ts always filters by it.
+    organization_id: { type: DataTypes.UUID, allowNull: true },
     companyName: { type: DataTypes.STRING },
     companyLegalName: { type: DataTypes.STRING },
     gstNumber: { type: DataTypes.STRING },

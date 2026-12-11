@@ -1,3 +1,4 @@
+import type { QuotationTermsChoice } from './quotationTerms';
 import type { ProposalDetails } from './quotationProposal';
 // Type-only, so this stays a types file with no runtime dependency. The
 // lead-origin list lives beside its labels in lib/leadSources.ts because the
@@ -30,6 +31,8 @@ export type AvProjectType = 'standee' | 'led' | 'interactive-panel' | 'conferenc
 
 export interface LineItem {
   description: string;
+  /** Optional product picture, shown in an Image column on the PDF. */
+  imageUrl?: string;
   qty: number | string;
   rate: number;
   amount: number;
@@ -63,6 +66,8 @@ export interface CartItem extends DomainResult {
   // product once it's in the quote (e.g. "customer requested faster
   // install"). Shown in the cart list and printed on the PDF/quotation record.
   remark?: string;
+  /** Optional product picture — printed beside this product's first line on the PDF. */
+  imageUrl?: string;
 }
 
 export interface Discount {
@@ -74,6 +79,8 @@ export interface Discount {
 
 export interface CustomProduct {
   id: number;
+  /** Optional product picture for the PDF. */
+  imageUrl?: string;
   name: string;
   description: string;
   unit: string;
@@ -137,7 +144,8 @@ export interface QuotationDetails {
   deliveryPeriod: string;
   /** Overrides the standard "Warranty will be guided by..." T&C line when set. */
   warrantyTerms: string;
-  customTerms: string;
+  /** Un-ticked standard terms + the rep's custom terms (lib/quotationTerms.ts). */
+  terms: QuotationTermsChoice;
 }
 
 export interface CostInputs {
@@ -340,6 +348,8 @@ export interface QuotationRecord {
   delivery_period: string;
   /** Overrides the standard warranty T&C line when set; '' = standard wording. */
   warranty_terms: string;
+  /** Per-quotation T&C choice (lib/quotationTerms.ts). */
+  terms: QuotationTermsChoice;
   last_follow_up_at: string;
   follow_up_notes_json: string;
   // Quotation versioning (section 23) — '' / 0 for an original quotation.

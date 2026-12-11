@@ -2,6 +2,7 @@ import { Model } from 'sequelize';
 import { AppConfig, PublicAppConfig } from './types';
 import { db } from './db';
 import { cached, invalidateCache } from './memoCache';
+import { configOrgId } from './tenant/configOrg';
 
 // One singleton row, read on nearly every quotation/DC/PDF/pricing
 // calculation (tax rate, company details) but written only from the rare
@@ -117,7 +118,8 @@ function toRecord(row: Model): AppConfig {
 // on first read/write since a fresh DB starts with none.
 async function getOrCreateRow() {
   const includes = [updaterInclude, marketingOwnerInclude, bomFinanceApproverInclude];
-  const existing = await db.AppConfig.findOne({ include: includes });
+  const orgId = await configOrgId();
+  const existing = await db.AppConfig.findOne({ where: { organization_id: orgId } as never, include: includes });
   if (existing) return existing;
   const {
     updated_at: _updatedAt,
@@ -137,7 +139,7 @@ async function getOrCreateRow() {
   // marketingOwnerId/bomFinanceApproverId are UUID columns — must be null,
   // not '', or Postgres rejects the insert (same reason updated_by/
   // updated_at are excluded here).
-  const row = await db.AppConfig.create({ ...defaults, marketingOwnerId: null, bomFinanceApproverId: null } as never);
+  const row = await db.AppConfig.create({ ...defaults, organization_id: orgId, marketingOwnerId: null, bomFinanceApproverId: null } as never);
   return (await db.AppConfig.findByPk(row.get('id') as string, { include: includes })) as NonNullable<typeof row>;
 }
 

@@ -6,6 +6,7 @@ import styles from './calculator.module.css';
 import CommonChip from '@/components/ui/CommonChip';
 import PhoneInput from '@/components/ui/PhoneInput';
 import TeamMemberSelect, { TeamMemberOption } from '@/components/ui/TeamMemberSelect';
+import QuotationTermsPicker from '@/components/QuotationTermsPicker';
 
 interface QuotationDetailsFormProps {
   details: QuotationDetails;
@@ -18,9 +19,11 @@ interface QuotationDetailsFormProps {
   // Replaces the picker's default hint — the technical-staff case above needs
   // to explain why Prepared By starts out as someone else.
   onBehalfHint?: string;
+  /** Standard T&C in effect, shown as a tick-list. */
+  standardTerms: string[];
 }
 
-export default function QuotationDetailsForm({ details, onChange, onBehalfOptions, onBehalfHint }: QuotationDetailsFormProps) {
+export default function QuotationDetailsForm({ details, onChange, onBehalfOptions, onBehalfHint, standardTerms }: QuotationDetailsFormProps) {
   const canActOnBehalf = !!onBehalfOptions;
   return (
     <>
@@ -161,17 +164,7 @@ export default function QuotationDetailsForm({ details, onChange, onBehalfOption
           </div>
         </div>
         <div className={styles.row}>
-          <div className={styles.field}>
-            <label className={styles.label} htmlFor="customTerms">Additional Terms &amp; Conditions (optional)</label>
-            <textarea
-              id="customTerms"
-              className={styles.formControl}
-              rows={3}
-              placeholder={'One term per line — added to the PDF after the standard terms.'}
-              value={details.customTerms}
-              onChange={(e) => onChange({ customTerms: e.target.value })}
-            />
-          </div>
+          <QuotationTermsPicker standard={standardTerms} value={details.terms} onChange={(terms) => onChange({ terms })} deliveryPeriod={details.deliveryPeriod} warrantyTerms={details.warrantyTerms} />
         </div>
       </div>
     </>

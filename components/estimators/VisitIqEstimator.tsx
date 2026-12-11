@@ -120,7 +120,7 @@ export default function VisitIqEstimator({ active, onResultChange, overrides }: 
   return (
     <section className={`${styles.sectionPanel} ${active ? '' : styles.hidden}`}>
       <h2 className={styles.h2}>VisitIQ VMS Estimator</h2>
-      <p className={styles.small}>Visitor management system — kiosk check-in, robot escort, and receptionist dashboard. Pricing per site/location.</p>
+      <p className={styles.visitIqIntro}>Visitor management system — kiosk check-in, robot escort, and receptionist dashboard. Pricing per site/location.</p>
 
       <div className={`${styles.row} ${styles.columns}`}>
         <div className={styles.field}>
@@ -142,15 +142,30 @@ export default function VisitIqEstimator({ active, onResultChange, overrides }: 
         </div>
       </div>
 
-      <div className={styles.domainPanel}>
-        <p className={styles.small}>{plan.description}</p>
-        <div className={`${styles.row} ${styles.columns}`}>
-          <div className={styles.small}>Robots included: <strong>{formatLimit(plan.robots)}</strong></div>
-          <div className={styles.small}>Kiosks included: <strong>{formatLimit(plan.kiosks)}</strong></div>
-          <div className={styles.small}>Employees: <strong>{formatLimit(plan.employees)}</strong></div>
-          <div className={styles.small}>Admins: <strong>{plan.admins}</strong></div>
+      <div className={styles.visitIqPlanCard}>
+        <div className={styles.visitIqPlanHead}>
+          <strong className={styles.visitIqPlanName}>{plan.name}</strong>
+          <span className={styles.visitIqPlanFor}>{plan.description}</span>
         </div>
-        <p className={`${styles.small} ${styles.mt8}`}>Includes: {plan.features.join(', ')}</p>
+        <div className={styles.visitIqSpecs}>
+          {[
+            ['Robots', formatLimit(plan.robots)],
+            ['Kiosks', formatLimit(plan.kiosks)],
+            ['Employees', formatLimit(plan.employees)],
+            ['Admins', plan.admins]
+          ].map(([label, value]) => (
+            <div key={label} className={styles.visitIqSpec}>
+              <span className={styles.visitIqSpecLabel}>{label}</span>
+              <span className={styles.visitIqSpecValue}>{value}</span>
+            </div>
+          ))}
+        </div>
+        <div className={styles.visitIqFeatures}>
+          <span className={styles.visitIqSpecLabel}>Includes</span>
+          <ul className={styles.visitIqFeatureList}>
+            {plan.features.map((f) => <li key={f}>{f}</li>)}
+          </ul>
+        </div>
       </div>
 
       <h3 className={`${styles.h2} ${styles.visitIqAddOnsHeading}`}>Add-ons</h3>
