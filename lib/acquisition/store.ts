@@ -32,8 +32,10 @@ export interface ProspectRow {
   country: string;
   company_size: string;
   notes: string;
-  source: 'manual' | 'csv' | 'sample';
+  source: 'manual' | 'csv' | 'sample' | 'client_master';
   is_sample: boolean;
+  client_key: string | null;
+  client_context: Record<string, unknown> | null;
   status: ProspectStatus;
   converted_lead_id: string | null;
   converted_at: string | null;
@@ -45,7 +47,7 @@ export interface ProspectRow {
 }
 
 const PROSPECT_COLUMNS = `p.id, p.company_name, p.website, p.website_domain, p.industry, p.city, p.country, p.company_size,
-  p.notes, p.source, p.is_sample, p.status, p.converted_lead_id, p.converted_at, p.created_at, p.updated_at,
+  p.notes, p.source, p.is_sample, p.client_key, p.client_context, p.status, p.converted_lead_id, p.converted_at, p.created_at, p.updated_at,
   u.name AS created_by_name`;
 
 export async function listProspects(org: string, filters: { q?: string; status?: string; sample?: string }): Promise<ProspectRow[]> {
@@ -137,6 +139,38 @@ export async function insertProspect(
     transaction
   );
   return rows[0]?.id ?? null;
+}
+
+/**
+ * Inserts a prospect for an existing client picked from Client Master.
+ * clientContext is the company-level snapshot (no contacts). Returns null when
+ * the company name or client is already a prospect in this organisation.
+ */
+export async function insertClientProspect(
+  org: string,
+  userId: string,
+  p: NormalisedProspect,
+  clientKey: string,
+  clientContext: Record<string, unknown>
+): Promise<string | null> {
+  const rows = await select<{ id: string }>(
+    `INSERT INTO acquisition_prospects (organization_id, company_name, company_key, website, website_domain, industry, city, country,
+        company_size, notes, source, is_sample, client_key, client_context, created_by_id)
+     VALUES (:org, :companyName, :companyKey, :website, :websiteDomain, :industry, :city, :country, :companySize, :notes,
+        'client_master', false, :clientKey, CAST(:clientContext AS jsonb), :userId)
+     ON CONFLICT DO NOTHING
+     RETURNING id`,
+    { org, userId, ...p, clientKey, clientContext: JSON.stringify(clientContext) }
+  );
+  return rows[0]?.id ?? null;
+}
+
+export async function prospectClientKeys(org: string): Promise<Set<string>> {
+  const rows = await select<{ client_key: string }>(
+    'SELECT client_key FROM acquisition_prospects WHERE organization_id = :org AND client_key IS NOT NULL',
+    { org }
+  );
+  return new Set(rows.map((r) => r.client_key));
 }
 
 export async function updateProspect(org: string, id: string, p: NormalisedProspect): Promise<'ok' | 'not_found' | 'duplicate'> {

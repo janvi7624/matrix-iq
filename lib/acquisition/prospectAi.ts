@@ -1,5 +1,6 @@
 import type { ProspectRow, InsightRow } from './store';
 import type { ProspectFacts, ResearchResult, MatchCandidate, MatchReview } from './intelligence';
+import { asClientContext, clientContextText } from './clientContext';
 
 // Small adapters between stored rows and the pure intelligence functions.
 
@@ -11,7 +12,8 @@ export function factsOf(p: ProspectRow): ProspectFacts {
     city: p.city,
     country: p.country,
     companySize: p.company_size,
-    notes: p.notes
+    notes: p.notes,
+    relationship: clientContextText(asClientContext(p.client_context))
   };
 }
 

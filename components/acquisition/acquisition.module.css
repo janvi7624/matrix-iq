@@ -77,3 +77,4 @@
 .pitchText { white-space: pre-wrap; font-size: 13px; line-height: 1.55; color: var(--mx-ink, #111827); background: var(--mx-surface-sunken, #f8fafc); padding: 10px 12px; border-radius: 8px; }
 .error { color: #b91c1c; font-size: 13px; }
 .importTable { max-height: 280px; overflow: auto; border: 1px solid var(--mx-border, #e5e7eb); border-radius: 8px; }
+.chip_client { background: #eff6ff; color: #1e40af; border-color: #bfdbfe; }

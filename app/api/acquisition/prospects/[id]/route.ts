@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { apiErrorResponse } from '@/lib/apiError';
 import { isUuid } from '@/lib/db';
 import { acquisitionContext } from '@/lib/acquisition/context';
+import { isModuleAccessAllowed } from '@/lib/moduleConfigStore';
 import { acquisitionPermissions } from '@/lib/acquisition/access';
 import { auditProspect, deny } from '@/lib/acquisition/http';
 import { validateProspect } from '@/lib/acquisition/prospectInput';
@@ -34,7 +35,7 @@ export async function GET(request: NextRequest, { params }: Params) {
       pitches,
       activity,
       products: products.map((p) => ({ id: p.id, name: p.name, category: p.category })),
-      permissions: acquisitionPermissions(viewer.role),
+      permissions: { ...acquisitionPermissions(viewer.role), clientMaster: await isModuleAccessAllowed('client-master', viewer) },
       viewer: { userId: viewer.userId }
     });
   } catch (error) {

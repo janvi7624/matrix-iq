@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { CommonHeaderAction } from '../ui/CommonHeader';
-import { Activity, Building2, FlaskConical, Info, Plus, Search, Target, Upload } from 'lucide-react';
+import { Activity, Building2, FlaskConical, Info, Lock, Plus, Search, Target, Upload, Users } from 'lucide-react';
 import AppShell from '../AppShell';
 import { AiSection } from '../ai/AiUi';
 import StatTile from '../ui/StatTile';
@@ -42,12 +42,13 @@ interface Prospect {
   country: string;
   company_size: string;
   is_sample: boolean;
+  source?: string;
   status: string;
   score_value: number | null;
   score_band: string | null;
   created_at: string;
 }
-interface Permissions { view: boolean; edit: boolean; run_ai: boolean; review: boolean; approve: boolean; convert: boolean }
+interface Permissions { view: boolean; edit: boolean; run_ai: boolean; review: boolean; approve: boolean; convert: boolean; clientMaster?: boolean }
 
 export const STATUS_LABEL: Record<string, string> = {
   new: 'New',
@@ -62,6 +63,13 @@ const PIPELINE = ['new', 'researched', 'qualified', 'matched', 'pitch_approved',
 
 export function StatusChip({ status }: { status: string }) {
   return <span className={`${styles.chip} ${styles[`chip_${status}`] || ''}`}>{STATUS_LABEL[status] || status}</span>;
+}
+export function ClientChip() {
+  return (
+    <span className={`${styles.chip} ${styles.chip_client}`} title="Existing client, added from Client Master">
+      <Users size={11} /> EXISTING CLIENT
+    </span>
+  );
 }
 export function SampleChip() {
   return (
@@ -93,6 +101,8 @@ export default function AcquisitionWorkspace() {
   const [sample, setSample] = useState('');
   const [showNew, setShowNew] = useState(false);
   const [showImport, setShowImport] = useState(false);
+  const [showClients, setShowClients] = useState(false);
+  const [denied, setDenied] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const loadSummary = useCallback(async () => {
@@ -102,7 +112,8 @@ export default function AcquisitionWorkspace() {
       setActivity(d.activity);
       setPerms(d.permissions);
     } catch (e) {
-      setError((e as Error).message);
+      if ((e as { status?: number }).status === 403) setDenied(true);
+      else setError((e as Error).message);
     }
   }, []);
 
@@ -115,7 +126,8 @@ export default function AcquisitionWorkspace() {
       const d = await api<{ prospects: Prospect[] }>(`/api/acquisition/prospects?${params}`);
       setProspects(d.prospects);
     } catch (e) {
-      setError((e as Error).message);
+      if ((e as { status?: number }).status === 403) setDenied(true);
+      else setError((e as Error).message);
     }
   }, [q, status, sample]);
 
@@ -158,10 +170,19 @@ export default function AcquisitionWorkspace() {
 
   const headerActions: CommonHeaderAction[] = perms?.edit
     ? [
+        ...(perms.clientMaster ? [{ key: 'clients', label: 'From Client Master', icon: <Users size={16} />, onClick: () => setShowClients(true) }] : []),
         { key: 'import', label: 'Import CSV', icon: <Upload size={16} />, onClick: () => setShowImport(true) },
         { key: 'new', label: 'New prospect', icon: <Plus size={16} />, onClick: () => setShowNew(true), variant: 'primary' as const }
       ]
     : [];
+
+  if (denied) {
+    return (
+      <AppShell title="AI Client Acquisition" subtitle="Find, qualify and pitch the right companies — every AI step reviewed by a person.">
+        <EmptyState icon={Lock} title="No access" message="Your role does not include AI Client Acquisition. Ask an administrator if you need it." />
+      </AppShell>
+    );
+  }
 
   return (
     <AppShell title="AI Client Acquisition" subtitle="Find, qualify and pitch the right companies — every AI step reviewed by a person." headerActions={headerActions}>
@@ -248,7 +269,7 @@ export default function AcquisitionWorkspace() {
                   {prospects.map((p) => (
                     <tr key={p.id} className={styles.row} onClick={() => router.push(`/acquisition/${p.id}`)}>
                       <td>
-                        <div className={styles.company}>{p.company_name} {p.is_sample && <SampleChip />}</div>
+                        <div className={styles.company}>{p.company_name} {p.is_sample && <SampleChip />}{p.source === 'client_master' && <ClientChip />}</div>
                         {p.website_domain && <div className={styles.muted}>{p.website_domain}</div>}
                       </td>
                       <td>{p.industry || <span className={styles.muted}>—</span>}</td>
@@ -267,6 +288,7 @@ export default function AcquisitionWorkspace() {
       </div>
 
       {showNew && <NewProspectModal onClose={() => setShowNew(false)} onCreated={(id) => router.push(`/acquisition/${id}`)} />}
+      {showClients && <ClientMasterModal onClose={() => setShowClients(false)} onCreated={(id) => router.push(`/acquisition/${id}`)} />}
       {showImport && <ImportModal onClose={() => setShowImport(false)} onDone={() => { setShowImport(false); refresh(); }} />}
     </AppShell>
   );
@@ -399,6 +421,105 @@ function ImportModal({ onClose, onDone }: { onClose: () => void; onDone: () => v
               </table>
             </div>
           </>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
+interface ClientCandidate {
+  clientKey: string;
+  displayName: string;
+  city: string;
+  state: string;
+  projectCount: number;
+  statusCounts: Record<string, number>;
+  productsSupplied: string[];
+  owners: string[];
+  lastActivityAt: string;
+  alreadyProspect: boolean;
+}
+
+// Pick an existing client (Client Master) to pitch. Company-level only: the
+// list shows projects, products already supplied and owners — no contacts.
+function ClientMasterModal({ onClose, onCreated }: { onClose: () => void; onCreated: (id: string) => void }) {
+  const toast = useToast();
+  const [q, setQ] = useState('');
+  const [clients, setClients] = useState<ClientCandidate[] | null>(null);
+  const [total, setTotal] = useState(0);
+  const [err, setErr] = useState('');
+  const [adding, setAdding] = useState('');
+
+  useEffect(() => {
+    const t = setTimeout(async () => {
+      try {
+        const d = await api<{ clients: ClientCandidate[]; total: number }>(`/api/acquisition/client-master?q=${encodeURIComponent(q.trim())}`);
+        setClients(d.clients);
+        setTotal(d.total);
+        setErr('');
+      } catch (e) {
+        setErr((e as Error).message);
+        setClients([]);
+      }
+    }, 250);
+    return () => clearTimeout(t);
+  }, [q]);
+
+  const add = async (c: ClientCandidate) => {
+    setAdding(c.clientKey);
+    setErr('');
+    try {
+      const d = await api<{ id: string }>('/api/acquisition/client-master', { method: 'POST', body: JSON.stringify({ clientKey: c.clientKey }) });
+      toast.success(`${c.displayName} added as a prospect.`);
+      onCreated(d.id);
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setAdding('');
+    }
+  };
+
+  const statusText = (s: Record<string, number>) => Object.entries(s).map(([k, n]) => `${n} ${k.replace('_', ' ')}`).join(' · ');
+  return (
+    <Modal title="Pitch an existing client" ariaLabel="Pick a client from Client Master" onClose={onClose} size="wide"
+      footer={<CommonButton variant="ghost" onClick={onClose}>Close</CommonButton>}>
+      <div className={styles.body} style={{ padding: 0 }}>
+        <span className={styles.muted}>
+          Clients from Client Master ({total}). Only company-level details are copied: projects and the products we already supply, so the AI can
+          suggest what they do not have yet. Contact details stay in the CRM.
+        </span>
+        <Input placeholder="Search client, city, product or owner…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search clients" autoFocus />
+        {err && <div className={styles.error}>{err}</div>}
+        {!clients ? (
+          <SkeletonRows rows={4} />
+        ) : clients.length === 0 ? (
+          <EmptyState icon={Users} title="No clients found" message={q ? 'Try another search.' : 'Client Master has no clients with a company name yet.'} />
+        ) : (
+          <div className={styles.importTable}>
+            <table className={styles.table}>
+              <thead><tr><th>Client</th><th>Projects</th><th>Already supplied</th><th>Owner</th><th /></tr></thead>
+              <tbody>
+                {clients.map((c) => (
+                  <tr key={c.clientKey}>
+                    <td>
+                      <div className={styles.company}>{c.displayName}</div>
+                      <div className={styles.muted}>{[c.city, c.state].filter(Boolean).join(', ') || '—'}</div>
+                    </td>
+                    <td>{c.projectCount}<div className={styles.muted}>{statusText(c.statusCounts)}</div></td>
+                    <td>{c.productsSupplied.join(', ') || <span className={styles.muted}>None recorded</span>}</td>
+                    <td>{c.owners.join(', ') || <span className={styles.muted}>—</span>}</td>
+                    <td>
+                      {c.alreadyProspect ? (
+                        <span className={styles.muted}>Already a prospect</span>
+                      ) : (
+                        <CommonButton variant="secondary" onClick={() => add(c)} loading={adding === c.clientKey} disabled={!!adding}>Add</CommonButton>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
     </Modal>

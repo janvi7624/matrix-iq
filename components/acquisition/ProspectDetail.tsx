@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ArrowRightLeft, Building2, CheckCircle2, ClipboardCopy, FileText, Gauge, History, Microscope, PackageSearch, Pencil, Sparkles, Trash2 } from 'lucide-react';
+import { ArrowRightLeft, Building2, CheckCircle2, ClipboardCopy, FileText, Gauge, History, Microscope, PackageSearch, Pencil, Sparkles, Trash2, Users } from 'lucide-react';
 import AppShell from '../AppShell';
 import { AiNotice, AiSection } from '../ai/AiUi';
 import CommonButton from '../ui/CommonButton';
@@ -12,7 +12,7 @@ import Textarea from '../ui/Textarea';
 import Modal from '../ui/Modal';
 import { SkeletonRows } from '../ui/Skeleton';
 import { useToast } from '../ui/ToastProvider';
-import { ProspectFields, SampleChip, StatusChip } from './AcquisitionWorkspace';
+import { ClientChip, ProspectFields, SampleChip, StatusChip } from './AcquisitionWorkspace';
 import styles from './acquisition.module.css';
 
 interface Insight {
@@ -36,16 +36,17 @@ interface Pitch {
   id: string; version: number; subject: string; body: string; origin: 'ai' | 'manual'; status: string; created_by_id: string; created_by_name: string | null;
   submitted_at: string | null; decided_by_name: string | null; decided_at: string | null; decision_note: string; created_at: string; run_cost_usd: string | null;
 }
+interface ClientCtx { projectCount: number; statusCounts: Record<string, number>; productsSupplied: string[]; owners: string[]; firstProjectAt: string; lastActivityAt: string }
 interface Detail {
   prospect: {
     id: string; company_name: string; website: string; industry: string; city: string; country: string; company_size: string; notes: string;
-    source: string; is_sample: boolean; status: string; converted_lead_id: string | null; converted_at: string | null; created_by_name: string | null; created_at: string;
+    source: string; is_sample: boolean; client_context: ClientCtx | null; status: string; converted_lead_id: string | null; converted_at: string | null; created_by_name: string | null; created_at: string;
   };
   insights: { research?: Insight; score?: Insight; match?: Insight };
   pitches: Pitch[];
   activity: { at: string; by: string; action: string; remarks: string }[];
   products: { id: string; name: string; category: string }[];
-  permissions: { view: boolean; edit: boolean; run_ai: boolean; review: boolean; approve: boolean; convert: boolean };
+  permissions: { view: boolean; edit: boolean; run_ai: boolean; review: boolean; approve: boolean; convert: boolean; clientMaster?: boolean };
   viewer: { userId: string };
 }
 
@@ -128,8 +129,21 @@ export default function ProspectDetail({ id }: { id: string }) {
         <div className={styles.actions}>
           <StatusChip status={p.status} />
           {p.is_sample && <SampleChip />}
+          {p.source === 'client_master' && <ClientChip />}
           <span className={styles.muted}>Added by {p.created_by_name || '—'} on {new Date(p.created_at).toLocaleDateString()} · source: {p.source}</span>
         </div>
+        {p.client_context && (
+          <AiSection icon={Users} title="Existing client" description="From Client Master at the time this prospect was added. The AI sees this and suggests products they do not have yet.">
+            <div className={styles.body}>
+              <dl className={styles.facts}>
+                <dt>Projects</dt><dd>{p.client_context.projectCount} ({Object.entries(p.client_context.statusCounts).map(([k, n]) => `${n} ${k.replace('_', ' ')}`).join(', ')})</dd>
+                <dt>Already supplied</dt><dd>{p.client_context.productsSupplied.join(', ') || 'None recorded'}</dd>
+                <dt>Owner(s)</dt><dd>{p.client_context.owners.join(', ') || '—'}</dd>
+                <dt>Client since</dt><dd>{p.client_context.firstProjectAt ? new Date(p.client_context.firstProjectAt).toLocaleDateString() : '—'}</dd>
+              </dl>
+            </div>
+          </AiSection>
+        )}
         {p.is_sample && <AiNotice tone="warn">This is a <strong>fictional sample company</strong> for demonstration. AI outputs below are real model outputs about fictional input.</AiNotice>}
 
         <div className={styles.two}>
@@ -220,7 +234,7 @@ export default function ProspectDetail({ id }: { id: string }) {
       </div>
 
       {editing && <EditModal d={d} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); void load(); }} />}
-      {converting && <ConvertModal id={id} onClose={() => setConverting(false)} onDone={() => { setConverting(false); void load(); }} />}
+      {converting && <ConvertModal id={id} fromClient={p.source === 'client_master' && !!perm.clientMaster} onClose={() => setConverting(false)} onDone={() => { setConverting(false); void load(); }} />}
     </AppShell>
   );
 }
@@ -452,9 +466,20 @@ function EditModal({ d, onClose, onSaved }: { d: Detail; onClose: () => void; on
   );
 }
 
-function ConvertModal({ id, onClose, onDone }: { id: string; onClose: () => void; onDone: () => void }) {
+function ConvertModal({ id, fromClient, onClose, onDone }: { id: string; fromClient: boolean; onClose: () => void; onDone: () => void }) {
   const toast = useToast();
   const [f, setF] = useState({ contactName: '', mobile: '', email: '', designation: '' });
+  // Existing client: contacts already on its projects, fetched only on request
+  // to pre-fill this form. They go to the CRM lead, never into acquisition.
+  const [contacts, setContacts] = useState<{ name: string; mobile: string; email: string }[] | null>(null);
+  const loadContacts = async () => {
+    try {
+      const r = await call<{ contacts: { name: string; mobile: string; email: string }[] }>(`/api/acquisition/prospects/${id}/client-contacts`);
+      setContacts(r.contacts);
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  };
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const save = async () => {
@@ -476,6 +501,14 @@ function ConvertModal({ id, onClose, onDone }: { id: string; onClose: () => void
       footer={<><CommonButton variant="ghost" onClick={onClose}>Cancel</CommonButton><CommonButton variant="primary" loading={busy} onClick={save}>Create / merge lead</CommonButton></>}>
       <div className={styles.body} style={{ padding: 0 }}>
         <span className={styles.muted}>The contact person goes straight into the CRM lead (Lead Capture), like any captured lead. It is not stored in the acquisition workspace. An existing lead with the same mobile or email is merged, not duplicated.</span>
+        {fromClient && (contacts === null ? (
+          <CommonButton variant="ghost" size="sm" leadingIcon={<Users size={14} />} onClick={loadContacts}>Use a contact from Client Master</CommonButton>
+        ) : contacts.length ? (
+          <Select value="" onValueChange={(v) => { const c = contacts[Number(v)]; if (c) setF({ ...f, contactName: c.name, mobile: c.mobile, email: c.email }); }} aria-label="Client Master contact" placeholder="Pick a recorded contact…">
+            <option value="">Pick a recorded contact…</option>
+            {contacts.map((c, i) => <option key={i} value={String(i)}>{c.name}{c.mobile ? ` · ${c.mobile}` : ''}{c.email ? ` · ${c.email}` : ''}</option>)}
+          </Select>
+        ) : <span className={styles.muted}>No contacts recorded for this client.</span>)}
         <label><span className={styles.label}>Contact person *</span><Input value={f.contactName} onChange={set('contactName')} /></label>
         <div className={styles.grid2}>
           <label><span className={styles.label}>Mobile</span><Input value={f.mobile} onChange={set('mobile')} /></label>

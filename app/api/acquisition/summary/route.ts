@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { apiErrorResponse } from '@/lib/apiError';
 import { acquisitionContext } from '@/lib/acquisition/context';
+import { isModuleAccessAllowed } from '@/lib/moduleConfigStore';
 import { acquisitionPermissions } from '@/lib/acquisition/access';
 import { deny } from '@/lib/acquisition/http';
 import { recentActivity, summary } from '@/lib/acquisition/store';
@@ -16,7 +17,7 @@ export async function GET(request: NextRequest) {
   try {
     const { org, viewer } = gate.ctx;
     const [s, activity] = await Promise.all([summary(org), recentActivity(org, null, 15)]);
-    return NextResponse.json({ summary: s, activity, permissions: acquisitionPermissions(viewer.role), viewer: { userId: viewer.userId, name: viewer.name } });
+    return NextResponse.json({ summary: s, activity, permissions: { ...acquisitionPermissions(viewer.role), clientMaster: await isModuleAccessAllowed('client-master', viewer) }, viewer: { userId: viewer.userId, name: viewer.name } });
   } catch (error) {
     return apiErrorResponse(error);
   }

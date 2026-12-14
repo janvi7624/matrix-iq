@@ -247,3 +247,53 @@ describe('MVP-NOSEND: acquisition code has no outbound messaging path', () => {
     expect(offenders).toEqual([]);
   });
 });
+
+describe('Client Master source (existing clients)', async () => {
+  const { buildClientContexts, clientContextText, searchCandidates, asClientContext } = await import('../../lib/acquisition/clientContext');
+  const row = (over: Partial<Record<string, unknown>>) => ({
+    id: 'p1', company: 'QA_TEST Acme Industries Pvt Ltd', city: 'Pune', state: 'Maharashtra', status: 'won',
+    created_at: '2025-01-10T00:00:00Z', updated_at: '2026-06-01T00:00:00Z', owner_name: 'QA Staff', domains: ['cctv'], ...over
+  }) as never;
+
+  it('groups projects of the same company into one company-level candidate', () => {
+    const out = buildClientContexts([
+      row({}),
+      row({ id: 'p2', company: 'QA_TEST ACME Industries Pvt. Ltd.', status: 'active', domains: ['access_control', 'cctv'], updated_at: '2026-09-01T00:00:00Z' }),
+      row({ id: 'p3', company: 'QA_TEST Other Co', domains: [] })
+    ]);
+    expect(out).toHaveLength(2);
+    const acme = out.find((c) => c.projectCount === 2)!;
+    expect(acme.statusCounts).toEqual({ won: 1, active: 1 });
+    expect(acme.productsSupplied.length).toBe(2);
+    expect(acme.firstProjectAt.slice(0, 10)).toBe('2025-01-10');
+    expect(acme.lastActivityAt.slice(0, 10)).toBe('2026-09-01');
+  });
+
+  it('carries no personal contact fields (D-51)', () => {
+    const [c] = buildClientContexts([row({ client_name: 'Ravi', phone: '9876543210', email: 'ravi@x.example' })]);
+    const json = JSON.stringify(c);
+    expect(json).not.toMatch(/9876543210|ravi@|Ravi/);
+    expect(Object.keys(c).sort()).toEqual(['city', 'clientKey', 'displayName', 'firstProjectAt', 'lastActivityAt', 'owners', 'productsSupplied', 'projectCount', 'state', 'statusCounts']);
+  });
+
+  it('skips rows without a company name', () => {
+    expect(buildClientContexts([row({ company: '   ' })])).toHaveLength(0);
+  });
+
+  it('relationship text reaches the AI source text so evidence can quote it', () => {
+    const [c] = buildClientContexts([row({})]);
+    const text = clientContextText(c);
+    expect(text).toContain('Existing client of ours: 1 project(s) on record (1 won).');
+    const src = prospectSourceText({ ...FACTS, relationship: text });
+    expect(isGrounded('Existing client of ours', [src])).toBe(true);
+    expect(prospectSourceText(FACTS)).not.toContain('Existing client');
+  });
+
+  it('search and stored-value narrowing', () => {
+    const all = buildClientContexts([row({}), row({ id: 'p9', company: 'QA_TEST Zeta Labs', city: 'Surat' })]);
+    expect(searchCandidates(all, 'surat').map((c) => c.displayName)).toEqual(['QA_TEST Zeta Labs']);
+    expect(asClientContext(all[0])).not.toBeNull();
+    expect(asClientContext({ foo: 1 })).toBeNull();
+    expect(asClientContext(null)).toBeNull();
+  });
+});

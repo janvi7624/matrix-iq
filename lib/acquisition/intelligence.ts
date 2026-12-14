@@ -20,6 +20,8 @@ export interface ProspectFacts {
   country: string;
   companySize: string;
   notes: string;
+  /** Existing-client block from Client Master (lib/acquisition/clientMaster.ts clientContextText); '' for new companies. */
+  relationship?: string;
 }
 
 export interface CatalogueProduct {
@@ -37,7 +39,8 @@ export function prospectSourceText(p: ProspectFacts): string {
     p.industry && `Industry: ${p.industry}`,
     (p.city || p.country) && `Location: ${[p.city, p.country].filter(Boolean).join(', ')}`,
     p.companySize && `Company size (employees): ${p.companySize}`,
-    p.notes && `Notes from our team: ${p.notes}`
+    p.notes && `Notes from our team: ${p.notes}`,
+    p.relationship && p.relationship
   ]
     .filter(Boolean)
     .join('\n');
@@ -222,6 +225,7 @@ export const MATCH_SYSTEM = [
   'Use ONLY product ids that appear in the PRODUCTS block. Never invent a product.',
   'Each candidate needs evidence: quotes copied EXACTLY from the PROSPECT, RESEARCH or PRODUCTS text, with "source" set to "prospect", "research" or "product". At least one quote must come from the prospect or research text.',
   'If nothing in the catalogue fits, return an empty list. Do not force a match.',
+  'If the PROSPECT text says they are an existing client and lists products we have already quoted or supplied, prefer complementary products they do not have yet; do not recommend what they already have.',
   'Reply with JSON only: {"candidates": [{"product_id": string, "relevance": 0-100, "confidence": "low"|"medium"|"high", "rationale": string, "evidence": [{"source": string, "quote": string}]}]}'
 ].join('\n');
 
@@ -335,6 +339,7 @@ export const PITCH_SYSTEM = [
   'You write a short, personalised first-contact pitch from Nanta Tech to a prospect company, for a salesperson to review and send manually.',
   'Use ONLY: the PROSPECT text, the RESEARCH findings, and the APPROVED PRODUCTS list. Mention only products from APPROVED PRODUCTS.',
   'Do not invent facts about the prospect (no names, numbers, projects or news that are not in the text). Do not promise prices, discounts or delivery dates.',
+  'If the PROSPECT text says they are an existing client, write as a follow-up to an existing relationship (thank them for working with us) and position the APPROVED PRODUCTS as an addition to what we already supply; do not invent project names, dates or results.',
   'Address the company, not a named person (use a neutral greeting). 120-220 words, plain text, professional, one clear call to action (a short call or demo).',
   'Reply with JSON only: {"subject": string (<= 120 chars), "body": string}'
 ].join('\n');
