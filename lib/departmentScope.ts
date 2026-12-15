@@ -2,6 +2,9 @@ import { db } from './db';
 import { hasCapability } from './permissions';
 import { departmentsManagedBy } from './departmentStore';
 import { directReportIdsFor } from './reportingManagers';
+import { coalesce } from './inflight';
+import { getTenantContext } from './tenant/context';
+import { requestOrgId } from './tenant/requestOrg';
 
 export interface VisibilityScope {
   // true: no filtering needed, the caller sees every record (Admin/Super
@@ -28,6 +31,16 @@ const UNKNOWN_USER_ID = '00000000-0000-0000-0000-000000000000';
 // already lived in that file (e.g. remove()), only the visibility branch
 // changes to call this instead.
 export async function resolveVisibilityScope(viewerUsername: string): Promise<VisibilityScope> {
+  // Runs ~7 times per dashboard load, mostly concurrently: share one in-flight
+  // resolution per (organisation, username). Nothing is reused after it
+  // settles (lib/inflight.ts), so scope changes apply on the next request.
+  const org = getTenantContext()?.orgId || (await requestOrgId());
+  if (!org) return loadVisibilityScope(viewerUsername);
+  const shared = await coalesce(`scope:${org}:${viewerUsername}`, () => loadVisibilityScope(viewerUsername));
+  return { seesOrgWide: shared.seesOrgWide, scopedUserIds: shared.scopedUserIds ? [...shared.scopedUserIds] : null };
+}
+
+async function loadVisibilityScope(viewerUsername: string): Promise<VisibilityScope> {
   const user = await db.User.findOne({ where: { username: viewerUsername } as never, include: [{ model: db.Role, as: 'role', attributes: ['key'] }] });
   if (!user) return { seesOrgWide: false, scopedUserIds: [UNKNOWN_USER_ID] };
 

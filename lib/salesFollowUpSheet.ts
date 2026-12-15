@@ -92,6 +92,9 @@ export async function buildFollowUpSheet(user: { id: string; username: string },
       where: {
         created_by: user.id,
         status: { [Op.in]: ['active', 'on_hold'] },
+        // Stage Closed Lost on a project whose status was never flipped is
+        // still a closed deal.
+        stage: { [Op.notIn]: ['closed_lost', 'completed'] },
         next_follow_up_date: { [Op.ne]: null, [Op.lte]: today }
       } as never,
       attributes: ['id', 'project_name', 'client_name', 'company', 'stage', 'next_follow_up_date'],
@@ -130,9 +133,19 @@ export async function buildFollowUpSheet(user: { id: string; username: string },
         status: 'sent',
         [Op.or]: [{ prepared_by_user_id: user.id }, { prepared_by_user_id: null, created_by: user.id }]
       } as never,
-      attributes: ['id', 'quotation_number', 'client_name', 'client_company', 'total', 'created_at', 'last_follow_up_at']
+      attributes: ['id', 'quotation_number', 'client_name', 'client_company', 'total', 'created_at', 'last_follow_up_at', 'project_id']
     })
   ]);
+
+  // A quotation whose project is already Won / Lost is a decided deal — no
+  // follow-up for it on the sheet.
+  const quotationProjectIds = [...new Set(quotationRows.map((r) => r.get('project_id') as string | null).filter(Boolean))] as string[];
+  const closedProjectIds = new Set(
+    quotationProjectIds.length
+      ? (await db.Project.findAll({ where: { id: { [Op.in]: quotationProjectIds }, status: { [Op.in]: ['won', 'lost'] } } as never, attributes: ['id'] })).map((r) => r.get('id') as string)
+      : []
+  );
+  const openQuotationRows = quotationRows.filter((r) => !closedProjectIds.has(r.get('project_id') as string));
 
   const deals: SheetDeal[] = projectRows.map((r) => {
     const due = dateOnly(r.get('next_follow_up_date'));
@@ -176,7 +189,7 @@ export async function buildFollowUpSheet(user: { id: string; username: string },
     };
   });
 
-  const quotations: SheetQuotation[] = quotationRows
+  const quotations: SheetQuotation[] = openQuotationRows
     .map((r) => {
       const anchor = (r.get('last_follow_up_at') as string | Date | null) || (r.get('created_at') as string | Date);
       const since = Math.floor((now.getTime() - new Date(anchor).getTime()) / DAY_MS);

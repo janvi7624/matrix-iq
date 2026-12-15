@@ -29,6 +29,13 @@ async function resolve(store: { get(name: string): { value: string } | undefined
 /** users.organization_id for one user, read without any org filter (it is what tells us the org). null if unknown. */
 export async function userOrganizationId(userId: string): Promise<string | null> {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId || '')) return null;
+  // Concurrent requests of one page share this lookup while it is in flight
+  // (lib/inflight.ts) — nothing is kept after it settles.
+  const { coalesce } = await import('../inflight');
+  return coalesce(`userOrg:${userId}`, () => loadUserOrganizationId(userId));
+}
+
+async function loadUserOrganizationId(userId: string): Promise<string | null> {
   const { tenantScopingMode, runUnscoped } = await import('./context');
   if (tenantScopingMode() === 'off') return null;
   try {

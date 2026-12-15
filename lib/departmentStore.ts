@@ -1,6 +1,7 @@
 import { Model } from 'sequelize';
 import { DepartmentRecord } from './types';
 import { db, isUuid } from './db';
+import { userIdByUsername } from './userIdLookup';
 import { cached, invalidateCache } from './memoCache';
 
 // Departments change only via admin edits (rare) but are read on demo-
@@ -9,7 +10,7 @@ import { cached, invalidateCache } from './memoCache';
 // roleStore.ts/moduleConfigStore.ts: cache the one underlying query, have
 // every other reader search the cached list in memory, invalidate on writes.
 const DEPARTMENTS_CACHE_KEY = 'departments:all';
-const DEPARTMENTS_CACHE_TTL_MS = 30_000;
+const DEPARTMENTS_CACHE_TTL_MS = 5 * 60_000; // invalidated on every write; TTL only bounds out-of-band edits
 
 function isoOrEmpty(value: unknown): string {
   if (!value) return '';
@@ -183,9 +184,8 @@ export async function updateDepartment(id: string, patch: DepartmentUpdateInput,
 // login role — a manager relationship on a department is sufficient on its
 // own, not gated behind being 'manager'/'technical'/'backoffice' role.
 export async function isUserADepartmentManager(username: string): Promise<boolean> {
-  const user = await db.User.findOne({ where: { username } as never, attributes: ['id'] });
-  if (!user) return false;
-  const userId = user.get('id') as string;
+  const userId = await userIdByUsername(username);
+  if (!userId) return false;
   const departments = await listActiveDepartments();
   return departments.some((d) => d.managerIds.includes(userId));
 }
@@ -194,9 +194,8 @@ export async function isUserADepartmentManager(username: string): Promise<boolea
 // to match a demo's assigned-person department against the viewer's own
 // managed department(s) for Dashboard "awaiting your approval" visibility.
 export async function departmentsManagedBy(username: string): Promise<{ id: string; name: string }[]> {
-  const user = await db.User.findOne({ where: { username } as never, attributes: ['id'] });
-  if (!user) return [];
-  const userId = user.get('id') as string;
+  const userId = await userIdByUsername(username);
+  if (!userId) return [];
   const departments = await listActiveDepartments();
   return departments.filter((d) => d.managerIds.includes(userId)).map((d) => ({ id: d.id, name: d.name }));
 }

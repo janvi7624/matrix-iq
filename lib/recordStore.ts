@@ -1,6 +1,7 @@
 import type { Model, ModelStatic } from 'sequelize';
 import { Op } from 'sequelize';
 import { db, isUuid } from './db';
+import { userIdByUsername } from './userIdLookup';
 import { resolveVisibilityScope } from './departmentScope';
 
 // Shared CRUD helper for the simple "one table, list/create/update/delete,
@@ -106,8 +107,8 @@ export function createRecordStore<T extends { id: string; created_at: string; cr
   // whole managed team's records just because they happen to manage a
   // department.
   async function listOwnedBy(username: string): Promise<T[]> {
-    const user = await db.User.findOne({ where: { username } as never, attributes: ['id'] });
-    const where = { created_by: user ? user.get('id') : '00000000-0000-0000-0000-000000000000' };
+    const userId = await userIdByUsername(username);
+    const where = { created_by: userId ?? '00000000-0000-0000-0000-000000000000' };
     const rows = await model.findAll({ where: where as never, include: [creatorInclude()], order: [['created_at', 'DESC']] });
     return rows.map(toRecord);
   }

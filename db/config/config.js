@@ -67,10 +67,15 @@ const base = {
   // behind a pool of 5. Kept moderate rather than large since the actual
   // Supabase plan's connection ceiling isn't known from this codebase alone —
   // this is a safe, justified increase, not an arbitrary one.
+  // min/idle: opening a connection to the remote pooler costs ~1 s (TCP + TLS
+  // + auth, measured 2026-12-15) against ~100 ms per query once open. With
+  // min 0 / idle 10 s every pause longer than 10 s made the next page pay
+  // that 1 s per connection again. Keeping two warm and letting idle ones
+  // live a minute removes that cold-start without holding many open.
   pool: {
     max: 10,
-    min: 0,
-    idle: 10000,
+    min: 2,
+    idle: 60000,
     acquire: 30000
   }
 };

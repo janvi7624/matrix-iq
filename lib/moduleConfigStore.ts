@@ -45,7 +45,7 @@ const orgWhere = (orgId: string, where: Record<string, unknown> = {}) => ({ ...w
 async function invalidateModules(): Promise<void> {
   invalidateCache(MODULES_CACHE_PREFIX + (await moduleOrgId()));
 }
-const MODULES_CACHE_TTL_MS = 30_000;
+const MODULES_CACHE_TTL_MS = 5 * 60_000; // invalidated on every write; TTL only bounds out-of-band edits
 
 // 'technical' role retired (Sept 2026), merged into TMS's 'engineer' role —
 // see lib/roleStore.ts. 'engineer' takes over its spot here.

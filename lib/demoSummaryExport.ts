@@ -142,13 +142,10 @@ export async function fetchLogo(branding?: OrgBranding | null): Promise<DocLogo 
   const source = docLogoSource(branding);
   if (!source) return null;
   try {
-    if (source.isDefault) {
-      const resp = await fetch(source.url);
-      // NANTA.png is 935x267.
-      return resp.ok ? { buffer: await resp.arrayBuffer(), width: 935, height: 267, isDefault: true } : null;
-    }
-    const png = await loadImageAsPng(source.url);
-    return { buffer: png.buffer, width: png.width, height: png.height, isDefault: false };
+    // Re-drawn onto white: embedding the transparent PNG as-is made some PDF
+    // viewers show the logo on a black box on the white page.
+    const png = await loadImageAsPng(source.url, '#ffffff');
+    return { buffer: png.buffer, width: png.width, height: png.height, isDefault: source.isDefault };
   } catch {
     return null; // a missing logo must never block the export
   }

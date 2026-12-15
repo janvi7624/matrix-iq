@@ -29,16 +29,39 @@ async function scopedKey(key: string): Promise<string> {
   return `${org}${SEP}${key}`;
 }
 
+// Loads in flight, per full key. When an entry expires, a page's parallel API
+// calls (the dashboard fires 8) all missed at once and each reloaded the same
+// table; now they share the one load already running.
+const loading = new Map<string, Promise<unknown>>();
+// Bumped by invalidateCache (per plain key, i.e. across organisations — over-
+// invalidating is always safe): a load that started before a write must not
+// store its (pre-write) result after the write invalidated the key.
+const generation = new Map<string, number>();
+
 export async function cached<T>(key: string, ttlMs: number, loader: () => Promise<T>): Promise<T> {
+  // Read before any await, so an invalidation that lands while the org key is
+  // being resolved is still seen. Keyed by the plain key, like invalidateCache.
+  const gen = generation.get(key) ?? 0;
   const fullKey = await scopedKey(key);
   const hit = store.get(fullKey);
   if (hit && hit.expiresAt > Date.now()) return hit.value as T;
-  const value = await loader();
-  store.set(fullKey, { value, expiresAt: Date.now() + ttlMs });
-  return value;
+  const running = loading.get(fullKey);
+  if (running) return running as Promise<T>;
+  const p: Promise<T> = loader().then((value) => {
+    if ((generation.get(key) ?? 0) === gen) store.set(fullKey, { value, expiresAt: Date.now() + ttlMs });
+    return value;
+  });
+  loading.set(fullKey, p);
+  const clear = () => {
+    if (loading.get(fullKey) === p) loading.delete(fullKey);
+  };
+  p.then(clear, clear);
+  return p;
 }
 
 export function invalidateCache(key: string): void {
   const suffix = `${SEP}${key}`;
   for (const k of [...store.keys()]) if (k.endsWith(suffix)) store.delete(k);
+  for (const k of [...loading.keys()]) if (k.endsWith(suffix)) loading.delete(k);
+  generation.set(key, (generation.get(key) ?? 0) + 1);
 }

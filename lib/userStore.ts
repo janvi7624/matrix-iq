@@ -7,6 +7,7 @@ import { db, isUuid, sequelize } from './db';
 import { listRoles, findRoleByKey } from './roleStore';
 import { sendUserCreatedEmail, sendAccountChangedEmail, sendPasswordChangedEmail } from './email/notifications';
 import { isPartnerRoleKey } from './partnerRoles';
+import { coalesce } from './inflight';
 import { applyOrgPrefix, currentOrgSlugForUsernames, usernameBelongsToAnotherOrg } from './tenant/orgUsername';
 
 // fn/col/where sourced from db.Sequelize (the exact class the actual
@@ -62,13 +63,21 @@ function toPublicUser(user: UserRecord): PublicUser {
 // One-time bootstrap: if no users exist yet, seed a single superadmin account
 // from ADMIN_USERNAME / ADMIN_PASSWORD so there's always a way in. Once any
 // user exists, accounts are managed entirely through the /admin/users UI.
+// Once users are known to exist the bootstrap can never apply again in this
+// process, so the COUNT(*) that used to run on every user lookup is skipped.
+let usersKnownToExist = false;
+
 async function ensureSeedAdmin(): Promise<void> {
+  if (usersKnownToExist) return;
   // The env bootstrap admin is NANTA's. A new organization gets its first
   // Super Admin from the Platform panel (lib/platform/createOrganization.ts).
   const ctxOrg = getTenantContext()?.orgId;
   if (ctxOrg && ctxOrg !== NANTA_ORG_ID) return;
   const count = await db.User.count();
-  if (count > 0) return;
+  if (count > 0) {
+    usersKnownToExist = true;
+    return;
+  }
   const username = process.env.ADMIN_USERNAME;
   const password = process.env.ADMIN_PASSWORD;
   if (!username || !password) return;
@@ -179,6 +188,15 @@ export async function findUserStatusById(
   id: string
 ): Promise<{ id: string; status: string; name: string; partnerId: string; sessionEpoch: number | null; organizationId: string } | undefined> {
   if (!isUuid(id)) return undefined;
+  // Concurrent calls for the same user (a page fires several API requests at
+  // once) share one in-flight query — no caching beyond that (lib/inflight.ts).
+  const shared = await coalesce(`userStatus:${id}`, () => loadUserStatusById(id));
+  return shared ? { ...shared } : undefined;
+}
+
+async function loadUserStatusById(
+  id: string
+): Promise<{ id: string; status: string; name: string; partnerId: string; sessionEpoch: number | null; organizationId: string } | undefined> {
   // Looked up by its globally-unique id BEFORE the request's organization is
   // known — this row is what tells us the organization — so it runs unscoped
   // on purpose (lib/tenant/context.ts).

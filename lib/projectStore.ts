@@ -2,6 +2,7 @@ import { Model, Op, QueryTypes, Transaction } from 'sequelize';
 import { ProjectNote, ProjectRecord, ProjectStage, ProjectStatus, ProjectTimelineEvent } from './types';
 import { clearOverrideOnStageChange, clampPercent, resolveClosingPercent } from './salesStageRules';
 import { db, isUuid, sequelize } from './db';
+import { userIdByUsername } from './userIdLookup';
 import { sqlOrgId } from './tenant/scoping';
 import { resolveVisibilityScope } from './departmentScope';
 import { isUserADepartmentManager, departmentsManagedBy } from './departmentStore';
@@ -636,8 +637,8 @@ async function listClientDirectory(viewerUsername: string): Promise<ProjectDirec
 // to be a department manager (unlike list()/listLight() above, which
 // resolve the VIEWER's own visibility scope for dashboards/list pages).
 async function listOwnedBy(username: string): Promise<ProjectRecord[]> {
-  const user = await db.User.findOne({ where: { username } as never, attributes: ['id'] });
-  const where = { created_by: user ? user.get('id') : '00000000-0000-0000-0000-000000000000' };
+  const userId = await userIdByUsername(username);
+  const where = { created_by: userId ?? '00000000-0000-0000-0000-000000000000' };
   const rows = await db.Project.findAll({ where: where as never, include: lightIncludes, order: [['created_at', 'DESC']] });
   return rows.map(toRecord);
 }

@@ -23,9 +23,13 @@ export function parseFollowUpNotes(json: string | undefined): FollowUpNote[] {
 }
 
 export function needsFollowUp(
-  record: { created_at: string; last_follow_up_at?: string },
+  record: { created_at: string; last_follow_up_at?: string; status?: string; project_closed?: boolean },
   days: number = FOLLOW_UP_DAYS
 ): boolean {
+  // A decided deal needs no chasing: the quotation was approved or rejected,
+  // or its project was already marked Won / Lost.
+  if (record.project_closed) return false;
+  if (record.status === 'approved' || record.status === 'rejected') return false;
   const anchor = record.last_follow_up_at || record.created_at;
   if (!anchor) return false;
   const anchorTime = new Date(anchor).getTime();

@@ -1,5 +1,6 @@
 import { Op } from 'sequelize';
 import { db } from './db';
+import { userIdByUsername } from './userIdLookup';
 
 // Per-person reporting lines.
 //
@@ -60,8 +61,8 @@ export async function directReportIdsFor(managerId: string): Promise<string[]> {
  */
 export async function directReportIdsForUsername(username: string): Promise<string[]> {
   if (!username) return [];
-  const manager = await db.User.findOne({ where: { username } as never, attributes: ['id'] });
-  return manager ? directReportIdsFor(manager.get('id') as string) : [];
+  const managerId = await userIdByUsername(username);
+  return managerId ? directReportIdsFor(managerId) : [];
 }
 
 /**

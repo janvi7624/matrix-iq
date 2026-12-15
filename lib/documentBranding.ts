@@ -111,10 +111,11 @@ export interface PngImage {
 
 /**
  * Any browser-displayable image re-encoded as PNG (what jsPDF and ExcelJS
- * embed), with its natural size. Browser only. Rejects on failure; callers
+ * embed), with its natural size. `background` (e.g. '#ffffff') fills behind
+ * a transparent image first. Browser only. Rejects on failure; callers
  * treat a missing logo as "no logo" and never block the export on it.
  */
-export function loadImageAsPng(url: string): Promise<PngImage> {
+export function loadImageAsPng(url: string, background?: string): Promise<PngImage> {
   return new Promise((resolve, reject) => {
     const img = new window.Image();
     img.onload = () => {
@@ -124,6 +125,12 @@ export function loadImageAsPng(url: string): Promise<PngImage> {
         canvas.height = img.naturalHeight;
         const ctx = canvas.getContext('2d');
         if (!ctx) throw new Error('canvas 2d context unavailable');
+        // Optional solid backdrop: flattens a transparent logo, which some
+        // PDF viewers otherwise draw on black.
+        if (background) {
+          ctx.fillStyle = background;
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+        }
         ctx.drawImage(img, 0, 0);
         const dataUrl = canvas.toDataURL('image/png');
         const binary = atob(dataUrl.slice(dataUrl.indexOf(',') + 1));

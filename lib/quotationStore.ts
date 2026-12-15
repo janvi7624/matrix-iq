@@ -443,7 +443,8 @@ export async function listQuotationsForDashboard(viewerUsername: string): Promis
     attributes: DASHBOARD_ATTRIBUTES,
     order: [['created_at', 'DESC']]
   });
-  return rows.map(toRecord);
+  const records = rows.map(toRecord);
+  return markClosedProjects(records);
 }
 
 export async function searchQuotationsFiltered(filters: QuotationFilters): Promise<QuotationRecord[]> {
@@ -552,6 +553,19 @@ export async function searchQuotationsFiltered(filters: QuotationFilters): Promi
   return attachPartnerShareState(await attachSalesPersons(records));
 }
 
+// Flags quotations whose project is already Won / Lost (project_closed), so
+// follow-up counts skip decided deals. One query for the whole list.
+async function markClosedProjects(records: QuotationRecord[]): Promise<QuotationRecord[]> {
+  const projectIds = [...new Set(records.map((r) => r.project_id).filter((id) => id && isUuid(id)))];
+  if (!projectIds.length) return records;
+  const closed = await db.Project.findAll({
+    where: { id: { [Op.in]: projectIds }, status: { [Op.in]: ['won', 'lost'] } } as never,
+    attributes: ['id']
+  });
+  const ids = new Set(closed.map((r) => r.get('id') as string));
+  return ids.size ? records.map((r) => (ids.has(r.project_id) ? { ...r, project_closed: true } : r)) : records;
+}
+
 // Fills in sales_person for a page of quotations: one query for the linked
 // projects, one for the owners, regardless of how many rows. Done here
 // rather than in each route so no list surface can forget it and quietly
@@ -566,14 +580,17 @@ async function attachSalesPersons(records: QuotationRecord[]): Promise<Quotation
 
   const projectRows = await db.Project.findAll({
     where: { id: { [Op.in]: projectIds } } as never,
-    attributes: ['id', 'created_by']
+    attributes: ['id', 'created_by', 'status']
   });
   const ownerIdByProject = new Map<string, string>();
+  const closedProjects = new Set<string>();
   for (const row of projectRows) {
+    const st = row.get('status') as string;
+    if (st === 'won' || st === 'lost') closedProjects.add(row.get('id') as string);
     const ownerId = row.get('created_by') as string | null;
     if (ownerId) ownerIdByProject.set(row.get('id') as string, ownerId);
   }
-  if (!ownerIdByProject.size) return records;
+  if (!ownerIdByProject.size) return records.map((r) => (closedProjects.has(r.project_id) ? { ...r, project_closed: true } : r));
 
   const owners = await db.User.findAll({
     where: { id: { [Op.in]: [...new Set(ownerIdByProject.values())] } } as never,
@@ -587,7 +604,8 @@ async function attachSalesPersons(records: QuotationRecord[]): Promise<Quotation
   return records.map((r) => {
     const ownerId = ownerIdByProject.get(r.project_id);
     const label = ownerId ? labelByUserId.get(ownerId) || '' : '';
-    return label ? { ...r, sales_person: label } : r;
+    const closed = closedProjects.has(r.project_id);
+    return label || closed ? { ...r, ...(label ? { sales_person: label } : {}), ...(closed ? { project_closed: true } : {}) } : r;
   });
 }
 

@@ -114,7 +114,7 @@ const PARTNER_SEED_ROLES: { key: string; label: string; description: string; isS
 // write path below explicitly invalidating it so an admin's change is never
 // stale for longer than the in-flight request that made it.
 const ROLES_CACHE_KEY = 'roles:all';
-const ROLES_CACHE_TTL_MS = 30_000;
+const ROLES_CACHE_TTL_MS = 5 * 60_000; // invalidated on every write; TTL only bounds out-of-band edits
 
 function isoOrEmpty(value: unknown): string {
   if (!value) return '';

@@ -61,7 +61,7 @@ async function maxAtByProject(table: 'project_timeline_events' | 'project_notes'
 
 async function loadOpenDeals(): Promise<OpenDeal[]> {
   const rows = await db.Project.findAll({
-    where: { status: { [Op.in]: ['active', 'on_hold'] } } as never,
+    where: { status: { [Op.in]: ['active', 'on_hold'] }, stage: { [Op.notIn]: ['closed_lost', 'completed'] } } as never,
     attributes: ['id', 'status', 'created_by', 'created_at', 'updated_at', 'project_name', 'client_name', 'company', 'stage']
   });
   const ids = rows.map((r) => r.get('id') as string);

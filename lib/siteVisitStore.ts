@@ -1,6 +1,7 @@
 import { Model, Op } from 'sequelize';
 import { SiteVisitRecord, SiteVisitUpdateEntry } from './types';
 import { db, isUuid, sequelize } from './db';
+import { userIdByUsername } from './userIdLookup';
 import { resolveVisibilityScope } from './departmentScope';
 
 const FIELDS = [
@@ -106,8 +107,8 @@ async function list(viewerUsername: string, _viewerIsPrivileged?: boolean): Prom
 // to be a department manager. See projectStore.listOwnedBy for the same
 // reasoning.
 async function listOwnedBy(username: string): Promise<SiteVisitRecord[]> {
-  const user = await db.User.findOne({ where: { username } as never, attributes: ['id'] });
-  const where = { created_by: user ? user.get('id') : '00000000-0000-0000-0000-000000000000' };
+  const userId = await userIdByUsername(username);
+  const where = { created_by: userId ?? '00000000-0000-0000-0000-000000000000' };
   const rows = await db.SiteVisit.findAll({ where: where as never, include: [creatorInclude, updatesInclude], order: [['created_at', 'DESC']] });
   return rows.map(toRecord);
 }

@@ -1,5 +1,5 @@
-import { Op } from 'sequelize';
-import { db } from './db';
+import { QueryTypes } from 'sequelize';
+import { db, sequelize } from './db';
 import { periodEndExclusive, periodContainingDate, TargetPeriodType } from './targetPeriod';
 import { findSalesTarget } from './salesTargetStore';
 import { istInstant, addDays } from './dailyReportTime';
@@ -91,37 +91,77 @@ export async function fetchNameToId(): Promise<Map<string, string>> {
   return map;
 }
 
-// Qualifying = approved, linked to a won project — the project join exists
-// only to enforce that (see the header comment), never to attribute; who
-// the row counts for is resolved per-row by resolveQuotationOwner once
-// fetched. Fetched for every qualifying quotation in the period (not
-// filtered to employeeIds at the SQL level) because that attribution can't
-// be expressed as a WHERE clause once it may hinge on a name lookup.
+/**
+ * WHICH DATE A DEAL COUNTS ON.
+ *
+ * The PO date — the day the customer actually committed — not the day
+ * somebody typed the quotation. Those can be months apart, and bucketing by
+ * the quotation date meant that closing a deal never moved the current
+ * month's number: a quote raised in October and won in December scored in
+ * October, a month already reported on. Measured on 2026-12-11, 4 of the 10
+ * qualifying quotations landed in the wrong month this way (₹5,58,884.58),
+ * which is what Bharat Kumar's "target not updated after PO added" was.
+ *
+ * The EARLIEST PO on the project, because that is the one that closed the
+ * deal; later POs are amendments and must not drag the deal forward into a
+ * new month.
+ *
+ * Falls back to the quotation's created_at when the project has NO PO row —
+ * a deal can also be closed as won from the Installation route or by hand.
+ * Without the fallback those deals would belong to no period at all and
+ * would silently vanish from every target: on 2026-12-11 that was 2
+ * quotations worth ₹60,91,160, far more money than the rows that move.
+ */
+const EFFECTIVE_DATE_SQL = `COALESCE(to_char(MIN(po.po_date), 'YYYY-MM-DD'), to_char(q.created_at, 'YYYY-MM-DD'))`;
+
+/**
+ * The qualifying quotations for a period, with the date each one counts on.
+ *
+ * Qualifying = approved, linked to a won project — the project join exists
+ * only to enforce that (see the header comment), never to attribute; who the
+ * row counts for is resolved per-row by resolveQuotationOwner once fetched.
+ * Not filtered to employeeIds at the SQL level because that attribution
+ * can't be expressed as a WHERE clause once it may hinge on a name lookup.
+ *
+ * Two steps on purpose: SQL picks the ids and their effective dates (it is
+ * the only thing that can aggregate MIN(po.po_date) per quotation), then the
+ * rows are loaded through the model so every caller keeps reading the same
+ * plain objects, with the same associations, as before.
+ */
 async function fetchQualifyingRows(periodStart: string, periodEnd: string) {
-  return db.Quotation.findAll({
-    where: {
-      status: 'approved',
-      project_id: { [Op.ne]: null },
-      created_at: { [Op.gte]: periodStart, [Op.lt]: periodEndExclusive(periodEnd) }
-    } as never,
-    include: [
-      {
-        model: db.Project,
-        as: 'project',
-        required: true,
-        // Used to also require stage === 'completed' (only ever set when
-        // Installation was marked done) — that stage is retired from Project
-        // Progress (management decision, 2026-09), so status === 'won' is now
-        // the qualifying signal on its own.
-        where: { status: 'won' } as never,
-        attributes: []
-      }
-    ] as never
-  });
+  const dated = await sequelize.query<{ id: string; effective_date: string }>(
+    `SELECT q.id, ${EFFECTIVE_DATE_SQL} AS effective_date
+       FROM quotations q
+       JOIN projects p
+         ON p.id = q.project_id
+        AND p.status = 'won'
+        AND p.deleted_at IS NULL
+       LEFT JOIN purchase_orders po
+         ON po.project_id = p.id
+        AND po.deleted_at IS NULL
+      WHERE q.status = 'approved'
+        AND q.project_id IS NOT NULL
+        AND q.deleted_at IS NULL
+      GROUP BY q.id, q.created_at
+     HAVING ${EFFECTIVE_DATE_SQL} >= :periodStart
+        AND ${EFFECTIVE_DATE_SQL} < :periodEndExclusive`,
+    {
+      replacements: { periodStart, periodEndExclusive: periodEndExclusive(periodEnd) },
+      type: QueryTypes.SELECT
+    }
+  );
+
+  // The date each quotation counts on, so computeMonthlyAchievement buckets
+  // by the same rule this filtered on instead of re-deriving it.
+  const effectiveDate = new Map(dated.map((r) => [r.id, r.effective_date]));
+  if (!effectiveDate.size) return { rows: [], effectiveDate };
+
+  const rows = await db.Quotation.findAll({ where: { id: [...effectiveDate.keys()] } as never });
+  return { rows, effectiveDate };
 }
 
 export async function computeAchievement(employeeId: string, periodStart: string, periodEnd: string): Promise<AchievementResult> {
-  const [rows, nameToId] = await Promise.all([fetchQualifyingRows(periodStart, periodEnd), fetchNameToId()]);
+  const [{ rows }, nameToId] = await Promise.all([fetchQualifyingRows(periodStart, periodEnd), fetchNameToId()]);
   let achievedAmount = 0;
   const qualifyingQuotationIds: string[] = [];
   for (const row of rows) {
@@ -145,7 +185,7 @@ export async function computeAchievementForEmployees(
   if (!employeeIds.length) return result;
 
   const employeeIdSet = new Set(employeeIds);
-  const [rows, nameToId] = await Promise.all([fetchQualifyingRows(periodStart, periodEnd), fetchNameToId()]);
+  const [{ rows }, nameToId] = await Promise.all([fetchQualifyingRows(periodStart, periodEnd), fetchNameToId()]);
   for (const row of rows) {
     const plain = row.get({ plain: true }) as Record<string, unknown>;
     const employeeId = resolveQuotationOwner(plain, nameToId);
@@ -160,7 +200,7 @@ export async function computeAchievementForEmployees(
 // this drilldown has to list exactly the quotations computeAchievement
 // summed for this employee, or the modal total and the card total disagree.
 export async function listQualifyingQuotations(employeeId: string, periodStart: string, periodEnd: string): Promise<QualifyingQuotation[]> {
-  const [rows, nameToId] = await Promise.all([fetchQualifyingRows(periodStart, periodEnd), fetchNameToId()]);
+  const [{ rows }, nameToId] = await Promise.all([fetchQualifyingRows(periodStart, periodEnd), fetchNameToId()]);
   return rows
     .map((row) => row.get({ plain: true }) as Record<string, unknown>)
     .filter((plain) => resolveQuotationOwner(plain, nameToId) === employeeId)
@@ -231,11 +271,11 @@ export async function currentPeriodSnapshot(employeeId: string, periodType: Targ
 // place achievement is derived — so summing every bucket returned here equals
 // computeAchievement over the same span exactly.
 //
-// A row lands in the month its created_at falls in LOCALLY, matching how the
-// period bounds passed to fetchQualifyingRows are themselves plain dates. A
-// quotation approved within a few hours of midnight on the 1st can therefore
-// sit either side of a month boundary depending on the server's timezone;
-// that shifts which bar it appears in, never whether it is counted.
+// A row lands in the month of its EFFECTIVE date — the PO date, or its
+// created_at when the project has no PO (see EFFECTIVE_DATE_SQL). That date
+// comes back from SQL as a plain 'YYYY-MM-DD' string, so slicing the month
+// off it needs no timezone reasoning and cannot drift across a month
+// boundary the way the old Date-based bucketing could.
 export async function computeMonthlyAchievement(
   employeeId: string,
   months: { key: string; periodStart: string; periodEnd: string }[]
@@ -246,16 +286,17 @@ export async function computeMonthlyAchievement(
 
   const spanStart = months[0].periodStart;
   const spanEnd = months[months.length - 1].periodEnd;
-  const [rows, nameToId] = await Promise.all([fetchQualifyingRows(spanStart, spanEnd), fetchNameToId()]);
+  const [{ rows, effectiveDate }, nameToId] = await Promise.all([
+    fetchQualifyingRows(spanStart, spanEnd),
+    fetchNameToId()
+  ]);
 
   for (const row of rows) {
     const plain = row.get({ plain: true }) as Record<string, unknown>;
     if (resolveQuotationOwner(plain, nameToId) !== employeeId) continue;
-    const createdAt = plain.createdAt instanceof Date ? plain.createdAt : new Date(String(plain.createdAt ?? ''));
-    if (Number.isNaN(createdAt.getTime())) continue;
-    // 'YYYY-MM' in local time — identical in shape to the month keys
+    // 'YYYY-MM' — identical in shape to the month keys
     // listPeriodOptions('monthly', fy) produces, which are always the 1st.
-    const key = `${createdAt.getFullYear()}-${String(createdAt.getMonth() + 1).padStart(2, '0')}`;
+    const key = (effectiveDate.get(plain.id as string) ?? '').slice(0, 7);
     if (key in buckets) buckets[key] += toNumber(plain.total);
   }
   return buckets;

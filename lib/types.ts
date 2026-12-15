@@ -312,6 +312,10 @@ export interface QuotationRecord {
    * which is the snapshotted name on the document itself.
    */
   sales_person: string;
+  // True when the linked project is already Won or Lost — the deal is
+  // decided, so the quotation no longer needs follow-up. Set server-side
+  // (lib/quotationStore.ts attachSalesPersons / dashboard read).
+  project_closed?: boolean;
   status: QuotationStatus;
   // Set the moment status flips to 'approved'/'rejected', cleared if it's
   // ever moved back to draft/sent. Drives the Quotation list's 90-day

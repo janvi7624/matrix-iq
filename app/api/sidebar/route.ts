@@ -100,19 +100,24 @@ export async function GET(request: NextRequest) {
     // resolved into a boolean BEFORE it's called (team-tasks visibility), and
     // the travel-schedule badge logic further down already needed deptManagers
     // anyway — resolving it here once avoids fetching it a second time there.
-    const [user, deptManagers, isPartnerStakeholder, branding] = await Promise.all([
+    const [user, deptManagers, isPartnerStakeholder, branding, viewerIsProductManager] = await Promise.all([
       findUserNameAndDeptByUsername(viewer.username),
       listDepartmentManagers(),
       // The Partner tile is granted by involvement, not role — resolved here
       // because listVisibleModules is synchronous. See
       // lib/partnerWorkspaceAccess.ts.
       resolvePartnerStakeholder(viewer.userId),
-      brandingOrNull()
+      brandingOrNull(),
+      isProductManager(viewer.userId)
     ]);
     const isDeptManager = Object.values(deptManagers).some((list) => list.some((m) => m.username === viewer.username));
 
-    const [modules, leads, canAssign, isMarketingReviewer, demosForBadge, backOfficeCounts] = await Promise.all([
-      listVisibleModules({ role: viewer.role, username: viewer.username, isPrivileged: viewer.isPrivileged, department: user?.department, isDepartmentManager: isDeptManager, isPartnerStakeholder, isProductManager: await isProductManager(viewer.userId) }),
+    // Everything below needs at most the first batch, so it is ONE parallel
+    // group (this endpoint runs on every page load; each extra sequential
+    // stage cost a full database round trip). marketingRecords is chained
+    // behind its own reviewer check inside the group.
+    const [modules, leads, canAssign, { isMarketingReviewer, marketingRecords }, demosForBadge, backOfficeCounts, travelRecords, myDirectReports, blockedPaths] = await Promise.all([
+      listVisibleModules({ role: viewer.role, username: viewer.username, isPrivileged: viewer.isPrivileged, department: user?.department, isDepartmentManager: isDeptManager, isPartnerStakeholder, isProductManager: viewerIsProductManager }),
       // The lead list itself rather than computeLeadStats, because the badge
       // below needs two counts that helper doesn't expose (this viewer's OWN
       // unattended leads, not their whole department's). Narrowed to the nine
@@ -120,11 +125,21 @@ export async function GET(request: NextRequest) {
       // page load, and it was fetching all 45 plus four user joins.
       listLeadsForBadges(viewer.username),
       canAssignLeads(viewer),
-      isMarketingManager(viewer),
+      (async () => {
+        const reviewer = await isMarketingManager(viewer);
+        return { isMarketingReviewer: reviewer, marketingRecords: await marketingRequestStore.list(viewer.username, reviewer) };
+      })(),
       viewer.role === 'engineer' || isManagerTier ? demoScheduleStore.list(viewer.username, viewer.isPrivileged) : Promise.resolve(null),
       isBackOffice
         ? Promise.all([deliveryChallanStore.list(viewer.username, true), demoScheduleStore.list(viewer.username, true)])
-        : Promise.resolve(null)
+        : Promise.resolve(null),
+      travelScheduleStore.list(viewer.username, isPrivileged),
+      // 'submitted' trips wait on the requester's reporting manager when set
+      // (approversFor) — used by the travel badge below.
+      directReportUsernamesFor(viewer.username),
+      // Pages of features this department may not see — AppShell refuses them
+      // even when opened by URL (lib/modulePathGate.ts).
+      departmentBlockedPaths({ isPrivileged: viewer.isPrivileged, department: user?.department ?? '' })
     ]);
 
     const badges: Record<string, number> = {};
@@ -145,14 +160,6 @@ export async function GET(request: NextRequest) {
     const unassignedLeads = canAssign ? leads.filter((l) => !l.assigned_to_id).length : 0;
     if (myUnattendedLeads + unassignedLeads) badges.leads = myUnattendedLeads + unassignedLeads;
 
-    // marketingRecords needs isMarketingReviewer (resolved above); travelRecords
-    // and deptManagers don't depend on anything from the first batch — all
-    // three are independent of each other, so they run together instead of as
-    // three more sequential round trips on an endpoint that fires on every page.
-    const [marketingRecords, travelRecords] = await Promise.all([
-      marketingRequestStore.list(viewer.username, isMarketingReviewer),
-      travelScheduleStore.list(viewer.username, isPrivileged)
-    ]);
     // Sums two different concerns into one nav badge — a reviewer's approval
     // backlog, and anyone's own requests crossing into due-today/overdue —
     // both worth surfacing, neither replacing the other.
@@ -186,7 +193,6 @@ export async function GET(request: NextRequest) {
     // named reporting manager when they have one, else the department
     // manager. So a reporting manager counts their direct reports, and a
     // department manager skips anyone routed to a reporting manager instead.
-    const myDirectReports = await directReportUsernamesFor(viewer.username);
     const awaitsMe = (createdBy: string) =>
       viewer.role === 'admin' || viewer.role === 'superadmin' || myDirectReports.includes(createdBy) || isManagerTier || isPrivileged;
     let travelBadge = 0;
@@ -199,10 +205,6 @@ export async function GET(request: NextRequest) {
       else if (tr.status === 'changes_requested' && tr.created_by === viewer.username) travelBadge++;
     }
     if (travelBadge) badges['travel-schedule'] = travelBadge;
-
-    // Pages of features this department may not see — AppShell refuses them
-    // even when opened by URL (lib/modulePathGate.ts).
-    const blockedPaths = await departmentBlockedPaths({ isPrivileged: viewer.isPrivileged, department: user?.department ?? '' });
 
     return NextResponse.json({
       modules,

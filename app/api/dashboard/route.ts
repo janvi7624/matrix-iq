@@ -81,13 +81,16 @@ export async function GET(request: NextRequest) {
     // looked up once instead of twice. seesOrgWide joins them rather than
     // being awaited on its own later: it reads the cached roles list, and
     // isSalesLeadership() below needs it before the roster fetch is queued.
-    const [user, isDeptManager, seesOrgWide] = await Promise.all([
+    // isProductManager needs only the viewer, so it joins this group instead
+    // of costing its own round trip afterwards.
+    const [user, isDeptManager, seesOrgWide, viewerIsProductManager] = await Promise.all([
       findUserNameAndDeptByUsername(viewer.username),
       isUserADepartmentManager(viewer.username),
-      hasCapability(viewer.role, 'viewAllDepartments')
+      hasCapability(viewer.role, 'viewAllDepartments'),
+      isProductManager(viewer.userId)
     ]);
     const canSeeQueue = viewer.isPrivileged || viewer.role === 'engineer' || viewer.role === 'backoffice' || isDeptManager;
-    const viewerForModules = { role: viewer.role, username: viewer.username, isPrivileged: viewer.isPrivileged, department: user?.department, isDepartmentManager: isDeptManager, isProductManager: await isProductManager(viewer.userId) };
+    const viewerForModules = { role: viewer.role, username: viewer.username, isPrivileged: viewer.isPrivileged, department: user?.department, isDepartmentManager: isDeptManager, isProductManager: viewerIsProductManager };
     // Reads the already-cached module list resolved by listVisibleModules
     // below — gates dailyReportStatus the same way the standalone
     // app/api/daily-reports/me/status route's guardDailyReport does, just
@@ -171,7 +174,11 @@ export async function GET(request: NextRequest) {
     // four more sequential round trips (travelScheduleStore.list in
     // particular is a multi-join query, not cheap to pay for twice removed
     // from parallel).
-    const [quotationsCount, pendingHandovers, travelRecords, pendingTechnicalApprovals, salesRoster] = await Promise.all([
+    // The demo assignees' departments (only needs demosForQueue, resolved
+    // above) and the viewer's direct reports (only needs the viewer) used to
+    // run one after another after this group; they join it now.
+    const demoAssigneeIds = [...new Set(demosForQueue.map((d) => d.assigned_technical_person_id).filter((id): id is string => !!id))];
+    const [quotationsCount, pendingHandovers, travelRecords, pendingTechnicalApprovals, salesRoster, myDirectReports, demoAssignees] = await Promise.all([
       // Quotations still in play — not those on deals already Won/Lost.
       countQuotationsForProjects(projectsLight.filter((p) => !isProjectClosed(p)).map((p) => p.id)),
       projectHandoverStore.listPendingForUser(viewer.userId),
@@ -181,7 +188,10 @@ export async function GET(request: NextRequest) {
       listTechnicalRequestsAwaiting(viewer),
       // The only query the Sales Team Summary costs — its leads/projects/
       // quotations columns are all derived from rows already fetched above.
-      salesLeadership ? listSalesTeamRoster(viewer.username) : Promise.resolve(null)
+      salesLeadership ? listSalesTeamRoster(viewer.username) : Promise.resolve(null),
+      // Same routing rule as the sidebar badge (app/api/sidebar/route.ts).
+      directReportUsernamesFor(viewer.username),
+      demoAssigneeIds.length ? findUsersByIds(demoAssigneeIds) : Promise.resolve([])
     ]);
 
     const salesTeamSummary: SalesTeamSummaryRow[] | null = salesRoster
@@ -297,7 +307,7 @@ export async function GET(request: NextRequest) {
     // Same routing rule as the sidebar badge (app/api/sidebar/route.ts):
     // 'submitted' trips wait on the requester's reporting manager when set,
     // else the department manager.
-    const myDirectReports = await directReportUsernamesFor(viewer.username);
+    // myDirectReports fetched in the parallel group above.
     const awaitsMe = (createdBy: string) =>
       viewer.role === 'admin' || viewer.role === 'superadmin' || myDirectReports.includes(createdBy) || isManagerTier || viewer.isPrivileged;
     let travelPendingCount = 0;
@@ -346,12 +356,10 @@ export async function GET(request: NextRequest) {
     // it set the floor for the whole dashboard. The dashboard used none of
     // the ranking: it built an id -> department map and looked up at most a
     // handful of demo assignees. This is that map, for exactly those ids.
-    const demoAssigneeIds = [...new Set(demosForQueue.map((d) => d.assigned_technical_person_id).filter((id): id is string => !!id))];
+    // demoAssignees fetched in the parallel group above.
     const demoAssigneeDepartments: Record<string, string> = {};
-    if (demoAssigneeIds.length) {
-      for (const user of await findUsersByIds(demoAssigneeIds)) {
-        demoAssigneeDepartments[user.id] = user.department ?? '';
-      }
+    for (const user of demoAssignees) {
+      demoAssigneeDepartments[user.id] = user.department ?? '';
     }
 
     return NextResponse.json({

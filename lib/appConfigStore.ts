@@ -9,7 +9,7 @@ import { configOrgId } from './tenant/configOrg';
 // /admin/settings edit — same cache-with-explicit-invalidation pattern as
 // roleStore.ts/departmentStore.ts/moduleConfigStore.ts.
 const APP_CONFIG_CACHE_KEY = 'appConfig';
-const APP_CONFIG_CACHE_TTL_MS = 30_000;
+const APP_CONFIG_CACHE_TTL_MS = 5 * 60_000; // invalidated on every write; TTL only bounds out-of-band edits
 
 // Seeded from the values that were previously hardcoded in lib/pdf.ts /
 // lib/deliveryChallanStore.ts, so nothing changes on the first read — an
