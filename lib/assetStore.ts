@@ -67,6 +67,8 @@ export interface AssetScope {
   all: boolean;
   /** Asset Master department names, compared case-insensitively. */
   assetDepartments: string[];
+  /** A handler sees only the records they entered themselves (employee_assets.created_by). */
+  createdBy?: string;
 }
 
 export const ALL_ASSETS: AssetScope = { all: true, assetDepartments: [] };
@@ -250,7 +252,7 @@ export async function listEmployeeAssets(org: string, scope: AssetScope, filters
     }
     return select<EmployeeAssetRecord>(
       `SELECT ${RECORD_COLUMNS} FROM ${RECORD_FROM}
-        WHERE ${where.join(' AND ')} ${scopeClause(scope, 'a.asset_department', r)}
+        WHERE ${where.join(' AND ')} ${recordScopeClause(scope, r)}
         ORDER BY NULLIF(u."employeeId", '') IS NULL, u."employeeId", employee_name, a.issue_date DESC, a.created_at DESC`,
       r
     );
@@ -262,11 +264,18 @@ export async function findEmployeeAsset(org: string, id: string, scope: AssetSco
     const r: Record<string, unknown> = { org, id };
     const [row] = await select<EmployeeAssetRecord>(
       `SELECT ${RECORD_COLUMNS} FROM ${RECORD_FROM}
-        WHERE a.organization_id = :org AND a.id = :id AND a.deleted_at IS NULL ${scopeClause(scope, 'a.asset_department', r)}`,
+        WHERE a.organization_id = :org AND a.id = :id AND a.deleted_at IS NULL ${recordScopeClause(scope, r)}`,
       r
     );
     return row ?? null;
   });
+}
+
+/** Records only: also limits a handler to the entries they created. */
+function recordScopeClause(scope: AssetScope, r: Record<string, unknown>): string {
+  const own = scope.createdBy ? ' AND a.created_by = :scopeCreatedBy' : '';
+  if (scope.createdBy) r.scopeCreatedBy = scope.createdBy;
+  return `${scopeClause(scope, 'a.asset_department', r)}${own}`;
 }
 
 /** The Asset Master rows named, keyed by id; throws if any is missing or outside the viewer's asset departments. */

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { assetRouteContext, assetErrorResponse, parseRecordFilters } from '@/lib/assetRoute';
+import { assetRouteContext, assetErrorResponse, forbidden, parseRecordFilters } from '@/lib/assetRoute';
 import { listEmployeeAssets } from '@/lib/assetStore';
 import { ASSET_STATUS_LABEL, formatAssetDate } from '@/lib/assetShared';
 import { buildAssetReportXlsx } from '@/lib/assetReportXlsx';
@@ -9,6 +9,7 @@ import { safeCurrentOrgBranding } from '@/lib/safeOrgBranding';
 export async function GET(request: NextRequest) {
   const ctx = await assetRouteContext(request);
   if (ctx instanceof NextResponse) return ctx;
+  if (!ctx.access.fullAccess) return forbidden('Only an admin or the HR Manager can export the Asset Report');
   const filters = parseRecordFilters(request.nextUrl.searchParams);
   try {
     const rows = await listEmployeeAssets(ctx.org, ctx.access.scope, filters);

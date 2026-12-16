@@ -312,7 +312,7 @@ const SEED_MODULES: Omit<ModuleConfigRecord, 'id'>[] = [
   // Asset Management — admins, the HR Manager, and the asset handlers an
   // admin names (with the employees each may handle). visibleToRoles is not
   // what decides it: the key is answered by lib/assetAccess.ts, below.
-  { key: 'hr-assets', label: 'Asset Management', desc: 'Issue company assets to employees, track replacements and returns, and export the employee-wise asset report.', icon: 'package', href: '/hr/assets', section: 'HR', order: 10, enabled: true, isCustom: false, visibleToRoles: HR_MODULE_ROLES },
+  { key: 'hr-assets', label: 'Assets Management', desc: 'Issue company assets to employees, track replacements and returns, and export the employee-wise asset report.', icon: 'package', href: '/hr/assets', section: 'HR', order: 10, enabled: true, isCustom: false, visibleToRoles: HR_MODULE_ROLES },
   { key: 'hr-festivals', label: 'Festival Greetings', desc: 'Manage the Indian festival calendar used for company-wide greeting emails and notifications.', icon: 'party-popper', href: '/hr/festivals', section: 'HR', order: 8, enabled: true, isCustom: false, visibleToRoles: HR_MODULE_ROLES },
   // Everyone may browse the celebration wall — write access (add a
   // subfolder, upload a photo/video, delete) is gated separately in the API
@@ -779,6 +779,8 @@ const NEW_DAILY_REPORT_DESC =
 
 const HR_REPORTS_KEY = 'hr-reports';
 const OLD_HR_REPORTS_LABEL = 'HR Reports';
+// Renamed to the plural; only a row still on the old default is relabelled.
+const OLD_ASSETS_LABEL = 'Asset Management';
 const OLD_HR_REPORTS_DESC = 'Daily task, monthly performance, and employee work reports.';
 
 function sameRoles(a: UserRole[], b: UserRole[]): boolean {
@@ -950,6 +952,7 @@ async function ensureSeededAndReconciled(orgId: string): Promise<void> {
     if (key === TASK_PLANNER_KEY && sameRoles((plain.visibleToRoles as UserRole[]) ?? [], PRIVILEGED_ROLES)) attrs.visibleToRoles = SALES_ROLES_WITH_TMS;
     if (key === DAILY_REPORT_KEY && plain.desc === OLD_DAILY_REPORT_DESC) attrs.desc = NEW_DAILY_REPORT_DESC;
     if (key === HR_REPORTS_KEY && plain.label === OLD_HR_REPORTS_LABEL) attrs.label = 'HR Expense Report';
+    if (key === ASSET_MODULE_KEY && plain.label === OLD_ASSETS_LABEL) attrs.label = 'Assets Management';
     if (key === HR_REPORTS_KEY && plain.desc === OLD_HR_REPORTS_DESC) attrs.desc = 'Reimbursement, admin expense, and office operation spend by period, employee, or department.';
     if (key === 'admin-expenses' && sameRoles((plain.visibleToRoles as UserRole[]) ?? [], OLD_ADMIN_EXPENSES_ROLES)) attrs.visibleToRoles = NEW_ADMIN_EXPENSES_ROLES;
     if (ACCOUNTS_RESTRICTED_KEYS.has(key) && sameRoles((plain.visibleToRoles as UserRole[]) ?? [], OLD_ACCOUNTS_PAYMENTS_ROLES)) attrs.visibleToRoles = ACCOUNTS_MODULE_ROLES;

@@ -15,7 +15,7 @@ import rd from './tmsRecordDetail.module.css';
 import { AssetLineFields, EmployeeFacts, api, employeeLabel, errorText, linePayload, newLine, today, type LineForm } from './hrAssetForm';
 import type { AssetEmployee, AssetMasterItem } from '@/lib/assetShared';
 
-// HR → Asset Management → Assign assets, as a full page (/hr/assets/new) —
+// HR → Assets Management → Assign assets, as a full page (/hr/assets/new) —
 // the same way the other modules' Add forms open. Issues one or more assets
 // to one employee, then goes back to the list.
 
@@ -116,7 +116,7 @@ export default function HrAssetAssignForm({ initialEmployeeId }: { initialEmploy
             <h3 className={rd.panelTitle}>
               <Package size={16} aria-hidden="true" /> Assets
             </h3>
-            {!activeMaster.length && <div className={s.notice}>The Asset Master has no active assets you can issue. Ask an admin or the HR Manager to add them.</div>}
+            {!activeMaster.length && <div className={s.notice}>The Assets Master has no active assets you can issue. Ask an admin or the HR Manager to add them.</div>}
             {lines.map((line, i) => (
               <div key={line.key} className={s.assetLine}>
                 <div className={s.assetLineHead}>

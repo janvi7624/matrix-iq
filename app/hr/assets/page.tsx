@@ -23,5 +23,5 @@ export default async function HrAssetsPage() {
   const access = await resolveAssetAccess(viewer);
   if (!access) redirect('/');
 
-  return <HrAssetsView isAdmin={access.isAdmin} canEditMaster={access.canEditMaster} handledDepartments={access.scope.all ? null : access.scope.assetDepartments} />;
+  return <HrAssetsView isAdmin={access.isAdmin} canEditMaster={access.canEditMaster} fullAccess={access.fullAccess} handledDepartments={access.scope.all ? null : access.scope.assetDepartments} />;
 }
