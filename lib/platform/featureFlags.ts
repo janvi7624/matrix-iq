@@ -38,23 +38,27 @@ function normalize(row: FeatureFlagRecord): FeatureFlagRecord {
 }
 
 export async function listFeatureFlags(): Promise<FeatureFlagRecord[]> {
-  const rows = await select<FeatureFlagRecord>('SELECT key, description, enabled_default, org_overrides, updated_at, updated_by FROM platform_feature_flags ORDER BY key');
+  const rows = await select<FeatureFlagRecord>('SELECT key, description, enabled_default, org_overrides, updated_at, updated_by FROM platform_feature_flags WHERE deleted_at IS NULL ORDER BY key');
   return rows.map(normalize);
 }
 
 export async function findFeatureFlag(key: string): Promise<FeatureFlagRecord | null> {
   const rows = await select<FeatureFlagRecord>(
-    'SELECT key, description, enabled_default, org_overrides, updated_at, updated_by FROM platform_feature_flags WHERE key = :key',
+    'SELECT key, description, enabled_default, org_overrides, updated_at, updated_by FROM platform_feature_flags WHERE key = :key AND deleted_at IS NULL',
     { key }
   );
   return rows[0] ? normalize(rows[0]) : null;
 }
 
-/** false when the key already exists. */
+/** false when a live flag already has the key; a soft-deleted one is revived with the new values. */
 export async function createFeatureFlag(input: { key: string; description: string; enabledDefault: boolean }, by: string): Promise<boolean> {
   const rows = await select<{ key: string }>(
     `INSERT INTO platform_feature_flags (key, description, enabled_default, updated_by)
-     VALUES (:key, :description, :enabledDefault, :by) ON CONFLICT (key) DO NOTHING RETURNING key`,
+     VALUES (:key, :description, :enabledDefault, :by) ON CONFLICT (key) DO UPDATE SET
+       description = EXCLUDED.description, enabled_default = EXCLUDED.enabled_default, org_overrides = '{}'::jsonb,
+       updated_by = EXCLUDED.updated_by, updated_at = NOW(), deleted_at = NULL
+     WHERE platform_feature_flags.deleted_at IS NOT NULL
+     RETURNING key`,
     { ...input, by }
   );
   invalidateCache(CACHE_KEY);
@@ -67,7 +71,7 @@ export async function updateFeatureFlag(key: string, changes: { description?: st
        description = COALESCE(:description, description),
        enabled_default = COALESCE(:enabledDefault, enabled_default),
        updated_by = :by, updated_at = NOW()
-     WHERE key = :key`,
+     WHERE key = :key AND deleted_at IS NULL`,
     { key, description: changes.description ?? null, enabledDefault: changes.enabledDefault ?? null, by }
   );
   invalidateCache(CACHE_KEY);
@@ -77,13 +81,13 @@ export async function updateFeatureFlag(key: string, changes: { description?: st
 export async function setFeatureFlagOverride(key: string, orgId: string, value: FlagOverride, by: string): Promise<void> {
   if (value === null) {
     await exec(
-      'UPDATE platform_feature_flags SET org_overrides = COALESCE(org_overrides, \'{}\'::jsonb) - :orgId, updated_by = :by, updated_at = NOW() WHERE key = :key',
+      'UPDATE platform_feature_flags SET org_overrides = COALESCE(org_overrides, \'{}\'::jsonb) - :orgId, updated_by = :by, updated_at = NOW() WHERE key = :key AND deleted_at IS NULL',
       { key, orgId, by }
     );
   } else {
     await exec(
       `UPDATE platform_feature_flags SET org_overrides = COALESCE(org_overrides, '{}'::jsonb) || jsonb_build_object(CAST(:orgId AS text), CAST(:value AS boolean)),
-         updated_by = :by, updated_at = NOW() WHERE key = :key`,
+         updated_by = :by, updated_at = NOW() WHERE key = :key AND deleted_at IS NULL`,
       { key, orgId, value, by }
     );
   }
@@ -91,7 +95,7 @@ export async function setFeatureFlagOverride(key: string, orgId: string, value: 
 }
 
 export async function deleteFeatureFlag(key: string): Promise<void> {
-  await exec('DELETE FROM platform_feature_flags WHERE key = :key', { key });
+  await exec('UPDATE platform_feature_flags SET deleted_at = NOW() WHERE key = :key AND deleted_at IS NULL', { key });
   invalidateCache(CACHE_KEY);
 }
 

@@ -3,9 +3,13 @@ import { db, isUuid, sequelize } from './db';
 import { sqlOrgId } from './tenant/scoping';
 import { LogAuditInput, logAudit, logAuditMany } from './auditLogStore';
 import { UserRole } from './types';
+import { upsertCustomModuleTile } from './moduleConfigStore';
 import {
+  DELETED_TOGETHER_SECONDS,
   FkDeleteRule,
+  RESTORE_ONLY_TYPES,
   ReferenceCount,
+  RestoreOnlyTypeConfig,
   TRASH_BULK_LIMIT,
   TRASH_TYPES,
   TrashTypeConfig,
@@ -56,7 +60,14 @@ export interface TrashTypeSummary {
   key: string;
   label: string;
   count: number;
+  /** false for restore-only types (RESTORE_ONLY_TYPES): they can be restored, never purged. */
+  purgeable: boolean;
 }
+
+/** Either kind of type the Trash page can list and restore. */
+export type AnyTrashType = TrashTypeConfig | RestoreOnlyTypeConfig;
+
+const isRestoreOnly = (config: AnyTrashType): config is RestoreOnlyTypeConfig => !('model' in config);
 
 export interface TrashRow {
   id: string;
@@ -76,13 +87,14 @@ export interface TrashPage {
   total: number;
   page: number;
   pageSize: number;
+  purgeable: boolean;
 }
 
 const deletedWhere = () => ({ deletedAt: { [Op.ne]: null } });
 
 /** Every allow-listed type with how many soft-deleted rows it holds. */
 export async function listTrashTypes(): Promise<TrashTypeSummary[]> {
-  return Promise.all(
+  const purgeable = await Promise.all(
     TRASH_TYPES.map(async (t) => {
       let count = 0;
       try {
@@ -91,9 +103,26 @@ export async function listTrashTypes(): Promise<TrashTypeSummary[]> {
         // One broken table must not take the whole picker down.
         console.error(`[trash] count failed for ${t.key}`, error);
       }
-      return { key: t.key, label: t.label, count };
+      return { key: t.key, label: t.label, count, purgeable: true };
     })
   );
+  const orgId = await sqlOrgId('trash types');
+  const restoreOnly = await Promise.all(
+    RESTORE_ONLY_TYPES.map(async (t) => {
+      try {
+        const [row] = await sequelize.query<{ n: number }>(
+          `SELECT count(*)::int AS n FROM ${qualified(t.table)} WHERE organization_id = :orgId AND ${quoteIdent(t.deletedColumn)} IS NOT NULL`,
+          { replacements: { orgId }, type: QueryTypes.SELECT }
+        );
+        return { key: t.key, label: t.label, count: Number(row?.n ?? 0), purgeable: false };
+      } catch (error) {
+        // Usually the soft-delete migration has not run yet — leave the type out.
+        console.error(`[trash] count failed for ${t.key}`, error);
+        return null;
+      }
+    })
+  );
+  return [...purgeable, ...restoreOnly.filter((t): t is TrashTypeSummary => t !== null)].sort((a, b) => a.label.localeCompare(b.label));
 }
 
 // Who deleted it — only knowable when the delete route wrote an audit row
@@ -131,7 +160,8 @@ async function parentLookup(config: TrashTypeConfig, rows: Record<string, unknow
   return out;
 }
 
-export async function listTrash(config: TrashTypeConfig, page: number, pageSize: number): Promise<TrashPage> {
+export async function listTrash(config: AnyTrashType, page: number, pageSize: number): Promise<TrashPage> {
+  if (isRestoreOnly(config)) return listRestoreOnly(config, page, pageSize);
   const { count, rows } = await modelFor(config).findAndCountAll({
     where: deletedWhere() as never,
     paranoid: false,
@@ -150,6 +180,7 @@ export async function listTrash(config: TrashTypeConfig, page: number, pageSize:
     total: count,
     page,
     pageSize,
+    purgeable: true,
     rows: plain.map((r) => ({
       id: String(r.id),
       name: trashDisplayName(config, r),
@@ -172,9 +203,12 @@ async function findDeleted(config: TrashTypeConfig, id: string, transaction?: Tr
 export interface TrashActionResult {
   id: string;
   name: string;
+  /** What else came back with it, for the audit trail — e.g. "Also restored 4 entries of that month." */
+  extra?: string;
 }
 
-export async function restoreTrash(config: TrashTypeConfig, id: string): Promise<TrashActionResult> {
+export async function restoreTrash(config: AnyTrashType, id: string): Promise<TrashActionResult> {
+  if (isRestoreOnly(config)) return restoreRestoreOnly(config, id);
   const row = await findDeleted(config, id);
   const plain = row.get({ plain: true }) as Record<string, unknown>;
   const name = trashDisplayName(config, plain);
@@ -200,7 +234,209 @@ export async function restoreTrash(config: TrashTypeConfig, id: string): Promise
     }
     throw error;
   }
+  // Deleting a custom module removed its sidebar tile (a module_configs row),
+  // so bring the tile back too, or the restored module has no way in.
+  if (config.key === 'custom_module') {
+    await upsertCustomModuleTile({
+      key: String(plain.key ?? ''),
+      label: String(plain.name ?? ''),
+      icon: String(plain.icon ?? ''),
+      section: String(plain.section ?? ''),
+      enabled: plain.enabled !== false
+    });
+  }
   return { id, name };
+}
+
+// ---------------------------------------------------------------------------
+// Restore-only types: raw SQL, always limited to the current organization.
+// ---------------------------------------------------------------------------
+
+type Row = Record<string, unknown>;
+
+function restoreOnlySelect(config: RestoreOnlyTypeConfig): string {
+  const user = config.userColumn;
+  return user
+    ? `SELECT t.*, COALESCE(u.name, u.username) AS _user_name FROM ${qualified(config.table)} t
+         LEFT JOIN ${qualified('users')} u ON u.id::text = t.${quoteIdent(user)}::text`
+    : `SELECT t.* FROM ${qualified(config.table)} t`;
+}
+
+async function restoreOnlyParents(config: RestoreOnlyTypeConfig, rows: Row[], orgId: string): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const parent = config.parent;
+  if (!parent) return out;
+  const ids = [...new Set(rows.map((r) => r[parent.column]).filter((v): v is string => typeof v === 'string' && isUuid(v)))];
+  if (!ids.length) return out;
+  const parents = await sequelize.query<Row>(
+    `SELECT * FROM ${qualified(parent.table)} WHERE id IN (:ids) AND organization_id = :orgId`,
+    { replacements: { ids, orgId }, type: QueryTypes.SELECT }
+  );
+  for (const p of parents) {
+    const name = parent.display(p) || String(p.id).slice(0, 8);
+    out.set(String(p.id), `${parent.label}: ${name}${p[parent.deletedColumn] ? ' (deleted)' : ''}`);
+  }
+  return out;
+}
+
+async function listRestoreOnly(config: RestoreOnlyTypeConfig, page: number, pageSize: number): Promise<TrashPage> {
+  const orgId = await sqlOrgId('trash list');
+  const del = `t.${quoteIdent(config.deletedColumn)}`;
+  const where = `WHERE t.organization_id = :orgId AND ${del} IS NOT NULL`;
+  const [countRow] = await sequelize.query<{ n: number }>(`SELECT count(*)::int AS n FROM ${qualified(config.table)} t ${where}`, {
+    replacements: { orgId },
+    type: QueryTypes.SELECT
+  });
+  const rows = await sequelize.query<Row>(`${restoreOnlySelect(config)} ${where} ORDER BY ${del} DESC LIMIT :limit OFFSET :offset`, {
+    replacements: { orgId, limit: pageSize, offset: (page - 1) * pageSize },
+    type: QueryTypes.SELECT
+  });
+  const [deletedBy, parents] = await Promise.all([deletedByLookup(rows.map((r) => String(r.id))), restoreOnlyParents(config, rows, orgId)]);
+  return {
+    type: config.key,
+    label: config.label,
+    total: Number(countRow?.n ?? 0),
+    page,
+    pageSize,
+    purgeable: false,
+    rows: rows.map((r) => ({
+      id: String(r.id),
+      name: trashDisplayName(config, r),
+      deletedAt: iso(r[config.deletedColumn]),
+      createdAt: iso(r[config.createdColumn]),
+      deletedBy: deletedBy.get(String(r.id)) ?? '',
+      context: config.parent ? parents.get(String(r[config.parent.column])) ?? '' : ''
+    }))
+  };
+}
+
+/** SQL: `column` was stamped within DELETED_TOGETHER_SECONDS of :at. */
+const deletedTogether = (column: string): string =>
+  `${quoteIdent(column)} BETWEEN CAST(:at AS timestamptz) - make_interval(secs => ${DELETED_TOGETHER_SECONDS}) AND CAST(:at AS timestamptz) + make_interval(secs => ${DELETED_TOGETHER_SECONDS})`;
+
+async function restoreOnlyQuery<T extends object = Row>(sql: string, replacements: Row, transaction: Transaction): Promise<T[]> {
+  return sequelize.query<T>(sql, { replacements, type: QueryTypes.SELECT, transaction });
+}
+
+/** Mode-specific checks and companion restores. Runs inside the restore transaction, before the row itself is restored. */
+async function restoreCompanions(config: RestoreOnlyTypeConfig, row: Row, orgId: string, transaction: Transaction): Promise<string> {
+  const at = row[config.deletedColumn];
+  switch (config.restoreMode) {
+    case 'reimbursement': {
+      if (row.is_admin_entry && row.admin_note) {
+        const live = await restoreOnlyQuery(
+          'SELECT 1 FROM reimbursements WHERE organization_id = :orgId AND is_admin_entry AND admin_note = :note AND deleted_at IS NULL LIMIT 1',
+          { orgId, note: row.admin_note },
+          transaction
+        );
+        if (live.length) throw trashError('This admin expense batch was edited or re-created after this entry was deleted, so the old version cannot be restored.');
+        const back = await restoreOnlyQuery(
+          `UPDATE reimbursements SET deleted_at = NULL, updated_at = now()
+            WHERE organization_id = :orgId AND is_admin_entry AND admin_note = :note AND id <> :id AND ${deletedTogether('deleted_at')} RETURNING id`,
+          { orgId, note: row.admin_note, id: row.id, at },
+          transaction
+        );
+        return back.length ? `Also restored ${back.length} other entr${back.length === 1 ? 'y' : 'ies'} of the same batch.` : '';
+      }
+      const sheet = await restoreOnlyQuery(
+        `SELECT 1 FROM reimbursement_sheets
+          WHERE organization_id = :orgId AND created_by = :createdBy AND deleted_at IS NULL
+            AND year = EXTRACT(YEAR FROM CAST(:date AS date))::int AND month = EXTRACT(MONTH FROM CAST(:date AS date))::int LIMIT 1`,
+        { orgId, createdBy: row.created_by, date: row.date },
+        transaction
+      );
+      if (sheet.length) throw trashError('That month already has a reimbursement sheet, so restoring this entry would change a sheet that has been filed.');
+      return '';
+    }
+    case 'reimbursement_sheet': {
+      const year = Number(row.year);
+      const month = Number(row.month);
+      const start = `${year}-${String(month).padStart(2, '0')}-01`;
+      const end = month === 12 ? `${year + 1}-01-01` : `${year}-${String(month + 1).padStart(2, '0')}-01`;
+      const back = await restoreOnlyQuery(
+        `UPDATE reimbursements SET deleted_at = NULL, updated_at = now()
+          WHERE organization_id = :orgId AND created_by = :createdBy AND is_admin_entry = false
+            AND date >= CAST(:start AS date) AND date < CAST(:end AS date) AND ${deletedTogether('deleted_at')} RETURNING id`,
+        { orgId, createdBy: row.created_by, start, end, at },
+        transaction
+      );
+      return back.length ? `Also restored ${back.length} entr${back.length === 1 ? 'y' : 'ies'} of that month.` : '';
+    }
+    case 'celebration_category': {
+      const back = await restoreOnlyQuery(
+        `UPDATE company_celebrations SET deleted_at = NULL, updated_at = now()
+          WHERE organization_id = :orgId AND category = :key AND ${deletedTogether('deleted_at')} RETURNING id`,
+        { orgId, key: row.key, at },
+        transaction
+      );
+      return back.length ? `Also restored ${back.length} photo${back.length === 1 ? '' : 's'}/video${back.length === 1 ? '' : 's'} in it.` : '';
+    }
+    case 'celebration_item': {
+      const folders = await restoreOnlyQuery<{ live: boolean; hidden: boolean | null }>(
+        `SELECT (deleted_at IS NULL) AS live, hidden FROM company_celebration_categories WHERE organization_id = :orgId AND key = :key`,
+        { orgId, key: row.category },
+        transaction
+      );
+      const live = folders.find((f) => f.live);
+      if (live?.hidden) throw trashError('The folder this was in has been deleted (hidden). Restore is not possible until the folder is back.');
+      if (!live && folders.length) throw trashError('The folder this was in is also deleted. Restore that folder first.');
+      return '';
+    }
+    case 'employee_asset': {
+      if (!row.replaces_id) return '';
+      const other = await restoreOnlyQuery(
+        'SELECT 1 FROM employee_assets WHERE organization_id = :orgId AND replaces_id = :prev AND id <> :id AND deleted_at IS NULL LIMIT 1',
+        { orgId, prev: row.replaces_id, id: row.id },
+        transaction
+      );
+      if (other.length) throw trashError('The asset this one replaced has since been replaced by another record, so this one cannot come back.');
+      await restoreOnlyQuery(
+        `UPDATE employee_assets SET status = 'replaced', updated_at = now()
+          WHERE organization_id = :orgId AND id = :prev AND status = 'returned' RETURNING id`,
+        { orgId, prev: row.replaces_id },
+        transaction
+      );
+      return '';
+    }
+    default:
+      return '';
+  }
+}
+
+async function restoreRestoreOnly(config: RestoreOnlyTypeConfig, id: string): Promise<TrashActionResult> {
+  if (!isUuid(id)) throw notFound();
+  const orgId = await sqlOrgId('trash restore');
+  const del = quoteIdent(config.deletedColumn);
+  try {
+    return await sequelize.transaction(async (transaction) => {
+      const [row] = await restoreOnlyQuery(`${restoreOnlySelect(config)} WHERE t.id = :id AND t.organization_id = :orgId FOR UPDATE OF t`, { id, orgId }, transaction);
+      if (!row) throw notFound();
+      if (!row[config.deletedColumn]) throw trashError('This record is not deleted, so it is not in the trash. Nothing was changed.');
+      const name = trashDisplayName(config, row);
+
+      const parent = config.parent;
+      const parentId = parent ? row[parent.column] : null;
+      if (parent && typeof parentId === 'string' && isUuid(parentId)) {
+        const [p] = await restoreOnlyQuery(`SELECT * FROM ${qualified(parent.table)} WHERE id = :parentId AND organization_id = :orgId`, { parentId, orgId }, transaction);
+        if (p && p[parent.deletedColumn]) {
+          throw trashError(`Its ${parent.label.toLowerCase()} "${parent.display(p) || parentId.slice(0, 8)}" is also deleted. Restore that first.`);
+        }
+      }
+
+      const extra = await restoreCompanions(config, row, orgId, transaction);
+      await sequelize.query(`UPDATE ${qualified(config.table)} SET ${del} = NULL WHERE id = :id AND organization_id = :orgId`, {
+        replacements: { id, orgId },
+        transaction
+      });
+      return { id, name, ...(extra ? { extra } : {}) };
+    });
+  } catch (error) {
+    const code = (error as { parent?: { code?: string } }).parent?.code;
+    if ((error instanceof Error && error.name === 'SequelizeUniqueConstraintError') || code === '23505') {
+      throw trashError('A live record already uses the same unique value (for example the same name, number or month), so this one cannot be restored.');
+    }
+    throw error;
+  }
 }
 
 interface FkRow {
@@ -319,9 +555,9 @@ export interface TrashActor {
 // the trail is the only record that the row ever existed. entity_type is
 // 'trash' (filterable on the Audit Log page); the type, id and name are in
 // the row itself so it still reads correctly after the record is gone.
-export function trashAuditEntry(actor: TrashActor, config: TrashTypeConfig, kind: 'restore' | 'purge', result: TrashActionResult & { cascaded?: string[] }, note = ''): LogAuditInput {
+export function trashAuditEntry(actor: TrashActor, config: AnyTrashType, kind: 'restore' | 'purge', result: TrashActionResult & { cascaded?: string[] }, note = ''): LogAuditInput {
   const typeLabel = config.label.replace(/s$/, '');
-  const cascaded = result.cascaded?.length ? ` Also removed: ${result.cascaded.join(', ')}.` : '';
+  const cascaded = (result.cascaded?.length ? ` Also removed: ${result.cascaded.join(', ')}.` : '') + (result.extra ? ` ${result.extra}` : '');
   return {
     by: actor.username,
     role: actor.role,
@@ -335,7 +571,7 @@ export function trashAuditEntry(actor: TrashActor, config: TrashTypeConfig, kind
   };
 }
 
-export async function auditTrashAction(actor: TrashActor, config: TrashTypeConfig, kind: 'restore' | 'purge', result: TrashActionResult & { cascaded?: string[] }, note = ''): Promise<void> {
+export async function auditTrashAction(actor: TrashActor, config: AnyTrashType, kind: 'restore' | 'purge', result: TrashActionResult & { cascaded?: string[] }, note = ''): Promise<void> {
   await logAudit(trashAuditEntry(actor, config, kind, result, note));
 }
 

@@ -67,7 +67,9 @@ module.exports = (sequelize, DataTypes) => {
   }, {
     tableName: 'travel_schedule',
     underscored: true,
-    paranoid: false
+    // Soft delete (migration 20261216140000-soft-delete-everywhere.js): a
+    // delete stamps the deleted-at column and Admin → Trash can restore it.
+    paranoid: true
   });
 
   TravelSchedule.associate = (models) => {

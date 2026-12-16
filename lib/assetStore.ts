@@ -82,7 +82,7 @@ function scopeClause(scope: AssetScope, column: string, r: Record<string, unknow
 // ---------------------------------------------------------------------------
 // Asset Master
 
-/** First use in an organization: insert the default list. Never re-seeds once anything exists. */
+/** First use in an organization: insert the default list. Never re-seeds once anything exists (deleted rows count too). */
 async function ensureMasterSeeded(org: string): Promise<void> {
   const [{ n }] = await select<{ n: number }>('SELECT count(*)::int AS n FROM asset_master WHERE organization_id = :org', { org });
   if (n > 0) return;
@@ -105,7 +105,7 @@ export async function listAssetMaster(org: string, includeInactive: boolean, sco
     const r: Record<string, unknown> = { org };
     return select<AssetMasterItem>(
       `SELECT id, department, description, sort_order, is_active FROM asset_master
-        WHERE organization_id = :org ${includeInactive ? '' : 'AND is_active'} ${scopeClause(scope, 'department', r)}
+        WHERE organization_id = :org AND deleted_at IS NULL ${includeInactive ? '' : 'AND is_active'} ${scopeClause(scope, 'department', r)}
         ORDER BY lower(department), sort_order, lower(description)`,
       r
     );
@@ -117,7 +117,7 @@ export async function listAssetDepartments(org: string): Promise<string[]> {
   return guarded(async () => {
     await ensureMasterSeeded(org);
     const rows = await select<{ department: string }>(
-      `SELECT min(department) AS department FROM asset_master WHERE organization_id = :org GROUP BY lower(btrim(department)) ORDER BY 1`,
+      `SELECT min(department) AS department FROM asset_master WHERE organization_id = :org AND deleted_at IS NULL GROUP BY lower(btrim(department)) ORDER BY 1`,
       { org }
     );
     return rows.map((row) => row.department);
@@ -140,7 +140,7 @@ export async function createAssetMaster(org: string, input: AssetMasterInput, by
 export async function updateAssetMaster(org: string, id: string, patch: Partial<AssetMasterInput> & { is_active?: boolean }): Promise<AssetMasterItem | null> {
   return guarded(() =>
     sequelize.transaction(async (transaction) => {
-      const [before] = await select<{ department: string }>('SELECT department FROM asset_master WHERE organization_id = :org AND id = :id FOR UPDATE', { org, id }, transaction);
+      const [before] = await select<{ department: string }>('SELECT department FROM asset_master WHERE organization_id = :org AND id = :id AND deleted_at IS NULL FOR UPDATE', { org, id }, transaction);
       if (!before) return null;
       const [row] = await select<AssetMasterItem>(
         `UPDATE asset_master SET
@@ -148,7 +148,7 @@ export async function updateAssetMaster(org: string, id: string, patch: Partial<
             description = COALESCE(:description, description),
             is_active = COALESCE(:active, is_active),
             updated_at = now()
-          WHERE organization_id = :org AND id = :id
+          WHERE organization_id = :org AND id = :id AND deleted_at IS NULL
           RETURNING id, department, description, sort_order, is_active`,
         { org, id, department: patch.department ?? null, description: patch.description ?? null, active: patch.is_active ?? null },
         transaction
@@ -159,7 +159,7 @@ export async function updateAssetMaster(org: string, id: string, patch: Partial<
       if (row.department.trim().toLowerCase() !== before.department.trim().toLowerCase()) {
         await exec(
           `UPDATE asset_handlers SET asset_departments = asset_departments || to_jsonb(:newName::text), updated_at = now()
-            WHERE organization_id = :org
+            WHERE organization_id = :org AND deleted_at IS NULL
               AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(asset_departments) x WHERE lower(btrim(x)) = lower(btrim(:oldName)))
               AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(asset_departments) x WHERE lower(btrim(x)) = lower(btrim(:newName)))`,
           { org, oldName: before.department, newName: row.department },
@@ -171,10 +171,10 @@ export async function updateAssetMaster(org: string, id: string, patch: Partial<
   );
 }
 
-/** Issued records keep their own copy of the name, so removing it from the list loses no history. */
+/** Soft delete. Issued records keep their own copy of the name, so removing it from the list loses no history. */
 export async function deleteAssetMaster(org: string, id: string): Promise<boolean> {
   return guarded(async () => {
-    const rows = await select('DELETE FROM asset_master WHERE organization_id = :org AND id = :id RETURNING id', { org, id });
+    const rows = await select('UPDATE asset_master SET deleted_at = now(), updated_at = now() WHERE organization_id = :org AND id = :id AND deleted_at IS NULL RETURNING id', { org, id });
     return rows.length > 0;
   });
 }
@@ -272,7 +272,7 @@ export async function findEmployeeAsset(org: string, id: string, scope: AssetSco
 /** The Asset Master rows named, keyed by id; throws if any is missing or outside the viewer's asset departments. */
 async function masterRows(org: string, ids: string[], scope: AssetScope, transaction: Transaction): Promise<Map<string, AssetMasterItem>> {
   const rows = await select<AssetMasterItem>(
-    'SELECT id, department, description, sort_order, is_active FROM asset_master WHERE organization_id = :org AND id IN (:ids)',
+    'SELECT id, department, description, sort_order, is_active FROM asset_master WHERE organization_id = :org AND id IN (:ids) AND deleted_at IS NULL',
     { org, ids: [...new Set(ids)] },
     transaction
   );
@@ -411,7 +411,7 @@ export async function deleteEmployeeAsset(org: string, id: string, by: string): 
 // Handlers
 
 const HANDLER_SELECT = `SELECT h.id, h.user_id, COALESCE(u.name, u.username) AS user_name, u.username, h.asset_departments
-  FROM asset_handlers h JOIN users u ON u.id = h.user_id`;
+  FROM asset_handlers h JOIN users u ON u.id = h.user_id AND h.deleted_at IS NULL`;
 
 export async function listAssetHandlers(org: string): Promise<AssetHandler[]> {
   return guarded(() => select<AssetHandler>(`${HANDLER_SELECT} WHERE h.organization_id = :org AND u."deletedAt" IS NULL ORDER BY user_name`, { org }));
@@ -440,13 +440,13 @@ export async function saveAssetHandler(org: string, input: HandlerInput, by: str
     if (id) {
       const rows = await select(
         `UPDATE asset_handlers SET user_id = :userId, asset_departments = CAST(:departments AS jsonb), updated_at = now()
-          WHERE organization_id = :org AND id = :id RETURNING id`,
+          WHERE organization_id = :org AND id = :id AND deleted_at IS NULL RETURNING id`,
         { ...values, id }
       );
       if (!rows.length) throw new AssetConflictError('This handler no longer exists.');
       return;
     }
-    const [existing] = await select('SELECT id FROM asset_handlers WHERE organization_id = :org AND user_id = :userId', { org, userId: input.userId });
+    const [existing] = await select('SELECT id FROM asset_handlers WHERE organization_id = :org AND user_id = :userId AND deleted_at IS NULL', { org, userId: input.userId });
     if (existing) throw new AssetConflictError('This person is already an asset handler — edit their entry instead.');
     await exec(
       `INSERT INTO asset_handlers (organization_id, user_id, asset_departments, created_by)
@@ -457,5 +457,5 @@ export async function saveAssetHandler(org: string, input: HandlerInput, by: str
 }
 
 export async function deleteAssetHandler(org: string, id: string): Promise<boolean> {
-  return guarded(async () => (await select('DELETE FROM asset_handlers WHERE organization_id = :org AND id = :id RETURNING id', { org, id })).length > 0);
+  return guarded(async () => (await select('UPDATE asset_handlers SET deleted_at = now(), updated_at = now() WHERE organization_id = :org AND id = :id AND deleted_at IS NULL RETURNING id', { org, id })).length > 0);
 }

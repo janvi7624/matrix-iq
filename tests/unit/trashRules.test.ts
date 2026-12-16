@@ -5,6 +5,7 @@ import path from 'node:path';
 import { DataTypes } from 'sequelize';
 import {
   NEVER_PURGEABLE_TABLES,
+  RESTORE_ONLY_TYPES,
   ReferenceCount,
   TRASH_BULK_LIMIT,
   TRASH_MAX_DAYS,
@@ -13,6 +14,7 @@ import {
   TrashTypeConfig,
   canManageTrash,
   firstValue,
+  getRestoreOnlyType,
   getTrashType,
   isConfirmed,
   parseOlderThanDays,
@@ -122,6 +124,40 @@ describe('TRASH_TYPES allow-list', () => {
     expect(project.ownedChildren).toEqual(expect.arrayContaining(['project_notes', 'project_timeline_events']));
     // ...but never the deal records hanging off it.
     for (const t of ['leads', 'quotations', 'demo_schedule', 'purchase_orders', 'delivery_challans']) expect(project.ownedChildren).not.toContain(t);
+  });
+});
+
+describe('RESTORE_ONLY_TYPES', () => {
+  const models = loadModelOptions();
+  const byTable = new Map([...models.values()].filter((o) => o.tableName).map((o) => [o.tableName as string, o]));
+
+  it('has unique keys that never collide with a purgeable type', () => {
+    const keys = RESTORE_ONLY_TYPES.map((t) => t.key);
+    expect(new Set(keys).size).toBe(keys.length);
+    for (const t of RESTORE_ONLY_TYPES) {
+      expect(getRestoreOnlyType(t.key)).toBe(t);
+      expect(getTrashType(t.key), `${t.key} must not be purgeable`).toBeNull();
+      expect(TRASH_TYPES.some((p) => p.table === t.table), `${t.table} is in both lists`).toBe(false);
+    }
+  });
+
+  it('lets the financial records be restored (never purged)', () => {
+    const tables = new Set(RESTORE_ONLY_TYPES.map((t) => t.table));
+    for (const t of ['reimbursements', 'reimbursement_sheets', 'office_operation_expenses', 'purchase_orders', 'po_register_entries', 'sales_targets', 'tms_bom_requests', 'tms_procurement']) {
+      expect(tables.has(t), t).toBe(true);
+    }
+  });
+
+  it('leaves out global tables that have no organization', () => {
+    const tables = new Set(RESTORE_ONLY_TYPES.map((t) => t.table));
+    for (const t of ['festivals', 'platform_announcements', 'platform_feature_flags', 'users', 'roles', 'departments']) expect(tables.has(t), t).toBe(false);
+  });
+
+  it('only lists model-backed tables whose model soft-deletes', () => {
+    for (const t of RESTORE_ONLY_TYPES) {
+      const options = byTable.get(t.table);
+      if (options) expect(options.paranoid, `${t.table} model is not paranoid`).toBe(true);
+    }
   });
 });
 

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSessionFromRequest } from '@/lib/auth';
 import { apiErrorResponse } from '@/lib/apiError';
 import { getClientIp } from '@/lib/requestIp';
-import { canManageTrash, getTrashType, isConfirmed } from '@/lib/trashRules';
+import { canManageTrash, getRestoreOnlyType, getTrashType, isConfirmed } from '@/lib/trashRules';
 import { auditTrashAction, isTrashNotFound, purgeTrash } from '@/lib/trashStore';
 
 // Permanently deletes one soft-deleted record (Model.destroy({ force: true }))
@@ -18,6 +18,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
   const { type, id } = await params;
   const config = getTrashType(type);
+  if (!config && getRestoreOnlyType(type)) {
+    return NextResponse.json({ error: 'These records can be restored but never permanently deleted.' }, { status: 409 });
+  }
   if (!config) return NextResponse.json({ error: 'Unknown record type' }, { status: 404 });
 
   const body = await request.json().catch(() => null);

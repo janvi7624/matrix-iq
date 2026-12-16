@@ -51,7 +51,7 @@ const PROSPECT_COLUMNS = `p.id, p.company_name, p.website, p.website_domain, p.i
   u.name AS created_by_name`;
 
 export async function listProspects(org: string, filters: { q?: string; status?: string; sample?: string }): Promise<ProspectRow[]> {
-  const where: string[] = ['p.organization_id = :org'];
+  const where: string[] = ['p.organization_id = :org', 'p.deleted_at IS NULL'];
   const r: Record<string, unknown> = { org };
   if (filters.q) {
     where.push(`(p.company_name ILIKE :q OR p.industry ILIKE :q OR p.city ILIKE :q OR p.website_domain ILIKE :q)`);
@@ -79,7 +79,7 @@ export async function listProspects(org: string, filters: { q?: string; status?:
 export async function getProspect(org: string, id: string, transaction?: Transaction, forUpdate = false): Promise<ProspectRow | null> {
   const rows = await select<ProspectRow>(
     `SELECT ${PROSPECT_COLUMNS} FROM acquisition_prospects p LEFT JOIN users u ON u.id = p.created_by_id
-      WHERE p.organization_id = :org AND p.id = :id ${forUpdate ? 'FOR UPDATE OF p' : ''}`,
+      WHERE p.organization_id = :org AND p.id = :id AND p.deleted_at IS NULL ${forUpdate ? 'FOR UPDATE OF p' : ''}`,
     { org, id },
     transaction
   );
@@ -88,7 +88,7 @@ export async function getProspect(org: string, id: string, transaction?: Transac
 
 export async function existingKeys(org: string): Promise<{ companyKeys: Set<string>; domains: Set<string> }> {
   const rows = await select<{ company_key: string; website_domain: string }>(
-    'SELECT company_key, website_domain FROM acquisition_prospects WHERE organization_id = :org',
+    'SELECT company_key, website_domain FROM acquisition_prospects WHERE organization_id = :org AND deleted_at IS NULL',
     { org }
   );
   return {
@@ -167,7 +167,7 @@ export async function insertClientProspect(
 
 export async function prospectClientKeys(org: string): Promise<Set<string>> {
   const rows = await select<{ client_key: string }>(
-    'SELECT client_key FROM acquisition_prospects WHERE organization_id = :org AND client_key IS NOT NULL',
+    'SELECT client_key FROM acquisition_prospects WHERE organization_id = :org AND deleted_at IS NULL AND client_key IS NOT NULL',
     { org }
   );
   return new Set(rows.map((r) => r.client_key));
@@ -179,7 +179,7 @@ export async function updateProspect(org: string, id: string, p: NormalisedProsp
       `UPDATE acquisition_prospects SET company_name = :companyName, company_key = :companyKey, website = :website,
           website_domain = :websiteDomain, industry = :industry, city = :city, country = :country, company_size = :companySize,
           notes = :notes, updated_at = now()
-        WHERE organization_id = :org AND id = :id RETURNING id`,
+        WHERE organization_id = :org AND id = :id AND deleted_at IS NULL RETURNING id`,
       { org, id, ...p }
     );
     return rows.length ? 'ok' : 'not_found';
@@ -190,14 +190,14 @@ export async function updateProspect(org: string, id: string, p: NormalisedProsp
 }
 
 export async function deleteProspect(org: string, id: string): Promise<boolean> {
-  const rows = await select<{ id: string }>('DELETE FROM acquisition_prospects WHERE organization_id = :org AND id = :id RETURNING id', { org, id });
+  const rows = await select<{ id: string }>('UPDATE acquisition_prospects SET deleted_at = now() WHERE organization_id = :org AND id = :id AND deleted_at IS NULL RETURNING id', { org, id });
   return rows.length > 0;
 }
 
 export async function setProspectStatus(org: string, id: string, status: ProspectStatus, transaction?: Transaction): Promise<void> {
   await exec(
     `UPDATE acquisition_prospects SET status = :status, updated_at = now()
-      WHERE organization_id = :org AND id = :id AND status <> 'converted'`,
+      WHERE organization_id = :org AND id = :id AND deleted_at IS NULL AND status <> 'converted'`,
     { org, id, status },
     transaction
   );
@@ -208,7 +208,7 @@ export async function setProspectStatus(org: string, id: string, status: Prospec
 export async function acquireAiLock(org: string, id: string, seconds: number): Promise<boolean> {
   const rows = await select<{ id: string }>(
     `UPDATE acquisition_prospects SET ai_lock_until = now() + make_interval(secs => :seconds)
-      WHERE organization_id = :org AND id = :id AND (ai_lock_until IS NULL OR ai_lock_until < now())
+      WHERE organization_id = :org AND id = :id AND deleted_at IS NULL AND (ai_lock_until IS NULL OR ai_lock_until < now())
       RETURNING id`,
     { org, id, seconds }
   );
@@ -444,7 +444,7 @@ export async function hasApprovedPitch(org: string, prospectId: string): Promise
 export async function markConverted(org: string, prospectId: string, leadId: string, userId: string): Promise<boolean> {
   const rows = await select<{ id: string }>(
     `UPDATE acquisition_prospects SET status = 'converted', converted_lead_id = :leadId, converted_at = now(), converted_by_id = :userId, updated_at = now()
-      WHERE organization_id = :org AND id = :prospectId AND converted_at IS NULL RETURNING id`,
+      WHERE organization_id = :org AND id = :prospectId AND deleted_at IS NULL AND converted_at IS NULL RETURNING id`,
     { org, prospectId, leadId, userId }
   );
   return rows.length > 0;
@@ -477,15 +477,16 @@ export async function summary(org: string): Promise<AcquisitionSummary> {
             count(*) FILTER (WHERE EXISTS (SELECT 1 FROM acquisition_insights i WHERE i.prospect_id = p.id AND i.kind = 'match' AND i.is_current AND i.review IS NOT NULL)) AS matched,
             count(*) FILTER (WHERE EXISTS (SELECT 1 FROM acquisition_pitches pi WHERE pi.prospect_id = p.id AND pi.status = 'approved')) AS approved,
             count(*) FILTER (WHERE converted_at IS NOT NULL) AS converted
-       FROM acquisition_prospects p WHERE p.organization_id = :org`,
+       FROM acquisition_prospects p WHERE p.organization_id = :org AND p.deleted_at IS NULL`,
     { org }
   );
   const byStatusRows = await select<{ status: string; n: string }>(
-    'SELECT status, count(*) AS n FROM acquisition_prospects WHERE organization_id = :org GROUP BY status',
+    'SELECT status, count(*) AS n FROM acquisition_prospects WHERE organization_id = :org AND deleted_at IS NULL GROUP BY status',
     { org }
   );
   const [pending] = await select<{ n: string }>(
-    `SELECT count(*) AS n FROM acquisition_pitches WHERE organization_id = :org AND status = 'submitted'`,
+    `SELECT count(*) AS n FROM acquisition_pitches pi JOIN acquisition_prospects p ON p.id = pi.prospect_id AND p.deleted_at IS NULL
+      WHERE pi.organization_id = :org AND pi.status = 'submitted'`,
     { org }
   );
   const [cost] = await select<{ cost: string | null; runs: string }>(

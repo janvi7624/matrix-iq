@@ -201,7 +201,7 @@ export async function createAppreciation(input: CreateAppreciationInput): Promis
 export async function findAppreciation(id: string): Promise<AppreciationRecord | null> {
   const orgId = await sqlOrgId('appreciation find');
   return run(async () => {
-    const rows = await sequelize.query<AppreciationRecord>(`SELECT ${COLUMNS} FROM employee_appreciations WHERE id = $id AND organization_id = $orgId`, {
+    const rows = await sequelize.query<AppreciationRecord>(`SELECT ${COLUMNS} FROM employee_appreciations WHERE id = $id AND organization_id = $orgId AND deleted_at IS NULL`, {
       bind: { id, orgId },
       type: QueryTypes.SELECT
     });
@@ -213,7 +213,7 @@ export async function findAppreciation(id: string): Promise<AppreciationRecord |
 export async function listAllAppreciations(): Promise<AppreciationRecord[]> {
   const orgId = await sqlOrgId('appreciation list all');
   return run(() =>
-    sequelize.query<AppreciationRecord>(`SELECT ${COLUMNS} FROM employee_appreciations WHERE organization_id = $orgId ORDER BY created_at DESC LIMIT 500`, {
+    sequelize.query<AppreciationRecord>(`SELECT ${COLUMNS} FROM employee_appreciations WHERE organization_id = $orgId AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 500`, {
       bind: { orgId },
       type: QueryTypes.SELECT
     })
@@ -225,7 +225,7 @@ export async function listAppreciationsByNominator(userId: string): Promise<Appr
   const orgId = await sqlOrgId('appreciation list by nominator');
   return run(() =>
     sequelize.query<AppreciationRecord>(
-      `SELECT ${COLUMNS} FROM employee_appreciations WHERE organization_id = $orgId AND nominated_by = $userId ORDER BY created_at DESC LIMIT 500`,
+      `SELECT ${COLUMNS} FROM employee_appreciations WHERE organization_id = $orgId AND deleted_at IS NULL AND nominated_by = $userId ORDER BY created_at DESC LIMIT 500`,
       { bind: { orgId, userId }, type: QueryTypes.SELECT }
     )
   );
@@ -237,7 +237,7 @@ export async function listApprovedAppreciations(opts: { employeeId?: string; lim
   return run(() =>
     sequelize.query<AppreciationRecord>(
       `SELECT ${COLUMNS} FROM employee_appreciations
-       WHERE organization_id = $orgId AND status = 'approved' ${opts.employeeId ? 'AND employee_id = $employeeId' : ''}
+       WHERE organization_id = $orgId AND deleted_at IS NULL AND status = 'approved' ${opts.employeeId ? 'AND employee_id = $employeeId' : ''}
        ORDER BY decided_at DESC NULLS LAST LIMIT $limit`,
       { bind: { orgId, ...(opts.employeeId ? { employeeId: opts.employeeId } : {}), limit: opts.limit ?? 20 }, type: QueryTypes.SELECT }
     )
@@ -269,7 +269,7 @@ export async function updateAppreciation(id: string, nominatedBy: string, input:
       `UPDATE employee_appreciations
        SET task_given_date = $taskGivenDate, task_deadline_date = $taskDeadlineDate, task_completion_date = $taskCompletionDate,
            savings = $savings::jsonb, description = $description, attachment_url = $attachmentUrl, updated_at = NOW()
-       WHERE id = $id AND organization_id = $orgId AND nominated_by = $nominatedBy AND status = 'pending'
+       WHERE id = $id AND organization_id = $orgId AND deleted_at IS NULL AND nominated_by = $nominatedBy AND status = 'pending'
        RETURNING ${COLUMNS}`,
       {
         bind: { id, orgId, nominatedBy, ...input, savings: JSON.stringify(input.savings) },
@@ -285,7 +285,8 @@ export async function deleteAppreciation(id: string, nominatedBy: string): Promi
   const orgId = await sqlOrgId('appreciation delete');
   return run(async () => {
     const rows = await sequelize.query<{ id: string }>(
-      `DELETE FROM employee_appreciations WHERE id = $id AND organization_id = $orgId AND nominated_by = $nominatedBy AND status = 'pending' RETURNING id`,
+      `UPDATE employee_appreciations SET deleted_at = NOW()
+        WHERE id = $id AND organization_id = $orgId AND deleted_at IS NULL AND nominated_by = $nominatedBy AND status = 'pending' RETURNING id`,
       { bind: { id, orgId, nominatedBy }, type: QueryTypes.SELECT }
     );
     return rows.length > 0;
@@ -308,7 +309,7 @@ export async function decideAppreciation(
       `UPDATE employee_appreciations
        SET status = $decision, hr_reviewer_id = $reviewerId, hr_reviewer_name = $reviewerName, hr_remarks = $remarks,
            decided_at = NOW(), updated_at = NOW()
-       WHERE id = $id AND organization_id = $orgId AND status = 'pending'
+       WHERE id = $id AND organization_id = $orgId AND deleted_at IS NULL AND status = 'pending'
        RETURNING ${COLUMNS}`,
       { bind: { id, orgId, decision, reviewerId: reviewer.id, reviewerName: reviewer.name, remarks }, type: QueryTypes.SELECT }
     );

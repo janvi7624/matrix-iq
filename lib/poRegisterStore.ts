@@ -39,7 +39,7 @@ const ORDER = 'ORDER BY po_date ASC, created_at ASC';
 export async function listPoRegister(): Promise<PoRegisterRecord[]> {
   const orgId = await sqlOrgId('po register list');
   return run(() =>
-    sequelize.query<PoRegisterRecord>(`SELECT ${COLUMNS} FROM po_register_entries WHERE organization_id = :orgId ${ORDER}`, {
+    sequelize.query<PoRegisterRecord>(`SELECT ${COLUMNS} FROM po_register_entries WHERE organization_id = :orgId AND deleted_at IS NULL ${ORDER}`, {
       replacements: { orgId },
       type: QueryTypes.SELECT
     })
@@ -49,7 +49,7 @@ export async function listPoRegister(): Promise<PoRegisterRecord[]> {
 export async function findPoRegisterEntry(id: string): Promise<PoRegisterRecord | null> {
   const orgId = await sqlOrgId('po register find');
   return run(async () => {
-    const rows = await sequelize.query<PoRegisterRecord>(`SELECT ${COLUMNS} FROM po_register_entries WHERE id = :id AND organization_id = :orgId`, {
+    const rows = await sequelize.query<PoRegisterRecord>(`SELECT ${COLUMNS} FROM po_register_entries WHERE id = :id AND organization_id = :orgId AND deleted_at IS NULL`, {
       replacements: { id, orgId },
       type: QueryTypes.SELECT
     });
@@ -90,7 +90,7 @@ export async function updatePoRegisterEntry(id: string, input: PoRegisterInput):
   const orgId = await sqlOrgId('po register update');
   return run(async () => {
     await sequelize.query(
-      `UPDATE po_register_entries SET ${FIELDS.map((f) => `${f} = :${f}`).join(', ')}, line_items = CAST(:line_items AS jsonb), dispatches = CAST(:dispatches AS jsonb), updated_at = NOW() WHERE id = :id AND organization_id = :orgId`,
+      `UPDATE po_register_entries SET ${FIELDS.map((f) => `${f} = :${f}`).join(', ')}, line_items = CAST(:line_items AS jsonb), dispatches = CAST(:dispatches AS jsonb), updated_at = NOW() WHERE id = :id AND organization_id = :orgId AND deleted_at IS NULL`,
       {
         replacements: {
           ...input,
@@ -107,5 +107,5 @@ export async function updatePoRegisterEntry(id: string, input: PoRegisterInput):
 
 export async function deletePoRegisterEntry(id: string): Promise<void> {
   const orgId = await sqlOrgId('po register delete');
-  await run(() => sequelize.query('DELETE FROM po_register_entries WHERE id = :id AND organization_id = :orgId', { replacements: { id, orgId } }));
+  await run(() => sequelize.query('UPDATE po_register_entries SET deleted_at = NOW() WHERE id = :id AND organization_id = :orgId AND deleted_at IS NULL', { replacements: { id, orgId } }));
 }

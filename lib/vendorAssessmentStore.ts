@@ -65,7 +65,7 @@ async function withNames(rows: Row[]): Promise<VendorAssessmentRecord[]> {
 export async function listVendorAssessments(): Promise<VendorAssessmentRecord[]> {
   const orgId = await sqlOrgId('vendor assessment list');
   return run(async () => {
-    const rows = await sequelize.query<Row>(`SELECT ${COLUMNS} FROM vendor_assessments WHERE organization_id = :orgId ORDER BY created_at DESC`, {
+    const rows = await sequelize.query<Row>(`SELECT ${COLUMNS} FROM vendor_assessments WHERE organization_id = :orgId AND deleted_at IS NULL ORDER BY created_at DESC`, {
       replacements: { orgId },
       type: QueryTypes.SELECT
     });
@@ -76,7 +76,7 @@ export async function listVendorAssessments(): Promise<VendorAssessmentRecord[]>
 export async function findVendorAssessment(id: string): Promise<VendorAssessmentRecord | null> {
   const orgId = await sqlOrgId('vendor assessment find');
   return run(async () => {
-    const rows = await sequelize.query<Row>(`SELECT ${COLUMNS} FROM vendor_assessments WHERE id = :id AND organization_id = :orgId`, {
+    const rows = await sequelize.query<Row>(`SELECT ${COLUMNS} FROM vendor_assessments WHERE id = :id AND organization_id = :orgId AND deleted_at IS NULL`, {
       replacements: { id, orgId },
       type: QueryTypes.SELECT
     });
@@ -199,7 +199,7 @@ export async function updateVendorAssessment(id: string, v: VendorAssessmentInpu
          collaboration_date = :collaboration_date, agreement_period = :agreement_period, documents = CAST(:documents AS jsonb),
          project_deal_details = :project_deal_details, initiated_by_ids = CAST(:initiated_by_ids AS jsonb),
          overview_remarks = :overview_remarks, approval_stage = 'sales', status = 'pending', updated_at = NOW()
-       WHERE id = :id AND organization_id = :orgId`,
+       WHERE id = :id AND organization_id = :orgId AND deleted_at IS NULL`,
       { replacements: { ...jsonParams(v), id, orgId } }
     );
     return findVendorAssessment(id);
@@ -208,7 +208,7 @@ export async function updateVendorAssessment(id: string, v: VendorAssessmentInpu
 
 export async function deleteVendorAssessment(id: string): Promise<void> {
   const orgId = await sqlOrgId('vendor assessment delete');
-  await run(() => sequelize.query('DELETE FROM vendor_assessments WHERE id = :id AND organization_id = :orgId', { replacements: { id, orgId } }));
+  await run(() => sequelize.query('UPDATE vendor_assessments SET deleted_at = NOW() WHERE id = :id AND organization_id = :orgId AND deleted_at IS NULL', { replacements: { id, orgId } }));
 }
 
 // ---------- approval chain ----------
@@ -233,7 +233,7 @@ export async function decideVendorAssessment(input: {
   return run(async () =>
     sequelize.transaction(async (t) => {
       const rows = await sequelize.query<{ approval_stage: string | null; approval_trail: VendorTrailEntry[] }>(
-        'SELECT approval_stage, approval_trail FROM vendor_assessments WHERE id = :id AND organization_id = :orgId FOR UPDATE',
+        'SELECT approval_stage, approval_trail FROM vendor_assessments WHERE id = :id AND organization_id = :orgId AND deleted_at IS NULL FOR UPDATE',
         { replacements: { id: input.id, orgId }, type: QueryTypes.SELECT, transaction: t }
       );
       if (!rows[0]) throw new VendorAssessmentError('Vendor assessment not found.');

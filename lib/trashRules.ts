@@ -358,12 +358,246 @@ export const NEVER_PURGEABLE_TABLES: readonly string[] = [
 
 const BY_KEY = new Map(TRASH_TYPES.map((t) => [t.key, t]));
 
+/** A purgeable type (TRASH_TYPES) — the only kind the purge routes accept. */
 export function getTrashType(key: string | null | undefined): TrashTypeConfig | null {
   return (key && BY_KEY.get(key)) || null;
 }
 
+// ---------------------------------------------------------------------------
+// RESTORE-ONLY types. Records that are soft-deleted (deleted_at stamped) but
+// must never be purged — mostly financial / approval records, plus tables
+// kept by raw SQL rather than a Sequelize model. The Trash page lists them
+// and can put one back; it never offers "Delete permanently" for them, and
+// the purge routes refuse them (they are not in TRASH_TYPES).
+//
+// Read and restored with raw SQL against `table`, always filtered by the
+// current organization. Global tables (no organization_id — festivals,
+// platform announcements / feature flags) are deliberately absent: one
+// organization's admin must never see or revive another's data.
+// ---------------------------------------------------------------------------
+
+export type RestoreMode =
+  /** An admin expense batch comes back whole; a month's entry is refused once that month has a live sheet. */
+  | 'reimbursement'
+  /** The month's own entries deleted along with the sheet come back with it. */
+  | 'reimbursement_sheet'
+  /** The folder's photos/videos deleted along with it come back with it. */
+  | 'celebration_category'
+  /** Refused while the folder it lived in is still deleted. */
+  | 'celebration_item'
+  /** A replacement re-marks the record it replaced as "replaced". */
+  | 'employee_asset';
+
+export interface RestoreOnlyParentRef {
+  column: string;
+  table: string;
+  deletedColumn: 'deleted_at' | 'deletedAt';
+  label: string;
+  display: (parent: Row) => string;
+}
+
+export interface RestoreOnlyTypeConfig {
+  key: string;
+  label: string;
+  table: string;
+  deletedColumn: 'deleted_at' | 'deletedAt';
+  createdColumn: 'created_at' | 'createdAt';
+  /** Column holding a user id — its name is joined in as `_user_name` for display. */
+  userColumn?: string;
+  displayName: (row: Row) => string;
+  parent?: RestoreOnlyParentRef;
+  restoreMode?: RestoreMode;
+}
+
+const money = (v: unknown): string => {
+  const n = Number(v);
+  return v == null || v === '' || !Number.isFinite(n) ? '' : `₹${n.toLocaleString('en-IN')}`;
+};
+const userName = (r: Row): string => str(r._user_name);
+
+export const RESTORE_ONLY_TYPES: readonly RestoreOnlyTypeConfig[] = [
+  {
+    key: 'reimbursement',
+    label: 'Reimbursement entries',
+    table: 'reimbursements',
+    deletedColumn: 'deleted_at',
+    createdColumn: 'created_at',
+    userColumn: 'created_by',
+    displayName: (r) =>
+      r.is_admin_entry
+        ? join('Admin expense', day(r.date), money(r.amount), clip(r.description, 50))
+        : join(userName(r), day(r.date), money(r.amount), clip(r.description, 50)),
+    restoreMode: 'reimbursement'
+  },
+  {
+    key: 'reimbursement_sheet',
+    label: 'Reimbursement sheets',
+    table: 'reimbursement_sheets',
+    deletedColumn: 'deleted_at',
+    createdColumn: 'created_at',
+    userColumn: 'created_by',
+    displayName: (r) => join(r.sheet_code, userName(r), r.month && r.year ? `${String(r.month).padStart(2, '0')}/${r.year}` : ''),
+    restoreMode: 'reimbursement_sheet'
+  },
+  {
+    key: 'office_operation_expense',
+    label: 'Office operation expenses',
+    table: 'office_operation_expenses',
+    deletedColumn: 'deleted_at',
+    createdColumn: 'created_at',
+    displayName: (r) => join(r.sr_no, clip(r.item_name, 50), day(r.date), money(r.amount))
+  },
+  {
+    key: 'travel_schedule',
+    label: 'Travel schedules',
+    table: 'travel_schedule',
+    deletedColumn: 'deleted_at',
+    createdColumn: 'created_at',
+    userColumn: 'created_by',
+    displayName: (r) => join(r.request_code, userName(r), r.origin || r.destination ? `${str(r.origin)} → ${str(r.destination)}` : '', day(r.start_date))
+  },
+  {
+    key: 'company_celebration',
+    label: 'Celebration photos & videos',
+    table: 'company_celebrations',
+    deletedColumn: 'deleted_at',
+    createdColumn: 'created_at',
+    displayName: (r) => join(clip(r.title, 60), r.subfolder, r.category),
+    restoreMode: 'celebration_item'
+  },
+  {
+    key: 'company_celebration_category',
+    label: 'Celebration folders',
+    table: 'company_celebration_categories',
+    deletedColumn: 'deleted_at',
+    createdColumn: 'created_at',
+    displayName: (r) => str(r.label) || str(r.key),
+    restoreMode: 'celebration_category'
+  },
+  {
+    key: 'product_feedback_form',
+    label: 'Product feedback forms',
+    table: 'product_feedback_forms',
+    deletedColumn: 'deleted_at',
+    createdColumn: 'created_at',
+    displayName: (r) => clip(r.title)
+  },
+  {
+    key: 'product_catalog_override',
+    label: 'Product catalog edits',
+    table: 'product_catalog_overrides',
+    deletedColumn: 'deletedAt',
+    createdColumn: 'createdAt',
+    displayName: (r) => join(r.catalog, r.name || r.productKey)
+  },
+  {
+    key: 'po_register_entry',
+    label: 'PO register entries',
+    table: 'po_register_entries',
+    deletedColumn: 'deleted_at',
+    createdColumn: 'created_at',
+    displayName: (r) => join(r.po_number, r.customer_name, day(r.po_date))
+  },
+  {
+    key: 'purchase_order',
+    label: 'Purchase orders',
+    table: 'purchase_orders',
+    deletedColumn: 'deleted_at',
+    createdColumn: 'created_at',
+    displayName: (r) => join(r.po_number, day(r.po_date), money(r.amount)),
+    parent: { column: 'project_id', table: 'projects', deletedColumn: 'deleted_at', label: 'Project', display: projectName }
+  },
+  {
+    key: 'vendor_assessment',
+    label: 'Vendor assessments',
+    table: 'vendor_assessments',
+    deletedColumn: 'deleted_at',
+    createdColumn: 'created_at',
+    displayName: (r) => str(r.company_name)
+  },
+  {
+    key: 'acquisition_prospect',
+    label: 'Acquisition prospects',
+    table: 'acquisition_prospects',
+    deletedColumn: 'deleted_at',
+    createdColumn: 'created_at',
+    displayName: (r) => join(r.company_name, r.website_domain)
+  },
+  {
+    key: 'sales_target',
+    label: 'Sales targets',
+    table: 'sales_targets',
+    deletedColumn: 'deleted_at',
+    createdColumn: 'created_at',
+    userColumn: 'employee_id',
+    displayName: (r) => join(userName(r), r.display_period, money(r.target_amount))
+  },
+  {
+    key: 'employee_appreciation',
+    label: 'Employee appreciations',
+    table: 'employee_appreciations',
+    deletedColumn: 'deleted_at',
+    createdColumn: 'created_at',
+    displayName: (r) => join(r.employee_name, r.category, day(r.achievement_date))
+  },
+  {
+    key: 'employee_asset',
+    label: 'Employee assets',
+    table: 'employee_assets',
+    deletedColumn: 'deleted_at',
+    createdColumn: 'created_at',
+    userColumn: 'employee_id',
+    displayName: (r) => join(userName(r), r.asset_description, r.serial_no),
+    restoreMode: 'employee_asset'
+  },
+  {
+    key: 'asset_master',
+    label: 'Asset master items',
+    table: 'asset_master',
+    deletedColumn: 'deleted_at',
+    createdColumn: 'created_at',
+    displayName: (r) => join(r.department, r.description)
+  },
+  {
+    key: 'asset_handler',
+    label: 'Asset handlers',
+    table: 'asset_handlers',
+    deletedColumn: 'deleted_at',
+    createdColumn: 'created_at',
+    userColumn: 'user_id',
+    displayName: (r) => join(userName(r), Array.isArray(r.asset_departments) ? r.asset_departments.join(', ') : '')
+  },
+  {
+    key: 'tms_bom_request',
+    label: 'Technical BOM requests',
+    table: 'tms_bom_requests',
+    deletedColumn: 'deleted_at',
+    createdColumn: 'created_at',
+    displayName: (r) => join(r.bom_request_code, clip(r.item_name, 60)),
+    parent: { column: 'project_id', table: 'tms_projects', deletedColumn: 'deleted_at', label: 'Technical project', display: (p) => join(p.project_code, p.name) }
+  },
+  {
+    key: 'tms_procurement',
+    label: 'Technical procurement',
+    table: 'tms_procurement',
+    deletedColumn: 'deleted_at',
+    createdColumn: 'created_at',
+    displayName: (r) => join(r.procurement_code, clip(r.item_name, 60)),
+    parent: { column: 'project_id', table: 'tms_projects', deletedColumn: 'deleted_at', label: 'Technical project', display: (p) => join(p.project_code, p.name) }
+  }
+];
+
+const RESTORE_ONLY_BY_KEY = new Map(RESTORE_ONLY_TYPES.map((t) => [t.key, t]));
+
+export function getRestoreOnlyType(key: string | null | undefined): RestoreOnlyTypeConfig | null {
+  return (key && RESTORE_ONLY_BY_KEY.get(key)) || null;
+}
+
+/** Child rows deleted within this many seconds of their parent count as "deleted with it". */
+export const DELETED_TOGETHER_SECONDS = 10;
+
 /** Display name with a fallback, so a row is never an empty cell. */
-export function trashDisplayName(config: TrashTypeConfig, row: Row): string {
+export function trashDisplayName(config: Pick<TrashTypeConfig, 'label' | 'displayName'>, row: Row): string {
   return config.displayName(row) || `Untitled ${config.label.toLowerCase().replace(/s$/, '')}`;
 }
 

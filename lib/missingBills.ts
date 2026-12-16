@@ -43,7 +43,7 @@ export async function listMissingBillClaims(opts: { usernames?: string[] } = {})
             u.username, u.name, u.email, u.status
        FROM reimbursements r
        JOIN users u ON u.id = r.created_by
-      WHERE r.organization_id = $orgId
+      WHERE r.organization_id = $orgId AND r.deleted_at IS NULL
         AND jsonb_typeof(r.attachment_urls) = 'array' AND jsonb_array_length(r.attachment_urls) > 0
         ${scoped ? 'AND u.username = ANY($usernames)' : ''}
       ORDER BY r.date, r.created_at`,
@@ -105,7 +105,7 @@ export async function replaceMissingBill(input: { claimId: string; username: str
   const rows = await sequelize.query<{ id: string; attachment_urls: unknown; username: string }>(
     `SELECT r.id, r.attachment_urls, u.username
        FROM reimbursements r JOIN users u ON u.id = r.created_by
-      WHERE r.id = $id AND r.organization_id = $orgId LIMIT 1`,
+      WHERE r.id = $id AND r.organization_id = $orgId AND r.deleted_at IS NULL LIMIT 1`,
     { bind: { id: input.claimId, orgId }, type: QueryTypes.SELECT }
   );
   const claim = rows[0];
@@ -131,7 +131,7 @@ export async function replaceMissingBill(input: { claimId: string; username: str
 
   const next = urls.map((u, i) => (i === index ? input.newUrl : u));
   await sequelize.query(
-    `UPDATE reimbursements SET attachment_urls = $urls::jsonb, updated_at = NOW() WHERE id = $id AND organization_id = $orgId`,
+    `UPDATE reimbursements SET attachment_urls = $urls::jsonb, updated_at = NOW() WHERE id = $id AND organization_id = $orgId AND deleted_at IS NULL`,
     { bind: { urls: JSON.stringify(next), id: input.claimId, orgId }, type: QueryTypes.UPDATE }
   );
   return { ok: true, status: 200, attachmentUrls: next };

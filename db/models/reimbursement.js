@@ -45,7 +45,9 @@ module.exports = (sequelize, DataTypes) => {
   }, {
     tableName: 'reimbursements',
     underscored: true,
-    paranoid: false
+    // Soft delete (migration 20261216140000-soft-delete-everywhere.js): a
+    // delete stamps the deleted-at column and Admin → Trash can restore it.
+    paranoid: true
   });
 
   Reimbursement.associate = (models) => {

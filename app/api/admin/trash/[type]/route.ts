@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSessionFromRequest } from '@/lib/auth';
 import { apiErrorResponse } from '@/lib/apiError';
-import { canManageTrash, getTrashType, parsePaging } from '@/lib/trashRules';
+import { canManageTrash, getRestoreOnlyType, getTrashType, parsePaging } from '@/lib/trashRules';
 import { listTrash } from '@/lib/trashStore';
 
 // One type's soft-deleted rows, newest deletion first, paginated in SQL.
@@ -10,7 +10,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   if (!session || !canManageTrash(session.role)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
   const { type } = await params;
-  const config = getTrashType(type);
+  const config = getTrashType(type) ?? getRestoreOnlyType(type);
   if (!config) return NextResponse.json({ error: 'Unknown record type' }, { status: 404 });
 
   try {

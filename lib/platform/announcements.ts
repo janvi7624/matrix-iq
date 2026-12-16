@@ -50,13 +50,13 @@ export type AnnouncementWithState = AnnouncementRecord & { state: AnnouncementSt
 
 /** Every announcement, newest first, each with its state as of now. */
 export async function listAnnouncements(): Promise<AnnouncementWithState[]> {
-  const rows = (await select<AnnouncementRecord>(`SELECT ${COLUMNS} FROM platform_announcements ORDER BY created_at DESC`)).map(normalize);
+  const rows = (await select<AnnouncementRecord>(`SELECT ${COLUMNS} FROM platform_announcements WHERE deleted_at IS NULL ORDER BY created_at DESC`)).map(normalize);
   const now = Date.now();
   return rows.map((r) => ({ ...r, state: announcementState(r, now) }));
 }
 
 export async function findAnnouncement(id: string): Promise<AnnouncementRecord | null> {
-  const rows = await select<AnnouncementRecord>(`SELECT ${COLUMNS} FROM platform_announcements WHERE id = :id`, { id });
+  const rows = await select<AnnouncementRecord>(`SELECT ${COLUMNS} FROM platform_announcements WHERE id = :id AND deleted_at IS NULL`, { id });
   return rows[0] ? normalize(rows[0]) : null;
 }
 
@@ -87,19 +87,19 @@ export async function updateAnnouncement(id: string, input: AnnouncementInput): 
   await exec(
     `UPDATE platform_announcements SET title = :title, body = :body, level = :level, audience = :audience,
        audience_ids = CAST(:audienceIds AS jsonb), starts_at = :startsAt, ends_at = :endsAt, active = :active, updated_at = NOW()
-     WHERE id = :id`,
+     WHERE id = :id AND deleted_at IS NULL`,
     { ...params(input), id }
   );
   invalidateCache(CACHE_KEY);
 }
 
 export async function setAnnouncementActive(id: string, active: boolean): Promise<void> {
-  await exec('UPDATE platform_announcements SET active = :active, updated_at = NOW() WHERE id = :id', { id, active });
+  await exec('UPDATE platform_announcements SET active = :active, updated_at = NOW() WHERE id = :id AND deleted_at IS NULL', { id, active });
   invalidateCache(CACHE_KEY);
 }
 
 export async function deleteAnnouncement(id: string): Promise<void> {
-  await exec('DELETE FROM platform_announcements WHERE id = :id', { id });
+  await exec('UPDATE platform_announcements SET deleted_at = NOW(), active = false WHERE id = :id AND deleted_at IS NULL', { id });
   invalidateCache(CACHE_KEY);
 }
 
@@ -108,7 +108,7 @@ async function loadLiveCandidates(): Promise<AnnouncementRecord[]> {
   return runUnscoped(() =>
     cached(CACHE_KEY, CACHE_TTL_MS, () =>
       select<AnnouncementRecord>(
-        `SELECT ${COLUMNS} FROM platform_announcements WHERE active = true AND (ends_at IS NULL OR ends_at > NOW()) ORDER BY starts_at DESC LIMIT 200`
+        `SELECT ${COLUMNS} FROM platform_announcements WHERE deleted_at IS NULL AND active = true AND (ends_at IS NULL OR ends_at > NOW()) ORDER BY starts_at DESC LIMIT 200`
       ).then((rows) => rows.map(normalize))
     )
   );

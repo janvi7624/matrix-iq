@@ -18,12 +18,14 @@ import { usePersistentFilter } from '@/lib/persistentFilter';
 
 // Administration → Trash. Lists soft-deleted records of one allow-listed
 // type (lib/trashRules.ts TRASH_TYPES) and lets Admin / Super Admin restore
-// one or delete it permanently. This is the separate purge path: the list
+// one or delete it permanently. Restore-only types (RESTORE_ONLY_TYPES —
+// financial and approval records) can be restored but never purged, so the
+// permanent-delete controls are hidden for them. This is the separate purge path: the list
 // pages' own Delete buttons are untouched and still only soft-delete.
 
-interface TypeSummary { key: string; label: string; count: number }
+interface TypeSummary { key: string; label: string; count: number; purgeable: boolean }
 interface TrashRow { id: string; name: string; deletedAt: string; createdAt: string; deletedBy: string; context: string }
-interface TrashPage { type: string; label: string; rows: TrashRow[]; total: number; page: number; pageSize: number }
+interface TrashPage { type: string; label: string; rows: TrashRow[]; total: number; page: number; pageSize: number; purgeable: boolean }
 interface Skipped { id: string; name: string; reason: string }
 
 const PAGE_SIZES = [25, 50, 100] as const;
@@ -96,6 +98,7 @@ export default function TrashView() {
   const current = types.find((t) => t.key === type);
   const typeLabel = current?.label ?? data?.label ?? 'records';
   const singular = typeLabel.toLowerCase().replace(/s$/, '');
+  const purgeable = current?.purgeable ?? data?.purgeable ?? true;
 
   async function handleRestore(row: TrashRow) {
     const ok = await confirm({
@@ -224,15 +227,17 @@ export default function TrashView() {
           <CommonButton variant="secondary" size="sm" disabled={!!busyId} loading={busyId === r.id} onClick={() => handleRestore(r)}>
             Restore
           </CommonButton>
-          <CommonButton variant="destructive" size="sm" disabled={!!busyId} onClick={() => handlePurge(r)}>
-            Delete permanently
-          </CommonButton>
+          {purgeable && (
+            <CommonButton variant="destructive" size="sm" disabled={!!busyId} onClick={() => handlePurge(r)}>
+              Delete permanently
+            </CommonButton>
+          )}
         </div>
       )
     }
   ];
 
-  const typeOptions = (types.length ? types : [{ key: type, label: typeLabel, count: 0 }]).map((t) => ({
+  const typeOptions = (types.length ? types : [{ key: type, label: typeLabel, count: 0, purgeable }]).map((t) => ({
     value: t.key,
     label: t.label,
     count: t.count
@@ -241,8 +246,9 @@ export default function TrashView() {
   return (
     <AppShell fillPage title="Trash" subtitle="Deleted records — restore them, or delete them permanently.">
       <div className={trashStyles.warning}>
-        Deleting from this page is permanent and cannot be undone. A record that other live records still point to
-        cannot be deleted here — restore it, or remove those first. Every restore and permanent delete is recorded in the Audit Log.
+        {purgeable
+          ? 'Deleting from this page is permanent and cannot be undone. A record that other live records still point to cannot be deleted here — restore it, or remove those first. Every restore and permanent delete is recorded in the Audit Log.'
+          : `${typeLabel} are kept for the record and can only be restored, never deleted permanently. Every restore is recorded in the Audit Log.`}
       </div>
 
       <div className={auditStyles.filterPanel}>
@@ -264,6 +270,7 @@ export default function TrashView() {
             />
           </label>
 
+          {purgeable && (
           <div className={auditStyles.field}>
             <span className={auditStyles.label}>Delete permanently if deleted more than</span>
             <div className={trashStyles.bulkRow}>
@@ -282,6 +289,7 @@ export default function TrashView() {
               </CommonButton>
             </div>
           </div>
+          )}
         </div>
 
         <div className={auditStyles.filterActions}>
