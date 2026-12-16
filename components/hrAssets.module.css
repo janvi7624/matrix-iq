@@ -93,3 +93,7 @@
 .inlineForm { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
 .inlineForm .field { min-width: 180px; }
 .pushRight { margin-left: auto; }
+
+/* Full-page Assign form (/hr/assets/new) */
+.page { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.pageActions { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; padding-bottom: 8px; }

@@ -66,6 +66,7 @@ export const PAGE_ROUTES: readonly string[] = [
   '/follow-ups',
   '/hr/appreciation',
   '/hr/assets',
+  '/hr/assets/new',
   '/hr/attendance',
   '/hr/celebrations',
   '/hr/daily-reports',

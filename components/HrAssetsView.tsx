@@ -1,6 +1,7 @@
 'use client';
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { Download, FileSpreadsheet, FileText, Package, Plus, Trash2 } from 'lucide-react';
 import AppShell from './AppShell';
 import CommonButton from './ui/CommonButton';
@@ -19,6 +20,8 @@ import { RefreshButton } from './ui/ListControls';
 import { useToast } from './ui/ToastProvider';
 import { useConfirm } from './ui/ConfirmDialog';
 import s from './hrAssets.module.css';
+import { AssetLineFields, EmployeeFacts, api, employeeLabel, errorText, linePayload, newLine, today, type LineForm } from './hrAssetForm';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 import { exportListToPdf } from '@/lib/exportPdf';
 import { toCsv } from '@/lib/csv';
 import {
@@ -27,7 +30,6 @@ import {
   ASSET_STATUS_LABEL,
   assetReportRow,
   formatAssetDate,
-  type AssetCondition,
   type AssetEmployee,
   type AssetHandler,
   type AssetMasterItem,
@@ -52,152 +54,6 @@ interface Props {
   handledDepartments: string[] | null;
 }
 
-async function api<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, { ...init, headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) } });
-  const data = await res.json().catch(() => null);
-  if (!res.ok) throw new Error((data as { error?: string } | null)?.error || `Request failed (${res.status})`);
-  return data as T;
-}
-
-const errorText = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong');
-
-/** Today as YYYY-MM-DD in the viewer's own time zone. */
-function today(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-
-const employeeLabel = (e: Pick<AssetEmployee, 'employee_code' | 'name'>) => (e.employee_code ? `${e.employee_code} — ${e.name}` : e.name);
-
-// ---------------------------------------------------------------------------
-// One asset line of a form
-
-interface LineForm {
-  key: string;
-  assetMasterId: string;
-  brandModel: string;
-  serialNo: string;
-  condition: AssetCondition;
-  issueDate: string;
-  handoverDate: string;
-  remarks: string;
-}
-
-let lineSeq = 0;
-const newLine = (patch: Partial<LineForm> = {}): LineForm => ({
-  key: `line-${++lineSeq}`,
-  assetMasterId: '',
-  brandModel: '',
-  serialNo: '',
-  condition: 'new',
-  issueDate: today(),
-  handoverDate: '',
-  remarks: '',
-  ...patch
-});
-
-const linePayload = (l: LineForm) => ({
-  assetMasterId: l.assetMasterId,
-  brandModel: l.brandModel,
-  serialNo: l.serialNo,
-  condition: l.condition,
-  issueDate: l.issueDate,
-  handoverDate: l.handoverDate || null,
-  remarks: l.remarks
-});
-
-function AssetLineFields({
-  line,
-  onChange,
-  master,
-  showHandover = true,
-  showRemarks = false,
-  handoverHint
-}: {
-  line: LineForm;
-  onChange: (patch: Partial<LineForm>) => void;
-  master: AssetMasterItem[];
-  showHandover?: boolean;
-  showRemarks?: boolean;
-  handoverHint?: string;
-}) {
-  const options: DropdownOption[] = master.map((m) => ({ value: m.id, label: m.description, group: m.department, disabled: !m.is_active && m.id !== line.assetMasterId }));
-  const picked = master.find((m) => m.id === line.assetMasterId);
-  return (
-    <div className={s.grid}>
-      <label className={s.field}>
-        <span>Assets Description *</span>
-        <Dropdown value={line.assetMasterId} onChange={(v) => onChange({ assetMasterId: v })} options={options} placeholder="Select asset…" searchable fullWidth required />
-      </label>
-      <label className={s.field}>
-        <span>Assets Department <span className={s.auto}>auto</span></span>
-        <input readOnly value={picked?.department ?? ''} placeholder="Filled from the asset" />
-      </label>
-      <label className={s.field}>
-        <span>Brand / Model</span>
-        <input value={line.brandModel} maxLength={160} onChange={(e) => onChange({ brandModel: e.target.value })} placeholder="e.g. Dell Latitude 5440" />
-      </label>
-      <label className={s.field}>
-        <span>Serial No.</span>
-        <input value={line.serialNo} maxLength={120} onChange={(e) => onChange({ serialNo: e.target.value })} placeholder="e.g. 5CG1234XYZ" />
-      </label>
-      <div className={s.field}>
-        <span>Condition *</span>
-        <div className={s.radioRow} role="radiogroup" aria-label="Condition">
-          {(['new', 'old'] as const).map((c) => (
-            <button
-              key={c}
-              type="button"
-              role="radio"
-              aria-checked={line.condition === c}
-              className={`${s.radioBtn} ${line.condition === c ? s.radioBtnActive : ''}`}
-              onClick={() => onChange({ condition: c })}
-            >
-              {ASSET_CONDITION_LABEL[c]}
-            </button>
-          ))}
-        </div>
-      </div>
-      <label className={s.field}>
-        <span>Issue Date *</span>
-        <input type="date" value={line.issueDate} onChange={(e) => onChange({ issueDate: e.target.value })} required />
-      </label>
-      {showHandover && (
-        <label className={s.field}>
-          <span>Handover Date</span>
-          <input type="date" value={line.handoverDate} min={line.issueDate || undefined} onChange={(e) => onChange({ handoverDate: e.target.value })} />
-          {handoverHint && <small className={s.muted}>{handoverHint}</small>}
-        </label>
-      )}
-      {showRemarks && (
-        <label className={s.field}>
-          <span>Remarks</span>
-          <input value={line.remarks} maxLength={2000} onChange={(e) => onChange({ remarks: e.target.value })} placeholder="Optional" />
-        </label>
-      )}
-    </div>
-  );
-}
-
-function EmployeeFacts({ employee }: { employee: AssetEmployee | undefined }) {
-  const facts: [string, string][] = [
-    ['Employee ID', employee?.employee_code || '—'],
-    ['Employee Name', employee?.name || '—'],
-    ['Designation', employee?.designation || '—'],
-    ['Department', employee?.department || '—'],
-    ['Location', employee?.location || '—']
-  ];
-  return (
-    <div className={s.employeeCard}>
-      {facts.map(([label, value]) => (
-        <div key={label} className={s.fact}>
-          <span className={s.factLabel}>{label}{label !== 'Employee ID' && <span className={s.auto}>auto</span>}</span>
-          <span className={s.factValue}>{value}</span>
-        </div>
-      ))}
-    </div>
-  );
-}
 
 const statusPill = (status: AssetStatus) => <span className={`${s.pill} ${s[`pill_${status}`]}`}>{ASSET_STATUS_LABEL[status]}</span>;
 
@@ -238,6 +94,7 @@ function filterQuery(f: ReportFilters): string {
 export default function HrAssetsView({ isAdmin, canEditMaster, handledDepartments }: Props) {
   const toast = useToast();
   const confirm = useConfirm();
+  const router = useRouter();
   const [tab, setTab] = useState<Tab>('employees');
 
   const [employees, setEmployees] = useState<AssetEmployee[]>([]);
@@ -293,11 +150,11 @@ export default function HrAssetsView({ isAdmin, canEditMaster, handledDepartment
   );
 
   // ----- Employee Assets tab -------------------------------------------------
-  const [selectedEmployee, setSelectedEmployee] = useState('');
+  // Persisted, so it is still set when the user comes back from the
+  // full-page Assign form (/hr/assets/new) — and assigning to someone else
+  // never switches it to that employee.
+  const [selectedEmployee, setSelectedEmployee] = usePersistentFilter('hr.assets.employee', '');
   const [search, setSearch] = useState('');
-  const [assignOpen, setAssignOpen] = useState(false);
-  const [assignEmployee, setAssignEmployee] = useState('');
-  const [assignLines, setAssignLines] = useState<LineForm[]>([]);
   const [editing, setEditing] = useState<{ record: EmployeeAssetRecord; line: LineForm } | null>(null);
   const [replacing, setReplacing] = useState<{ record: EmployeeAssetRecord; line: LineForm } | null>(null);
   const [saving, setSaving] = useState(false);
@@ -313,29 +170,9 @@ export default function HrAssetsView({ isAdmin, canEditMaster, handledDepartment
 
   const activeMaster = master.filter((m) => m.is_active);
 
+  // Full page, like the other modules' Add forms — the selected employee (if any) is pre-filled.
   function openAssign() {
-    setAssignEmployee(selectedEmployee);
-    setAssignLines([newLine()]);
-    setAssignOpen(true);
-  }
-
-  async function submitAssign(e: FormEvent) {
-    e.preventDefault();
-    if (!assignEmployee) return toast.error('Choose an employee');
-    if (assignLines.some((l) => !l.assetMasterId)) return toast.error('Choose the asset description for every line');
-    setSaving(true);
-    try {
-      await api('/api/hr/assets', { method: 'POST', body: JSON.stringify({ employeeId: assignEmployee, items: assignLines.map(linePayload) }) });
-      toast.success(assignLines.length > 1 ? `${assignLines.length} assets assigned` : 'Asset assigned');
-      setAssignOpen(false);
-      // The page's Employee ID filter is left as the user set it — assigning
-      // to someone must not switch the list over to that employee.
-      await load();
-    } catch (err) {
-      toast.error(errorText(err));
-    } finally {
-      setSaving(false);
-    }
+    router.push(selectedEmployee ? `/hr/assets/new?employee=${encodeURIComponent(selectedEmployee)}` : '/hr/assets/new');
   }
 
   function startEdit(r: EmployeeAssetRecord) {
@@ -708,7 +545,6 @@ export default function HrAssetsView({ isAdmin, canEditMaster, handledDepartment
   ];
 
   const selected = selectedEmployee ? employeeById.get(selectedEmployee) : undefined;
-  const assignTarget = assignEmployee ? employeeById.get(assignEmployee) : undefined;
 
   return (
     <AppShell
@@ -891,62 +727,6 @@ export default function HrAssetsView({ isAdmin, canEditMaster, handledDepartment
             </>
           )}
         </>
-      )}
-
-      {assignOpen && (
-        <Modal
-          title="Assign assets"
-          ariaLabel="Assign assets to an employee"
-          size="wide"
-          onClose={() => setAssignOpen(false)}
-          dismissible={!saving}
-          footer={
-            <>
-              <CommonButton variant="secondary" onClick={() => setAssignOpen(false)} disabled={saving}>Cancel</CommonButton>
-              <CommonButton type="submit" form="asset-assign-form" variant="primary" loading={saving} loadingLabel="Saving…">
-                {assignLines.length > 1 ? `Assign ${assignLines.length} assets` : 'Assign asset'}
-              </CommonButton>
-            </>
-          }
-        >
-          <form id="asset-assign-form" onSubmit={submitAssign}>
-            <div className={s.grid}>
-              <label className={s.field}>
-                <span>Employee ID *</span>
-                <Dropdown value={assignEmployee} onChange={setAssignEmployee} options={employeeOptions} placeholder="Select employee…" searchable fullWidth required />
-              </label>
-            </div>
-            <div className={s.section}>
-              <EmployeeFacts employee={assignTarget} />
-            </div>
-            <div className={s.section}>
-              <div className={s.sectionTitle}>Assets</div>
-              {assignLines.map((line, i) => (
-                <div key={line.key} className={s.assetLine}>
-                  <div className={s.assetLineHead}>
-                    <span>Asset {i + 1}</span>
-                    {assignLines.length > 1 && (
-                      <CommonButton variant="ghost" size="sm" iconOnly aria-label={`Remove asset ${i + 1}`} title="Remove" onClick={() => setAssignLines(assignLines.filter((l) => l.key !== line.key))}>
-                        <Trash2 />
-                      </CommonButton>
-                    )}
-                  </div>
-                  <AssetLineFields
-                    line={line}
-                    master={activeMaster}
-                    onChange={(patch) => setAssignLines(assignLines.map((l) => (l.key === line.key ? { ...l, ...patch } : l)))}
-                    handoverHint="Leave empty while the employee has it."
-                  />
-                </div>
-              ))}
-              <div>
-                <CommonButton variant="secondary" size="sm" leadingIcon={<Plus />} onClick={() => setAssignLines([...assignLines, newLine({ issueDate: assignLines[assignLines.length - 1]?.issueDate || today() })])}>
-                  Add another asset
-                </CommonButton>
-              </div>
-            </div>
-          </form>
-        </Modal>
       )}
 
       {editing && (
