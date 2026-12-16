@@ -6,6 +6,7 @@ import { countOrganizationsByPlan, listPlatformPlans, PLAN_LIMIT_KEYS, PLAN_LIMI
 import { getPricingModel } from '@/lib/platform/pricing';
 import { marginOnCost, quotePrice } from '@/lib/platform/pricingShared';
 import ApplyCostPricesButton from '@/components/platform/ApplyCostPricesButton';
+import PlanRow from '@/components/platform/PlanRow';
 import styles from '@/components/platform/platform.module.css';
 
 const inr = (n: number | null) => (n === null ? 'Quoted' : `₹${n.toLocaleString('en-IN')}`);
@@ -15,6 +16,7 @@ export default async function PlansPage() {
   if (!viewer) redirect('/platform/login');
   const [plans, counts, pricing] = await Promise.all([listPlatformPlans(), countOrganizationsByPlan(), getPricingModel()]);
   const model = pricing.model;
+  const canManage = platformCan(viewer, 'managePlans');
   return (
     <>
       <div className={styles.pageHead}>
@@ -22,7 +24,7 @@ export default async function PlansPage() {
           <span className={styles.pageIcon} aria-hidden="true"><PageGlyph size={22} /></span>
         <div>
           <h1 className={styles.title}>Plans & pricing</h1>
-          <p className={styles.sub}>What each plan costs, which modules it includes and its limits. Prices are checked against the max cost to serve + {model.marginPct}% margin.</p>
+          <p className={styles.sub}>What each plan costs, which modules it includes and its limits. Prices are checked against the max cost to serve + {model.marginPct}% margin. Click a plan to edit it.</p>
         </div>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -35,15 +37,15 @@ export default async function PlansPage() {
       <section className={styles.card}>
         <table className={styles.table}>
           <thead>
-            <tr><th>Plan</th><th>Monthly</th><th>Yearly</th><th>Employees</th><th>Modules</th><th>Max cost</th><th>Margin</th><th>Limits</th><th>Organizations</th><th>Status</th></tr>
+            <tr><th>Plan</th><th>Monthly</th><th>Yearly</th><th>Employees</th><th>Modules</th><th>Max cost</th><th>Margin</th><th>Limits</th><th>Organizations</th><th>Status</th><th className={styles.actionsCell}>Actions</th></tr>
           </thead>
           <tbody>
             {plans.map((p) => {
               const q = p.included_users === null ? null : quotePrice(model, { employees: p.included_users, modules: p.modules });
               const margin = q && p.price_monthly !== null ? marginOnCost(p.price_monthly, q.maxCost) : null;
               return (
-              <tr key={p.id}>
-                <td><Link href={`/platform/plans/${p.id}`}>{p.name}</Link><div className={styles.muted}>{p.id}</div></td>
+              <PlanRow key={p.id} id={p.id} name={p.name} canEdit={canManage}>
+                <td><strong>{p.name}</strong><div className={styles.muted}>{p.id}</div></td>
                 <td>{inr(p.price_monthly)}</td>
                 <td>{inr(p.price_yearly)}</td>
                 <td>{p.included_users ?? 'Unlimited'}{p.extra_user_price ? <div className={styles.muted}>+₹{p.extra_user_price}/extra</div> : null}</td>
@@ -58,7 +60,7 @@ export default async function PlansPage() {
                   <span className={`${styles.badge} ${p.is_active ? styles.badge_active : styles.badge_cancelled}`}>{p.is_active ? 'Active' : 'Retired'}</span>
                   {!p.is_public && <div className={styles.muted}>Hidden from pricing page</div>}
                 </td>
-              </tr>
+              </PlanRow>
               );
             })}
           </tbody>
