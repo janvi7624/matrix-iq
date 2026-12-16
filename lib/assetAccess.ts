@@ -1,0 +1,49 @@
+import { listDepartmentManagers, findHrManagers } from './departmentStore';
+import { sqlOrgId } from './tenant/scoping';
+import { ALL_ASSETS, findAssetHandlerByUsername, type AssetScope } from './assetStore';
+
+// Who may use HR → Asset Management, and for which asset items.
+//
+//   Admin / Super Admin      every item; also decide who the handlers are.
+//   HR Manager               every item — whoever Department Master lists as
+//                            manager of the HR department (/^hr\b/i, the same
+//                            definition Reimbursement and Appreciation use).
+//   Asset handler            only the asset departments an admin gave them
+//                            (e.g. IT, or Admin): they issue those items to any
+//                            employee, and see only those items' records.
+//   Anyone else              no access — not even the generic 'manager' role
+//                            or the 'hr' role on its own: an admin adds them
+//                            as a handler. Deliberately NOT viewer.isPrivileged,
+//                            which is true for every manager account.
+//
+// One function answers it for the menu (listVisibleModules), the page guard
+// and every /api/hr/assets route, so what is shown and what is allowed agree.
+
+export const ASSET_MODULE_KEY = 'hr-assets';
+
+export interface AssetAccess {
+  /** The asset items this viewer may issue, edit, replace and see. */
+  scope: AssetScope;
+  /** Admin / Super Admin: manage the handler list, delete records. */
+  isAdmin: boolean;
+  /** May edit the Asset Master list (admins and the HR manager). */
+  canEditMaster: boolean;
+}
+
+const isAdminRole = (role: string) => role === 'admin' || role === 'superadmin';
+
+export async function resolveAssetAccess(viewer: { role: string; username?: string }): Promise<AssetAccess | null> {
+  if (isAdminRole(viewer.role)) return { scope: ALL_ASSETS, isAdmin: true, canEditMaster: true };
+  if (!viewer.username) return null;
+
+  const hrManagers = findHrManagers(await listDepartmentManagers());
+  if (hrManagers.some((m) => m.username === viewer.username)) return { scope: ALL_ASSETS, isAdmin: false, canEditMaster: true };
+
+  const handler = await findAssetHandlerByUsername(await sqlOrgId('asset access'), viewer.username);
+  if (!handler || !handler.asset_departments.length) return null;
+  return { scope: { all: false, assetDepartments: handler.asset_departments }, isAdmin: false, canEditMaster: false };
+}
+
+export async function canAccessAssets(viewer: { role: string; username?: string }): Promise<boolean> {
+  return (await resolveAssetAccess(viewer)) !== null;
+}

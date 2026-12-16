@@ -1,0 +1,95 @@
+/* HR → Asset Management (components/HrAssetsView.tsx). Tokens follow
+   hrAppreciation.module.css / hrAppreciationList.module.css. */
+
+.tabRow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.statRow { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 760px) { .statRow { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+.notice {
+  padding: 10px 14px;
+  border-radius: var(--mx-radius-md, 10px);
+  border: 1px solid var(--mx-border);
+  background: var(--mx-surface-2, #f8fafc);
+  font-size: 13px;
+  color: var(--mx-ink-muted);
+}
+
+/* Employee card — the auto-filled details */
+.employeeCard {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
+  gap: 10px 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--mx-border);
+  border-radius: var(--mx-radius-md, 10px);
+  background: var(--mx-surface-2, #f8fafc);
+}
+.fact { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.factLabel { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: var(--mx-tracking-caps, 0.04em); color: var(--mx-ink-faint); }
+.factValue { font-size: 13.5px; font-weight: 600; color: var(--mx-ink); overflow-wrap: anywhere; }
+.auto { font-size: 10px; font-weight: 600; color: var(--mx-ink-faint); text-transform: none; letter-spacing: 0; margin-left: 4px; }
+
+/* Forms */
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 12px; }
+.field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: var(--mx-ink-muted, #475569); }
+.field input,
+.field textarea {
+  padding: 8px 10px;
+  border: 1px solid var(--mx-border, #e2e8f0);
+  border-radius: 8px;
+  font: inherit;
+  font-weight: 400;
+  font-size: 14px;
+  color: var(--mx-ink, #0f172a);
+  background: var(--mx-surface, #fff);
+}
+.field input[readonly] { background: var(--mx-surface-2, #f8fafc); color: var(--mx-ink-muted); }
+.section { margin-top: 16px; display: flex; flex-direction: column; gap: 10px; }
+.sectionTitle { font-size: 13px; font-weight: 700; color: var(--mx-ink); display: flex; align-items: center; gap: 8px; }
+
+.assetLine {
+  padding: 12px 14px;
+  border: 1px dashed var(--mx-border, #e2e8f0);
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.assetLineHead { display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 700; color: var(--mx-ink-muted); }
+
+.radioRow { display: flex; gap: 6px; }
+.radioBtn {
+  flex: 1;
+  padding: 8px 10px;
+  border: 1px solid var(--mx-border, #e2e8f0);
+  border-radius: 8px;
+  background: var(--mx-surface, #fff);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--mx-ink-muted);
+  cursor: pointer;
+}
+.radioBtnActive { border-color: var(--mx-brand); color: var(--mx-brand); background: var(--mx-brand-subtle, #fff1f1); }
+
+/* Table cells */
+.personText { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.strong { font-weight: 600; color: var(--mx-ink); white-space: nowrap; }
+.sub { font-size: 12px; color: var(--mx-ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 280px; }
+.muted { color: var(--mx-ink-faint); }
+.nowrap { white-space: nowrap; }
+.rowActions { display: flex; gap: 4px; justify-content: flex-end; flex-wrap: nowrap; }
+.historyRow { opacity: 0.72; }
+
+.pill { display: inline-flex; align-items: center; width: fit-content; font-size: 11.5px; font-weight: 700; padding: 3px 10px; border-radius: var(--mx-radius-full); white-space: nowrap; }
+.pill_issued { color: var(--mx-success); background: var(--mx-success-subtle); }
+.pill_returned { color: var(--mx-ink-muted); background: var(--mx-surface-2, #f1f5f9); }
+.pill_replaced { color: var(--mx-warning); background: var(--mx-warning-subtle); }
+.pill_dept { color: var(--mx-brand); background: var(--mx-brand-subtle, #fff1f1); }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.pill_inactive { color: var(--mx-ink-faint); background: var(--mx-surface-2, #f1f5f9); }
+.tag { font-size: 11px; font-weight: 600; color: var(--mx-ink-muted); }
+
+.inlineForm { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+.inlineForm .field { min-width: 180px; }
+.pushRight { margin-left: auto; }

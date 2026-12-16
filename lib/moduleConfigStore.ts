@@ -21,6 +21,7 @@ import {
 import { canAccessHrExpenseModule, isHrExpenseModule } from './hrExpenseAccess';
 import { PARTNER_WORKSPACE_MODULE_KEY, canSeePartnerWorkspace, isPartnerWorkspaceModule } from './partnerWorkspaceAccess';
 import { isPoRegisterTeam } from './poRegisterAccess';
+import { ASSET_MODULE_KEY, canAccessAssets } from './assetAccess';
 
 // listModuleConfigs() (and its seed/reconcile pass) used to run in full on
 // every module-gated request — proxy.ts's own comment already flagged this
@@ -308,6 +309,10 @@ const SEED_MODULES: Omit<ModuleConfigRecord, 'id'>[] = [
   // ALL_ROLES because the real gate is MANAGER_GATED_KEYS (a department head
   // may hold any role) — see lib/appreciationAccess.ts for the exact rule.
   { key: 'hr-appreciation', label: 'Employee Appreciation', desc: 'Managers recognise great work in their team; HR reviews and approves before it is announced.', icon: 'award', href: '/hr/appreciation', section: 'HR', order: 7, enabled: true, isCustom: false, visibleToRoles: ALL_ROLES },
+  // Asset Management — admins, the HR Manager, and the asset handlers an
+  // admin names (with the employees each may handle). visibleToRoles is not
+  // what decides it: the key is answered by lib/assetAccess.ts, below.
+  { key: 'hr-assets', label: 'Asset Management', desc: 'Issue company assets to employees, track replacements and returns, and export the employee-wise asset report.', icon: 'package', href: '/hr/assets', section: 'HR', order: 10, enabled: true, isCustom: false, visibleToRoles: HR_MODULE_ROLES },
   { key: 'hr-festivals', label: 'Festival Greetings', desc: 'Manage the Indian festival calendar used for company-wide greeting emails and notifications.', icon: 'party-popper', href: '/hr/festivals', section: 'HR', order: 8, enabled: true, isCustom: false, visibleToRoles: HR_MODULE_ROLES },
   // Everyone may browse the celebration wall — write access (add a
   // subfolder, upload a photo/video, delete) is gated separately in the API
@@ -822,7 +827,7 @@ export async function departmentBlockedPaths(viewer: { isPrivileged: boolean; de
 
 /** Keys whose access comes from a special rule rather than visibleToRoles; the department limit is applied to them separately. */
 function DEPARTMENT_CHECKED_SPECIAL(key: string): boolean {
-  return key === PRODUCT_MANAGER_KEY || key === 'po-register' || key === FEEDBACK_MODULE_KEY || isHrExpenseModule(key) || isPartnerWorkspaceModule(key);
+  return key === PRODUCT_MANAGER_KEY || key === 'po-register' || key === ASSET_MODULE_KEY || key === FEEDBACK_MODULE_KEY || isHrExpenseModule(key) || isPartnerWorkspaceModule(key);
 }
 
 const requestDepartmentCache = new WeakMap<object, Promise<string | null>>();
@@ -1037,6 +1042,8 @@ export async function listVisibleModules(viewer: {
   const isPartner = !!viewer.partnerId;
   // PO Register is Back Office only (lib/poRegisterAccess.ts) — async check, resolved once up front.
   const poRegisterTeam = !isPartner && all.some((m) => m.key === 'po-register' && m.enabled) ? await isPoRegisterTeam(viewer) : false;
+  // Asset Management is granted per person (lib/assetAccess.ts) — also async, resolved once.
+  const assetUser = !isPartner && all.some((m) => m.key === ASSET_MODULE_KEY && m.enabled) ? await canAccessAssets(viewer) : false;
   return all.filter((m) => {
     if (!m.enabled) return false;
     if (ABSORBED_INTO_MERGED_PAGE.has(m.key)) return false;
@@ -1060,6 +1067,7 @@ export async function listVisibleModules(viewer: {
     if (DEPARTMENT_CHECKED_SPECIAL(m.key) && !departmentAllowsModule(m, viewer.department, viewer.isPrivileged)) return false;
     if (m.key === PRODUCT_MANAGER_KEY) return !!viewer.isProductManager;
     if (m.key === 'po-register') return poRegisterTeam;
+    if (m.key === ASSET_MODULE_KEY) return assetUser;
     // Granted to named individuals, not to a role — so visibleToRoles can't
     // express it and is bypassed for these three keys. `enabled` above still
     // applies, so Module Manager can still switch them off entirely.
@@ -1128,6 +1136,10 @@ export async function isModuleAccessAllowed(
   // role rule below, including the isPrivileged bypass, so a 'manager'
   // can't reach HR/Admin spend through it.
   if (isHrExpenseModule(key)) return canAccessHrExpenseModule(key, viewer);
+
+  // Admins, the HR Manager and named asset handlers (lib/assetAccess.ts) —
+  // the same rule the tile list uses, before any isPrivileged bypass.
+  if (key === ASSET_MODULE_KEY) return canAccessAssets(viewer);
 
   // Same involvement grant as the tile list, so "can see it" and "can call
   // its API" stay in step.
