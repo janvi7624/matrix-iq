@@ -1,3 +1,4 @@
+import { AUTO_ADJ_KEY, applyAutoAdjustments, sanitizeAutoAdjustments } from './salesAutoAdjustments';
 import { Op } from 'sequelize';
 import { db } from './db';
 import { ViewerContext } from './viewerContext';
@@ -153,7 +154,7 @@ export async function buildMyDailyReport(employee: EmployeeIdentity, date?: stri
   let autoPreview: Record<string, Record<string, number>> | null = null;
   if (!submitted && resolved.template.layout === 'matrix' && resolved.template.autoMeasures?.length) {
     autoPreview = await computeSalesAutoMatrix(employee.id, reportDate, resolved.template.autoMeasures, resolved.template.channels ?? []);
-    if (report) report.matrix = mergeAutoMatrix(report.matrix, autoPreview);
+    if (report) report.matrix = applyAutoAdjustments(mergeAutoMatrix(report.matrix, autoPreview), sanitizeAutoAdjustments(report.payload?.[AUTO_ADJ_KEY], resolved.template.autoMeasures, resolved.template.channels ?? []));
   }
 
   // GEM Sales' Proposal Creation rows — the rows-layout counterpart to the

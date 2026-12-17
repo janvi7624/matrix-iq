@@ -46,7 +46,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const today = new Date();
     const dayOfMonth = today.getDate();
     const deadline = await getEffectiveDeadline(today.getFullYear(), today.getMonth() + 1);
-    if (deadline.day !== null && dayOfMonth > deadline.day) {
+    // A sheet sent back for changes can be resubmitted any day.
+    const isResubmission = existing.status === 'manager_change_requested' || existing.status === 'hr_change_requested';
+    if (!isResubmission && deadline.day !== null && dayOfMonth > deadline.day) {
       const extendedNote = deadline.extended ? ` (extended${deadline.extendedByName ? ` by ${deadline.extendedByName}` : ''})` : '';
       return NextResponse.json({ error: `Reimbursement sheets can only be submitted through the ${ordinalDay(deadline.day)} of the month${extendedNote}.` }, { status: 400 });
     }

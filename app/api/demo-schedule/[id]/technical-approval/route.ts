@@ -5,12 +5,12 @@ import { appendProjectTimeline } from '@/lib/projectStore';
 import { logAudit } from '@/lib/auditLogStore';
 import { getClientIp } from '@/lib/requestIp';
 import { apiErrorResponse } from '@/lib/apiError';
-import { DemoScheduleRecord, DemoTechnicalApproval } from '@/lib/types';
+import { DemoManagerApproval, DemoScheduleRecord, DemoTechnicalApproval } from '@/lib/types';
 import { findUserById, findUsersByIds } from '@/lib/userStore';
-import { listDepartmentManagers } from '@/lib/departmentStore';
-import { approversFor } from '@/lib/reportingManagers';
 import { notifyUsers } from '@/lib/notificationStore';
 import { sendDemoLifecycleEmail } from '@/lib/email/notifications';
+import { approvedStatusFor, resolveDemoApprovalSync } from '@/lib/demoApprovalSync';
+import { notifyDemoApproved } from '@/lib/demoApprovalNotify';
 
 // Strict routing (confirmed decision, tightened further on request): once a
 // real person is selected as assigned_technical_person_id, only THAT
@@ -48,58 +48,77 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       return NextResponse.json({ error: 'Forbidden — this request has no assigned technical person yet; ask an admin to assign one' }, { status: 403 });
     }
 
+    // Demo Approval Sync, read off the assigned person's manager(s). On, an
+    // acceptance here carries the demo past the manager step entirely.
+    const { enabled: syncEnabled, approvers: managers } = await resolveDemoApprovalSync(assignedPerson);
+
+    const decidedAt = new Date().toISOString();
     const technicalApproval: DemoTechnicalApproval = {
       decision: body.decision,
       availability: body.availability === 'available' || body.availability === 'not_available' ? body.availability : '',
       remarks: typeof body.remarks === 'string' ? body.remarks.trim() : '',
       expected_arrival_time: typeof body.expectedArrivalTime === 'string' ? body.expectedArrivalTime : '',
       decided_by: viewer.username,
-      decided_at: new Date().toISOString()
+      decided_at: decidedAt
     };
 
     const patch: Partial<DemoScheduleRecord> = { technical_approval: technicalApproval };
-    if (body.decision === 'approved') patch.status = 'pending_manager';
+    const syncedThrough = syncEnabled && body.decision === 'approved';
+    if (syncedThrough) {
+      patch.status = approvedStatusFor(existing.mode);
+      // The manager's approval is not required, but their side must still read
+      // correctly rather than sit blank — recorded as auto-approved, with
+      // decided_by naming the action that actually triggered it. Rejection is
+      // never synced: a reject cancels on its own.
+      const syncedManager: DemoManagerApproval = {
+        decision: 'approved',
+        remarks: 'Auto-approved — Demo Approval Sync',
+        reassigned_engineer: '',
+        decided_by: viewer.username,
+        decided_at: decidedAt,
+        synced: true
+      };
+      patch.manager_approval = syncedManager;
+    } else if (body.decision === 'approved') patch.status = 'pending_manager';
     else if (body.decision === 'rejected') patch.status = 'cancelled';
     else if (body.decision === 'reschedule' && typeof body.newScheduledAt === 'string' && body.newScheduledAt) {
       patch.scheduled_at = body.newScheduledAt;
     }
 
-    const updated = await demoScheduleStore.update(id, patch);
+    // Concurrency guard — with sync on the manager may be acting on this same
+    // record at the same moment; a lost race must not overwrite the winner.
+    const updated = await demoScheduleStore.update(id, patch, 'pending_technical');
+    if (!updated) {
+      return NextResponse.json({ error: 'This request was just updated by someone else. Reload and try again.' }, { status: 409 });
+    }
 
-    if (body.decision === 'approved' && assignedPerson) {
-      if (assignedPerson.department) {
-        // Notify whoever can actually approve the next step — the same
-        // approversFor the manager-approval route checks: the engineer's
-        // reporting manager when set, else their department manager(s).
-        const managers = await approversFor({
-          employeeId: assignedPerson.id,
-          departmentName: assignedPerson.department,
-          allManagers: await listDepartmentManagers()
-        });
-        if (managers.length) {
-          await notifyUsers(managers.map((m) => m.username), {
-            title: 'Demo request needs your approval',
-            body: `${existing.client_name}${existing.company ? ` (${existing.company})` : ''} — confirmed by ${assignedPerson.name}`,
-            type: 'demo_manager_approval',
-            entityType: 'demo',
-            entityId: id
-          });
-          const managerUsers = await findUsersByIds(managers.map((m) => m.id));
-          managerUsers.forEach((managerUser) => {
-            if (managerUser.email) {
-              void sendDemoLifecycleEmail({
-                name: managerUser.name,
-                email: managerUser.email,
-                event: 'manager_approval',
-                clientName: existing.client_name,
-                company: existing.company,
-                scheduledAt: existing.scheduled_at,
-                detail: `Confirmed by ${assignedPerson.name}`
-              });
-            }
+    if (syncedThrough) {
+      await notifyDemoApproved({ id, demo: existing, byUsername: viewer.username, assignedPersonUsername: assignedPerson?.username });
+    } else if (body.decision === 'approved' && assignedPerson && managers.length) {
+      // Notify whoever can actually approve the next step — the same
+      // approversFor the manager-approval route checks: the engineer's
+      // reporting manager when set, plus their department manager(s).
+      await notifyUsers(managers.map((m) => m.username), {
+        title: 'Demo request needs your approval',
+        body: `${existing.client_name}${existing.company ? ` (${existing.company})` : ''} — confirmed by ${assignedPerson.name}`,
+        type: 'demo_manager_approval',
+        entityType: 'demo',
+        entityId: id
+      });
+      const managerUsers = await findUsersByIds(managers.map((m) => m.id));
+      managerUsers.forEach((managerUser) => {
+        if (managerUser.email) {
+          void sendDemoLifecycleEmail({
+            name: managerUser.name,
+            email: managerUser.email,
+            event: 'manager_approval',
+            clientName: existing.client_name,
+            company: existing.company,
+            scheduledAt: existing.scheduled_at,
+            detail: `Confirmed by ${assignedPerson.name}`
           });
         }
-      }
+      });
     }
 
     if (existing.project_id) {
@@ -115,7 +134,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       role: viewer.role,
       entityType: 'demo',
       entityId: id,
-      action: `Technical approval: ${body.decision}`,
+      action: `Technical approval: ${body.decision}${syncedThrough ? ' (synced)' : ''}`,
       previousStatus: 'pending_technical',
       newStatus: patch.status || 'pending_technical',
       remarks: technicalApproval.remarks,

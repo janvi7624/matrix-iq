@@ -740,7 +740,7 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
       setCallError('Say why this lead is not suitable, so the next person knows.');
       return;
     }
-    if (!callForm.callbackAt) {
+    if (!callForm.callbackAt && outcome !== 'not_suitable' && outcome !== 'completed') {
       setCallError(outcome === 'callback' ? 'Pick the date to call back on.' : 'Pick the next follow-up date.');
       return;
     }
@@ -775,7 +775,7 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          outcome, remark, callbackAt: callForm.callbackAt,
+          outcome, remark, callbackAt: outcome === 'not_suitable' || outcome === 'completed' ? '' : callForm.callbackAt,
           ...(createsProject ? { opportunityType: callForm.opportunityType, projectLeadId: callForm.projectLeadId, departments: callForm.departments, projectName: callForm.projectName.trim(), projectBrief: callForm.projectBrief.trim(), approxPrice: Number(callForm.approxPrice) } : {})
         })
       });
@@ -1740,6 +1740,7 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
               onChange={(e) => setCallForm((f) => ({ ...f, remark: e.target.value }))}
             />
           </Field>
+          {callForm.outcome !== 'not_suitable' && callForm.outcome !== 'completed' && (
           <Field label={callForm.outcome === 'callback' ? 'Call back on (required)' : 'Next follow-up date (required)'} htmlFor="lead-callback-at">
             <Input
               id="lead-callback-at"
@@ -1750,6 +1751,7 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
               onChange={(e) => setCallForm((f) => ({ ...f, callbackAt: e.target.value }))}
             />
           </Field>
+          )}
           {callForm.outcome === 'suitable' && !callLead.project_id && (
             <>
               <Field label="Project Name *">

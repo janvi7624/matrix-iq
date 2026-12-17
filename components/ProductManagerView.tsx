@@ -13,6 +13,7 @@ import { usePersistentFilter } from '@/lib/persistentFilter';
 import RowActions from './ui/RowActions';
 import Table, { TableColumn } from './ui/Table';
 import StatTile from './ui/StatTile';
+import { StatCardGrid } from './ui/StatCard';
 import SegmentedToggle from './ui/SegmentedToggle';
 import FilterBar from './ui/FilterBar';
 import SearchInput from './ui/SearchInput';
@@ -20,6 +21,7 @@ import Modal from './ui/Modal';
 import EmptyState from './ui/EmptyState';
 import ErrorState from './ui/ErrorState';
 import Select from './ui/Select';
+import ProductValueBreakdownDrawer from './ProductValueBreakdownDrawer';
 
 interface MyData {
   rollup: ProductManagerRollup | null;
@@ -45,6 +47,8 @@ function money(n: number): string {
 export default function ProductManagerView() {
   const [data, setData] = useState<MyData | null>(null);
   const [tab, setTab] = usePersistentFilter<Tab>('productManager.main.tab', 'overview');
+  // Pending / Won / Lost tile -> the quotation lines behind it.
+  const [valueDetail, setValueDetail] = useState<'pending' | 'won' | 'lost' | null>(null);
   const [showNote, setShowNote] = useState(false);
   const [noteFilter, setNoteFilter] = usePersistentFilter<'all' | ProductManagerNoteType>('productManager.log.noteType', 'all');
   const [productSearch, setProductSearch] = usePersistentFilter('productManager.overview.productSearch', '');
@@ -332,15 +336,44 @@ export default function ProductManagerView() {
       {/* ================= Overview ================= */}
       {tab === 'overview' && (
         <>
-          <div className={pm.statRow}>
+          {/* StatCardGrid, not a local grid row. statCard.module.css's .grid
+              is a wrapping flex row whose children never shrink below their
+              own value — written for exactly this fault ("a fixed track width
+              squeezed long values into a narrow card"). The pm.statRow it
+              replaced was `repeat(auto-fit, minmax(140px, 1fr))`. That
+              minimum is a FIXED 140px, so the seven tracks simply split the
+              row evenly — about 177px each on a 1440px screen, where the
+              pending amount needs roughly 210px. The tile's own
+              `min-width: max(120px, min-content)` then pushed the card wider
+              than the track it sat in, so the value ran out to the card's
+              border, lost its 20px right padding, and was cut off there by
+              .card's `overflow: hidden` (.value is `white-space: nowrap`, so
+              it cannot wrap out of trouble). Reproduced at 1280/1366/1440 and
+              clean from 1536 up — which is why it looks fine on a big
+              monitor and broken on a laptop. */}
+          {/* minWidth 140, not the 180 default: seven tiles at 180 do not fit
+              a 1366px laptop, so one wrapped alone onto a second line and
+              stretched the full width. 140 keeps all seven on one row from
+              1280px up, and because the cards are flex-basis:auto the money
+              tile still takes the width its value needs — 140 is a floor for
+              the short tiles, not a cap on the long one. Checked at 1280,
+              1366, 1440, 1536, 1600 and 1920: one row, nothing clipped. */}
+          <StatCardGrid minWidth={140}>
             <StatTile label="My products" value={products.length} tone="brand" />
-            <StatTile label="Pending value" value={<span title={`₹${money(pending)}`}>₹{money(pending)}</span>} tone="warning" />
-            <StatTile label="Won value" value={<span title={`₹${money(won)}`}>₹{money(won)}</span>} tone="success" />
-            <StatTile label="Lost value" value={<span title={`₹${money(lost)}`}>₹{money(lost)}</span>} tone={lost ? 'danger' : 'default'} />
+            <StatTile label="Pending value" value={<span title={`₹${money(pending)}`}>₹{money(pending)}</span>} tone="warning" onClick={pending ? () => setValueDetail('pending') : undefined} />
+            <StatTile label="Won value" value={<span title={`₹${money(won)}`}>₹{money(won)}</span>} tone="success" onClick={won ? () => setValueDetail('won') : undefined} />
+            <StatTile label="Lost value" value={<span title={`₹${money(lost)}`}>₹{money(lost)}</span>} tone={lost ? 'danger' : 'default'} onClick={lost ? () => setValueDetail('lost') : undefined} />
             <StatTile label="Win rate" value={`${winRate}%`} tone={winRate >= 50 ? 'success' : 'default'} />
             <StatTile label="Open forms" value={openForms} tone="info" onClick={() => setTab('forms')} />
             <StatTile label="Form responses" value={totalResponses} onClick={() => setTab('forms')} />
-          </div>
+          </StatCardGrid>
+          {valueDetail && (
+            <ProductValueBreakdownDrawer
+              url={`/api/product-manager/breakdown?bucket=${valueDetail}`}
+              title={`${{ pending: 'Pending', won: 'Won', lost: 'Lost' }[valueDetail]} value — ₹${money({ pending, won, lost }[valueDetail])}`}
+              onClose={() => setValueDetail(null)}
+            />
+          )}
 
           {/* Pending / Won / Lost as one split bar */}
           {pending + won + lost > 0 && (
@@ -380,12 +413,12 @@ export default function ProductManagerView() {
       {/* ================= Feedback & Plan log ================= */}
       {tab === 'log' && (
         <>
-          <div className={pm.statRow}>
+          <StatCardGrid>
             <StatTile label="All entries" value={notes.length} onClick={() => setNoteFilter('all')} active={noteFilter === 'all'} />
             <StatTile label={NOTE_LABEL.feedback} value={notes.filter((n) => n.type === 'feedback').length} tone="info" onClick={() => setNoteFilter((c) => (c === 'feedback' ? 'all' : 'feedback'))} active={noteFilter === 'feedback'} />
             <StatTile label={NOTE_LABEL.action} value={notes.filter((n) => n.type === 'action').length} tone="success" onClick={() => setNoteFilter((c) => (c === 'action' ? 'all' : 'action'))} active={noteFilter === 'action'} />
             <StatTile label={NOTE_LABEL.plan} value={notes.filter((n) => n.type === 'plan').length} tone="brand" onClick={() => setNoteFilter((c) => (c === 'plan' ? 'all' : 'plan'))} active={noteFilter === 'plan'} />
-          </div>
+          </StatCardGrid>
           <Table
             columns={noteColumns}
             rows={visibleNotes}

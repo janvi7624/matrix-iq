@@ -47,7 +47,15 @@ module.exports = (sequelize, DataTypes) => {
     // means 'use the department manager', so the two mechanisms are the
     // same thing until somebody is given a different manager on purpose.
     // See lib/reportingManagers.ts and the 20261112140000 migration.
-    reportingManagerId: { type: DataTypes.UUID }
+    reportingManagerId: { type: DataTypes.UUID },
+    // "Sync Manager & Assigned Person Approval" — this manager's own switch,
+    // set from the Demo Schedule screen. On, a demo they would approve is
+    // completed by whichever of the manager or the assigned technical person
+    // acts first, instead of needing both in sequence. Off (the default, and
+    // every existing row) keeps the two-step flow. Only consulted for people
+    // who can actually approve a demo; harmless on everyone else's row.
+    // See lib/demoApprovalSync.ts and the 20261217180000 migration.
+    demo_approval_sync: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false }
   }, {
     tableName: 'users',
     underscored: false,

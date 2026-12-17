@@ -9,13 +9,13 @@ describe('prompt assembly and injection resistance', () => {
     ]);
 
     expect(out.indexOf('## Knowledge')).toBeLessThan(out.indexOf('needs 3 robots'));
-    expect(out).toContain('DATA submitted by an outside party');
+    expect(out).toContain('DATA from an outside party');
     expect(out.indexOf('DATA submitted')).toBeLessThan(out.indexOf('needs 3 robots'));
   });
 
   it('omits the notice entirely when nothing is untrusted', () => {
     const out = renderBlocks([{ label: 'Knowledge', content: 'spec' }]);
-    expect(out).not.toContain('DATA submitted by an outside party');
+    expect(out).not.toContain('DATA from an outside party');
   });
 
   it('neutralises a block trying to close its own fence', () => {

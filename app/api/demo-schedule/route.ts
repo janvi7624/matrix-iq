@@ -3,6 +3,7 @@ import { cleanDemoProductName } from '@/lib/domainProducts';
 import { NextRequest, NextResponse } from 'next/server';
 import { getViewerContext } from '@/lib/viewerContext';
 import { demoScheduleStore } from '@/lib/demoScheduleStore';
+import { annotateApprovalSync } from '@/lib/demoApprovalSync';
 import { appendProjectTimeline, findProjectById } from '@/lib/projectStore';
 import { logAudit } from '@/lib/auditLogStore';
 import { getClientIp } from '@/lib/requestIp';
@@ -60,7 +61,7 @@ export async function GET(request: NextRequest) {
     //     stage (DC → dispatch → return), since it handles every one of those.
     const seesAll = viewer.isPrivileged || (await isUserADepartmentManager(viewer.username));
     const all = await demoScheduleStore.list(viewer.username, true);
-    if (seesAll) return NextResponse.json(all);
+    if (seesAll) return NextResponse.json(await annotateApprovalSync(all));
 
     const me = await findUserById(viewer.userId);
     const myName = (me?.name || '').trim().toLowerCase();
@@ -77,7 +78,7 @@ export async function GET(request: NextRequest) {
         (d.technical_members || []).some((m) => same(m)) ||
         (isBackOffice && d.mode !== 'virtual' && DEMO_STAGES.findIndex((s) => s.key === d.status) >= backOfficeStageFrom && backOfficeStageFrom >= 0)
     );
-    return NextResponse.json(mine);
+    return NextResponse.json(await annotateApprovalSync(mine));
   } catch (error) {
     return apiErrorResponse(error);
   }

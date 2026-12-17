@@ -15,6 +15,7 @@ import Textarea from '../ui/Textarea';
 import Modal from '../ui/Modal';
 import { SkeletonRows } from '../ui/Skeleton';
 import { useToast } from '../ui/ToastProvider';
+import { usePersistentFilter } from '@/lib/persistentFilter';
 import { COMPANY_SIZES } from '@/lib/acquisition/prospectInput';
 import { inrCost } from './ProspectDetail';
 import styles from './acquisition.module.css';
@@ -86,6 +87,13 @@ export default function AcquisitionWorkspace() {
   const [summary, setSummary] = useState<Summary | null>(null);
   const [inrRate, setInrRate] = useState<number | undefined>(undefined);
   const [activity, setActivity] = useState<ActivityRow[]>([]);
+  // "Clear all" only hides what is on screen up to that moment (per browser);
+  // the audit log itself is never deleted.
+  const [activityClearedAt, setActivityClearedAt] = usePersistentFilter<string>('acquisition.activity.clearedAt', '');
+  const visibleActivity = useMemo(
+    () => (activityClearedAt ? activity.filter((a) => a.at > activityClearedAt) : activity),
+    [activity, activityClearedAt]
+  );
   const [perms, setPerms] = useState<Permissions | null>(null);
   const [prospects, setProspects] = useState<Prospect[] | null>(null);
   const [error, setError] = useState('');
@@ -198,10 +206,17 @@ export default function AcquisitionWorkspace() {
               </span>
             </div>
           </AiSection>
-          <AiSection icon={Activity} title="Recent activity" description="From the audit log.">
-            {activity.length ? (
+          <AiSection
+            icon={Activity}
+            title="Recent activity"
+            description="From the audit log."
+            aside={visibleActivity.length ? (
+              <CommonButton variant="link" size="sm" onClick={() => setActivityClearedAt(new Date().toISOString())}>Clear all</CommonButton>
+            ) : undefined}
+          >
+            {visibleActivity.length ? (
               <ul className={styles.activity}>
-                {activity.slice(0, 8).map((a, i) => (
+                {visibleActivity.slice(0, 8).map((a, i) => (
                   <li key={i}>
                     <strong>{a.action}</strong> — {a.company_name}
                     <div className={styles.muted}>{a.by} · {new Date(a.at).toLocaleString()}</div>
@@ -257,7 +272,7 @@ export default function AcquisitionWorkspace() {
       </div>
 
       {showNew && <NewProspectModal onClose={() => setShowNew(false)} onCreated={(id) => router.push(`/acquisition/${id}`)} />}
-      {showClients && <ClientMasterModal onClose={() => setShowClients(false)} onCreated={(id) => router.push(`/acquisition/${id}`)} />}
+      {showClients && <ClientMasterModal onClose={() => setShowClients(false)} onCreated={refresh} canRunAi={!!perms?.run_ai} />}
       {showImport && <ImportModal onClose={() => setShowImport(false)} onDone={() => { setShowImport(false); refresh(); }} />}
     </AppShell>
   );
@@ -409,15 +424,23 @@ interface ClientCandidate {
   alreadyProspect: boolean;
 }
 
-// Pick an existing client (Client Master) to pitch. Company-level only: the
+// Pick existing clients (Client Master) to pitch. Company-level only: the
 // list shows projects, products already supplied and owners — no contacts.
-function ClientMasterModal({ onClose, onCreated }: { onClose: () => void; onCreated: (id: string) => void }) {
-  const toast = useToast();
+// "Add & auto-pitch" adds each ticked client and runs the automatic pipeline
+// (one AI call: research, score, product match, pitch DRAFT). Two at a time,
+// so a long list doesn't hit the provider all at once. Nothing is sent.
+type RunState = { state: 'queued' | 'adding' | 'running' | 'done' | 'failed'; text: string; id?: string };
+const AUTO_CONCURRENCY = 2;
+
+function ClientMasterModal({ onClose, onCreated, canRunAi }: { onClose: () => void; onCreated: () => void; canRunAi: boolean }) {
+  const router = useRouter();
   const [q, setQ] = useState('');
   const [clients, setClients] = useState<ClientCandidate[] | null>(null);
   const [total, setTotal] = useState(0);
   const [err, setErr] = useState('');
-  const [adding, setAdding] = useState('');
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [runs, setRuns] = useState<Record<string, RunState>>({});
+  const [working, setWorking] = useState(false);
 
   useEffect(() => {
     const t = setTimeout(async () => {
@@ -434,30 +457,74 @@ function ClientMasterModal({ onClose, onCreated }: { onClose: () => void; onCrea
     return () => clearTimeout(t);
   }, [q]);
 
-  const add = async (c: ClientCandidate) => {
-    setAdding(c.clientKey);
-    setErr('');
+  const toggle = (key: string) => setPicked((prev) => {
+    const next = new Set(prev);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    return next;
+  });
+  const set = (key: string, r: RunState) => setRuns((prev) => ({ ...prev, [key]: r }));
+
+  const processOne = async (c: ClientCandidate) => {
+    set(c.clientKey, { state: 'adding', text: 'Adding…' });
+    let id: string;
     try {
-      const d = await api<{ id: string }>('/api/acquisition/client-master', { method: 'POST', body: JSON.stringify({ clientKey: c.clientKey }) });
-      toast.success(`${c.displayName} added as a prospect.`);
-      onCreated(d.id);
+      id = (await api<{ id: string }>('/api/acquisition/client-master', { method: 'POST', body: JSON.stringify({ clientKey: c.clientKey }) })).id;
     } catch (e) {
-      setErr((e as Error).message);
-    } finally {
-      setAdding('');
+      set(c.clientKey, { state: 'failed', text: (e as Error).message });
+      return;
+    }
+    if (!canRunAi) {
+      set(c.clientKey, { state: 'done', text: 'Added (you cannot run AI).', id });
+      return;
+    }
+    set(c.clientKey, { state: 'running', text: 'AI is researching, scoring, matching and drafting…', id });
+    try {
+      const r = await api<{ score: { value: number; band: string } | null; products: string[]; pitchId: string | null; note: string }>(
+        `/api/acquisition/prospects/${id}/auto`, { method: 'POST' }
+      );
+      const parts = [
+        r.score ? `Score ${r.score.value} (${r.score.band})` : 'Not scored',
+        r.products.length ? `Products: ${r.products.join(', ')}` : 'No product fit',
+        r.pitchId ? 'Pitch draft ready' : r.note
+      ];
+      set(c.clientKey, { state: 'done', text: parts.filter(Boolean).join(' · '), id });
+    } catch (e) {
+      set(c.clientKey, { state: 'failed', text: `Added, but AI failed: ${(e as Error).message}`, id });
     }
   };
 
+  const start = async () => {
+    const queue = (clients ?? []).filter((c) => picked.has(c.clientKey) && !c.alreadyProspect);
+    if (!queue.length) return;
+    setWorking(true);
+    setRuns(Object.fromEntries(queue.map((c) => [c.clientKey, { state: 'queued', text: 'Waiting…' } as RunState])));
+    let next = 0;
+    const worker = async () => {
+      while (next < queue.length) await processOne(queue[next++]);
+    };
+    await Promise.all(Array.from({ length: Math.min(AUTO_CONCURRENCY, queue.length) }, worker));
+    setPicked(new Set());
+    setWorking(false);
+    onCreated();
+  };
+
   const statusText = (s: Record<string, number>) => Object.entries(s).map(([k, n]) => `${n} ${k.replace('_', ' ')}`).join(' · ');
+  const n = picked.size;
   return (
-    <Modal title="Pitch an existing client" ariaLabel="Pick a client from Client Master" onClose={onClose} size="wide"
-      footer={<CommonButton variant="ghost" onClick={onClose}>Close</CommonButton>}>
+    <Modal title="Pitch existing clients" ariaLabel="Pick clients from Client Master" onClose={working ? () => undefined : onClose} size="wide"
+      footer={<>
+        <CommonButton variant="ghost" onClick={onClose} disabled={working}>Close</CommonButton>
+        <CommonButton variant="primary" onClick={start} loading={working} disabled={!n || working}>
+          {canRunAi ? `Add & auto-pitch${n ? ` (${n})` : ''}` : `Add${n ? ` (${n})` : ''}`}
+        </CommonButton>
+      </>}>
       <div className={styles.body} style={{ padding: 0 }}>
         <span className={styles.muted}>
-          Clients from Client Master ({total}). Only company-level details are copied: projects and the products we already supply, so the AI can
-          suggest what they do not have yet. Contact details stay in the CRM.
+          Clients from Client Master ({total}). Tick the ones to pitch. {canRunAi && 'For each, one AI call researches the company, scores it, matches products they do not have yet and drafts a pitch for approval. '}
+          Only company-level details are used; contact details stay in the CRM. Nothing is sent.
         </span>
-        <Input placeholder="Search client, city, product or owner…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search clients" autoFocus />
+        <Input placeholder="Search client, city, product or owner…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search clients" autoFocus disabled={working} />
         {err && <div className={styles.error}>{err}</div>}
         {!clients ? (
           <SkeletonRows rows={4} />
@@ -466,26 +533,36 @@ function ClientMasterModal({ onClose, onCreated }: { onClose: () => void; onCrea
         ) : (
           <div className={styles.importTable}>
             <table className={styles.table}>
-              <thead><tr><th>Client</th><th>Projects</th><th>Already supplied</th><th>Owner</th><th /></tr></thead>
+              <thead><tr><th /><th>Client</th><th>Projects</th><th>Already supplied</th><th>Owner</th></tr></thead>
               <tbody>
-                {clients.map((c) => (
-                  <tr key={c.clientKey}>
-                    <td>
-                      <div className={styles.company}>{c.displayName}</div>
-                      <div className={styles.muted}>{[c.city, c.state].filter(Boolean).join(', ') || '—'}</div>
-                    </td>
-                    <td>{c.projectCount}<div className={styles.muted}>{statusText(c.statusCounts)}</div></td>
-                    <td>{c.productsSupplied.join(', ') || <span className={styles.muted}>None recorded</span>}</td>
-                    <td>{c.owners.join(', ') || <span className={styles.muted}>—</span>}</td>
-                    <td>
-                      {c.alreadyProspect ? (
-                        <span className={styles.muted}>Already a prospect</span>
-                      ) : (
-                        <CommonButton variant="secondary" onClick={() => add(c)} loading={adding === c.clientKey} disabled={!!adding}>Add</CommonButton>
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                {clients.map((c) => {
+                  const run = runs[c.clientKey];
+                  return (
+                    <tr key={c.clientKey}>
+                      <td>
+                        {c.alreadyProspect && !run ? null : (
+                          <input type="checkbox" aria-label={`Pick ${c.displayName}`} checked={picked.has(c.clientKey)} disabled={working || !!run} onChange={() => toggle(c.clientKey)} />
+                        )}
+                      </td>
+                      <td>
+                        <div className={styles.company}>{c.displayName}</div>
+                        <div className={styles.muted}>{[c.city, c.state].filter(Boolean).join(', ') || '—'}</div>
+                        {c.alreadyProspect && !run && <div className={styles.muted}>Already a prospect</div>}
+                        {run && (
+                          <div className={run.state === 'failed' ? styles.error : styles.muted}>
+                            {run.text}
+                            {run.id && run.state !== 'adding' && run.state !== 'running' && (
+                              <> · <a href={`/acquisition/${run.id}`} onClick={(e) => { e.preventDefault(); router.push(`/acquisition/${run.id}`); }}>Open</a></>
+                            )}
+                          </div>
+                        )}
+                      </td>
+                      <td>{c.projectCount}<div className={styles.muted}>{statusText(c.statusCounts)}</div></td>
+                      <td>{c.productsSupplied.join(', ') || <span className={styles.muted}>None recorded</span>}</td>
+                      <td>{c.owners.join(', ') || <span className={styles.muted}>—</span>}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

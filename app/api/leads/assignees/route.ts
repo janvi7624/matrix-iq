@@ -2,12 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getViewerContext } from '@/lib/viewerContext';
 import { listUsers } from '@/lib/userStore';
 import { canAssignLeads, canViewRole } from '@/lib/permissions';
-import { departmentsManagedBy } from '@/lib/departmentStore';
+import { isSalesPerson } from '@/lib/leadAssignee';
 import { apiErrorResponse } from '@/lib/apiError';
-
-// Sales-side departments leads are routed within — same pair
-// canAssignLeads() treats as the lead-management departments.
-const SALES_DEPARTMENTS = ['Sales', 'GEM - Sales'];
 
 // The reps a lead may be assigned to, for the assignment dropdown. Separate
 // from /api/users/lite (every active user in the org) because routing a sales
@@ -24,20 +20,24 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const [users, managed] = await Promise.all([listUsers(), departmentsManagedBy(viewer.username)]);
-    const managedNames = new Set(managed.map((d) => d.name));
+    const users = await listUsers();
 
     const candidates = users.filter((u) => u.status === 'active' && canViewRole(viewer.role, u.role));
 
-    // A sales rep is anyone in a sales department, plus anyone in a department
-    // this viewer personally manages (so an org that renamed its sales team,
-    // or runs several, still works).
-    let assignable = candidates.filter((u) => SALES_DEPARTMENTS.includes(u.department) || managedNames.has(u.department));
+    // Exactly the rule assignLeads() enforces on the way back in — same
+    // helper, so this list can never offer a name the write path will refuse.
+    let assignable = candidates.filter(isSalesPerson);
 
-    // Fallback rather than a dead dropdown: if none of the expected
-    // departments exist in this deployment, offer everyone the viewer may see.
-    // Better to let a manager pick than to make the feature unusable because
-    // the department names don't match the seed.
+    // Fallback rather than a dead dropdown: if no sales department exists in
+    // this deployment, offer everyone the viewer may see. Better to let a
+    // manager pick than to make the feature unusable because the department
+    // names don't match the seed. assertLeadAssignee() stands down on the
+    // same condition (salesTeamExists), so the two stay in step.
+    //
+    // NOTE this list no longer widens to "departments this viewer manages".
+    // It used to, which let a non-sales manager route leads to their own
+    // team — a Technical manager assigning leads to engineers. A renamed
+    // sales team is still covered, by the fallback above.
     const usedFallback = assignable.length === 0;
     if (usedFallback) assignable = candidates;
 

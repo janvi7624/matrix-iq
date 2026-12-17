@@ -61,6 +61,15 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const technicalInstructions = typeof body.technicalInstructions === 'string' ? body.technicalInstructions.trim() : existing.technical_instructions || '';
     const marketingAttachments = Array.isArray(body.marketingAttachments) ? toStringArray(body.marketingAttachments) : existing.marketing_attachments || [];
 
+    // The work itself must come with it: an uploaded file, a Drive/share
+    // link (both live in marketing_attachments) or the written text.
+    if (!marketingPreparedContent && marketingAttachments.length === 0) {
+      return NextResponse.json(
+        { error: 'Add your work first — upload a file, paste a Drive link, or write the text.' },
+        { status: 400 }
+      );
+    }
+
     // A Festival banner / generic collateral ('Other' category) has no
     // technical spec to verify — skip the review step entirely and go
     // straight to 'technical_approved', which is what unlocks Final

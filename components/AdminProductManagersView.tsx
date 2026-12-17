@@ -10,8 +10,11 @@ import FilterBar from './ui/FilterBar';
 import SearchInput from './ui/SearchInput';
 import Select from './ui/Select';
 import StatTile from './ui/StatTile';
+import { StatCardGrid } from './ui/StatCard';
 import EmptyState from './ui/EmptyState';
 import ErrorState from './ui/ErrorState';
+import ProductValueBreakdownDrawer from './ProductValueBreakdownDrawer';
+import type { ProductManagerBucket } from '@/lib/productManagerStore';
 import { ProductManagerRollup } from '@/lib/types';
 import p from './adminProductManagers.module.css';
 import { usePersistentFilter } from '@/lib/persistentFilter';
@@ -41,11 +44,26 @@ const SORTS: { key: SortKey; label: string }[] = [
   { key: 'name', label: 'Name (A → Z)' }
 ];
 
+const BUCKET_LABEL: Record<ProductManagerBucket, string> = { pending: 'Pending', won: 'Won', lost: 'Lost' };
+
+
 export default function AdminProductManagersView() {
   const [rows, setRows] = useState<ProductManagerRollup[] | null>(null);
   const [loadError, setLoadError] = useState('');
   const [search, setSearch] = usePersistentFilter('admin.productManagers.search', '');
   const [sort, setSort] = usePersistentFilter<SortKey>('admin.productManagers.sort', 'won');
+
+  // Drill-down: the quotation lines behind one clicked Pending/Won/Lost figure.
+  const [detail, setDetail] = useState<{ pm: ProductManagerRollup; bucket: ProductManagerBucket } | null>(null);
+
+  const amountCell = (r: ProductManagerRollup, bucket: ProductManagerBucket, value: number, cls: string) =>
+    value ? (
+      <button type="button" className={`${p.amountBtn} ${cls}`} onClick={() => setDetail({ pm: r, bucket })} title="See the quotations behind this value">
+        {money(value)}
+      </button>
+    ) : (
+      <span className={p.zero}>{money(value)}</span>
+    );
 
   const load = useCallback(() => {
     setLoadError('');
@@ -116,21 +134,21 @@ export default function AdminProductManagersView() {
       header: 'Pending',
       headerClassName: p.num,
       cellClassName: p.num,
-      render: (r) => <span className={r.pending_value ? p.pending : p.zero}>{money(r.pending_value)}</span>
+      render: (r) => amountCell(r, 'pending', r.pending_value, p.pending)
     },
     {
       key: 'won',
       header: 'Won',
       headerClassName: p.num,
       cellClassName: p.num,
-      render: (r) => <span className={r.won_value ? p.won : p.zero}>{money(r.won_value)}</span>
+      render: (r) => amountCell(r, 'won', r.won_value, p.won)
     },
     {
       key: 'lost',
       header: 'Lost',
       headerClassName: p.num,
       cellClassName: p.num,
-      render: (r) => <span className={r.lost_value ? p.lost : p.zero}>{money(r.lost_value)}</span>
+      render: (r) => amountCell(r, 'lost', r.lost_value, p.lost)
     },
     {
       key: 'winrate',
@@ -162,13 +180,18 @@ export default function AdminProductManagersView() {
         </>
       ) : (
         <>
-          <div className={p.statRow}>
+          {/* Shared StatCardGrid — see the note in ProductManagerView.tsx.
+              The p.statRow this replaced was worse still: `minmax(0, 1fr)`
+              lets a track shrink below its own content, and these three money
+              tiles carry org-wide totals (every manager summed), so they run
+              larger than the per-manager figures that already clipped. */}
+          <StatCardGrid>
             <StatTile value={rows.length} label="Product Managers" tone="brand" />
             <StatTile value={totals.products} label="Products" />
             <StatTile value={money(totals.pending)} label="Pending value" tone="warning" />
             <StatTile value={money(totals.won)} label="Won value" tone="success" />
             <StatTile value={money(totals.lost)} label="Lost value" tone="danger" />
-          </div>
+          </StatCardGrid>
 
           <FilterBar>
             <SearchInput value={search} onChange={(v) => setSearch(v)} placeholder="Search by name or username…" />
@@ -193,6 +216,14 @@ export default function AdminProductManagersView() {
           />
 
           <TablePager {...pager.props} noun="product managers" />
+
+          {detail && (
+            <ProductValueBreakdownDrawer
+              url={`/api/admin/product-managers/${encodeURIComponent(detail.pm.pm_id)}/breakdown?bucket=${detail.bucket}`}
+              title={`${detail.pm.pm_name || detail.pm.pm_username} — ${BUCKET_LABEL[detail.bucket]} ${money(detail.pm[`${detail.bucket}_value` as const])}`}
+              onClose={() => setDetail(null)}
+            />
+          )}
         </>
       )}
     </AppShell>

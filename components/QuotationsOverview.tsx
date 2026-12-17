@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { latestVersionsOnly } from '@/lib/quotationLatestVersion';
 import Link from '@/components/ui/AppLink';
 import { useRouter } from 'next/navigation';
 import { QuotationEffectiveStatus, QuotationRecord } from '@/lib/types';
@@ -51,6 +52,8 @@ export default function QuotationsOverview() {
   }, [load]);
 
   const stats = useMemo(() => {
+    // Money totals count each quotation once — its latest revision.
+    const latest = new Set(latestVersionsOnly(rows));
     const counts = { draft: 0, sent: 0, approved: 0, rejected: 0, expired: 0 } as Record<QuotationEffectiveStatus, number>;
     const values = { draft: 0, sent: 0, approved: 0, rejected: 0, expired: 0 } as Record<QuotationEffectiveStatus, number>;
     const people = new Map<string, { count: number; value: number; approved: number }>();
@@ -61,7 +64,7 @@ export default function QuotationsOverview() {
     let total = 0;
     for (const r of rows) {
       const s = computeEffectiveStatusClient(r);
-      const v = typeof r.total === 'number' ? r.total : 0;
+      const v = latest.has(r) && typeof r.total === 'number' ? r.total : 0;
       if (s in counts) {
         counts[s] += 1;
         values[s] += v;

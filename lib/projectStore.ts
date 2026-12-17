@@ -1273,3 +1273,36 @@ export async function listGemSalesProjects(employeeId: string): Promise<GemSales
   });
   return [...mapped.filter((m) => m.own), ...mapped.filter((m) => !m.own)].map((m) => m.item);
 }
+
+/**
+ * Daily Report "Project / Request" picker for every department except GEM:
+ * only the sales projects this employee is actually on — created by them,
+ * they are the sales person, the primary or an additional technical person,
+ * or the project lead. (GEM keeps listGemSalesProjects: it works tenders
+ * across the whole pipeline on purpose.) Lost projects are left out.
+ */
+export async function listAssignedSalesProjects(employeeId: string): Promise<GemSalesProject[]> {
+  if (!employeeId) return [];
+  const [user, assignments] = await Promise.all([
+    db.User.findByPk(employeeId, { attributes: ['username'] }),
+    db.ProjectTechnicalAssignment.findAll({ where: { user_id: employeeId } as never, attributes: ['project_id'] })
+  ]);
+  const username = (user?.get('username') as string) || '';
+  const assignedIds = assignments.map((r) => r.get('project_id') as string);
+  const all = await listGemSalesProjects(employeeId);
+  const mine = await db.Project.findAll({
+    where: {
+      status: { [Op.ne]: 'lost' },
+      [Op.or]: [
+        { created_by: employeeId },
+        { assigned_technical_person_id: employeeId },
+        { project_lead_id: employeeId },
+        ...(username ? [{ sales_person: username }] : []),
+        ...(assignedIds.length ? [{ id: { [Op.in]: assignedIds } }] : [])
+      ]
+    } as never,
+    attributes: ['id']
+  });
+  const allowed = new Set(mine.map((r) => r.get('id') as string));
+  return all.filter((p) => allowed.has(p.id));
+}

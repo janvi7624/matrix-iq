@@ -464,6 +464,12 @@ export interface DemoTechnicalApproval {
   expected_arrival_time: string;
   decided_by: string;
   decided_at: string;
+  /**
+   * Recorded without this person acting, because Demo Approval Sync was on
+   * and the other side approved first. decided_by names whoever's approval
+   * triggered it, so the audit trail still points at a real action.
+   */
+  synced?: boolean;
 }
 
 export interface DemoManagerApproval {
@@ -472,6 +478,8 @@ export interface DemoManagerApproval {
   reassigned_engineer: string;
   decided_by: string;
   decided_at: string;
+  /** Same as DemoTechnicalApproval.synced, for the manager side. */
+  synced?: boolean;
 }
 
 export interface DemoScheduleRecord {
@@ -502,6 +510,12 @@ export interface DemoScheduleRecord {
   status: DemoRequestStatus;
   technical_approval: DemoTechnicalApproval;
   manager_approval: DemoManagerApproval;
+  /**
+   * Demo Approval Sync is active for this demo — either the manager or the
+   * assigned person can approve it alone. Resolved on read from the
+   * approvers' per-manager setting, never stored on the demo.
+   */
+  approval_sync?: boolean;
   notes: string;
   // Post-demo report fields — filled in once the demo has taken place.
   demo_objective: string;

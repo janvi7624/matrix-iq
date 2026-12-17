@@ -147,7 +147,19 @@ export async function buildFollowUpSheet(user: { id: string; username: string },
   );
   const openQuotationRows = quotationRows.filter((r) => !closedProjectIds.has(r.get('project_id') as string));
 
-  const deals: SheetDeal[] = projectRows.map((r) => {
+  // A deal whose quotations were all rejected is closed — off the sheet.
+  const dealIds = projectRows.map((r) => r.get('id') as string);
+  const rejectedDealIds = new Set<string>();
+  if (dealIds.length) {
+    const quoteRows = await db.Quotation.findAll({ where: { project_id: { [Op.in]: dealIds } } as never, attributes: ['project_id', 'status'] });
+    const byProject = new Map<string, string[]>();
+    for (const q of quoteRows) {
+      const pid = q.get('project_id') as string;
+      byProject.set(pid, [...(byProject.get(pid) || []), q.get('status') as string]);
+    }
+    for (const [pid, statuses] of byProject) if (statuses.every((st) => st === 'rejected')) rejectedDealIds.add(pid);
+  }
+  const deals: SheetDeal[] = projectRows.filter((r) => !rejectedDealIds.has(r.get('id') as string)).map((r) => {
     const due = dateOnly(r.get('next_follow_up_date'));
     const company = (r.get('company') as string) || '';
     const clientName = (r.get('client_name') as string) || '';

@@ -6,6 +6,7 @@
 // with no matching formula below (or with nobody having any scoreable
 // activity yet) returns the 'na' band instead of a fabricated number.
 import { searchQuotationsFiltered } from './quotationStore';
+import { isApprovedOtherClose } from './salesStageRules';
 import { projectStore } from './projectStore';
 import { marketingRequestStore } from './marketingRequestStore';
 import { tmsBomRequestStore } from './tmsBomRequestStore';
@@ -323,7 +324,8 @@ async function scoreSalesTeam(team: TeamMember[], cache: ScoringDataCache): Prom
     const projects = allProjects.filter((p) => p.created_by === m.username);
 
     const wonProjects = projects.filter((p) => p.status === 'won');
-    const lostProjects = projects.filter((p) => p.status === 'lost');
+    // A manager-approved "Other" close is not the rep's loss — left out.
+    const lostProjects = projects.filter((p) => p.status === 'lost' && !isApprovedOtherClose(p.lost_reason));
     const won = wonProjects.length;
     const lost = lostProjects.length;
     const created = quotations.length;
@@ -371,7 +373,7 @@ async function scoreSalesTeam(team: TeamMember[], cache: ScoringDataCache): Prom
 // aren't past their expected closing date.
 // ---------------------------------------------------------------------------
 const TECH_FORMULA =
-  'Everything the team owns in TMS — projects, tasks, confirming receipt of paid BOM requests, and procurement — as the share that is ON SCHEDULE: delivered by its end date, or still open and not yet due. Work delivered late, open past its date, or open with no end date at all counts against it. Projects still in planning with no end date set are listed but not scored — nothing has been committed to yet.';
+  'Everything the team owns in TMS — projects, tasks, and confirming receipt of paid BOM requests — as the share that is ON SCHEDULE: delivered by its end date, or still open and not yet due. Work delivered late, open past its date, or open with no end date at all counts against it. Projects still in planning with no end date set are listed but not scored — nothing has been committed to yet.';
 
 // AI, AV, Robotics and R&D are the TMS departments, so their health is the
 // whole TMS module and nothing outside it:
@@ -384,7 +386,7 @@ const TECH_FORMULA =
 //                                                       the manager / management / finance /
 //                                                       Accounts / procurement is not their
 //                                                       fault and never counts against them.
-//   • Procurement     they raised                      → expected_delivery_date
+// (Procurement is not scored: delivery is the supplier's, not the team's.)
 //
 // Anyone working a project contributes: project membership counts, not just
 // management, so a project's delivery lands on everyone on it.
@@ -421,11 +423,10 @@ const BOM_DEAD_STATUSES = new Set(['rejected']);
 
 async function scoreTechTeam(team: TeamMember[], cache: ScoringDataCache): Promise<ScoreResult> {
   if (!team.length) return naResult(team, TECH_FORMULA);
-  const [tmsProjects, tmsTasks, bomRequests, procurements] = await Promise.all([
+  const [tmsProjects, tmsTasks, bomRequests] = await Promise.all([
     getTmsProjects(cache),
     getTmsTasks(cache),
-    getTmsBomRequests(cache),
-    getTmsProcurements(cache)
+    getTmsBomRequests(cache)
   ]);
   const today = new Date().toISOString().slice(0, 10);
 
@@ -478,23 +479,12 @@ async function scoreTechTeam(team: TeamMember[], cache: ScoringDataCache): Promi
     return items;
   }
 
-  // Procurement rows carry no requester id — created_by is a resolved username
-  // (see lib/tmsProcurementStore.ts) — so it is matched separately from the
-  // id-keyed sources above rather than forcing both into one loop.
-  function procurementItemsFor(username: string): TechWorkItem[] {
-    const out: TechWorkItem[] = [];
-    for (const pr of procurements) {
-      if (pr.created_by !== username) continue;
-      const due = dateOnly(pr.expected_delivery_date) || dateOnly(pr.required_date);
-      out.push({ id: `proc:${pr.id}`, label: `${pr.procurement_code} — ${pr.item_name}`, due, doneOn: dateOnly(pr.actual_delivery_date), done: !!pr.actual_delivery_date, cancelled: false, href: `/tms/procurement/${pr.id}` });
-    }
-    return out;
-  }
 
   let totalOnTime = 0, totalLate = 0, totalOverdueOpen = 0, totalUndated = 0, totalUnplanned = 0;
 
   const members: MemberScore[] = team.map((m) => {
-    const items = [...itemsFor(m.id), ...procurementItemsFor(m.username)];
+    // Procurement is the supplier's delivery, not the team's work — not scored.
+    const items = itemsFor(m.id);
 
     let onTime = 0, late = 0, overdueOpen = 0, undated = 0, unplanned = 0;
     const onTimeItems: TechWorkItem[] = [], lateItems: TechWorkItem[] = [], overdueOpenItems: TechWorkItem[] = [], undatedItems: TechWorkItem[] = [], unplannedItems: TechWorkItem[] = [];

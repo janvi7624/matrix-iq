@@ -10,6 +10,8 @@ import {
 import { formatIstClock, formatIstDate } from '@/lib/dailyReportTime';
 import { useSalesAutoDetail } from './useSalesAutoDetail';
 import styles from './dailyReport.module.css';
+import SalesAutoAdjustments from './SalesAutoAdjustments';
+import { AUTO_ADJ_KEY, sanitizeAutoAdjustments } from '@/lib/salesAutoAdjustments';
 
 // Reading somebody else's report, as opposed to filling one in.
 //
@@ -237,6 +239,16 @@ export default function DailyReportReadView({
             No activity was logged against any measure for this day.
           </p>
         )}
+        {template.autoMeasures?.length ? (
+          <SalesAutoAdjustments
+            measures={template.autoMeasures}
+            channels={channels}
+            projects={[]}
+            items={sanitizeAutoAdjustments(report.payload?.[AUTO_ADJ_KEY], template.autoMeasures, channels)}
+            disabled
+            onChange={() => {}}
+          />
+        ) : null}
 
         {quiet.length > 0 && active.length > 0 && (
           // Stated once, quietly, instead of as a dozen zeros competing with

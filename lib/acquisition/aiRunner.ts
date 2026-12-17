@@ -16,7 +16,7 @@ import { ACQ_PROMPT_VERSION } from './intelligence';
 // error or a reply the sanitizer rejects all come back as ok:false with the
 // reason, and the caller shows that reason.
 
-export type AcqPurpose = 'acq_research' | 'acq_scoring' | 'acq_product_match' | 'acq_pitch';
+export type AcqPurpose = 'acq_research' | 'acq_scoring' | 'acq_product_match' | 'acq_pitch' | 'acq_auto';
 
 export type AcqAiOutcome<T> =
   | { ok: true; data: T; runId: string; provider: string; model: string; costUsd: number }

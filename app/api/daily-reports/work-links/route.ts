@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { Op } from 'sequelize';
 import { guardDailyReport, dailyReportErrorResponse, isGuardFailure } from '@/lib/dailyReportApi';
 import { resolveEmployeeAccess } from '@/lib/dailyReportAccess';
-import { listGemSalesProjects } from '@/lib/projectStore';
+import { listAssignedSalesProjects } from '@/lib/projectStore';
 import { db } from '@/lib/db';
 import type { WorkLinkKind } from '@/lib/dailyReportTemplates';
 
@@ -101,7 +101,7 @@ export async function GET(request: NextRequest) {
     await Promise.all(
       kinds.map(async (kind) => {
         if (kind === 'sales_project') {
-          const projects = await listGemSalesProjects(employeeId);
+          const projects = await listAssignedSalesProjects(employeeId);
           options.sales_project = projects.map((p) => ({ id: p.id, name: p.name, hint: p.status }));
         } else if (kind === 'tms_task') {
           options.tms_task = await tmsTaskOptions(employeeId);

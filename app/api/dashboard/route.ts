@@ -1,4 +1,5 @@
 import { directReportUsernamesFor } from '@/lib/reportingManagers';
+import { latestVersionsOnly } from '@/lib/quotationLatestVersion';
 import { NextRequest, NextResponse } from 'next/server';
 import { getViewerContext } from '@/lib/viewerContext';
 import { belongsToClosedProject, closedProjectIds, isProjectClosed } from '@/lib/projectPipeline';
@@ -260,7 +261,8 @@ export async function GET(request: NextRequest) {
       totalQuotations: quotationsForViewer.length,
       // Open quotations only: one marked Won (approved) or Lost (rejected) is
       // decided and no longer value in play, so it drops out of this total.
-      totalQuotationValue: quotationsForViewer
+      // Latest version only: a revision replaces the one it was made from.
+      totalQuotationValue: latestVersionsOnly(quotationsForViewer)
         .filter((q) => q.status !== 'approved' && q.status !== 'rejected')
         .reduce((sum, q) => sum + (Number(q.total) || 0), 0)
     };

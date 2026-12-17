@@ -109,6 +109,22 @@ export default function ProspectDetail({ id }: { id: string }) {
     }
   };
 
+  // One AI call: research, score, product match and a pitch draft (lib/acquisition/autoPipeline.ts).
+  const runAuto = async () => {
+    setRunning('auto');
+    setAiError((a) => ({ ...a, auto: '' }));
+    try {
+      const r = await call<{ pitchId: string | null; note: string }>(`/api/acquisition/prospects/${id}/auto`, { method: 'POST' });
+      if (r.pitchId) toast.success('Done — research, score, products and a pitch draft are ready below.');
+      else toast.success(r.note || 'Done.');
+      await load();
+    } catch (e) {
+      setAiError((a) => ({ ...a, auto: (e as Error).message }));
+    } finally {
+      setRunning('');
+    }
+  };
+
   if (err) return <AppShell title="Prospect" subtitle="AI Client Acquisition"><div className={styles.error}>{err}</div></AppShell>;
   if (!d) return <AppShell title="Prospect" subtitle="AI Client Acquisition"><SkeletonRows rows={6} /></AppShell>;
 
@@ -140,7 +156,14 @@ export default function ProspectDetail({ id }: { id: string }) {
           <StatusChip status={p.status} />
           {p.source === 'client_master' && <ClientChip />}
           <span className={styles.muted}>Added by {p.created_by_name || '—'} on {new Date(p.created_at).toLocaleDateString()} · source: {p.source}</span>
+          {perm.run_ai && !converted && (
+            <CommonButton size="sm" variant="primary" leadingIcon={<Sparkles size={14} />} loading={running === 'auto'} disabled={!!running} onClick={runAuto} style={{ marginLeft: 'auto' }}
+              title="Research, score, match products and draft a pitch in one AI call">
+              Auto-pitch
+            </CommonButton>
+          )}
         </div>
+        {aiError.auto && <AiNotice tone="error">{aiError.auto}</AiNotice>}
         {p.client_context && (
           <AiSection icon={Users} title="Existing client" description="From Client Master at the time this prospect was added. The AI sees this and suggests products they do not have yet.">
             <div className={styles.body}>

@@ -1,0 +1,33 @@
+/* components/ProjectCloseRequests.tsx — Close Project → "Other" audit card. */
+.card {
+    margin: 0 0 16px;
+    padding: 14px 16px;
+    border: 1px solid var(--mx-border);
+    border-left: 4px solid var(--mx-warning, #b45309);
+    border-radius: var(--mx-radius-lg, 12px);
+    background: var(--mx-surface, #fff);
+}
+.title { margin: 0 0 10px; font-size: 0.95rem; font-weight: 700; color: var(--mx-ink); }
+.list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.item { padding: 10px 12px; border-radius: 10px; background: #f8fafc; border: 1px solid #eef0f3; }
+.head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-bottom: 6px; }
+.pill {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
+}
+.pending { background: var(--mx-warning-subtle, #fef3c7); color: var(--mx-warning, #b45309); }
+.approved { background: var(--mx-success-subtle, #dcfce7); color: var(--mx-success, #15803d); }
+.rejected { background: var(--mx-danger-subtle, #fee2e2); color: var(--mx-danger, #b91c1c); }
+.meta { font-size: 12.5px; color: var(--mx-ink-muted, #64748b); }
+.reason { margin: 4px 0 0; font-size: 13.5px; color: var(--mx-ink); line-height: 1.45; }
+.k {
+    display: inline-block; min-width: 92px; margin-right: 6px;
+    font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: #64748b;
+}
+.remark { display: block; margin: 4px 0 0 98px; color: #334155; font-style: italic; }
+.decide { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+.actions { display: flex; justify-content: flex-end; gap: 8px; }
+.note { margin: 10px 0 0; font-size: 12px; color: var(--mx-ink-muted, #64748b); }
+@media (max-width: 560px) {
+    .remark { margin-left: 0; }
+}

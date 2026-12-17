@@ -75,3 +75,18 @@
   .reportBanner { padding: 12px 14px; }
   .reportBanner > :last-child { flex: 1 1 100%; }
 }
+
+/* Manager Settings — "Sync Manager & Assigned Person Approval".
+   Same switch as the Daily Report config screen, kept in step with it. */
+.managerSetting { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--mx-border); border-radius: var(--mx-radius-md); background: var(--mx-surface); }
+.managerSettingText { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 320px; }
+.managerSettingTitle { font-size: 13.5px; font-weight: 700; color: var(--mx-ink); }
+.managerSettingHint { font-size: 12.5px; color: var(--mx-ink-muted); line-height: 1.5; }
+.switch { position: relative; display: inline-flex; align-items: center; gap: 10px; cursor: pointer; font-size: 13px; font-weight: 600; color: var(--mx-ink-muted); width: fit-content; }
+.switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.switchTrack { position: relative; width: 40px; height: 22px; flex-shrink: 0; border-radius: var(--mx-radius-full); background: var(--mx-border-strong); transition: background var(--mx-duration-base) var(--mx-ease); }
+.switchTrack::after { content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: var(--mx-shadow-xs); transition: transform var(--mx-duration-base) var(--mx-ease); }
+.switch input:checked + .switchTrack { background: var(--mx-brand); }
+.switch input:checked + .switchTrack::after { transform: translateX(18px); }
+.switch input:focus-visible + .switchTrack { outline: var(--mx-focus-ring-width) solid var(--mx-focus-ring-color); outline-offset: 2px; }
+.switchOn { color: var(--mx-ink); }

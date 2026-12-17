@@ -1,3 +1,4 @@
+import { AUTO_ADJ_KEY, sanitizeAutoAdjustments } from './salesAutoAdjustments';
 // The Daily Report form engine: ONE schema-driven renderer/validator, eight
 // department templates expressed as data.
 //
@@ -1854,6 +1855,11 @@ export function validateReportPayload(template: TemplateDefinition, input: Daily
     }
     const value = asTrimmedString((input.header || {})[field.key]);
     if (field.type !== 'computed' && value) header[field.key] = field.type === 'number' ? Number(value) : value;
+  }
+
+  if (template.autoMeasures?.length) {
+    const adj = sanitizeAutoAdjustments((input.header ?? {})[AUTO_ADJ_KEY], template.autoMeasures, template.channels ?? []);
+    if (adj.length) header[AUTO_ADJ_KEY] = adj;
   }
 
   const entries: Record<string, unknown>[] = [];

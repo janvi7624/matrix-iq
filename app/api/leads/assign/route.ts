@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getViewerContext } from '@/lib/viewerContext';
 import { leadStore, assignLeads, findLeadsByIds, canWorkLead } from '@/lib/leadStore';
 import { canAssignLeads } from '@/lib/permissions';
+import { assertLeadAssignee, LeadAssigneeError } from '@/lib/leadAssignee';
 import { logAudit, logAuditMany } from '@/lib/auditLogStore';
 import { getClientIp } from '@/lib/requestIp';
 import { apiErrorResponse } from '@/lib/apiError';
@@ -66,6 +67,21 @@ export async function POST(request: NextRequest) {
       if (!assignee) return NextResponse.json({ error: 'Assignee not found' }, { status: 400 });
       if ((assignee.get('status') as string) !== 'active') {
         return NextResponse.json({ error: 'Cannot assign leads to a deactivated account' }, { status: 400 });
+      }
+      // A lead is sales work, so only the sales team may hold one. The
+      // dropdown has always narrowed to sales departments, but the id posted
+      // back was never checked against that list — a stale tab or a direct
+      // request could route a lead to anyone. assignLeads() enforces this too
+      // (that is the authority); it is repeated here so the caller gets a
+      // plain 400 naming the person and their department, rather than the
+      // 500 an exception thrown deeper down would produce.
+      try {
+        await assertLeadAssignee(assigneeId);
+      } catch (assigneeError) {
+        if (assigneeError instanceof LeadAssigneeError) {
+          return NextResponse.json({ error: assigneeError.message }, { status: 400 });
+        }
+        throw assigneeError;
       }
       assigneeUsername = assignee.get('username') as string;
       assigneeName = (assignee.get('name') as string) || assigneeUsername;

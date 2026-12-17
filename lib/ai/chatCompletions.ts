@@ -16,6 +16,10 @@ interface ChatCompletionsBody {
   messages: { role: 'system' | 'user'; content: string }[];
   temperature: number;
   max_tokens: number;
+  // Reasoning models only (gpt-oss): how long to think before answering.
+  // 'low' — extraction into a fixed JSON shape needs little deliberation,
+  // and every reasoning token is billed and counted as output.
+  reasoning_effort?: 'low' | 'medium' | 'high';
 }
 
 function extractChatContent(body: unknown): string | null {
@@ -51,7 +55,8 @@ function chatCompletionsSpec(
         { role: 'user', content: `${userText}${repromptNote}` }
       ],
       temperature: req.temperature,
-      max_tokens: req.maxTokens
+      max_tokens: req.maxTokens,
+      ...(reasoning ? { reasoning_effort: 'low' as const } : {})
     }),
     extractContent: extractChatContent,
     extractUsage: extractChatUsage,

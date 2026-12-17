@@ -105,6 +105,14 @@ function validate(input: LeadCallInput): { outcome: LeadCallOutcome; remark: str
   // A next follow-up date is mandatory on every outcome, not only "Call back
   // later" — whatever happened on this call, someone still needs to know
   // when to check back on this lead next.
+  // Not suitable / Not interested close the lead — no follow-up date.
+  const closes = input.outcome === 'not_suitable' || input.outcome === 'completed';
+  if (closes && !callbackAt) {
+    if (input.outcome === 'not_suitable' && !remark) {
+      throw new LeadCallError('Say why this lead is not suitable, so the next person knows.', 400);
+    }
+    return { outcome: input.outcome, remark, callbackAt: '' };
+  }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(callbackAt)) throw new LeadCallError('Pick the next follow-up date.', 400);
   // The shape alone isn't enough: '2026-02-31' matches it and would reach
   // the date column as nonsense, failing as a 500 with no call recorded.
@@ -174,7 +182,7 @@ export async function logLeadCall(leadId: string, actor: LeadCallActor, input: L
     called_at: now,
     called_by_id: actor.userId,
     call_remark: remark,
-    callback_at: callbackAt,
+    callback_at: callbackAt || null,
     updated_at: now
   } as Partial<LeadRecord>);
 

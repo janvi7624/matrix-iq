@@ -1874,3 +1874,22 @@
 .tmsPickerRowDone .tmsPickerStatus { background: color-mix(in srgb, var(--mx-success) 14%, transparent); color: var(--mx-success); }
 .tmsPickerRowOpen:hover, .tmsPickerRowOpen:focus-visible { border-left-color: var(--mx-info); }
 .tmsPickerRowDone:hover, .tmsPickerRowDone:focus-visible { border-color: var(--mx-success); }
+
+/* Manual additions on Sales auto cells */
+.adjBox { margin-top: 10px; padding: 10px 12px; border: 1px dashed var(--mx-border); border-radius: var(--mx-radius-md, 8px); background: var(--mx-surface-sunken); }
+.adjHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.adjTitle { font-size: 12px; font-weight: var(--mx-weight-semibold); color: var(--mx-ink-muted); text-transform: uppercase; letter-spacing: .04em; }
+.adjAddBtn, .adjSave, .adjCancel { display: inline-flex; align-items: center; gap: 4px; font: inherit; font-size: 13px; padding: 5px 10px; border-radius: var(--mx-radius-sm, 6px); cursor: pointer; border: 1px solid var(--mx-border); background: var(--mx-surface); color: var(--mx-ink); }
+.adjAddBtn { color: var(--mx-info); border-color: var(--mx-info); }
+.adjSave { background: var(--mx-primary, var(--mx-info)); border-color: transparent; color: #fff; }
+.adjSave:disabled { opacity: .5; cursor: not-allowed; }
+.adjForm { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; align-items: center; }
+.adjInput { font: inherit; font-size: 13px; padding: 5px 8px; border: 1px solid var(--mx-border); border-radius: var(--mx-radius-sm, 6px); background: var(--mx-surface); color: var(--mx-ink); min-width: 0; }
+.adjGrow { flex: 1 1 160px; }
+.adjNum { width: 70px; }
+.adjList { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.adjChip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 4px 3px 10px; border-radius: var(--mx-radius-pill, 999px); background: var(--mx-surface); border: 1px solid var(--mx-border); font-size: 12px; }
+.adjChip b { color: var(--mx-info); }
+.adjNote { color: var(--mx-ink-muted); }
+.adjRemove { display: inline-flex; border: 0; background: transparent; cursor: pointer; color: var(--mx-ink-muted); padding: 2px; border-radius: 50%; }
+.adjRemove:hover { color: var(--mx-danger, #b42318); }

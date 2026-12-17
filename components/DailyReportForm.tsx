@@ -21,6 +21,8 @@ import Button from './ui/Button';
 import CommonButton from './ui/CommonButton';
 import { useConfirm } from './ui/ConfirmDialog';
 import { useSalesAutoDetail } from './useSalesAutoDetail';
+import SalesAutoAdjustments from './SalesAutoAdjustments';
+import { AUTO_ADJ_KEY, applyAutoAdjustments, sanitizeAutoAdjustments, type AutoAdjustment } from '@/lib/salesAutoAdjustments';
 import TmsTaskPicker, { TmsLinkableTask } from './TmsTaskPicker';
 import TmsLinkedTaskPanel from './TmsLinkedTaskPanel';
 import TmsNewTaskProjectSelect, { TmsProjectOption, SalesProjectOption } from './TmsNewTaskProjectSelect';
@@ -574,6 +576,14 @@ export default function DailyReportForm({ template, value, onChange, issues = {}
     onChange({ ...value, entries: next });
   }
 
+  const autoAdj = sanitizeAutoAdjustments(value.header?.[AUTO_ADJ_KEY], template.autoMeasures ?? [], template.channels ?? []);
+  function setAutoAdjustments(next: AutoAdjustment[]) {
+    // Swap old additions for new ones in the shown matrix; the server re-derives on save.
+    const minus = autoAdj.map((a) => ({ ...a, count: -a.count }));
+    const matrix = applyAutoAdjustments(applyAutoAdjustments((value.matrix ?? {}) as Record<string, Record<string, number>>, minus), next);
+    onChange({ ...value, matrix, header: { ...(value.header ?? {}), [AUTO_ADJ_KEY]: next } });
+  }
+
   function setMatrixCell(measure: string, channel: string, next: string) {
     const matrix = { ...(value.matrix ?? {}) };
     matrix[measure] = { ...(matrix[measure] ?? {}), [channel]: next };
@@ -979,6 +989,16 @@ export default function DailyReportForm({ template, value, onChange, issues = {}
               </tr>
             </tfoot>
           </table>
+          {!!template.autoMeasures?.length && (
+            <SalesAutoAdjustments
+              measures={template.autoMeasures}
+              channels={template.channels ?? []}
+              projects={workLinkOptions ? workLinkOptions.sales_project ?? [] : null}
+              items={autoAdj}
+              disabled={disabled}
+              onChange={setAutoAdjustments}
+            />
+          )}
         </div>
       )}
 

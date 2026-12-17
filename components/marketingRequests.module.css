@@ -174,6 +174,19 @@
 .workspaceAccent { border-left: 4px solid var(--mx-blue-600); }
 .workspaceHeaderRow { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
 .workspaceFieldSpacer { margin-top: 10px; margin-bottom: 14px; }
+.submitHint { font-size: 12px; font-weight: 400; color: var(--mx-slate-500); }
+.submitModes { display: inline-flex; gap: 4px; padding: 3px; border-radius: 8px; background: var(--mx-slate-100); margin-bottom: 10px; }
+.submitMode { display: inline-flex; align-items: center; gap: 5px; border: 0; background: transparent; padding: 6px 14px; border-radius: 6px; font-size: 13px; font-weight: 500; color: var(--mx-slate-600); cursor: pointer; }
+.submitMode:hover { color: var(--mx-slate-900); }
+.submitModeActive { background: #fff; color: var(--mx-slate-900); box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12); }
+.submitModeActive svg, .submitMode svg { color: var(--mx-teal-700); }
+.submitPanel { display: flex; flex-direction: column; gap: 6px; }
+.driveRow { display: flex; gap: 8px; align-items: center; }
+.driveRow input { flex: 1; }
+.driveList { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.driveList li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; border: 1px solid var(--mx-slate-200); border-radius: 6px; font-size: 13px; }
+.driveList a { display: inline-flex; align-items: center; gap: 6px; color: var(--mx-blue-700, #1d4ed8); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.driveList button { border: 0; background: transparent; cursor: pointer; color: var(--mx-slate-500); display: inline-flex; }
 .attachmentThumbWrap { position: relative; display: inline-block; }
 .workspaceActionBar { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--mx-slate-200); display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
 .techVerifierAssigned { font-size: 13px; color: var(--mx-teal-700); font-weight: 600; display: flex; align-items: center; gap: 6px; }

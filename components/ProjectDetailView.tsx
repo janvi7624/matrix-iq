@@ -3,7 +3,8 @@
 import { FormEvent, KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from '@/components/ui/AppLink';
-import { AlertTriangle, ArrowRightLeft, FileText, Handshake, Lock, MapPin, MessageSquare, Monitor, Package, Paperclip, Receipt, StickyNote, UserPlus, Users, Wrench, Clock, Hourglass, Download, Pencil, CheckCircle2, XCircle, Check, X, Printer, MoreVertical, PlayCircle, PauseCircle, Trophy } from 'lucide-react';
+import { AlertTriangle, ArrowRightLeft, FileText, Handshake, Lock, MapPin, MessageSquare, Monitor, Package, Paperclip, Receipt, StickyNote, UserPlus, Users, Wrench, Clock, Hourglass, Download, Pencil, CheckCircle2, XCircle, Check, X, Printer, MoreVertical, PlayCircle, PauseCircle, Trophy, HelpCircle } from 'lucide-react';
+import ProjectCloseRequests from './ProjectCloseRequests';
 import {
   CustomerResponseRecord,
   DeadlineExtensionReason,
@@ -1050,8 +1051,12 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
   // the server rejects any other value). The Status dropdown opens the same
   // dialog with Lost pre-picked, so the two are always in step.
   const [closeLostOpen, setCloseLostOpen] = useState(false);
-  const [closeChoice, setCloseChoice] = useState<ProjectStatus | ''>('');
+  // 'other' = close for a reason outside the Lost list: sent to the manager
+  // for approval (components/ProjectCloseRequests.tsx), not closed directly.
+  const [closeChoice, setCloseChoice] = useState<ProjectStatus | 'other' | ''>('');
   const [lostReason, setLostReason] = useState('');
+  const [otherReason, setOtherReason] = useState('');
+  const [closeReqKey, setCloseReqKey] = useState(0);
   const [holdReason, setHoldReason] = useState('');
   const [savingClose, setSavingClose] = useState(false);
 
@@ -1130,6 +1135,29 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
       // below — unlike the others, there is nothing to type here, only a
       // picker to use, so a dialog row for it would just repeat this toast.
       openCloseWon();
+      return;
+    }
+    if (closeChoice === 'other') {
+      setSavingClose(true);
+      try {
+        const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/close-request`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ reason: otherReason.trim() })
+        });
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          toast.error(d.error || 'Could not send the close request.');
+          return;
+        }
+        toast.success('Sent to your manager for approval.');
+        setOtherReason('');
+        setCloseLostOpen(false);
+        setCloseReqKey((k) => k + 1);
+        void load();
+      } finally {
+        setSavingClose(false);
+      }
       return;
     }
     setSavingClose(true);
@@ -1506,6 +1534,8 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
             </p>
           )}
         </section>
+
+        <ProjectCloseRequests projectId={project.id} refreshKey={closeReqKey} onDecided={() => { void load(); }} />
 
         {/* ---- Pipeline stepper ---- */}
         <section className={sp.pipeline}>
@@ -2593,10 +2623,11 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
           const okLabel =
             closeChoice === 'won' ? 'Continue to Won checklist'
               : closeChoice === 'lost' ? 'Close as Lost'
+                : closeChoice === 'other' ? 'Send for approval'
                 : closeChoice === 'on_hold' ? 'Put on Hold'
                   : closeChoice === 'active' ? 'Mark Active'
                     : 'Save';
-          const ready = !!closeChoice && closeChoice !== current && (closeChoice !== 'lost' || !!lostReason.trim()) && (closeChoice !== 'on_hold' || !!holdReason.trim());
+          const ready = !!closeChoice && closeChoice !== current && (closeChoice !== 'lost' || !!lostReason.trim()) && (closeChoice !== 'on_hold' || !!holdReason.trim()) && (closeChoice !== 'other' || !!otherReason.trim());
           return (
             <Modal
               title="Close Project"
@@ -2610,7 +2641,7 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
                 </>
               }
             >
-              <ChoiceCards<ProjectStatus>
+              <ChoiceCards<ProjectStatus | 'other'>
                 step={1}
                 title="Project status"
                 subtitle={`Currently ${STATUS_LABEL[current]}. The Status field on the Overview changes with it.`}
@@ -2623,7 +2654,8 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
                   { value: 'active', label: 'Active', hint: current === 'active' ? 'Current status' : 'Deal is being worked on', icon: PlayCircle },
                   { value: 'on_hold', label: 'Hold', hint: current === 'on_hold' ? 'Current status' : 'Paused for now', icon: PauseCircle },
                   { value: 'won', label: 'Won', hint: 'Order received — opens the Won checklist', icon: Trophy },
-                  { value: 'lost', label: 'Lost', hint: 'Deal will not go ahead', icon: XCircle }
+                  { value: 'lost', label: 'Lost', hint: 'Deal will not go ahead', icon: XCircle },
+                  { value: 'other', label: 'Other', hint: 'Needs manager approval', icon: HelpCircle }
                 ]}
               />
               {closeChoice === 'on_hold' && closeChoice !== current && (
@@ -2652,6 +2684,20 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
                     onChange={(e) => setLostReason(e.target.value)}
                   />
                   <div className={calcStyles.small}>Recorded on the project and used in pipeline reporting.</div>
+                </div>
+              )}
+              {closeChoice === 'other' && (
+                <div className={calcStyles.field} style={{ marginTop: 14 }}>
+                  <label className={calcStyles.label} htmlFor="project-other-reason">Reason for closing *</label>
+                  <Textarea
+                    id="project-other-reason"
+                    rows={3}
+                    maxLength={500}
+                    value={otherReason}
+                    placeholder="e.g. Client merged with another company; requirement no longer exists"
+                    onChange={(e) => setOtherReason(e.target.value)}
+                  />
+                  <div className={calcStyles.small}>Goes to your manager. Once approved the project closes and does not affect your health score.</div>
                 </div>
               )}
               {closeChoice && closeChoice === current && (

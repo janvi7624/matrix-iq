@@ -44,7 +44,42 @@ const base = {
   url,
   dialect: 'postgres',
   dialectModule: pg,
-  dialectOptions: isLocalDatabaseHost ? {} : { ssl: { require: true, rejectUnauthorized: false } },
+  // keepAlive: the FIRST line of defence against `read ECONNRESET`, and the
+  // one with no behavioural risk at all. Without it a pooled connection that
+  // is sitting idle sends nothing, so neither the remote pooler nor any NAT /
+  // firewall in between has a reason to keep its state — the far end drops
+  // the socket silently and we only discover it when the next query is handed
+  // that dead connection. TCP keepalive probes every 10 s keep the path warm
+  // and surface a dead peer promptly instead of on the next user's page load.
+  // Applied to local connections too: harmless there (nothing to drop), and
+  // keeping one shape for both avoids a config that only works in production.
+  dialectOptions: {
+    keepAlive: true,
+    keepAliveInitialDelayMillis: 10000,
+    ...(isLocalDatabaseHost ? {} : { ssl: { require: true, rejectUnauthorized: false } })
+  },
+  // The second line of defence, for a socket that dies anyway. Sequelize runs
+  // this around its whole query block INCLUDING `getConnection()` (see
+  // node_modules/sequelize/lib/sequelize.js — the retry() wrapper encloses the
+  // connection acquire), so a retry draws a FRESH connection from the pool
+  // rather than re-using the dead one. That is what makes this worth having:
+  // the overwhelmingly common case is a connection that was already dead
+  // before the query was ever written to it, where a retry is both safe and
+  // invisible.
+  //
+  // CAVEAT, deliberately narrow: `max: 2` means one retry, never a storm.
+  // The match list is only connection-level failures — never a constraint
+  // violation, a timeout or a syntax error, which must still fail loudly.
+  // The residual risk is a non-transactional write whose socket dropped AFTER
+  // the server committed it but before the reply arrived: the retry would
+  // then run it twice. That window is far smaller than the "dead idle socket"
+  // case this exists for, and keepAlive above shrinks it further, but it is
+  // not zero — so if a duplicate row ever shows up with no other explanation,
+  // this is the first thing to suspect.
+  retry: {
+    match: [/ECONNRESET/, /Connection terminated unexpectedly/, /server closed the connection unexpectedly/, /socket hang up/],
+    max: 2
+  },
   define: {
     schema
   },
@@ -72,24 +107,20 @@ const base = {
   // min 0 / idle 10 s every pause longer than 10 s made the next page pay
   // that 1 s per connection again. Keeping two warm and letting idle ones
   // live a minute removes that cold-start without holding many open.
-  // max 20 (was 10): measured 2026-12-17 against the live pooler — 10
-  // parallel trivial queries finish in one 43 ms wave, 20 split into two.
-  // The Dashboard alone fires 15+ store calls in a single Promise.all, so a
-  // cap of 10 was already splitting one page's own work into waves before
-  // any second user was considered. Headroom checked rather than guessed:
-  // the server reports max_connections 100 with 20 in use, so 20 here leaves
-  // ~60 spare. NOTE this cap is PER NODE PROCESS — if this app is ever run
-  // as several instances against the same database, their pools add up and
-  // this number has to come back down.
-  //
-  // min/idle: opening a connection to the remote pooler costs ~0.6-0.8 s
-  // (TCP + TLS + auth, re-measured 2026-12-17) against ~38 ms per query once
-  // open. With min 0 / idle 10 s every pause longer than 10 s made the next
-  // page pay that cold start again. min 4 keeps enough warm that a typical
-  // page's first wave never waits on connection setup.
+  // 2026-12-17: max was briefly raised to 20 and min to 4. Reverted. The
+  // numbers were sound in isolation (20 parallel queries went from two 240 ms
+  // waves to one), but `read ECONNRESET` errors started appearing in the dev
+  // log within an hour of the change and had not appeared before it. A `min`
+  // is a FLOOR, not a timeout: generic-pool never reaps those connections, so
+  // they sit open against the remote pooler indefinitely and a socket the
+  // other end has already dropped is handed straight to the next query.
+  // Raising min from 2 to 4, and max from 10 to 20, widened that window.
+  // Do not raise these again without first adding connection validation on
+  // checkout (or a Sequelize `retry` matching ECONNRESET) — otherwise a
+  // bigger, longer-lived pool just means more dead sockets in circulation.
   pool: {
-    max: 20,
-    min: 4,
+    max: 10,
+    min: 2,
     idle: 60000,
     acquire: 30000
   }

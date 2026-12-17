@@ -3,7 +3,6 @@
 .tabRow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
 .grow { flex: 1 1 auto; }
 .tabCount { margin-left: 6px; font-size: 11px; font-weight: 700; opacity: 0.65; font-variant-numeric: tabular-nums; }
-.statRow { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-bottom: 14px; }
 .intro { margin: 0 0 12px; font-size: 13px; color: var(--mx-ink-muted); }
 
 /* Pending / Won / Lost split */

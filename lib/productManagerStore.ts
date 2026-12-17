@@ -2,6 +2,7 @@ import { Model } from 'sequelize';
 import { db, isUuid } from './db';
 import { LineItem, ProductManagerNoteRecord, ProductManagerNoteType, ProductManagerRollup, ProductRecord } from './types';
 import { listProducts } from './productStore';
+import { latestVersionsOnly } from './quotationLatestVersion';
 
 function isoOrEmpty(value: unknown): string {
   if (!value) return '';
@@ -42,11 +43,11 @@ interface PersistedProductGroup {
 // aggregates (e.g. festivalStore, feedbackStore) — acceptable at this
 // data volume; a normalized child table would be the fix if that changes.
 async function sumAmountsByProductId(): Promise<Map<string, ProductManagerAmounts>> {
-  const rows = await db.Quotation.findAll({ attributes: ['status', 'products_json'] });
+  const rows = await db.Quotation.findAll({ attributes: ['id', 'original_quotation_id', 'revision_number', 'status', 'products_json'] });
   const totals = new Map<string, ProductManagerAmounts>();
+  const plains = latestVersionsOnly(rows.map((r) => r.get({ plain: true }) as { id: string; original_quotation_id: string | null; revision_number: number; status: string; products_json: PersistedProductGroup[] | null }));
 
-  for (const row of rows) {
-    const plain = row.get({ plain: true }) as { status: string; products_json: PersistedProductGroup[] | null };
+  for (const plain of plains) {
     const bucket = bucketForStatus(plain.status);
     if (!bucket) continue;
     const groups = Array.isArray(plain.products_json) ? plain.products_json : [];
@@ -158,4 +159,65 @@ export async function addProductManagerNote(productManagerId: string, type: Prod
   } as never);
   const full = await db.ProductManagerNote.findByPk(row.get('id') as string, { include: [authorInclude] });
   return toNoteRecord(full as Model);
+}
+
+export type ProductManagerBucket = 'pending' | 'won' | 'lost';
+
+export interface ProductManagerBreakdownLine {
+  quotation_id: string;
+  quotation_number: string;
+  quotation_status: string;
+  quotation_date: string;
+  client: string;
+  project_id: string | null;
+  product_id: string;
+  product_name: string;
+  description: string;
+  qty: number | string;
+  unit: string;
+  rate: number;
+  amount: number;
+}
+
+/**
+ * The quotation lines behind one Product Manager's Pending / Won / Lost
+ * figure — the same scan and the same status buckets as the rollup above, so
+ * the lines always add up to the number that was clicked.
+ */
+export async function getProductManagerBreakdown(userId: string, bucket: ProductManagerBucket): Promise<ProductManagerBreakdownLine[]> {
+  if (!isUuid(userId)) return [];
+  const myProducts = await listMyProducts(userId);
+  const productNames = new Map(myProducts.map((p) => [p.id, p.name || '']));
+  if (!productNames.size) return [];
+
+  const rows = await db.Quotation.findAll({
+    attributes: ['id', 'original_quotation_id', 'revision_number', 'quotation_number', 'status', 'products_json', 'client_name', 'client_company', 'project_id', 'created_at'],
+    order: [['created_at', 'DESC']]
+  });
+  const lines: ProductManagerBreakdownLine[] = [];
+  for (const q of latestVersionsOnly(rows.map((r) => r.get({ plain: true }) as Record<string, unknown> & { id: string }))) {
+    if (bucketForStatus(q.status as string) !== bucket) continue;
+    const groups = Array.isArray(q.products_json) ? (q.products_json as PersistedProductGroup[]) : [];
+    for (const group of groups) {
+      for (const item of group.lineItems || []) {
+        if (!item.productId || !productNames.has(item.productId)) continue;
+        lines.push({
+          quotation_id: q.id as string,
+          quotation_number: (q.quotation_number as string) || '',
+          quotation_status: q.status as string,
+          quotation_date: isoOrEmpty(q.created_at),
+          client: [q.client_company, q.client_name].filter(Boolean).join(' — ') || '—',
+          project_id: (q.project_id as string) || null,
+          product_id: item.productId,
+          product_name: productNames.get(item.productId) || group.label || '',
+          description: item.description || '',
+          qty: item.qty,
+          unit: item.unit || '',
+          rate: Number(item.rate) || 0,
+          amount: Number(item.amount) || 0
+        });
+      }
+    }
+  }
+  return lines;
 }

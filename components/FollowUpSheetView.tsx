@@ -101,6 +101,17 @@ export default function FollowUpSheetView({ currentUserName, canViewTeam = false
   const patchRow = (kind: Kind, id: string, patch: Partial<RowState>) =>
     setRows((prev) => ({ ...prev, [rowKey(kind, id)]: { ...row(kind, id), ...prev[rowKey(kind, id)], ...patch } }));
 
+  // A closed item (not suitable / not interested / approved / rejected) leaves the sheet right away.
+  function dropRow(kind: Kind, id: string) {
+    setSheet((prev) => {
+      if (!prev) return prev;
+      if (kind === 'callback') return { ...prev, callbacks: prev.callbacks.filter((x) => x.id !== id) };
+      if (kind === 'lead') return { ...prev, leads: prev.leads.filter((x) => x.id !== id) };
+      if (kind === 'quotation') return { ...prev, quotations: prev.quotations.filter((x) => x.id !== id) };
+      return prev;
+    });
+  }
+
   async function save(kind: Kind, id: string) {
     const state = row(kind, id);
     const feedback = state.feedback.trim();
@@ -146,14 +157,11 @@ export default function FollowUpSheetView({ currentUserName, canViewTeam = false
       toast.error(`Write what happened on the call before marking it ${label.toLowerCase()}.`);
       return;
     }
-    if (!state.next) {
-      toast.error('Pick the next follow-up date — it is required on every outcome.');
-      return;
-    }
     patchRow('callback', id, { saving: true });
     try {
-      await send(`/api/leads/${id}/call`, 'POST', { outcome, remark, callbackAt: state.next });
+      await send(`/api/leads/${id}/call`, 'POST', { outcome, remark, callbackAt: '' });
       patchRow('callback', id, { saving: false, done: true });
+      dropRow('callback', id);
       toast.success(`Lead marked ${label.toLowerCase()}.`);
     } catch (error) {
       patchRow('callback', id, { saving: false });
@@ -174,6 +182,7 @@ export default function FollowUpSheetView({ currentUserName, canViewTeam = false
       if (note) await send(`/api/quotations/${id}/follow-up`, 'POST', { note });
       await send(`/api/quotations/${id}/status`, 'PATCH', { status });
       patchRow('quotation', id, { saving: false, done: true });
+      dropRow('quotation', id);
       toast.success(`Quotation marked ${label.toLowerCase()}.`);
     } catch (error) {
       patchRow('quotation', id, { saving: false });
@@ -194,14 +203,15 @@ export default function FollowUpSheetView({ currentUserName, canViewTeam = false
       toast.error('Write what happened on the call first.');
       return;
     }
-    if (!state.next) {
-      toast.error('Pick the next follow-up date — it is required on every outcome.');
+    if (outcome === 'suitable' && !state.next) {
+      toast.error('Pick the next follow-up date.');
       return;
     }
     patchRow('lead', id, { saving: true });
     try {
-      await send(`/api/leads/${id}/call`, 'POST', { outcome, remark, callbackAt: state.next });
+      await send(`/api/leads/${id}/call`, 'POST', { outcome, remark, callbackAt: outcome === 'suitable' ? state.next : '' });
       patchRow('lead', id, { saving: false, done: true });
+      if (outcome !== 'suitable') dropRow('lead', id);
       toast.success(outcome === 'suitable' ? 'Lead qualified — a Sales project was created.' : `Lead marked ${label.toLowerCase()}.`);
     } catch (error) {
       patchRow('lead', id, { saving: false });

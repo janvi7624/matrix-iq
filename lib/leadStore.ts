@@ -7,6 +7,7 @@ import { isLeadUnattended } from './followUp';
 import { resolveVisibilityScope, canAccessOwnedRecord } from './departmentScope';
 import { isSalesLeadManager } from './permissions';
 import { FILTER_MINE, FILTER_UNASSIGNED, FILTER_UNSET } from './leadFilters';
+import { assertLeadAssignee } from './leadAssignee';
 import { todayDateInputValue } from './dateHelpers';
 
 function unionStrings(a: string[], b: string[]): string[] {
@@ -526,6 +527,14 @@ export async function assignLeads(
   // exactly what that action is for.
   options?: { requireCurrentlyUnassigned?: boolean }
 ): Promise<AssignLeadsResult> {
+  // A lead is sales work — it may only be handed to the sales team. Checked
+  // HERE, at the one place lead ownership is written, rather than in each
+  // caller: /api/leads/assign, the Lead Capture handover and anything added
+  // later all go through this function, and a rule enforced per-caller is a
+  // rule that holds until somebody adds caller number four. Throws
+  // LeadAssigneeError; an empty assigneeId is "unassign" and always allowed.
+  if (assigneeId) await assertLeadAssignee(assigneeId);
+
   const assigner = assignerUsername
     ? await db.User.findOne({ where: { username: assignerUsername } as never, attributes: ['id'] })
     : null;

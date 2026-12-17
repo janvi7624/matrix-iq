@@ -275,6 +275,69 @@ function ManagerApprovalForm({ demoId, technicalRoster, onDone }: { demoId: stri
   );
 }
 
+// Manager Settings — "Sync Manager & Assigned Person Approval". Saved per
+// manager; a demo is synced only when every manager who may approve it has
+// theirs on, which is why the hint says "your" approval rather than "the".
+function ApprovalSyncSetting() {
+  const toast = useToast();
+  const [state, setState] = useState<{ enabled: boolean; canToggle: boolean } | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    fetch('/api/demo-schedule/approval-sync')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => setState(json ? { enabled: !!json.enabled, canToggle: !!json.canToggle } : null))
+      .catch(() => setState(null));
+  }, []);
+
+  if (!state?.canToggle) return null;
+
+  async function toggle(next: boolean) {
+    setSaving(true);
+    try {
+      const response = await fetch('/api/demo-schedule/approval-sync', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled: next })
+      });
+      if (!response.ok) {
+        toast.error(await apiError(response, 'Could not save this setting. Please try again.'));
+        return;
+      }
+      setState((prev) => (prev ? { ...prev, enabled: next } : prev));
+      toast.success(next ? 'Approval sync is on — either you or the assigned person can approve a demo.' : 'Approval sync is off — both approvals are required again.');
+    } catch {
+      toast.error('Could not save this setting. Please try again.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className={dm.managerSetting}>
+      <div className={dm.managerSettingText}>
+        <span className={dm.managerSettingTitle}>Sync Manager &amp; Assigned Person Approval</span>
+        <span className={dm.managerSettingHint}>
+          On: a demo is approved as soon as either you or the assigned person approves it — the other approval is not required.
+          Off: both must approve, and the demo stays pending until they have. Rejection always cancels the demo either way.
+        </span>
+      </div>
+      <label className={`${dm.switch} ${state.enabled ? dm.switchOn : ''}`} htmlFor="demo-approval-sync">
+        <input
+          id="demo-approval-sync"
+          type="checkbox"
+          role="switch"
+          checked={state.enabled}
+          disabled={saving}
+          onChange={(e) => toggle(e.target.checked)}
+        />
+        <span className={dm.switchTrack} aria-hidden="true" />
+        {state.enabled ? 'On' : 'Off'}
+      </label>
+    </div>
+  );
+}
+
 type ManagersByDept = Record<string, { id: string; username: string; name: string }[]>;
 type DemoAction = 'technical' | 'manager' | 'complete' | 'submit' | 'report' | null;
 
@@ -291,7 +354,10 @@ function pendingActionFor(
   const isAssignedMe = !!assigned && assigned.username === currentUser.username;
   if (record.status === 'pending_technical' && (record.assigned_technical_person_id ? isAssignedMe || isAdminOverride : isAdminOverride)) return 'technical';
   const domainManagers = assigned?.department ? managersByDepartment[assigned.department] || [] : [];
-  if (record.status === 'pending_manager' && (domainManagers.length ? domainManagers.some((m) => m.username === currentUser.username) || isAdminOverride : currentUser.isPrivileged)) return 'manager';
+  // Demo Approval Sync: with it on, the manager's turn does not wait for the
+  // assigned person, so a pending_technical demo is already theirs to act on.
+  const managerStageOpen = record.status === 'pending_manager' || (record.status === 'pending_technical' && record.approval_sync === true);
+  if (managerStageOpen && (domainManagers.length ? domainManagers.some((m) => m.username === currentUser.username) || isAdminOverride : currentUser.isPrivileged)) return 'manager';
   if ((record.status === 'material_dispatched' || record.status === 'ready_for_demo') && isAssignedMe) return 'complete';
   if (record.status === 'draft' && record.created_by === currentUser.username) return 'submit';
   // The demo has happened and its sales person has not said how it went.
@@ -360,6 +426,9 @@ function DemoRow({
     : isAdminOverride;
   const domainManagers = assignedRosterEntry?.department ? managersByDepartment[assignedRosterEntry.department] || [] : [];
   const canActManager = domainManagers.length ? domainManagers.some((m) => m.username === currentUser.username) || isAdminOverride : isPrivileged;
+  // Mirrors pendingActionFor / the manager-approval route: sync lets the
+  // manager decide while the demo is still awaiting the assigned person.
+  const managerStageOpen = record.status === 'pending_manager' || (record.status === 'pending_technical' && record.approval_sync === true);
   const [expanded, setExpanded] = useState(!!initiallyOpen);
   const [saving, setSaving] = useState(false);
   const outcomeOpen = isOutcomeOpen(record);
@@ -505,7 +574,7 @@ function DemoRow({
           </td>
         </tr>
       )}
-      {record.status === 'pending_manager' && canActManager && (
+      {managerStageOpen && canActManager && (
         <tr>
           <td colSpan={9}>
             <div className={historyStyles.wideCellPin}>
@@ -537,7 +606,7 @@ function DemoRow({
         >
            <div className={dm.drawerStack}>
             {/* Already shown above the approval form when one is open. */}
-            {!(record.status === 'pending_technical' && canActTechnical) && !(record.status === 'pending_manager' && canActManager) && (
+            {!(record.status === 'pending_technical' && canActTechnical) && !(managerStageOpen && canActManager) && (
               <DemoBrief record={record} />
             )}
             {(() => {
@@ -557,7 +626,7 @@ function DemoRow({
               <div className={`${calcStyles.field} ${calcStyles.mb8}`}>
                 <label className={calcStyles.label}>Technical approval</label>
                 <div className={calcStyles.small}>
-                  {record.technical_approval.decision} by {record.technical_approval.decided_by} — {record.technical_approval.availability || 'n/a'}
+                  {record.technical_approval.decision}{record.technical_approval.synced ? ' automatically (approval sync)' : ''} by {record.technical_approval.decided_by} — {record.technical_approval.availability || 'n/a'}
                   {record.technical_approval.expected_arrival_time ? `, ETA ${record.technical_approval.expected_arrival_time}` : ''}
                   {record.technical_approval.remarks ? `. ${record.technical_approval.remarks}` : ''}
                 </div>
@@ -567,7 +636,7 @@ function DemoRow({
               <div className={`${calcStyles.field} ${calcStyles.mb8}`}>
                 <label className={calcStyles.label}>Manager approval</label>
                 <div className={calcStyles.small}>
-                  {record.manager_approval.decision} by {record.manager_approval.decided_by}
+                  {record.manager_approval.decision}{record.manager_approval.synced ? ' automatically (approval sync)' : ''} by {record.manager_approval.decided_by}
                   {record.manager_approval.reassigned_engineer ? `, reassigned to ${record.manager_approval.reassigned_engineer}` : ''}
                   {record.manager_approval.remarks ? `. ${record.manager_approval.remarks}` : ''}
                 </div>
@@ -875,6 +944,8 @@ function DemoScheduleContent({ currentUser }: { currentUser: { username: string;
             </CommonButton>
           </div>
         )}
+
+        <ApprovalSyncSetting />
 
         <div className={dm.statRow}>
           <StatTile label="All demos" value={loaded ? records.length : '…'} onClick={() => pickView('all')} active={view === 'all'} />

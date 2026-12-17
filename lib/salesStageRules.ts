@@ -333,12 +333,24 @@ const LEGACY_LOST_REASON_LABEL: Record<string, string> = {
 // Legacy "Other" — stored as "other: <text>" in the same column.
 export const LOST_OTHER_PREFIX = 'other: ';
 
+/**
+ * lost_reason of a project closed through Close Project → "Other" AFTER a
+ * manager approved the reason (lib/projectCloseRequestStore.ts). Such a close
+ * is not held against the employee: departmentScoring leaves it out.
+ */
+export const APPROVED_OTHER_PREFIX = 'other_approved: ';
+
+export function isApprovedOtherClose(lostReason: unknown): boolean {
+  return typeof lostReason === 'string' && lostReason.startsWith(APPROVED_OTHER_PREFIX);
+}
+
 export function isLostReason(value: unknown): value is LostReason {
   return typeof value === 'string' && (LOST_REASONS as readonly string[]).includes(value);
 }
 
 /** Human label for a stored lost_reason, including the legacy values. */
 export function lostReasonLabel(value: string): string {
+  if (value.startsWith(APPROVED_OTHER_PREFIX)) return `Other (manager approved) — ${value.slice(APPROVED_OTHER_PREFIX.length).trim()}`;
   if (value.startsWith(LOST_OTHER_PREFIX)) return `Other — ${value.slice(LOST_OTHER_PREFIX.length).trim()}`;
   return (LOST_REASON_LABEL as Record<string, string>)[value] ?? LEGACY_LOST_REASON_LABEL[value] ?? value;
 }

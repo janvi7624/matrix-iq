@@ -1,6 +1,7 @@
 import { listUsers, findUserById } from './userStore';
 import { canViewRole, resolveIsPrivileged } from './permissions';
 import { isModuleAccessAllowed } from './moduleConfigStore';
+import { isSalesPerson, salesTeamExists } from './leadAssignee';
 import { assignLeads, findLeadById } from './leadStore';
 import { logAudit } from './auditLogStore';
 import { notifyUsers } from './notificationStore';
@@ -38,6 +39,10 @@ interface HandoverViewer {
 // steps skipped (see handOverCapturedLead).
 async function recipientFilter(viewer: HandoverViewer): Promise<(user: Pick<PublicUser, 'id' | 'role' | 'status' | 'department'>) => Promise<boolean>> {
   const privilegedByRole = new Map<string, Promise<boolean>>();
+  // Resolved once for the whole list, not per user: the same stand-down
+  // condition assertLeadAssignee() uses, so a deployment with no sales
+  // department keeps a usable dropdown instead of an empty one.
+  const salesOnly = await salesTeamExists();
   return async (user) => {
     // canViewRole is about seeing OTHER people; it never needs to be asked
     // about yourself, and some role setups would answer no.
@@ -45,7 +50,16 @@ async function recipientFilter(viewer: HandoverViewer): Promise<(user: Pick<Publ
     if (user.status !== 'active' || (!isSelf && !canViewRole(viewer.role, user.role))) return false;
     if (!privilegedByRole.has(user.role)) privilegedByRole.set(user.role, resolveIsPrivileged(user.role));
     const isPrivileged = await privilegedByRole.get(user.role)!;
-    return isModuleAccessAllowed('leads', { role: user.role as UserRole, isPrivileged, department: user.department });
+    if (!(await isModuleAccessAllowed('leads', { role: user.role as UserRole, isPrivileged, department: user.department }))) return false;
+    // Handing a card over is still an assignment, so the same rule applies:
+    // the lead ends up in someone's To Call queue, and only the sales team
+    // works that queue. Module access alone was too wide — "can open the
+    // Leads screen" is not "should be called on to sell", and any department
+    // the Leads module is switched on for could receive a card.
+    // assignLeads() would now refuse such a handover anyway; filtering here
+    // keeps the name out of the dropdown instead of failing on submit.
+    if (!salesOnly) return true;
+    return isSalesPerson({ status: user.status, department: user.department });
   };
 }
 

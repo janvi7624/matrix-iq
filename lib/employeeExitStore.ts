@@ -2,6 +2,7 @@ import { Op } from 'sequelize';
 import { db, isUuid, sequelize } from './db';
 import { reassignProjectOwner } from './projectStore';
 import { reassignQuotationOwner } from './quotationStore';
+import { assertLeadAssignee } from './leadAssignee';
 import { updateUser } from './userStore';
 import { logAudit } from './auditLogStore';
 import { notifyUsers } from './notificationStore';
@@ -165,6 +166,15 @@ export async function reassignEmployeeWork(input: ReassignEmployeeWorkInput): Pr
   validate(input.tasks, current.tasks, 'tasks');
   validate(input.leads, current.leads, 'leads');
   validate(input.quotations, current.quotations, 'quotations');
+
+  // A departing rep's leads still have to land on the sales team — handing
+  // them to whoever is convenient puts them in a queue nobody calls from.
+  // This path writes assigned_to_id straight through inside a transaction
+  // rather than via assignLeads(), so it does not inherit that function's
+  // check and has to make it itself. Done BEFORE the transaction opens: a
+  // rejected successor should stop the whole handover cleanly, not roll one
+  // back half-written.
+  for (const item of input.leads) await assertLeadAssignee(item.newOwnerId);
 
   const actor = await db.User.findOne({ where: { username: input.actorUsername } as never, attributes: ['id'] });
   const actorId = actor ? (actor.get('id') as string) : null;

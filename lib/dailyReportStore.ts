@@ -1,3 +1,4 @@
+import { AUTO_ADJ_KEY, applyAutoAdjustments, sanitizeAutoAdjustments } from './salesAutoAdjustments';
 import { Model, Op, Transaction } from 'sequelize';
 import { db, isUuid } from './db';
 import {
@@ -342,7 +343,8 @@ export async function saveReport(input: SaveReportInput): Promise<SaveReportResu
   // untouched. See lib/salesDailyAutoFetch.ts.
   if (resolved.template.layout === 'matrix' && resolved.template.autoMeasures?.length) {
     const auto = await computeSalesAutoMatrix(input.employeeId, input.reportDate, resolved.template.autoMeasures, resolved.template.channels ?? []);
-    payload = { ...payload, matrix: mergeAutoMatrix(payload.matrix as Record<string, Record<string, number>>, auto) };
+    const adj = sanitizeAutoAdjustments((payload.header ?? {})[AUTO_ADJ_KEY], resolved.template.autoMeasures, resolved.template.channels ?? []);
+    payload = { ...payload, matrix: applyAutoAdjustments(mergeAutoMatrix(payload.matrix as Record<string, Record<string, number>>, auto), adj) };
   }
 
   // GEM Sales' Proposal Creation rows — same reasoning as the Sales matrix

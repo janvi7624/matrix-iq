@@ -196,11 +196,19 @@ function initialsOf(name: string): string {
 }
 
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|avif|svg)(\?.*)?$/i;
+/** Drive / cloud share links Marketing pastes instead of uploading. */
+const SHARE_LINK = /^https?:\/\/([a-z0-9-]+\.)*(drive\.google\.com|docs\.google\.com|dropbox\.com|onedrive\.live\.com|1drv\.ms|sharepoint\.com|canva\.com|figma\.com|wetransfer\.com|we\.tl)\//i;
 
 /** Images as thumbnails, everything else (PDF, DOCX, ZIP…) as a file card — a broken <img> helps nobody. */
 function AttachmentTile({ url, onRemove }: { url: string; onRemove?: () => void }) {
-  const name = decodeURIComponent(url.split('/').pop() || 'file');
-  const body = IMAGE_EXT.test(url) ? (
+  const isShareLink = SHARE_LINK.test(url);
+  const name = isShareLink ? url : decodeURIComponent(url.split('/').pop() || 'file');
+  const body = isShareLink ? (
+    <span className={md.thumbFile}>
+      <ExternalLink size={20} aria-hidden="true" />
+      <span className={md.thumbExt}>LINK</span>
+    </span>
+  ) : IMAGE_EXT.test(url) ? (
     // eslint-disable-next-line @next/next/no-img-element
     <img src={url} alt={name} className={md.thumbImg} />
   ) : (
@@ -728,6 +736,32 @@ function MarketingRequestRow({
   const [selectedTechMemberId, setSelectedTechMemberId] = useState(r.technical_member_id || '');
   const [uploadingMarketingFiles, setUploadingMarketingFiles] = useState(false);
   const mktFileInputRef = useRef<HTMLInputElement>(null);
+  // How Marketing hands in the work: an uploaded file, a Drive/share link, or
+  // written text. At least one is required before it can be sent on.
+  const [submitMode, setSubmitMode] = useState<'upload' | 'drive' | 'text'>(() =>
+    (r.marketing_attachments || []).some((u) => SHARE_LINK.test(u))
+      ? 'drive'
+      : (r.marketing_attachments || []).length
+        ? 'upload'
+        : r.marketing_prepared_content
+          ? 'text'
+          : 'upload'
+  );
+  const [driveUrlInput, setDriveUrlInput] = useState('');
+  const uploadedFiles = marketingFiles.filter((u) => !SHARE_LINK.test(u));
+  const driveLinks = marketingFiles.filter((u) => SHARE_LINK.test(u));
+  const hasSubmission = marketingFiles.length > 0 || marketingContent.trim().length > 0;
+
+  function addDriveLink() {
+    const url = driveUrlInput.trim();
+    if (!url) return;
+    if (!SHARE_LINK.test(url)) {
+      toast.error('Paste a full share link (Google Drive, Docs, Dropbox, OneDrive, Canva, Figma…) starting with https://');
+      return;
+    }
+    setMarketingFiles((prev) => (prev.includes(url) ? prev : [...prev, url]));
+    setDriveUrlInput('');
+  }
 
   // Technical Review form state
   const [showTechChangesDialog, setShowTechChangesDialog] = useState(false);
@@ -858,6 +892,10 @@ function MarketingRequestRow({
   }
 
   function handleSendToTechnical() {
+    if (!hasSubmission) {
+      toast.error('Add your work first — upload a file, paste a Drive link, or write the text.');
+      return;
+    }
     const techId = r.technical_member_id || (r.technical_member_username ? technicalRoster.find((t) => t.username === r.technical_member_username)?.id : '') || '';
     run(() =>
       onSendToTechnical(r.id, {
@@ -1081,14 +1119,103 @@ function MarketingRequestRow({
                     </div>
 
                     <div className={calcStyles.field}>
-                      <label className={calcStyles.label}>Content / draft</label>
-                      <textarea
-                        className={calcStyles.formControl}
-                        rows={4}
-                        placeholder="Write or paste the prepared copy, brochure draft text, headlines, product specs, or creative summary here..."
-                        value={marketingContent}
-                        onChange={(e) => setMarketingContent(e.target.value)}
-                      />
+                      <label className={calcStyles.label}>Submit your work * <span className={styles.submitHint}>— any one is enough</span></label>
+                      <div className={styles.submitModes} role="tablist" aria-label="How are you submitting the work?">
+                        {([
+                          { key: 'upload', label: 'Upload', count: uploadedFiles.length },
+                          { key: 'drive', label: 'Drive URL', count: driveLinks.length },
+                          { key: 'text', label: 'Text', count: marketingContent.trim() ? 1 : 0 }
+                        ] as const).map((m) => (
+                          <button
+                            key={m.key}
+                            type="button"
+                            role="tab"
+                            aria-selected={submitMode === m.key}
+                            className={`${styles.submitMode} ${submitMode === m.key ? styles.submitModeActive : ''}`}
+                            onClick={() => setSubmitMode(m.key)}
+                          >
+                            {m.label}
+                            {m.count > 0 && <Check size={13} aria-label="added" />}
+                          </button>
+                        ))}
+                      </div>
+
+                      {submitMode === 'upload' && (
+                        <div className={styles.submitPanel}>
+                          <input
+                            ref={mktFileInputRef}
+                            type="file"
+                            accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.zip,.mp4,.mov"
+                            multiple
+                            className={calcStyles.hidden}
+                            onChange={(e) => handleMarketingFileUpload(e.target.files)}
+                          />
+                          <CommonButton
+                            variant="secondary"
+                            size="sm"
+                            leadingIcon={uploadingMarketingFiles ? undefined : <Plus />}
+                            disabled={uploadingMarketingFiles}
+                            onClick={() => mktFileInputRef.current?.click()}
+                          >
+                            {uploadingMarketingFiles ? 'Uploading…' : 'Upload file'}
+                          </CommonButton>
+                          {uploadedFiles.length > 0 && (
+                            <div className={`${md.thumbs} ${calcStyles.mt8}`}>
+                              {uploadedFiles.map((url) => (
+                                <AttachmentTile key={url} url={url} onRemove={() => setMarketingFiles((prev) => prev.filter((u) => u !== url))} />
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {submitMode === 'drive' && (
+                        <div className={styles.submitPanel}>
+                          <div className={styles.driveRow}>
+                            <input
+                              className={calcStyles.formControl}
+                              type="url"
+                              placeholder="https://drive.google.com/…"
+                              value={driveUrlInput}
+                              onChange={(e) => setDriveUrlInput(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  addDriveLink();
+                                }
+                              }}
+                            />
+                            <CommonButton variant="secondary" size="sm" leadingIcon={<Plus />} disabled={!driveUrlInput.trim()} onClick={addDriveLink}>
+                              Add link
+                            </CommonButton>
+                          </div>
+                          <div className={styles.submitHint}>Make sure the link is shared so the requester can open it.</div>
+                          {driveLinks.length > 0 && (
+                            <ul className={styles.driveList}>
+                              {driveLinks.map((url) => (
+                                <li key={url}>
+                                  <a href={url} target="_blank" rel="noreferrer"><ExternalLink size={13} aria-hidden="true" /> {url}</a>
+                                  <button type="button" aria-label="Remove link" onClick={() => setMarketingFiles((prev) => prev.filter((u) => u !== url))}>
+                                    <X size={13} />
+                                  </button>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+                      )}
+
+                      {submitMode === 'text' && (
+                        <div className={styles.submitPanel}>
+                          <textarea
+                            className={calcStyles.formControl}
+                            rows={4}
+                            placeholder="Write or paste the prepared copy, brochure draft text, headlines, product specs, or creative summary here..."
+                            value={marketingContent}
+                            onChange={(e) => setMarketingContent(e.target.value)}
+                          />
+                        </div>
+                      )}
                     </div>
 
                     <div className={`${calcStyles.row} ${calcStyles.columns}`}>
@@ -1112,37 +1239,6 @@ function MarketingRequestRow({
                       </div>
                     </div>
 
-                    {/* Marketing Attachments */}
-                    <div className={styles.workspaceFieldSpacer}>
-                      <label className={calcStyles.label}>Files / designs</label>
-                      <input
-                        ref={mktFileInputRef}
-                        type="file"
-                        accept="image/*,.pdf,.doc,.docx,.xls,.xlsx"
-                        multiple
-                        className={calcStyles.hidden}
-                        onChange={(e) => handleMarketingFileUpload(e.target.files)}
-                      />
-                      <div className={calcStyles.inlineFlexGap8}>
-                        <CommonButton
-                          variant="secondary"
-                          size="sm"
-                          leadingIcon={uploadingMarketingFiles ? undefined : <Plus />}
-                          disabled={uploadingMarketingFiles}
-                          onClick={() => mktFileInputRef.current?.click()}
-                        >
-                          {uploadingMarketingFiles ? 'Uploading…' : 'Attach file'}
-                        </CommonButton>
-                      </div>
-
-                      {marketingFiles.length > 0 && (
-                        <div className={`${md.thumbs} ${calcStyles.mt8}`}>
-                          {marketingFiles.map((url) => (
-                            <AttachmentTile key={url} url={url} onRemove={() => setMarketingFiles((prev) => prev.filter((u) => u !== url))} />
-                          ))}
-                        </div>
-                      )}
-                    </div>
 
                     {/* Marketing Workspace Action Bar */}
                     <div className={styles.workspaceActionBar}>
@@ -1166,6 +1262,8 @@ function MarketingRequestRow({
                         icon={<Send size={14} />}
                         loading={busy}
                         loadingLabel="Sending…"
+                        disabled={!hasSubmission}
+                        title={hasSubmission ? undefined : 'Upload a file, add a Drive link, or write the text first'}
                         onClick={handleSendToTechnical}
                       >
                         {needsTechnicalReview ? 'Send to technical for approval' : `Complete & deliver to ${r.creator_name || r.created_by}`}
