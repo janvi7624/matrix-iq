@@ -48,7 +48,7 @@ Lead → Project → Demo → Quotation → Purchase order → Delivery → Bill
 - Website: https://matrix-iq.nantatech.com/
 - Pricing: https://matrix-iq.nantatech.com/pricing
 - Request a demo: https://matrix-iq.nantatech.com/request-demo
-- Contact: contact@nantatech.com, +91 99090 41673
+- Contact: contact@nantatech.com, +91 99090 41679
 
 ## Company
 

@@ -13,8 +13,8 @@ export const SITE = {
   ],
   addressOneLine:
     "204–207, 2nd Floor, 'F' Block, Shivalik Sharda Harmony, Above Chelvies Coffee, Panjarapole Crossroads, Ambawadi, Ahmedabad 380015, India",
-  phoneDisplay: '+91 99090 41673',
-  phoneHref: 'tel:+919909041673',
+  phoneDisplay: '+91 99090 41679',
+  phoneHref: 'tel:+919909041679',
   email: 'contact@nantatech.com',
   mapsUrl:
     'https://www.google.com/maps/search/?api=1&query=Shivalik+Sharda+Harmony+Panjarapole+Crossroads+Ambawadi+Ahmedabad+380015',

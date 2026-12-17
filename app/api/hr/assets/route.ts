@@ -5,7 +5,7 @@ import { validateAssignInput } from '@/lib/assetShared';
 import { logAudit } from '@/lib/auditLogStore';
 import { getClientIp } from '@/lib/requestIp';
 
-// Employee asset records — for a handler, only the asset departments they handle.
+// Employee asset records — for a handler, only the entries they added (in the asset departments they handle).
 export async function GET(request: NextRequest) {
   const ctx = await assetRouteContext(request);
   if (ctx instanceof NextResponse) return ctx;

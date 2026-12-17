@@ -184,12 +184,15 @@ describe('cost sheet', () => {
 });
 
 describe('built-in plan prices (lib/plans.ts)', () => {
-  it('are max cost × 2 at the default pricing model', async () => {
+  // List prices are set by hand (and edited in the Platform), so they are not
+  // pinned to the cost model — but a built-in plan must never sell below cost.
+  it('cover max cost at the default pricing model, with yearly = 10 months', async () => {
     const { PLANS } = await import('../../lib/plans');
     for (const p of PLANS.filter((x) => x.includedUsers !== null)) {
       const q = quotePrice(DEFAULT_PRICING_MODEL, { employees: p.includedUsers!, modules: p.modules });
-      expect({ id: p.id, monthly: p.monthlyPrice, yearly: p.yearlyPrice, extra: p.extraUserPrice }).toEqual({ id: p.id, monthly: q.priceMonthly, yearly: q.priceYearly, extra: q.extraEmployeePrice });
-      expect(q.priceMonthly).toBe(q.maxCost * 2);
+      expect(p.monthlyPrice!).toBeGreaterThanOrEqual(q.maxCost);
+      expect(p.yearlyPrice).toBe(p.monthlyPrice! * 10);
+      expect(p.extraUserPrice).toBe(q.extraEmployeePrice);
     }
   });
 });

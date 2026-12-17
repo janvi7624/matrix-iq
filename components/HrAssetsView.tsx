@@ -2,7 +2,7 @@
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Download, FileSpreadsheet, FileText, Package, Plus, Trash2 } from 'lucide-react';
+import { FileSpreadsheet, FileText, Package, Plus, Trash2 } from 'lucide-react';
 import AppShell from './AppShell';
 import CommonButton from './ui/CommonButton';
 import Table, { TableColumn } from './ui/Table';
@@ -23,7 +23,6 @@ import s from './hrAssets.module.css';
 import { AssetLineFields, EmployeeFacts, api, employeeLabel, errorText, linePayload, newLine, today, type LineForm } from './hrAssetForm';
 import { usePersistentFilter } from '@/lib/persistentFilter';
 import { exportListToPdf } from '@/lib/exportPdf';
-import { toCsv } from '@/lib/csv';
 import {
   ASSET_CONDITION_LABEL,
   ASSET_REPORT_HEADERS,
@@ -37,12 +36,14 @@ import {
   type EmployeeAssetRecord
 } from '@/lib/assetShared';
 
-// HR → Asset Management. Four tabs:
+// HR → Assets Management. Admins and the HR Manager get the tabs below; an
+// asset handler adds entries and sees, edits and replaces only the ones they
+// added (no report, no master, no delete — enforced by the API too). Tabs:
 //   Employee Assets  pick an employee (Employee ID dropdown), see their details
 //                    filled in, assign one or more assets, edit / return /
 //                    replace a record. Replacing keeps the old record.
-//   Asset Report     employee-wise report: view, Excel, PDF, CSV.
-//   Asset Master     the asset names offered when assigning.
+//   Assets Report    employee-wise report: view, Excel, PDF.
+//   Assets Master    the asset names offered when assigning.
 //   Handlers         admins only — who else may handle assets, for whom.
 
 type Tab = 'employees' | 'report' | 'master' | 'handlers';
@@ -50,10 +51,19 @@ type Tab = 'employees' | 'report' | 'master' | 'handlers';
 interface Props {
   isAdmin: boolean;
   canEditMaster: boolean;
+  /** Admins and the HR Manager. false = a handler: add, edit and replace only their own entries. */
+  fullAccess: boolean;
   /** The asset departments a handler is limited to (e.g. ['IT']); null = every item. */
   handledDepartments: string[] | null;
 }
 
+/** When the entry was made, in the viewer's time zone, e.g. "16-12-2026, 3:42 pm". */
+function formatCreatedAt(value: string): string {
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return '';
+  const day = `${String(d.getDate()).padStart(2, '0')}-${String(d.getMonth() + 1).padStart(2, '0')}-${d.getFullYear()}`;
+  return `${day}, ${d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}`;
+}
 
 const statusPill = (status: AssetStatus) => <span className={`${s.pill} ${s[`pill_${status}`]}`}>{ASSET_STATUS_LABEL[status]}</span>;
 
@@ -91,7 +101,7 @@ function filterQuery(f: ReportFilters): string {
   return p.toString();
 }
 
-export default function HrAssetsView({ isAdmin, canEditMaster, handledDepartments }: Props) {
+export default function HrAssetsView({ isAdmin, canEditMaster, fullAccess, handledDepartments }: Props) {
   const toast = useToast();
   const confirm = useConfirm();
   const router = useRouter();
@@ -163,8 +173,8 @@ export default function HrAssetsView({ isAdmin, canEditMaster, handledDepartment
     const base = selectedEmployee ? records.filter((r) => r.employee_id === selectedEmployee) : records;
     const q = search.trim().toLowerCase();
     const filtered = q ? base.filter((r) => [r.employee_name, r.employee_code, r.asset_description, r.brand_model, r.serial_no].some((v) => v.toLowerCase().includes(q))) : base;
-    // Current assets first, then the history (returned / replaced).
-    return [...filtered].sort((a, b) => Number(a.status !== 'issued') - Number(b.status !== 'issued'));
+    // Newest entry first — a record just added (or a replacement) is on top.
+    return [...filtered].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
   }, [records, selectedEmployee, search]);
   const recordPager = usePagination(visibleRecords);
 
@@ -276,6 +286,16 @@ export default function HrAssetsView({ isAdmin, canEditMaster, handledDepartment
     { key: 'handover', header: 'Handover Date', cellClassName: s.nowrap, render: (r) => formatAssetDate(r.handover_date) || <span className={s.muted}>—</span> },
     { key: 'status', header: 'Status', render: (r) => statusPill(r.status) },
     {
+      key: 'createdBy',
+      header: 'Created By',
+      render: (r) => (
+        <div className={s.personText}>
+          <span>{r.created_by_name || <span className={s.muted}>—</span>}</span>
+          <span className={s.sub}>{formatCreatedAt(r.created_at)}</span>
+        </div>
+      )
+    },
+    {
       key: 'actions',
       header: '',
       render: (r) => (
@@ -346,15 +366,6 @@ export default function HrAssetsView({ isAdmin, canEditMaster, handledDepartment
     } finally {
       setExporting(false);
     }
-  }
-  function downloadCsv() {
-    const blob = new Blob(['﻿' + toCsv([...ASSET_REPORT_HEADERS], reportRows.map(assetReportRow))], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${fileStem}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
   }
   const setFilter = (patch: Partial<ReportFilters>) => setFilters((f) => ({ ...f, ...patch }));
 
@@ -488,7 +499,7 @@ export default function HrAssetsView({ isAdmin, canEditMaster, handledDepartment
   }
 
   async function removeHandler(h: AssetHandler) {
-    const ok = await confirm({ title: 'Remove asset handler?', message: `${h.user_name} will no longer be able to open Asset Management.`, confirmLabel: 'Remove', danger: true });
+    const ok = await confirm({ title: 'Remove asset handler?', message: `${h.user_name} will no longer be able to open Assets Management.`, confirmLabel: 'Remove', danger: true });
     if (!ok) return;
     try {
       await api(`/api/hr/assets/handlers/${h.id}`, { method: 'DELETE' });
@@ -537,28 +548,32 @@ export default function HrAssetsView({ isAdmin, canEditMaster, handledDepartment
 
   // ---------------------------------------------------------------------------
 
-  const tabs: { value: Tab; label: string }[] = [
-    { value: 'employees', label: 'Employee Assets' },
-    { value: 'report', label: 'Asset Report' },
-    { value: 'master', label: 'Asset Master' },
-    ...(isAdmin ? [{ value: 'handlers' as Tab, label: 'Handlers' }] : [])
-  ];
+  const tabs: { value: Tab; label: string }[] = fullAccess
+    ? [
+        { value: 'employees', label: 'Employee Assets' },
+        { value: 'report', label: 'Assets Report' },
+        { value: 'master', label: 'Assets Master' },
+        ...(isAdmin ? [{ value: 'handlers' as Tab, label: 'Handlers' }] : [])
+      ]
+    : [{ value: 'employees', label: 'My Entries' }];
 
   const selected = selectedEmployee ? employeeById.get(selectedEmployee) : undefined;
 
   return (
     <AppShell
       fillPage
-      title="Asset Management"
+      title="Assets Management"
       subtitle={
-        handledDepartments
-          ? `You handle ${handledDepartments.join(', ')} assets — issue them to any employee and keep their history.`
+        !fullAccess
+          ? `Add, edit and replace the ${handledDepartments?.join(', ') ?? ''} assets you issue to employees — you see the entries you added.`
           : 'Issue company assets to employees, keep replacement history, and export the employee-wise asset report.'
       }
     >
-      <div className={s.tabRow}>
-        <SegmentedToggle<Tab> value={tab} onChange={setTab} options={tabs} />
-      </div>
+      {tabs.length > 1 && (
+        <div className={s.tabRow}>
+          <SegmentedToggle<Tab> value={tab} onChange={setTab} options={tabs} />
+        </div>
+      )}
 
       {loading && records.length === 0 && !loadError ? (
         <SkeletonTable columns={8} rows={6} />
@@ -656,9 +671,6 @@ export default function HrAssetsView({ isAdmin, canEditMaster, handledDepartment
                 <CommonButton variant="secondary" leadingIcon={<FileText />} onClick={downloadPdf} disabled={!reportRows.length}>
                   Download PDF
                 </CommonButton>
-                <CommonButton variant="secondary" leadingIcon={<Download />} onClick={downloadCsv} disabled={!reportRows.length}>
-                  CSV
-                </CommonButton>
               </FilterBar>
 
               <Table
@@ -706,7 +718,7 @@ export default function HrAssetsView({ isAdmin, canEditMaster, handledDepartment
           {tab === 'handlers' && isAdmin && (
             <>
               <div className={s.notice}>
-                Admins and the HR Manager (set in Department Master) can always manage every asset. Add anyone else here and choose which asset items they handle — for example IT items to your IT person and Admin items to your admin person. A handler can issue those items to any employee, and sees only those items&apos; records.
+                Admins and the HR Manager (set in Department Master) can always manage every asset. Add anyone else here and choose which asset items they handle — for example IT items to your IT person and Admin items to your admin person. A handler adds entries — issues those items to any employee — and can edit and replace just the entries they added. The three tabs (Employee Assets, Assets Report, Assets Master) stay with admins and the HR Manager.
               </div>
               <FilterBar>
                 <RefreshButton onRefresh={loadHandlers} pushRight />
@@ -865,7 +877,7 @@ export default function HrAssetsView({ isAdmin, canEditMaster, handledDepartment
                   placeholder="Select asset departments (e.g. IT)…"
                   fullWidth
                 />
-                <small className={s.muted}>They will see and issue only these items — for example, IT covers Laptop, Charger, Mouse… from the Asset Master.</small>
+                <small className={s.muted}>They can issue only these items — for example, IT covers Laptop, Charger, Mouse… from the Assets Master.</small>
               </label>
             </div>
           </form>

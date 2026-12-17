@@ -133,16 +133,19 @@ const BUSINESS_MODULES: ModuleKey[] = [
   'performanceReview',
 ];
 
-// Prices = max cost to serve x 2 (100% margin) at the default pricing model
-// (lib/platform/pricingShared.ts). "Set all plan prices from cost" in the
-// Platform keeps the saved plans in step when the costs change.
+// List prices (INR / month before GST; yearly = 10 months). These are the
+// defaults: Platform → Plans & pricing seeds its table from them when empty
+// and the public /pricing page falls back to them, but once plans are saved
+// there the super admin edits prices in the Platform, not here. Note that
+// "Set all plan prices from cost" in the Platform overwrites saved prices with
+// cost-based ones (lib/platform/pricingShared.ts).
 export const PLANS: Plan[] = [
   {
     id: 'starter',
     name: 'Starter',
     tagline: 'For small teams moving sales and daily work off spreadsheets.',
-    monthlyPrice: 6160,
-    yearlyPrice: 61600,
+    monthlyPrice: 6999,
+    yearlyPrice: 69990,
     includedUsers: 15,
     extraUserPrice: 12,
     storageGb: 10,
@@ -155,8 +158,8 @@ export const PLANS: Plan[] = [
     id: 'growth',
     name: 'Growth',
     tagline: 'For growing companies running projects, field work and finance.',
-    monthlyPrice: 6930,
-    yearlyPrice: 69300,
+    monthlyPrice: 9999,
+    yearlyPrice: 99990,
     includedUsers: 50,
     extraUserPrice: 19,
     storageGb: 50,
@@ -170,8 +173,8 @@ export const PLANS: Plan[] = [
     id: 'business',
     name: 'Business',
     tagline: 'For multi-department organizations with partners and channels.',
-    monthlyPrice: 9730,
-    yearlyPrice: 97300,
+    monthlyPrice: 14999,
+    yearlyPrice: 149990,
     includedUsers: 150,
     extraUserPrice: 25,
     storageGb: 200,
