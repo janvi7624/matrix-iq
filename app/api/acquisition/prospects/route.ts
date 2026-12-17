@@ -7,7 +7,7 @@ import { existingKeys, insertProspect, listProspects } from '@/lib/acquisition/s
 
 export const dynamic = 'force-dynamic';
 
-// GET  /api/acquisition/prospects?q=&status=&sample=real|sample
+// GET  /api/acquisition/prospects?q=&status=
 // POST /api/acquisition/prospects  — manual company-level prospect
 export async function GET(request: NextRequest) {
   const gate = await acquisitionContext(request, 'view');
@@ -17,8 +17,7 @@ export async function GET(request: NextRequest) {
     const status = sp.get('status') || '';
     const prospects = await listProspects(gate.ctx.org, {
       q: (sp.get('q') || '').trim().slice(0, 100),
-      status: (PROSPECT_STATUSES as readonly string[]).includes(status) ? status : '',
-      sample: sp.get('sample') || ''
+      status: (PROSPECT_STATUSES as readonly string[]).includes(status) ? status : ''
     });
     return NextResponse.json({ prospects });
   } catch (error) {

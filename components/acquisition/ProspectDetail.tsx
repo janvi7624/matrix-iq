@@ -12,7 +12,7 @@ import Textarea from '../ui/Textarea';
 import Modal from '../ui/Modal';
 import { SkeletonRows } from '../ui/Skeleton';
 import { useToast } from '../ui/ToastProvider';
-import { ClientChip, ProspectFields, SampleChip, StatusChip } from './AcquisitionWorkspace';
+import { ClientChip, ProspectFields, StatusChip } from './AcquisitionWorkspace';
 import styles from './acquisition.module.css';
 
 interface Insight {
@@ -40,7 +40,7 @@ interface ClientCtx { projectCount: number; statusCounts: Record<string, number>
 interface Detail {
   prospect: {
     id: string; company_name: string; website: string; industry: string; city: string; country: string; company_size: string; notes: string;
-    source: string; is_sample: boolean; client_context: ClientCtx | null; status: string; converted_lead_id: string | null; converted_at: string | null; created_by_name: string | null; created_at: string;
+    source: string; client_context: ClientCtx | null; status: string; converted_lead_id: string | null; converted_at: string | null; created_by_name: string | null; created_at: string;
   };
   insights: { research?: Insight; score?: Insight; match?: Insight };
   pitches: Pitch[];
@@ -72,7 +72,7 @@ function Provenance({ i, rate }: { i: Insight; rate?: number }) {
   return (
     <div className={styles.provenance}>
       AI result · {i.run_provider || 'provider ?'} {i.run_model || ''} · {cost}{i.run_usage_unknown ? ' (usage unknown)' : ''} · {i.created_by_name || 'someone'} ·{' '}
-      {new Date(i.created_at).toLocaleString()} {i.data_class === 'fixture' && '· run on fictional sample data'}
+      {new Date(i.created_at).toLocaleString()}
     </div>
   );
 }
@@ -138,7 +138,6 @@ export default function ProspectDetail({ id }: { id: string }) {
       <div className={styles.stack}>
         <div className={styles.actions}>
           <StatusChip status={p.status} />
-          {p.is_sample && <SampleChip />}
           {p.source === 'client_master' && <ClientChip />}
           <span className={styles.muted}>Added by {p.created_by_name || '—'} on {new Date(p.created_at).toLocaleDateString()} · source: {p.source}</span>
         </div>
@@ -154,7 +153,6 @@ export default function ProspectDetail({ id }: { id: string }) {
             </div>
           </AiSection>
         )}
-        {p.is_sample && <AiNotice tone="warn">This is a <strong>fictional sample company</strong> for demonstration. AI outputs below are real model outputs about fictional input.</AiNotice>}
 
         <div className={styles.two}>
           <AiSection icon={Building2} title="Company" aside={perm.edit && !converted ? (

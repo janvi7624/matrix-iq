@@ -310,7 +310,8 @@ export default function ProjectsView({ currentUser, newClient = null }: Projects
   const [fConfirmation, setFConfirmation] = usePersistentFilter<string[]>('projects.list.confirmation', () => {
     if (typeof window === 'undefined') return [];
     const params = new URLSearchParams(window.location.search);
-    return params.get('filter') === 'pending_confirmation' ? ['pending_confirmation'] : [];
+    const filter = params.get('filter');
+    return filter === 'pending_confirmation' || filter === 'team_pending_confirmation' ? ['pending_confirmation'] : [];
   });
   // ?filter=pending_confirmation is only ever produced by the Dashboard's
   // "Projects awaiting YOUR confirmation" item, so it means MINE — not every
@@ -328,6 +329,18 @@ export default function ProjectsView({ currentUser, newClient = null }: Projects
     if (typeof window === 'undefined') return false;
     return new URLSearchParams(window.location.search).get('filter') === 'team_pending_confirmation';
   });
+  // A Dashboard deep link (?filter=…) always wins over a filter remembered
+  // from an earlier visit — otherwise a saved "All" hid what the link asked
+  // for. Applied once on mount.
+  useEffect(() => {
+    const filter = new URLSearchParams(window.location.search).get('filter');
+    if (filter !== 'pending_confirmation' && filter !== 'team_pending_confirmation') return;
+    setFConfirmation(['pending_confirmation']);
+    setFAwaitingMine(filter === 'pending_confirmation');
+    setFAwaitingTeam(filter === 'team_pending_confirmation');
+    setShowFilters(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   // Nine of the fourteen filters sit behind the Filters toggle. It starts open
   // when a deep link arrived with one of those already applied (Dashboard's
   // department cards and its "awaiting your confirmation" item both do), so
@@ -605,6 +618,12 @@ export default function ProjectsView({ currentUser, newClient = null }: Projects
   const [view, setView] = usePersistentFilter<'overview' | 'list'>('projects.list.view', () =>
     typeof window !== 'undefined' && window.location.search.length > 1 ? 'list' : 'overview'
   );
+  // A remembered "Overview" must not swallow a deep link: any ?query (a
+  // Dashboard filter link) always opens on the List.
+  useEffect(() => {
+    if (window.location.search.length > 1) setView('list');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [pipeline, setPipeline] = useState<{
     siteVisitsToday: number; upcomingSiteVisits: number; quotationsSent: number; upcomingDemos: number;
     pendingResponses: number; negotiations: number; wonDeals: number; lostDeals: number; conversionRate: number; pendingApprovals: number;

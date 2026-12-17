@@ -50,8 +50,10 @@ const PROSPECT_COLUMNS = `p.id, p.company_name, p.website, p.website_domain, p.i
   p.notes, p.source, p.is_sample, p.client_key, p.client_context, p.status, p.converted_lead_id, p.converted_at, p.created_at, p.updated_at,
   u.name AS created_by_name`;
 
-export async function listProspects(org: string, filters: { q?: string; status?: string; sample?: string }): Promise<ProspectRow[]> {
-  const where: string[] = ['p.organization_id = :org', 'p.deleted_at IS NULL'];
+export async function listProspects(org: string, filters: { q?: string; status?: string }): Promise<ProspectRow[]> {
+  // Rows flagged is_sample came from the retired demo-data button; they are
+  // hidden everywhere (list, detail, summary) rather than deleted.
+  const where: string[] = ['p.organization_id = :org', 'p.deleted_at IS NULL', 'NOT p.is_sample'];
   const r: Record<string, unknown> = { org };
   if (filters.q) {
     where.push(`(p.company_name ILIKE :q OR p.industry ILIKE :q OR p.city ILIKE :q OR p.website_domain ILIKE :q)`);
@@ -61,8 +63,6 @@ export async function listProspects(org: string, filters: { q?: string; status?:
     where.push('p.status = :status');
     r.status = filters.status;
   }
-  if (filters.sample === 'real') where.push('NOT p.is_sample');
-  if (filters.sample === 'sample') where.push('p.is_sample');
   return select<ProspectRow>(
     `SELECT ${PROSPECT_COLUMNS},
             (s.payload->>'value')::int AS score_value, s.payload->>'band' AS score_band
@@ -79,7 +79,7 @@ export async function listProspects(org: string, filters: { q?: string; status?:
 export async function getProspect(org: string, id: string, transaction?: Transaction, forUpdate = false): Promise<ProspectRow | null> {
   const rows = await select<ProspectRow>(
     `SELECT ${PROSPECT_COLUMNS} FROM acquisition_prospects p LEFT JOIN users u ON u.id = p.created_by_id
-      WHERE p.organization_id = :org AND p.id = :id AND p.deleted_at IS NULL ${forUpdate ? 'FOR UPDATE OF p' : ''}`,
+      WHERE p.organization_id = :org AND p.id = :id AND p.deleted_at IS NULL AND NOT p.is_sample ${forUpdate ? 'FOR UPDATE OF p' : ''}`,
     { org, id },
     transaction
   );
@@ -124,7 +124,7 @@ export async function insertProspect(
   org: string,
   userId: string,
   p: NormalisedProspect,
-  source: 'manual' | 'csv' | 'sample',
+  source: 'manual' | 'csv',
   batchId: string | null,
   transaction?: Transaction
 ): Promise<string | null> {
@@ -132,10 +132,10 @@ export async function insertProspect(
     `INSERT INTO acquisition_prospects (organization_id, company_name, company_key, website, website_domain, industry, city, country,
         company_size, notes, source, is_sample, import_batch_id, created_by_id)
      VALUES (:org, :companyName, :companyKey, :website, :websiteDomain, :industry, :city, :country, :companySize, :notes,
-        :source, :isSample, :batchId, :userId)
+        :source, false, :batchId, :userId)
      ON CONFLICT DO NOTHING
      RETURNING id`,
-    { org, userId, ...p, source, isSample: source === 'sample', batchId },
+    { org, userId, ...p, source, batchId },
     transaction
   );
   return rows[0]?.id ?? null;
@@ -454,7 +454,6 @@ export async function markConverted(org: string, prospectId: string, leadId: str
 
 export interface AcquisitionSummary {
   total: number;
-  sample: number;
   byStatus: Record<string, number>;
   researched: number;
   scored: number;
@@ -470,22 +469,21 @@ export interface AcquisitionSummary {
 export async function summary(org: string): Promise<AcquisitionSummary> {
   const [counts] = await select<Record<string, string>>(
     `SELECT count(*) AS total,
-            count(*) FILTER (WHERE is_sample) AS sample,
             count(*) FILTER (WHERE EXISTS (SELECT 1 FROM acquisition_insights i WHERE i.prospect_id = p.id AND i.kind = 'research')) AS researched,
             count(*) FILTER (WHERE EXISTS (SELECT 1 FROM acquisition_insights i WHERE i.prospect_id = p.id AND i.kind = 'score')) AS scored,
             count(*) FILTER (WHERE EXISTS (SELECT 1 FROM acquisition_insights i WHERE i.prospect_id = p.id AND i.kind = 'score' AND i.is_current AND (i.payload->>'qualified')::boolean)) AS qualified,
             count(*) FILTER (WHERE EXISTS (SELECT 1 FROM acquisition_insights i WHERE i.prospect_id = p.id AND i.kind = 'match' AND i.is_current AND i.review IS NOT NULL)) AS matched,
             count(*) FILTER (WHERE EXISTS (SELECT 1 FROM acquisition_pitches pi WHERE pi.prospect_id = p.id AND pi.status = 'approved')) AS approved,
             count(*) FILTER (WHERE converted_at IS NOT NULL) AS converted
-       FROM acquisition_prospects p WHERE p.organization_id = :org AND p.deleted_at IS NULL`,
+       FROM acquisition_prospects p WHERE p.organization_id = :org AND p.deleted_at IS NULL AND NOT p.is_sample`,
     { org }
   );
   const byStatusRows = await select<{ status: string; n: string }>(
-    'SELECT status, count(*) AS n FROM acquisition_prospects WHERE organization_id = :org AND deleted_at IS NULL GROUP BY status',
+    'SELECT status, count(*) AS n FROM acquisition_prospects WHERE organization_id = :org AND deleted_at IS NULL AND NOT is_sample GROUP BY status',
     { org }
   );
   const [pending] = await select<{ n: string }>(
-    `SELECT count(*) AS n FROM acquisition_pitches pi JOIN acquisition_prospects p ON p.id = pi.prospect_id AND p.deleted_at IS NULL
+    `SELECT count(*) AS n FROM acquisition_pitches pi JOIN acquisition_prospects p ON p.id = pi.prospect_id AND p.deleted_at IS NULL AND NOT p.is_sample
       WHERE pi.organization_id = :org AND pi.status = 'submitted'`,
     { org }
   );
@@ -497,7 +495,6 @@ export async function summary(org: string): Promise<AcquisitionSummary> {
   const n = (v: unknown) => Number(v ?? 0) || 0;
   return {
     total: n(counts?.total),
-    sample: n(counts?.sample),
     byStatus: Object.fromEntries(byStatusRows.map((r) => [r.status, n(r.n)])),
     researched: n(counts?.researched),
     scored: n(counts?.scored),

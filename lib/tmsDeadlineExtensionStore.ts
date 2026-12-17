@@ -66,9 +66,9 @@ export interface RequestExtensionInput {
 
 export class InvalidDeadlineExtensionError extends Error {}
 
-// A 'plain' requester's row starts 'pending_manager'; a 'manager' requester's
-// row starts 'pending_admin' (a manager can't approve their own request); an
-// 'admin' requester is auto-approved and the project's deadline is updated
+// A 'plain' requester's row starts 'pending_manager'; 'manager' and 'admin'
+// requesters are auto-approved (managers too, as for TMS tasks) and
+// the project's deadline is updated
 // immediately, in the same transaction — identical to this app's previous
 // (pre-approval) behavior for that one tier.
 export async function requestExtension(input: RequestExtensionInput): Promise<TmsDeadlineExtensionRecord> {
@@ -78,8 +78,10 @@ export async function requestExtension(input: RequestExtensionInput): Promise<Tm
     throw new InvalidDeadlineExtensionError('The new deadline must be later than the current deadline.');
   }
 
-  const isAutoApproved = input.requesterTier === 'admin';
-  const status = isAutoApproved ? 'approved' : input.requesterTier === 'manager' ? 'pending_admin' : 'pending_manager';
+  // Managers self-approve too (same rule as TMS task extensions): the
+  // mandatory remark and the extension row + audit entry are the record.
+  const isAutoApproved = input.requesterTier === 'admin' || input.requesterTier === 'manager';
+  const status = isAutoApproved ? 'approved' : 'pending_manager';
 
   const row = await db.sequelize.transaction(async (t) => {
     const project = await db.TmsProject.findByPk(input.tmsProjectId, { transaction: t });

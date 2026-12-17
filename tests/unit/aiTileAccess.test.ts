@@ -83,10 +83,13 @@ describe('fix 1 — the Knowledge tile reaches department managers', () => {
     }
   });
 
-  it('an admin sees BOTH tiles', async () => {
+  // One sidebar entry: Knowledge is a tab inside AI Settings for an admin,
+  // but the page itself stays reachable.
+  it('an admin sees ONE AI tile, and can still open Knowledge', async () => {
     const keys = await keysFor(ADMIN);
-    expect(keys).toContain('ai-knowledge');
     expect(keys).toContain('ai-sales-agent');
+    expect(keys).not.toContain('ai-knowledge');
+    expect(await isModuleAccessAllowed('ai-knowledge', ADMIN)).toBe(true);
   });
 
   it('a plain Sales user who manages nothing sees neither', async () => {

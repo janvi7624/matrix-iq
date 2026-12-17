@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { CommonHeaderAction } from '../ui/CommonHeader';
-import { Activity, Building2, FlaskConical, Info, Lock, Plus, Search, Target, Upload, Users } from 'lucide-react';
+import { Activity, Building2, Info, Lock, Plus, Search, Target, Upload, Users } from 'lucide-react';
 import AppShell from '../AppShell';
 import { AiSection } from '../ai/AiUi';
 import StatTile from '../ui/StatTile';
@@ -21,7 +21,6 @@ import styles from './acquisition.module.css';
 
 interface Summary {
   total: number;
-  sample: number;
   byStatus: Record<string, number>;
   researched: number;
   scored: number;
@@ -42,7 +41,6 @@ interface Prospect {
   city: string;
   country: string;
   company_size: string;
-  is_sample: boolean;
   source?: string;
   status: string;
   score_value: number | null;
@@ -72,13 +70,6 @@ export function ClientChip() {
     </span>
   );
 }
-export function SampleChip() {
-  return (
-    <span className={`${styles.chip} ${styles.chip_sample}`} title="Fictional demonstration company — not a real organisation">
-      <FlaskConical size={11} /> SAMPLE
-    </span>
-  );
-}
 
 async function api<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, { ...init, headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) } });
@@ -100,12 +91,10 @@ export default function AcquisitionWorkspace() {
   const [error, setError] = useState('');
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('');
-  const [sample, setSample] = useState('');
   const [showNew, setShowNew] = useState(false);
   const [showImport, setShowImport] = useState(false);
   const [showClients, setShowClients] = useState(false);
   const [denied, setDenied] = useState(false);
-  const [busy, setBusy] = useState(false);
 
   const loadSummary = useCallback(async () => {
     try {
@@ -124,7 +113,6 @@ export default function AcquisitionWorkspace() {
     const params = new URLSearchParams();
     if (q.trim()) params.set('q', q.trim());
     if (status) params.set('status', status);
-    if (sample) params.set('sample', sample);
     try {
       const d = await api<{ prospects: Prospect[] }>(`/api/acquisition/prospects?${params}`);
       setProspects(d.prospects);
@@ -132,7 +120,7 @@ export default function AcquisitionWorkspace() {
       if ((e as { status?: number }).status === 403) setDenied(true);
       else setError((e as Error).message);
     }
-  }, [q, status, sample]);
+  }, [q, status]);
 
   useEffect(() => {
     const t = setTimeout(() => { void loadSummary(); }, 0);
@@ -145,18 +133,6 @@ export default function AcquisitionWorkspace() {
 
   const refresh = () => { void loadSummary(); void loadList(); };
 
-  const addSamples = async () => {
-    setBusy(true);
-    try {
-      const d = await api<{ created: number }>('/api/acquisition/prospects/sample', { method: 'POST' });
-      toast.success(d.created ? `Added ${d.created} fictional sample companies.` : 'Sample companies are already present.');
-      refresh();
-    } catch (e) {
-      toast.error((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
 
   const tiles = useMemo(() => {
     if (!summary) return [];
@@ -247,21 +223,11 @@ export default function AcquisitionWorkspace() {
               <option value="">All statuses</option>
               {Object.entries(STATUS_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
             </Select>
-            <Select value={sample} onValueChange={setSample} aria-label="Data">
-              <option value="">Real and sample</option>
-              <option value="real">Real only</option>
-              <option value="sample">Sample only</option>
-            </Select>
-            {perms?.edit && (
-              <CommonButton variant="ghost" leadingIcon={<FlaskConical size={15} />} onClick={addSamples} loading={busy}>
-                Add sample companies
-              </CommonButton>
-            )}
           </div>
           {!prospects ? (
             <div className={styles.body}><SkeletonRows rows={5} /></div>
           ) : prospects.length === 0 ? (
-            <EmptyState icon={Search} title="No prospects yet" message="Add a company, import a CSV, or load the clearly-labelled fictional sample companies to try the workflow." />
+            <EmptyState icon={Search} title="No prospects yet" message="Add a company, import a CSV, or pitch an existing client from Client Master." />
           ) : (
             <div style={{ overflowX: 'auto' }}>
               <table className={styles.table}>
@@ -272,7 +238,7 @@ export default function AcquisitionWorkspace() {
                   {prospects.map((p) => (
                     <tr key={p.id} className={styles.row} onClick={() => router.push(`/acquisition/${p.id}`)}>
                       <td>
-                        <div className={styles.company}>{p.company_name} {p.is_sample && <SampleChip />}{p.source === 'client_master' && <ClientChip />}</div>
+                        <div className={styles.company}>{p.company_name}{p.source === 'client_master' && <ClientChip />}</div>
                         {p.website_domain && <div className={styles.muted}>{p.website_domain}</div>}
                       </td>
                       <td>{p.industry || <span className={styles.muted}>—</span>}</td>

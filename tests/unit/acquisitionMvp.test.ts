@@ -18,7 +18,6 @@ import {
   type ProspectFacts
 } from '../../lib/acquisition/intelligence';
 import { toLeadInput, validateConvertInput } from '../../lib/acquisition/convert';
-import { SAMPLE_PROSPECTS } from '../../lib/acquisition/sampleProspects';
 
 const NONE = { companyKeys: new Set<string>(), domains: new Set<string>() };
 
@@ -65,13 +64,6 @@ describe('prospect validation and duplicate keys', () => {
     expect(validateProspect({ companyName: 'X', notes: 'mobile +91 98765 43210' }).ok).toBe(false);
     expect(validateProspect({ companyName: 'X', companySize: '7' }).ok).toBe(false);
     expect(validateProspect({ companyName: 'QA_TEST_ Co', website: 'qa.example' }).ok).toBe(true);
-  });
-  it('accepts every sample company and labels them', () => {
-    for (const s of SAMPLE_PROSPECTS) {
-      expect(validateProspect(s).ok).toBe(true);
-      expect(s.companyName.startsWith('SAMPLE')).toBe(true);
-      expect(!s.website || s.website.endsWith('.example')).toBe(true);
-    }
   });
 });
 

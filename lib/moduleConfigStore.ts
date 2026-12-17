@@ -1047,7 +1047,7 @@ export async function listVisibleModules(viewer: {
   const poRegisterTeam = !isPartner && all.some((m) => m.key === 'po-register' && m.enabled) ? await isPoRegisterTeam(viewer) : false;
   // Asset Management is granted per person (lib/assetAccess.ts) — also async, resolved once.
   const assetUser = !isPartner && all.some((m) => m.key === ASSET_MODULE_KEY && m.enabled) ? await canAccessAssets(viewer) : false;
-  return all.filter((m) => {
+  const visible = all.filter((m) => {
     if (!m.enabled) return false;
     if (ABSORBED_INTO_MERGED_PAGE.has(m.key)) return false;
     // A partner's nav is the portal and nothing else — checked before every
@@ -1095,6 +1095,10 @@ export async function listVisibleModules(viewer: {
     if (m.key === FEEDBACK_MODULE_KEY) return isFeedbackWindowOpen();
     return m.visibleToRoles.includes(viewer.role) && departmentAllowsModule(m, viewer.department, viewer.isPrivileged);
   });
+  // AI Settings and AI Knowledge are one page for whoever has both (a
+  // Knowledge tab inside AI Settings), so the sidebar shows one entry. A
+  // department manager who has only AI Knowledge keeps that entry.
+  return visible.some((m) => m.key === 'ai-sales-agent') ? visible.filter((m) => m.key !== 'ai-knowledge') : visible;
 }
 
 // Real access control for a module's record/page API — the single source of

@@ -34,7 +34,6 @@
 .chip_matched { background: #f5f3ff; color: #6d28d9; }
 .chip_pitch_approved { background: #fff7ed; color: #c2410c; }
 .chip_converted { background: #ecfeff; color: #0e7490; }
-.chip_sample { background: #fefce8; color: #854d0e; border-color: #fde68a; }
 .chip_draft { background: #f1f5f9; color: #334155; }
 .chip_submitted { background: #eff6ff; color: #1d4ed8; }
 .chip_approved { background: #ecfdf5; color: #047857; }
