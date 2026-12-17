@@ -72,9 +72,24 @@ const base = {
   // min 0 / idle 10 s every pause longer than 10 s made the next page pay
   // that 1 s per connection again. Keeping two warm and letting idle ones
   // live a minute removes that cold-start without holding many open.
+  // max 20 (was 10): measured 2026-12-17 against the live pooler — 10
+  // parallel trivial queries finish in one 43 ms wave, 20 split into two.
+  // The Dashboard alone fires 15+ store calls in a single Promise.all, so a
+  // cap of 10 was already splitting one page's own work into waves before
+  // any second user was considered. Headroom checked rather than guessed:
+  // the server reports max_connections 100 with 20 in use, so 20 here leaves
+  // ~60 spare. NOTE this cap is PER NODE PROCESS — if this app is ever run
+  // as several instances against the same database, their pools add up and
+  // this number has to come back down.
+  //
+  // min/idle: opening a connection to the remote pooler costs ~0.6-0.8 s
+  // (TCP + TLS + auth, re-measured 2026-12-17) against ~38 ms per query once
+  // open. With min 0 / idle 10 s every pause longer than 10 s made the next
+  // page pay that cold start again. min 4 keeps enough warm that a typical
+  // page's first wave never waits on connection setup.
   pool: {
-    max: 10,
-    min: 2,
+    max: 20,
+    min: 4,
     idle: 60000,
     acquire: 30000
   }

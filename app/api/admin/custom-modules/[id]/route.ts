@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { deleteCustomModule, findCustomModuleById, updateCustomModule } from '@/lib/customModuleStore';
-import { parseFields } from '../route';
+import { parseFields } from '@/lib/customModuleFields';
 import { apiErrorResponse } from '@/lib/apiError';
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {

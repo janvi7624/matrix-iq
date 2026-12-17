@@ -48,6 +48,7 @@ interface Detail {
   products: { id: string; name: string; category: string }[];
   permissions: { view: boolean; edit: boolean; run_ai: boolean; review: boolean; approve: boolean; convert: boolean; clientMaster?: boolean };
   viewer: { userId: string };
+  usdToInrRate?: number;
 }
 
 async function call<T>(url: string, init?: RequestInit): Promise<T> {
@@ -57,8 +58,17 @@ async function call<T>(url: string, init?: RequestInit): Promise<T> {
   return data as T;
 }
 
-function Provenance({ i }: { i: Insight }) {
-  const cost = i.run_cost_usd != null ? `$${Number(i.run_cost_usd).toFixed(5)}` : 'cost n/a';
+// AI costs are recorded in USD per call; shown in ₹ at the AI Settings rate.
+const DEFAULT_INR_RATE = 95;
+export function inrCost(usd: number | string | null | undefined, rate?: number): string {
+  const r = rate && rate > 0 ? rate : DEFAULT_INR_RATE;
+  const inr = Number(usd) * r;
+  if (!Number.isFinite(inr)) return 'cost n/a';
+  return `₹${inr < 1 ? inr.toFixed(2) : inr.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+}
+
+function Provenance({ i, rate }: { i: Insight; rate?: number }) {
+  const cost = i.run_cost_usd != null ? inrCost(i.run_cost_usd, rate) : 'cost n/a';
   return (
     <div className={styles.provenance}>
       AI result · {i.run_provider || 'provider ?'} {i.run_model || ''} · {cost}{i.run_usage_unknown ? ' (usage unknown)' : ''} · {i.created_by_name || 'someone'} ·{' '}
@@ -184,7 +194,7 @@ export default function ProspectDetail({ id }: { id: string }) {
                 {!!research.unknowns?.length && <div><span className={styles.label}>Not known yet</span><ul style={{ margin: 0 }}>{research.unknowns.map((u, i) => <li key={i} className={styles.muted}>{u}</li>)}</ul></div>}
                 {research.generalContext && <div><span className={styles.label}>General industry context (model knowledge — not facts about this company)</span><span className={styles.muted}>{research.generalContext}</span></div>}
                 {!!research.droppedUngrounded && <span className={styles.muted}>{research.droppedUngrounded} claim(s) without verifiable evidence were discarded.</span>}
-                <Provenance i={insights.research} />
+                <Provenance i={insights.research} rate={d.usdToInrRate} />
               </>
             ) : !aiError.research && <span className={styles.muted}>Not researched yet.</span>}
           </div>
@@ -210,7 +220,7 @@ export default function ProspectDetail({ id }: { id: string }) {
                     {c.evidence && <span className={styles.quote}>“{c.evidence}”</span>}
                   </div>
                 ))}
-                <Provenance i={insights.score} />
+                <Provenance i={insights.score} rate={d.usdToInrRate} />
               </>
             ) : !aiError.score && <span className={styles.muted}>Not scored yet.</span>}
           </div>
@@ -324,7 +334,7 @@ function MatchSection({ d, running, runAi, error, reload }: { d: Detail; running
             {!!(dropped?.droppedUnknownProduct || dropped?.droppedUngrounded) && (
               <span className={styles.muted}>Discarded: {dropped?.droppedUnknownProduct || 0} recommendation(s) not in your catalogue, {dropped?.droppedUngrounded || 0} without evidence from the prospect.</span>
             )}
-            <Provenance i={ins} />
+            <Provenance i={ins} rate={d.usdToInrRate} />
           </>
         )}
       </div>
@@ -394,7 +404,7 @@ function PitchSection({ d, reload }: { d: Detail; reload: () => Promise<void> })
               <div className={styles.candidateHead}>
                 <strong>v{x.version}</strong>
                 <span className={`${styles.chip} ${styles[`chip_${x.status}`] || ''}`}>{x.status}</span>
-                <span className={styles.muted}>{x.origin === 'ai' ? `AI draft${x.run_cost_usd != null ? ` · $${Number(x.run_cost_usd).toFixed(5)}` : ''}` : 'written manually'} · by {x.created_by_name || '—'}</span>
+                <span className={styles.muted}>{x.origin === 'ai' ? `AI draft${x.run_cost_usd != null ? ` · ${inrCost(x.run_cost_usd, d.usdToInrRate)}` : ''}` : 'written manually'} · by {x.created_by_name || '—'}</span>
                 {x.decided_at && <span className={styles.muted}>· {x.status === 'rejected' ? 'rejected' : 'approved'} by {x.decided_by_name} {new Date(x.decided_at).toLocaleString()}</span>}
               </div>
               {editId === x.id ? (

@@ -67,7 +67,13 @@ export default async function Home() {
     );
   }
 
-  const user = await findUserById(session.sub);
+  // Two independent reads of the same session's subject — neither needs the
+  // other's result, so they run together rather than as two 38 ms round
+  // trips one after the other (the database is remote; measured 2026-12-17).
+  // The guards below keep their original ORDER, so the redirect a given
+  // session gets is unchanged; the only difference is that a missing user
+  // now also costs the (discarded) binding read, which is the rare path.
+  const [user, binding] = await Promise.all([findUserById(session.sub), findUserStatusById(session.sub)]);
   if (!user) redirect('/login');
 
   // A partner landing on '/' belongs in the portal, not on the internal
@@ -78,9 +84,12 @@ export default async function Home() {
   // before the account was bound to a partner, or dropped by a token reissue
   // that forgot to carry it forward. This is the one page every session hits
   // first, so it reads the database rather than trusting the cookie.
-  const binding = await findUserStatusById(session.sub);
   if (binding?.partnerId) redirect(PARTNER_HOME);
 
+  // Stays sequential on purpose: it reads user.role, the LIVE role from the
+  // row above, not session.role. Using the token's copy would make this
+  // parallelisable but would also let a role change go unseen until the next
+  // sign-in — a correctness trade this page should not make.
   const isPrivileged = await resolveIsPrivileged(user.role);
 
   return <Dashboard currentUser={{ id: user.id, username: user.username, name: user.name, role: user.role, department: user.department, designation: user.designation, isPrivileged }} />;

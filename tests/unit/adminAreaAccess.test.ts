@@ -129,3 +129,18 @@ describe('mayReachAdminArea — department heads (departmentHead claim)', () => 
     expect(mayReachAdminArea('/api/admin/users', { departmentHead: false }, 'POST')).toBe(false);
   });
 });
+
+describe('Task Planner is open to every employee', () => {
+  const EMPLOYEE = { isPrivileged: false };
+  it('lets a non-privileged employee reach the page and its API', () => {
+    expect(mayReachAdminArea('/admin/task-planner', EMPLOYEE, 'GET')).toBe(true);
+    expect(mayReachAdminArea('/admin/task-assignment', EMPLOYEE, 'GET')).toBe(true);
+    expect(mayReachAdminArea('/api/admin/task-assignment', EMPLOYEE, 'GET')).toBe(true);
+    expect(mayReachAdminArea('/api/admin/task-assignment', EMPLOYEE, 'POST')).toBe(true);
+  });
+  it('opens nothing else under /admin', () => {
+    expect(mayReachAdminArea('/admin/task-planner-x', EMPLOYEE, 'GET')).toBe(false);
+    expect(mayReachAdminArea('/api/admin/task-assignment/x', EMPLOYEE, 'GET')).toBe(false);
+    expect(mayReachAdminArea('/admin/users', EMPLOYEE, 'GET')).toBe(false);
+  });
+});

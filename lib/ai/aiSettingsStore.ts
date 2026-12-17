@@ -1,5 +1,6 @@
 import { db } from '../db';
 import { AI_SETTINGS_DEFAULTS, AIPricing, AIProviderName, AiSettings, isAIProviderName } from './types';
+import { configOrgId } from '../tenant/configOrg';
 
 // Reading and writing the ai.* settings slice (app_config.aiSettings).
 //
@@ -85,9 +86,15 @@ export function normalizeAiSettings(stored: unknown): AiSettings {
   };
 }
 
-/** The single app_config row, or null before one exists. */
+/**
+ * This organisation's app_config row, or null before one exists. AI Settings
+ * are per organisation: an unscoped findOne() returned the oldest row
+ * (NANTA's), so every other organisation silently ran on NANTA's AI switch,
+ * provider and rates.
+ */
 async function configRow() {
-  return db.AppConfig.findOne({ order: [['createdAt', 'ASC']] });
+  const orgId = await configOrgId();
+  return db.AppConfig.findOne({ where: { organization_id: orgId } as never, order: [['createdAt', 'ASC']] });
 }
 
 export async function getAiSettings(): Promise<AiSettings> {

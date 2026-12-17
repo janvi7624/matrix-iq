@@ -6,6 +6,7 @@ import { isModuleAccessAllowed } from '@/lib/moduleConfigStore';
 import { acquisitionPermissions } from '@/lib/acquisition/access';
 import { auditProspect, deny } from '@/lib/acquisition/http';
 import { validateProspect } from '@/lib/acquisition/prospectInput';
+import { getAiSettings } from '@/lib/ai/aiSettingsStore';
 import { activeProducts, currentInsights, deleteProspect, getProspect, listPitches, recentActivity, updateProspect } from '@/lib/acquisition/store';
 
 export const dynamic = 'force-dynamic';
@@ -23,11 +24,12 @@ export async function GET(request: NextRequest, { params }: Params) {
     const { org, viewer } = gate.ctx;
     const prospect = await getProspect(org, id);
     if (!prospect) return deny(404, 'Not found');
-    const [insights, pitches, activity, products] = await Promise.all([
+    const [insights, pitches, activity, products, ai] = await Promise.all([
       currentInsights(org, id),
       listPitches(org, id),
       recentActivity(org, id, 50),
-      activeProducts(org)
+      activeProducts(org),
+      getAiSettings()
     ]);
     return NextResponse.json({
       prospect,
@@ -36,7 +38,9 @@ export async function GET(request: NextRequest, { params }: Params) {
       activity,
       products: products.map((p) => ({ id: p.id, name: p.name, category: p.category })),
       permissions: { ...acquisitionPermissions(viewer.role), clientMaster: await isModuleAccessAllowed('client-master', viewer) },
-      viewer: { userId: viewer.userId }
+      viewer: { userId: viewer.userId },
+      // AI costs are stored in USD; the page shows ₹ at this AI Settings rate.
+      usdToInrRate: ai.usdToInrRate
     });
   } catch (error) {
     return apiErrorResponse(error);

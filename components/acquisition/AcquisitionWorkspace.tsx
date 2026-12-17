@@ -16,6 +16,7 @@ import Modal from '../ui/Modal';
 import { SkeletonRows } from '../ui/Skeleton';
 import { useToast } from '../ui/ToastProvider';
 import { COMPANY_SIZES } from '@/lib/acquisition/prospectInput';
+import { inrCost } from './ProspectDetail';
 import styles from './acquisition.module.css';
 
 interface Summary {
@@ -92,6 +93,7 @@ export default function AcquisitionWorkspace() {
   const router = useRouter();
   const toast = useToast();
   const [summary, setSummary] = useState<Summary | null>(null);
+  const [inrRate, setInrRate] = useState<number | undefined>(undefined);
   const [activity, setActivity] = useState<ActivityRow[]>([]);
   const [perms, setPerms] = useState<Permissions | null>(null);
   const [prospects, setProspects] = useState<Prospect[] | null>(null);
@@ -107,8 +109,9 @@ export default function AcquisitionWorkspace() {
 
   const loadSummary = useCallback(async () => {
     try {
-      const d = await api<{ summary: Summary; activity: ActivityRow[]; permissions: Permissions }>('/api/acquisition/summary');
+      const d = await api<{ summary: Summary; activity: ActivityRow[]; permissions: Permissions; usdToInrRate?: number }>('/api/acquisition/summary');
       setSummary(d.summary);
+      setInrRate(d.usdToInrRate);
       setActivity(d.activity);
       setPerms(d.permissions);
     } catch (e) {
@@ -215,7 +218,7 @@ export default function AcquisitionWorkspace() {
               ))}
               <span className={styles.muted} style={{ marginLeft: 12 }}>
                 Disqualified: {summary?.byStatus.disqualified ?? 0}
-                {summary ? ` · AI this month: ${summary.aiRunsMonth} runs, $${summary.aiCostUsdMonth.toFixed(4)}` : ''}
+                {summary ? ` · AI this month: ${summary.aiRunsMonth} runs, ${inrCost(summary.aiCostUsdMonth, inrRate)}` : ''}
               </span>
             </div>
           </AiSection>

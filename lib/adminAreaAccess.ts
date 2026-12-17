@@ -26,6 +26,22 @@ export function isPartnerAdminArea(pathname: string): boolean {
   );
 }
 
+/**
+ * Task Planner — the inter-department hand-off tool every employee uses
+ * (Module Manager shows it to every role). It only lives under /admin for
+ * historical reasons; the page re-checks Module Manager access and the
+ * task-assignment API scopes every task to its creator, assignees and
+ * managers (lib/generalTaskStore.ts), so the admin-area gate must not
+ * bounce ordinary employees away from it.
+ */
+export function isTaskPlannerArea(pathname: string): boolean {
+  return (
+    pathname === '/admin/task-planner' ||
+    pathname === '/admin/task-assignment' ||
+    pathname === '/api/admin/task-assignment'
+  );
+}
+
 const USER_ID_PATH = /^\/api\/admin\/users\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
@@ -65,6 +81,7 @@ export function mayReachAdminArea(
 ): boolean {
   if (!isAdminOnlyPath(pathname)) return true;
   if (session.isPrivileged) return true;
+  if (isTaskPlannerArea(pathname)) return true;
   if (session.partnerCreator && isPartnerAdminArea(pathname)) return true;
   return !!session.departmentHead && isDepartmentHeadUserArea(pathname, method);
 }
