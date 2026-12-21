@@ -117,10 +117,8 @@ export default function TmsProjectsView({ currentUser }: TmsProjectsViewProps) {
 
   const tmsDepartments = useMemo(() => departments.filter((d) => (TMS_DEPARTMENTS as readonly string[]).includes(d.name)), [departments]);
 
-  // Project Manager / Assign Technical Person must only offer people who
-  // actually belong to the department(s) this project is for — not every
-  // TMS-wide user — same reasoning as the "Other Departments Involved"
-  // checkboxes right above only ever needing the department in question.
+  // The Project Manager must belong to the department(s) this project is for
+  // — they own it, and a manager from elsewhere has no standing over it.
   const scopedDepartmentNames = useMemo(() => {
     const ids = form.projectType === 'combined' ? [form.departmentId, ...form.departmentIds] : [form.departmentId];
     return new Set(tmsDepartments.filter((d) => ids.includes(d.id)).map((d) => d.name));
@@ -128,17 +126,35 @@ export default function TmsProjectsView({ currentUser }: TmsProjectsViewProps) {
 
   const scopedUsers = useMemo(() => users.filter((u) => scopedDepartmentNames.has(u.department)), [users, scopedDepartmentNames]);
 
-  // If the department selection changes (or narrows), drop any previously
-  // picked manager/team members who are no longer in the newly-scoped
-  // department(s) — otherwise a leftover selection from a different
-  // department could silently ride along into the submitted project.
+  // The TEAM is not scoped that way (changed on request, Dec 2026): a
+  // project manager may pull in a specialist from another department for
+  // part of the work. They pick the department first and then see only that
+  // department's people, so borrowing somebody is a deliberate act rather
+  // than a long mixed list. '' = the department(s) this project is for.
+  const [teamDeptFilter, setTeamDeptFilter] = useState('');
+  const teamDepartmentOptions = useMemo(
+    () => Array.from(new Set(users.map((u) => u.department).filter(Boolean))).sort((a, b) => a.localeCompare(b)),
+    [users]
+  );
+  const teamUsers = useMemo(
+    () =>
+      users
+        .filter((u) => (teamDeptFilter ? u.department === teamDeptFilter : scopedDepartmentNames.has(u.department)))
+        .sort((a, b) => (a.name || a.username).localeCompare(b.name || b.username)),
+    [users, teamDeptFilter, scopedDepartmentNames]
+  );
+
+  // If the department selection changes (or narrows), drop a previously
+  // picked MANAGER who is no longer in the newly-scoped department(s) —
+  // otherwise a leftover selection from a different department could
+  // silently ride along into the submitted project. Team members are left
+  // alone: a cross-department teammate is now a legitimate choice, so
+  // clearing one here would undo the user's deliberate pick.
   useEffect(() => {
     const validIds = new Set(scopedUsers.map((u) => u.id));
     setForm((f) => {
-      const nextManager = validIds.has(f.projectManagerId) ? f.projectManagerId : '';
-      const nextTeam = f.teamMemberIds.filter((id) => validIds.has(id));
-      if (nextManager === f.projectManagerId && nextTeam.length === f.teamMemberIds.length) return f;
-      return { ...f, projectManagerId: nextManager, teamMemberIds: nextTeam };
+      if (!f.projectManagerId || validIds.has(f.projectManagerId)) return f;
+      return { ...f, projectManagerId: '' };
     });
   }, [scopedUsers]);
 
@@ -502,15 +518,25 @@ export default function TmsProjectsView({ currentUser }: TmsProjectsViewProps) {
               </Select>
             </Field>
           </FieldRow>
+          <FieldRow>
+            <Field label="Engineer's department">
+              <Select value={teamDeptFilter} onChange={(e) => setTeamDeptFilter(e.target.value)}>
+                <option value="">This project ({Array.from(scopedDepartmentNames).join(', ') || 'select a department first'})</option>
+                {teamDepartmentOptions.map((d) => (
+                  <option key={d} value={d}>{d}</option>
+                ))}
+              </Select>
+            </Field>
+          </FieldRow>
           <Field label={`Assign Technical Person${form.teamMemberIds.length ? ` (${form.teamMemberIds.length} selected)` : ''}`}>
             <PersonPicker
-              options={scopedUsers}
+              options={teamUsers}
               selectedIds={form.teamMemberIds}
               onChange={(ids) => setForm((f) => ({ ...f, teamMemberIds: ids }))}
               multiple
               placeholder="Search engineer…"
               roleLabel={(role) => TMS_ROLE_LABEL[role] || role}
-              emptyMessage={form.departmentId ? 'No matching active Technical Team members found in this department.' : 'Select a department first.'}
+              emptyMessage={form.departmentId || teamDeptFilter ? 'No matching active Technical Team member in this department.' : 'Select a department first.'}
             />
           </Field>
           <FieldRow>
