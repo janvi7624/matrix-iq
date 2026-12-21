@@ -2,7 +2,7 @@
 
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { usePersistentFilter } from '@/lib/persistentFilter';
-import { FolderKanban, Plus, Eye, ExternalLink, Trash2, Download, Printer, RefreshCw, BellRing, MapPin, CalendarClock, FileText, Presentation, Clock, Handshake, ClipboardCheck } from 'lucide-react';
+import { FolderKanban, Plus, Eye, ExternalLink, Trash2, Download, Printer, RefreshCw, BellRing, MapPin, CalendarClock, FileText, Presentation, Clock, Handshake, ClipboardCheck, Sheet } from 'lucide-react';
 import { CLOSING_LIKELIHOODS, ClosingLikelihood, likelihoodOf } from '@/lib/closingLikelihood';
 import { ProjectPriority, ProjectRecord, ProjectStage, ProjectStatus, UserRole } from '@/lib/types';
 import { closingProbabilityStyle, FORWARD_STAGES, STAGE_LABEL, projectProgressPercent } from '@/lib/projectStages';
@@ -10,6 +10,7 @@ import { clientDirectoryKey, findClosestClient } from '@/lib/clientSimilarity';
 import { closedProjectsVisible, isClosedProject } from '@/lib/projectVisibility';
 import PhoneInput from '@/components/ui/PhoneInput';
 import { exportListToPdf } from '@/lib/exportPdf';
+import { exportListToXlsx } from '@/lib/exportXlsx';
 import { formatMoneyCompact } from '@/lib/format';
 import { isTechnicalRole } from '@/lib/technicalRoles';
 import AppShell from './AppShell';
@@ -907,6 +908,7 @@ export default function ProjectsView({ currentUser, newClient = null }: Projects
   }
 
   const [exportingPdf, setExportingPdf] = useState(false);
+  const [exportingXlsx, setExportingXlsx] = useState(false);
 
   // `filtered`/`projects` is just the current page now — the export has
   // always meant "everything matching the filters", so it fetches that set
@@ -914,15 +916,83 @@ export default function ProjectsView({ currentUser, newClient = null }: Projects
   // large pageSize rather than a dedicated "no pagination" mode: the backend
   // already caps it (MAX_PROJECT_PAGE_SIZE in lib/projectStore.ts), and this
   // view's own filtered sets have never run anywhere near that.
+  // Everything matching the current filters, unpaginated — what both
+  // exports work from, so the PDF and the spreadsheet can never disagree
+  // about which projects they contain.
+  async function fetchAllFilteredProjects(): Promise<ProjectRecord[]> {
+    const params = buildProjectParams();
+    params.set('page', '1');
+    params.set('pageSize', '5000');
+    const response = await fetch(`/api/projects?${params.toString()}`);
+    if (!response.ok) throw new Error(String(response.status));
+    const data: { projects: ProjectRecord[]; total: number } = await response.json();
+    return data.projects;
+  }
+
+  // The spreadsheet carries the same columns as the PDF, with one deliberate
+  // difference: Approx. Price, Closing % and the two dates go in as real
+  // numbers and real Dates, not as formatted text, so they sort and total
+  // properly. That is the whole reason to want Excel rather than the PDF —
+  // "21-Dec-2026" as text sorts alphabetically, which files April before
+  // January.
+  const asDate = (value: string) => {
+    if (!value) return null;
+    const d = new Date(value);
+    return Number.isNaN(d.getTime()) ? null : d;
+  };
+  async function handleExportXlsx() {
+    setExportingXlsx(true);
+    try {
+      const projects = await fetchAllFilteredProjects();
+      await exportListToXlsx(
+        'Project Dashboard',
+        [
+          { header: 'Client' },
+          { header: 'Company' },
+          { header: 'Sales Person' },
+          { header: 'Department' },
+          { header: 'Project Lead' },
+          { header: 'Source' },
+          { header: 'Approx. Price', numberFormat: '#,##0.00', width: 16, total: true },
+          { header: 'Stage' },
+          { header: 'Status' },
+          { header: 'Priority' },
+          { header: 'Last Updated', numberFormat: 'dd-mmm-yyyy hh:mm', width: 18 },
+          { header: 'Next Follow-up', numberFormat: 'dd-mmm-yyyy', width: 15 },
+          { header: 'Closing %', numberFormat: '0', width: 10 }
+        ],
+        projects.map((p) => {
+          const price = Number(p.approx_price);
+          const closing = Number(p.closing_probability_percent);
+          return [
+            p.client_name,
+            p.company,
+            p.sales_person_name || p.sales_person,
+            formatProjectDepartments(p.departments),
+            p.project_lead_name ? `${p.project_lead_name}${p.opportunity_type ? ` (${OPPORTUNITY_TYPE_LABEL[p.opportunity_type]})` : ''}` : null,
+            p.source || null,
+            Number.isFinite(price) && p.approx_price !== '' ? price : null,
+            STAGE_LABEL[p.stage],
+            STATUS_LABEL[p.status],
+            PRIORITY_LABEL[p.priority],
+            asDate(p.updated_at),
+            asDate(p.next_follow_up_date),
+            p.closing_probability_percent === '' || !Number.isFinite(closing) ? null : closing
+          ];
+        }),
+        `projects-${new Date().toISOString().slice(0, 10)}.xlsx`
+      );
+    } catch {
+      toast.error('Could not export the Excel file. Please try again.');
+    } finally {
+      setExportingXlsx(false);
+    }
+  }
+
   async function handleExportPdf() {
     setExportingPdf(true);
     try {
-      const params = buildProjectParams();
-      params.set('page', '1');
-      params.set('pageSize', '5000');
-      const response = await fetch(`/api/projects?${params.toString()}`);
-      if (!response.ok) throw new Error(String(response.status));
-      const data: { projects: ProjectRecord[]; total: number } = await response.json();
+      const data = { projects: await fetchAllFilteredProjects() };
       exportListToPdf(
         'Project Dashboard',
         ['Client', 'Company', 'Sales Person', 'Department', 'Project Lead', 'Source', 'Approx. Price', 'Stage', 'Status', 'Priority', 'Last Updated', 'Next Follow-up', 'Closing %'],
@@ -1531,6 +1601,7 @@ export default function ProjectsView({ currentUser, newClient = null }: Projects
               label="More project actions"
               actions={[
                 { key: 'pdf', label: exportingPdf ? 'Exporting…' : 'Export PDF', icon: <Download size={14} />, disabled: exportingPdf, onClick: handleExportPdf },
+                { key: 'xlsx', label: exportingXlsx ? 'Exporting…' : 'Export Excel', icon: <Sheet size={14} />, disabled: exportingXlsx, onClick: handleExportXlsx },
                 { key: 'print', label: 'Print', icon: <Printer size={14} />, onClick: () => window.print() },
                 { key: 'refresh', label: 'Refresh', icon: <RefreshCw size={14} />, onClick: () => { load(); loadFacets(); } },
                 // Chasing the whole roster is an admin job — the dialog previews
