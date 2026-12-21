@@ -265,6 +265,9 @@ export default function TmsProjectDetailView({ projectId, currentUser }: TmsProj
   }
   const [editingTeam, setEditingTeam] = useState(false);
   const [teamEditIds, setTeamEditIds] = useState<string[]>([]);
+  // Which department the engineer list is showing. '' = this project's own
+  // department(s), which is where it starts.
+  const [teamDeptFilter, setTeamDeptFilter] = useState('');
   const [savingTeam, setSavingTeam] = useState(false);
   const [editingManager, setEditingManager] = useState(false);
   const [managerEditId, setManagerEditId] = useState<string[]>([]);
@@ -510,13 +513,41 @@ export default function TmsProjectDetailView({ projectId, currentUser }: TmsProj
   const deadlineBucket = classifyDeadline(project.deadline, project.status === 'completed');
   const deadlineBand = DEADLINE_BUCKET_BAND[deadlineBucket];
 
-  // Assigned Engineers must only offer people from this project's own
-  // department(s) — department_names covers both a single-department and a
-  // combined project uniformly, so there's nothing project_type-specific to
-  // branch on here (unlike the create form, which still has to build that
-  // set live as the user picks departments).
+  // Assigned Engineers offers the whole Technical Team, not just this
+  // project's own department(s) (changed on request, Dec 2026). A project
+  // manager routinely needs to borrow a specialist from another department
+  // for part of the work, and the old department-only list made that
+  // impossible — the engineer simply did not appear in the picker. The
+  // project's own departments are listed first so the usual choice is still
+  // the top of the list, and PersonPicker prints each person's department
+  // beside their name, so borrowing someone is a visible, deliberate act
+  // rather than an accident.
+  //
+  // Nothing downstream has to change for the borrowed person to work on the
+  // project: membership of team_member_ids is itself an access grant in
+  // lib/tmsProjectStore.ts (listForViewer / canAccessTmsProjectRow), so they
+  // see the project, its tasks and its documents the same as anyone else on
+  // the team.
   const projectDepartmentNames = new Set(project.department_names.length ? project.department_names : [project.department_name]);
-  const scopedAssignableUsers = assignableUsers.filter((u) => projectDepartmentNames.has(u.department));
+  // The project manager OWNS the project, so that picker stays scoped to the
+  // project's own department(s) — only the team can be drawn from elsewhere.
+  const projectDepartmentUsers = assignableUsers.filter((u) => projectDepartmentNames.has(u.department));
+  const teamDepartmentOptions = Array.from(new Set(assignableUsers.map((u) => u.department).filter(Boolean))).sort((a, b) => a.localeCompare(b));
+  const scopedAssignableUsers = assignableUsers
+    .filter((u) => (teamDeptFilter ? u.department === teamDeptFilter : projectDepartmentNames.has(u.department)))
+    .sort((a, b) => (a.name || a.username).localeCompare(b.name || b.username));
+  // Shown above the picker in both places the team can be edited. Reusing one
+  // element rather than repeating the markup keeps the two in step.
+  const teamDepartmentSelect = (
+    <Field label="Department">
+      <Select value={teamDeptFilter} onChange={(e) => setTeamDeptFilter(e.target.value)}>
+        <option value="">This project ({Array.from(projectDepartmentNames).filter(Boolean).join(', ') || 'no department'})</option>
+        {teamDepartmentOptions.map((d) => (
+          <option key={d} value={d}>{d}</option>
+        ))}
+      </Select>
+    </Field>
+  );
 
   const today = todayIso();
   const openTasks = tasks.filter((t) => t.status !== 'completed' && t.status !== 'cancelled');
@@ -851,6 +882,7 @@ export default function TmsProjectDetailView({ projectId, currentUser }: TmsProj
               </div>
               {editingTeam ? (
                 <>
+                  {teamDepartmentSelect}
                   <PersonPicker
                     options={scopedAssignableUsers}
                     selectedIds={teamEditIds}
@@ -858,7 +890,7 @@ export default function TmsProjectDetailView({ projectId, currentUser }: TmsProj
                     multiple
                     placeholder="Search engineer…"
                     roleLabel={(role) => TMS_ROLE_LABEL[role] || role}
-                    emptyMessage="No matching active Technical Team members found in this project's department."
+                    emptyMessage="No matching active Technical Team member in this department."
                   />
                   <div className={pd.tabActions}>
                     <span className={pd.grow} />
@@ -1020,7 +1052,7 @@ export default function TmsProjectDetailView({ projectId, currentUser }: TmsProj
             {editingManager ? (
               <>
                 <PersonPicker
-                  options={scopedAssignableUsers}
+                  options={projectDepartmentUsers}
                   selectedIds={managerEditId}
                   onChange={setManagerEditId}
                   placeholder="Search for a project manager…"
@@ -1052,6 +1084,7 @@ export default function TmsProjectDetailView({ projectId, currentUser }: TmsProj
             </h3>
             {editingTeam ? (
               <>
+                {teamDepartmentSelect}
                 <PersonPicker
                   options={scopedAssignableUsers}
                   selectedIds={teamEditIds}
@@ -1059,7 +1092,7 @@ export default function TmsProjectDetailView({ projectId, currentUser }: TmsProj
                   multiple
                   placeholder="Search engineer…"
                   roleLabel={(role) => TMS_ROLE_LABEL[role] || role}
-                  emptyMessage="No matching active Technical Team members found in this project's department."
+                  emptyMessage="No matching active Technical Team member in this department."
                 />
                 <div className={pd.tabActions}>
                   <span className={pd.grow} />

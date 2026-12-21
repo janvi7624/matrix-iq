@@ -31,6 +31,20 @@ export function apiErrorResponse(error: unknown): NextResponse {
       { status: 409 }
     );
   }
+  // The database refused or could not give a connection (e.g. Postgres out of
+  // connection slots: "remaining connection slots are reserved for roles with
+  // the SUPERUSER attribute" / "too many clients"). Not the caller's fault and
+  // the raw driver text means nothing to them — 503 + a plain message.
+  if (
+    error instanceof Error &&
+    (/^Sequelize(Connection|HostNot|InvalidConnection|AccessDenied)/.test(error.name) ||
+      /remaining connection slots|too many clients/i.test(message))
+  ) {
+    return NextResponse.json(
+      { error: 'The server is busy and could not reach the database. Please try again in a moment.' },
+      { status: 503 }
+    );
+  }
   // A business-rule refusal written for the person reading it (e.g. a second
   // version of one quotation being marked Won) — see lib/quotationStore.ts.
   if (error instanceof Error && error.name === 'ConflictError') {
