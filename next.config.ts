@@ -17,14 +17,21 @@ import type { NextConfig } from "next";
 // times unpredictable. Next's own fallback when no count is configured is 4,
 // so this is its documented default made explicit instead of one-per-core.
 //
-// Two workers, not the eleven a per-core count gives on this machine. The
+// One worker, not the eleven a per-core count gives on this machine. The
 // static pass takes about a second either way on a build this size, so the
 // wall-clock cost is nil, while peak memory is a fraction of what killed the
 // Hostinger builds. It is deliberately conservative rather than tuned: the
 // package.json build script also sets --max-old-space-size, and that ceiling
 // applies to EVERY worker, so worker count multiplies the memory a build can
 // demand. NEXT_BUILD_CPUS raises or lowers it per environment.
-const DEFAULT_BUILD_WORKERS = 2;
+//
+// Dropped from 2 to 1 after the 2026-12 Hostinger failure, where webpack
+// aborted with a V8 heap OOM while holding ~1.95GB against the then-2048MB
+// cap. The cap is now 4096MB, which is what that build actually needed — but
+// 4096 x 2 workers is more than a small build container has, so the worker
+// count comes down by the same factor the ceiling went up. Net worst-case
+// demand is unchanged; a single worker simply gets the whole budget.
+const DEFAULT_BUILD_WORKERS = 1;
 
 function buildWorkerCount(): number {
   const override = Number(process.env.NEXT_BUILD_CPUS);
@@ -119,7 +126,7 @@ const nextConfig: NextConfig = {
     // the upload routes, which now also refuse an oversized request cleanly
     // (lib/uploadRequest.ts) instead of letting it truncate.
     proxyClientMaxBodySize: '50mb',
-    // See buildWorkerCount() above — sized by free memory, not just cores, so a
+    // See buildWorkerCount() above — a fixed, deliberately low cap, so a
     // memory-limited build container cannot fork itself to death.
     cpus: buildWorkerCount(),
     // Paired with `next build --webpack` in package.json. The build is on
