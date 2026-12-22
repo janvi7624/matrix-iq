@@ -188,12 +188,24 @@ async function listForViewer(viewer: TmsViewer): Promise<TmsProjectRecord[]> {
   // it sees its own team and no further.
   if (isTmsManagerTier(viewer) || viewer.isPrivileged) {
     const teamDepartmentIds = await tmsTeamDepartmentIds(viewer);
-    if (!teamDepartmentIds.length) return [];
-    const memberships = await db.TmsProjectDepartment.findAll({ where: { department_id: teamDepartmentIds } as never, attributes: ['tms_project_id'] });
+    const memberships = teamDepartmentIds.length
+      ? await db.TmsProjectDepartment.findAll({ where: { department_id: teamDepartmentIds } as never, attributes: ['tms_project_id'] })
+      : [];
     const projectIds = memberships.map((m) => m.get('tms_project_id') as string);
-    if (!projectIds.length) return [];
+    // Plus any project they were personally put on. A project manager may
+    // now borrow somebody from another department (see the team pickers in
+    // TmsProjectsView / TmsProjectDetailView), and a borrowed team-lead or
+    // technical-manager would otherwise never see the project they were
+    // added to — their own department's list is all this branch returns.
+    const ownId = viewer.userId;
+    const where = ownId
+      ? { [Op.or]: [...(projectIds.length ? [{ id: projectIds }] : []), { project_manager_id: ownId }, { created_by: ownId }, { team_member_ids: { [Op.contains]: [ownId] } }] }
+      : projectIds.length
+        ? { id: projectIds }
+        : null;
+    if (!where) return [];
     const rows = await db.TmsProject.findAll({
-      where: { id: projectIds } as never,
+      where: where as never,
       include: ALL_INCLUDES,
       order: [['created_at', 'DESC']]
     });
@@ -224,12 +236,19 @@ export function canAccessTmsProjectRow(
   project: Pick<TmsProjectRecord, 'department_id' | 'department_ids' | 'project_manager_id' | 'team_member_ids' | 'created_by'>
 ): boolean {
   if (viewer.isPrivileged) return true;
+  const ownId = viewer.userId;
+  // Personal membership grants access at every tier. For a plain engineer
+  // this is the only route; for the manager tier it is additional to their
+  // department's projects, so a manager borrowed onto another department's
+  // project can actually open it.
+  const isOnThisProject =
+    !!ownId && (project.project_manager_id === ownId || project.team_member_ids.includes(ownId) || project.created_by === viewer.username);
+  if (isOnThisProject) return true;
   if (isTmsManagerTier(viewer)) {
     const deptIds = project.department_ids.length ? project.department_ids : [project.department_id];
     return !!viewer.departmentId && deptIds.includes(viewer.departmentId);
   }
-  const ownId = viewer.userId;
-  return !!ownId && (project.project_manager_id === ownId || project.team_member_ids.includes(ownId) || project.created_by === viewer.username);
+  return false;
 }
 
 // For an arbitrary target person (not the calling viewer) — same reasoning

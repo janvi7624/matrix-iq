@@ -40,6 +40,32 @@ const isLocalDatabaseHost = /^(127\.0\.0\.1|localhost|::1)$/i.test(new URL(url).
 // two lines up, which every bundler traces exactly like any other import.
 const pg = require('pg');
 
+// Pool size per Node process. Every process (each PM2/cluster worker, each
+// instance, plus any old process still alive during a redeploy) holds its own
+// pool, so the database sees processes × max connections. Postgres keeps its
+// last few slots for superusers; once the rest are taken every new connection
+// fails with "remaining connection slots are reserved for roles with the
+// SUPERUSER attribute". Keep processes × DB_POOL_MAX well below the server's
+// max_connections (SHOW max_connections; default 100).
+// Set on the server as DATABASE_POOL_MAX / DATABASE_POOL_MIN /
+// DATABASE_POOL_IDLE_MS.
+function intFromEnv(name, fallback) {
+  const n = Number.parseInt(process.env[name] || '', 10);
+  return Number.isFinite(n) && n >= 0 ? n : fallback;
+}
+const poolMax = Math.max(1, intFromEnv('DATABASE_POOL_MAX', 5));
+const poolMin = Math.min(poolMax, intFromEnv('DATABASE_POOL_MIN', 1));
+const poolIdleMs = Math.max(1000, intFromEnv('DATABASE_POOL_IDLE_MS', 60000));
+
+// Server-side guards so a connection the app forgot about cannot hold a slot
+// forever: a session left "idle in transaction" (a transaction never
+// committed/rolled back) is ended by Postgres after 60 s, and application_name
+// makes this app's connections easy to find in pg_stat_activity.
+const sessionOptions = {
+  application_name: 'matrixiq',
+  idle_in_transaction_session_timeout: 60000
+};
+
 const base = {
   url,
   dialect: 'postgres',
@@ -54,6 +80,7 @@ const base = {
   // Applied to local connections too: harmless there (nothing to drop), and
   // keeping one shape for both avoids a config that only works in production.
   dialectOptions: {
+    ...sessionOptions,
     keepAlive: true,
     keepAliveInitialDelayMillis: 10000,
     ...(isLocalDatabaseHost ? {} : { ssl: { require: true, rejectUnauthorized: false } })
@@ -118,11 +145,15 @@ const base = {
   // Do not raise these again without first adding connection validation on
   // checkout (or a Sequelize `retry` matching ECONNRESET) — otherwise a
   // bigger, longer-lived pool just means more dead sockets in circulation.
+  // 2026-12-21: max lowered 10 → 5 (DATABASE_POOL_MAX) and min 2 → 1
+  // (DATABASE_POOL_MIN) after production ran out of Postgres connection
+  // slots — see poolMax above.
   pool: {
-    max: 10,
-    min: 2,
-    idle: 60000,
-    acquire: 30000
+    max: poolMax,
+    min: poolMin,
+    idle: poolIdleMs,
+    acquire: 30000,
+    evict: 30000
   }
 };
 
