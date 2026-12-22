@@ -71,6 +71,11 @@ export default function RowActions({ actions, label = 'Row actions', maxInline =
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  // Autofocus the first item only when the menu was opened from the
+  // keyboard. On a touch device moving focus can scroll the page and pop the
+  // on-screen keyboard's focus ring for no reason — the user already has
+  // their finger on the item they want.
+  const openedByKeyboard = useRef(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const menuId = useId();
 
@@ -81,24 +86,25 @@ export default function RowActions({ actions, label = 'Row actions', maxInline =
   }, []);
 
   // Place the menu under (or above) the trigger, right-aligned, inside the viewport.
+  const place = useCallback(() => {
+    const t = triggerRef.current?.getBoundingClientRect();
+    const m = menuRef.current;
+    if (!t || !m) return;
+    const mw = m.offsetWidth;
+    const mh = m.offsetHeight;
+    const below = t.bottom + 6;
+    const top = below + mh > window.innerHeight - 8 && t.top - 6 - mh > 8 ? t.top - 6 - mh : below;
+    const left = Math.min(Math.max(8, t.right - mw), window.innerWidth - mw - 8);
+    setPos({ top, left });
+  }, []);
+
   useLayoutEffect(() => {
     if (!open) return;
-    const place = () => {
-      const t = triggerRef.current?.getBoundingClientRect();
-      const m = menuRef.current;
-      if (!t || !m) return;
-      const mw = m.offsetWidth;
-      const mh = m.offsetHeight;
-      const below = t.bottom + 6;
-      const top = below + mh > window.innerHeight - 8 && t.top - 6 - mh > 8 ? t.top - 6 - mh : below;
-      const left = Math.min(Math.max(8, t.right - mw), window.innerWidth - mw - 8);
-      setPos({ top, left });
-    };
     place();
-    // Focus the first enabled item once the menu is in place.
-    const first = menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])');
-    first?.focus();
-  }, [open]);
+    if (openedByKeyboard.current) {
+      menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])')?.focus();
+    }
+  }, [open, place]);
 
   useEffect(() => {
     if (!open) return;
@@ -107,8 +113,21 @@ export default function RowActions({ actions, label = 'Row actions', maxInline =
       if (menuRef.current?.contains(target) || triggerRef.current?.contains(target)) return;
       close(false);
     };
-    // Scrolling or resizing would leave the menu detached from its row.
-    const onMove = () => close(false);
+    // Scrolling or resizing used to CLOSE the menu, to stop it floating away
+    // from its row. On a phone that made it unopenable: the momentum left
+    // over from the flick that brought the row into view, the address bar
+    // collapsing, or the keyboard appearing all fire these within a frame of
+    // the tap, so the menu closed before it was ever seen. Re-anchor instead,
+    // and only close once the trigger has actually left the screen — which is
+    // the case the old behaviour was really guarding against.
+    const onMove = () => {
+      const t = triggerRef.current?.getBoundingClientRect();
+      if (!t || t.bottom < 0 || t.top > window.innerHeight) {
+        close(false);
+        return;
+      }
+      place();
+    };
     document.addEventListener('mousedown', onDown);
     document.addEventListener('touchstart', onDown);
     window.addEventListener('scroll', onMove, true);
@@ -119,7 +138,7 @@ export default function RowActions({ actions, label = 'Row actions', maxInline =
       window.removeEventListener('scroll', onMove, true);
       window.removeEventListener('resize', onMove);
     };
-  }, [open, close]);
+  }, [open, close, place]);
 
   if (!inline.length && !menu.length) return null;
 
@@ -195,11 +214,17 @@ export default function RowActions({ actions, label = 'Row actions', maxInline =
         onClick={(e: MouseEvent) => {
           e.stopPropagation();
           if (open) close(false);
-          else setOpen(true);
+          else {
+            // detail === 0 means the click came from Enter/Space on the
+            // button rather than a real pointer, so it is a keyboard open.
+            openedByKeyboard.current = e.detail === 0;
+            setOpen(true);
+          }
         }}
         onKeyDown={(e: KeyboardEvent<HTMLButtonElement>) => {
           if (e.key === 'ArrowDown' && !open) {
             e.preventDefault();
+            openedByKeyboard.current = true;
             setOpen(true);
           }
         }}

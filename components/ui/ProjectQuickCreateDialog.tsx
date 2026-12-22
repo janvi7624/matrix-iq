@@ -17,6 +17,7 @@ import ProjectDepartmentField from './ProjectDepartmentField';
 import { useProjectLeads } from './useProjectLeads';
 import { OpportunityType, nextLeadOnTypeChange } from '@/lib/projectLeadOptions';
 import { DepartmentAmounts, ProjectDepartment, sumDepartmentAmounts } from '@/lib/projectDepartmentOptions';
+import { departmentProductsError, type DepartmentProducts } from '@/lib/projectDepartmentProducts';
 import { useToast } from './ToastProvider';
 import PersonPicker, { PersonPickerOption } from './PersonPicker';
 import notifyStyles from './notify.module.css';
@@ -50,6 +51,7 @@ interface ProjectCreateForm {
   // new project, so a dialog without it could not create one at all.
   departments: ProjectDepartment[];
   departmentAmounts: DepartmentAmounts;
+  departmentProducts: DepartmentProducts;
 }
 
 // The intake fields are part of this form too, not just the Projects page
@@ -61,7 +63,7 @@ type QuickCreateForm = ProjectCreateForm & ProjectIntakeValues;
 const EMPTY_FORM: QuickCreateForm = {
   clientName: '', company: '', contactPerson: '', altContactPhone: '', phone: '', email: '', address: '',
   salesPersonId: '', technicalPersonIds: [], projectLeadId: '', opportunityType: '', source: '', priority: 'medium', expectedClosingDate: '', remarks: '', approxPrice: '',
-  departments: [], departmentAmounts: {},
+  departments: [], departmentAmounts: {}, departmentProducts: {},
   ...EMPTY_PROJECT_INTAKE
 };
 
@@ -89,6 +91,8 @@ function LeadFields({ form, setForm }: { form: QuickCreateForm; setForm: React.D
         <ProjectDepartmentField
           departments={form.departments}
           amounts={form.departmentAmounts}
+          products={form.departmentProducts}
+          onProductsChange={(departmentProducts) => setForm((f) => ({ ...f, departmentProducts }))}
           onChange={(departments, departmentAmounts) =>
             setForm((f) => ({
               ...f,
@@ -102,7 +106,7 @@ function LeadFields({ form, setForm }: { form: QuickCreateForm; setForm: React.D
           }
         />
         <span className={calcStyles.lockedHint}>
-          Tick every team working this deal. Pick more than one and you can split the value between them.
+          Tick every team working this deal, then the products the client wants (from Product Manager; Other for anything not listed).
         </span>
       </div>
       <div className={calcStyles.field}>
@@ -248,6 +252,11 @@ export function ProjectQuickCreateProvider({ children }: { children: React.React
     }
     if (!form.departments.length) {
       toast.error('Department is required — AI, AV, Robotics, or a combination.');
+      return;
+    }
+    const productError = departmentProductsError(form.departmentProducts, form.departments);
+    if (productError) {
+      toast.error(productError);
       return;
     }
     if (!isTechnicalCreator && !form.technicalPersonIds.length) {

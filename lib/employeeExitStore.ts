@@ -17,6 +17,16 @@ import { UserRole } from './types';
 //   Tasks:       status NOT IN ('completed','cancelled')
 //   Leads:       project_id IS NULL                -- not yet converted
 //   Quotations:  status IN ('draft','sent')        -- not yet approved/rejected
+//   General tasks, marketing requests, support tickets: not in a final state.
+//
+// Work depends on the person's role (sales, technical, marketing, HR, support),
+// so the summary collects every kind and the screen shows only the kinds this
+// employee actually has.
+//
+// TMS projects they MANAGE are deliberately NOT reassigned: the project stays
+// exactly as it is, under their name (same as reimbursements — users are
+// soft-deleted and every TMS display include reads them with paranoid:false).
+// They are listed so the manager can see them; their open TASKS are handed over.
 
 export interface ExitWorkItem {
   id: string;
@@ -32,12 +42,30 @@ export interface WorkSummary {
   tasks: ExitWorkItem[];
   leads: ExitWorkItem[];
   quotations: (ExitWorkItem & { total: number })[];
+  generalTasks: ExitWorkItem[];
+  marketingRequests: ExitWorkItem[];
+  marketingTech: ExitWorkItem[];
+  supportTickets: ExitWorkItem[];
+  /** Information only — kept as they are, with this employee's name. */
+  keptTmsProjects: ExitWorkItem[];
 }
 
-export async function getAssignedWorkSummary(userId: string): Promise<WorkSummary> {
-  if (!isUuid(userId)) return { projects: [], tasks: [], leads: [], quotations: [] };
+const GENERAL_TASK_CLOSED = ['approved', 'rejected', 'declined', 'cancelled', 'completed'];
+const MARKETING_CLOSED = ['draft', 'completed', 'rejected', 'cancelled'];
+const SUPPORT_CLOSED = ['resolved', 'closed', 'cancelled'];
+const TMS_PROJECT_CLOSED = ['completed', 'cancelled'];
 
-  const [projectRows, taskRows, leadRows, quotationRows] = await Promise.all([
+const EMPTY: WorkSummary = { projects: [], tasks: [], leads: [], quotations: [], generalTasks: [], marketingRequests: [], marketingTech: [], supportTickets: [], keptTmsProjects: [] };
+
+const plainItem = (r: { get(o: { plain: true }): unknown }, label: (p: Record<string, unknown>) => string): ExitWorkItem => {
+  const p = r.get({ plain: true }) as Record<string, unknown>;
+  return { id: p.id as string, label: label(p) || String(p.id), status: String(p.status ?? '') };
+};
+
+export async function getAssignedWorkSummary(userId: string): Promise<WorkSummary> {
+  if (!isUuid(userId)) return { ...EMPTY };
+
+  const [projectRows, taskRows, leadRows, quotationRows, generalTaskRows, marketingRows, marketingTechRows, supportRows, tmsProjectRows] = await Promise.all([
     db.Project.findAll({
       where: { created_by: userId, status: { [Op.notIn]: ['won', 'lost'] } } as never,
       attributes: ['id', 'client_name', 'company', 'status', 'stage', 'remarks', 'address']
@@ -54,7 +82,12 @@ export async function getAssignedWorkSummary(userId: string): Promise<WorkSummar
     db.Quotation.findAll({
       where: { created_by: userId, status: { [Op.in]: ['draft', 'sent'] } } as never,
       attributes: ['id', 'quotation_number', 'client_name', 'client_company', 'status', 'total']
-    })
+    }),
+    db.GeneralTask.findAll({ where: { assignee_id: userId, status: { [Op.notIn]: GENERAL_TASK_CLOSED } } as never, attributes: ['id', 'title', 'status'] }),
+    db.MarketingRequest.findAll({ where: { assigned_to_id: userId, status: { [Op.notIn]: MARKETING_CLOSED } } as never, attributes: ['id', 'title', 'status'] }),
+    db.MarketingRequest.findAll({ where: { technical_assigned_to_id: userId, status: { [Op.notIn]: MARKETING_CLOSED } } as never, attributes: ['id', 'title', 'status'] }),
+    db.SupportTicket.findAll({ where: { assigned_to_id: userId, status: { [Op.notIn]: SUPPORT_CLOSED } } as never, attributes: ['id', 'title', 'customer_name', 'status'] }),
+    db.TmsProject.findAll({ where: { project_manager_id: userId, status: { [Op.notIn]: TMS_PROJECT_CLOSED } } as never, attributes: ['id', 'name', 'status'] })
   ]);
 
   return {
@@ -85,8 +118,18 @@ export async function getAssignedWorkSummary(userId: string): Promise<WorkSummar
         status: p.status as string,
         total: Number(p.total) || 0
       };
-    })
+    }),
+    generalTasks: generalTaskRows.map((r) => plainItem(r, (p) => p.title as string)),
+    marketingRequests: marketingRows.map((r) => plainItem(r, (p) => p.title as string)),
+    marketingTech: marketingTechRows.map((r) => plainItem(r, (p) => p.title as string)),
+    supportTickets: supportRows.map((r) => plainItem(r, (p) => [p.title, p.customer_name].filter(Boolean).join(' — '))),
+    keptTmsProjects: tmsProjectRows.map((r) => plainItem(r, (p) => p.name as string))
   };
+}
+
+/** Open items that must be handed over (TMS projects are kept, not counted). */
+export function openItemCount(w: WorkSummary): number {
+  return w.projects.length + w.tasks.length + w.leads.length + w.quotations.length + w.generalTasks.length + w.marketingRequests.length + w.marketingTech.length + w.supportTickets.length;
 }
 
 export interface EmployeeOption {
@@ -133,11 +176,15 @@ export interface ReassignEmployeeWorkInput {
   tasks: ReassignmentItem[];
   leads: ReassignmentItem[];
   quotations: ReassignmentItem[];
+  generalTasks?: ReassignmentItem[];
+  marketingRequests?: ReassignmentItem[];
+  marketingTech?: ReassignmentItem[];
+  supportTickets?: ReassignmentItem[];
   setInactive?: boolean; // default true
 }
 
 export interface ReassignEmployeeWorkResult {
-  reassignedCounts: { projects: number; tasks: number; leads: number; quotations: number };
+  reassignedCounts: { projects: number; tasks: number; leads: number; quotations: number; generalTasks: number; marketingRequests: number; marketingTech: number; supportTickets: number };
   employeeStatus: 'active' | 'inactive';
 }
 
@@ -166,6 +213,14 @@ export async function reassignEmployeeWork(input: ReassignEmployeeWorkInput): Pr
   validate(input.tasks, current.tasks, 'tasks');
   validate(input.leads, current.leads, 'leads');
   validate(input.quotations, current.quotations, 'quotations');
+  const generalTasks = input.generalTasks ?? [];
+  const marketingRequests = input.marketingRequests ?? [];
+  const marketingTech = input.marketingTech ?? [];
+  const supportTickets = input.supportTickets ?? [];
+  validate(generalTasks, current.generalTasks, 'tasks (general)');
+  validate(marketingRequests, current.marketingRequests, 'marketing requests');
+  validate(marketingTech, current.marketingTech, 'marketing technical reviews');
+  validate(supportTickets, current.supportTickets, 'support tickets');
 
   // A departing rep's leads still have to land on the sales team — handing
   // them to whoever is convenient puts them in a queue nobody calls from.
@@ -189,15 +244,23 @@ export async function reassignEmployeeWork(input: ReassignEmployeeWorkInput): Pr
       );
     }
     for (const item of input.quotations) await reassignQuotationOwner(item.id, item.newOwnerId, { transaction: t });
+    for (const item of generalTasks) await db.GeneralTask.update({ assignee_id: item.newOwnerId } as never, { where: { id: item.id } as never, transaction: t });
+    for (const item of marketingRequests) await db.MarketingRequest.update({ assigned_to_id: item.newOwnerId } as never, { where: { id: item.id } as never, transaction: t });
+    for (const item of marketingTech) await db.MarketingRequest.update({ technical_assigned_to_id: item.newOwnerId } as never, { where: { id: item.id } as never, transaction: t });
+    for (const item of supportTickets) await db.SupportTicket.update({ assigned_to_id: item.newOwnerId, assigned_by_id: actorId } as never, { where: { id: item.id } as never, transaction: t });
   });
 
   // Audit trail + notifications — reuses the existing audit_logs table and
   // notification system rather than a parallel logging mechanism.
-  const allItems: { kind: 'project' | 'tms_task' | 'lead' | 'quotation'; items: ReassignmentItem[]; labels: Map<string, string> }[] = [
+  const allItems: { kind: 'project' | 'tms_task' | 'lead' | 'quotation' | 'general_task' | 'marketing_request' | 'support_ticket'; items: ReassignmentItem[]; labels: Map<string, string> }[] = [
     { kind: 'project', items: input.projects, labels: new Map(current.projects.map((p) => [p.id, p.label])) },
     { kind: 'tms_task', items: input.tasks, labels: new Map(current.tasks.map((p) => [p.id, p.label])) },
     { kind: 'lead', items: input.leads, labels: new Map(current.leads.map((p) => [p.id, p.label])) },
-    { kind: 'quotation', items: input.quotations, labels: new Map(current.quotations.map((p) => [p.id, p.label])) }
+    { kind: 'quotation', items: input.quotations, labels: new Map(current.quotations.map((p) => [p.id, p.label])) },
+    { kind: 'general_task', items: generalTasks, labels: new Map(current.generalTasks.map((p) => [p.id, p.label])) },
+    { kind: 'marketing_request', items: marketingRequests, labels: new Map(current.marketingRequests.map((p) => [p.id, p.label])) },
+    { kind: 'marketing_request', items: marketingTech, labels: new Map(current.marketingTech.map((p) => [p.id, `${p.label} (technical review)`])) },
+    { kind: 'support_ticket', items: supportTickets, labels: new Map(current.supportTickets.map((p) => [p.id, p.label])) }
   ];
 
   const newOwnerIds = new Set<string>();
@@ -209,7 +272,10 @@ export async function reassignEmployeeWork(input: ReassignEmployeeWorkInput): Pr
     project: { title: 'Project reassigned to you', type: 'project_reassigned' },
     tms_task: { title: 'Task reassigned to you', type: 'tms_task_reassigned' },
     lead: { title: 'Lead reassigned to you', type: 'lead_reassigned' },
-    quotation: { title: 'Quotation reassigned to you', type: 'quotation_reassigned' }
+    quotation: { title: 'Quotation reassigned to you', type: 'quotation_reassigned' },
+    general_task: { title: 'Task reassigned to you', type: 'general_task_reassigned' },
+    marketing_request: { title: 'Marketing request reassigned to you', type: 'marketing_request_reassigned' },
+    support_ticket: { title: 'Support ticket reassigned to you', type: 'support_ticket_reassigned' }
   };
 
   for (const group of allItems) {
@@ -237,7 +303,11 @@ export async function reassignEmployeeWork(input: ReassignEmployeeWorkInput): Pr
     projects: input.projects.length,
     tasks: input.tasks.length,
     leads: input.leads.length,
-    quotations: input.quotations.length
+    quotations: input.quotations.length,
+    generalTasks: generalTasks.length,
+    marketingRequests: marketingRequests.length,
+    marketingTech: marketingTech.length,
+    supportTickets: supportTickets.length
   };
 
   let employeeStatus: 'active' | 'inactive' = 'active';
@@ -252,7 +322,7 @@ export async function reassignEmployeeWork(input: ReassignEmployeeWorkInput): Pr
       action: 'exit_reassignment',
       previousStatus: 'active',
       newStatus: 'inactive',
-      remarks: `Projects: ${reassignedCounts.projects}, Tasks: ${reassignedCounts.tasks}, Leads: ${reassignedCounts.leads}, Quotations: ${reassignedCounts.quotations}`
+      remarks: `Projects: ${reassignedCounts.projects}, TMS tasks: ${reassignedCounts.tasks}, Leads: ${reassignedCounts.leads}, Quotations: ${reassignedCounts.quotations}, Tasks: ${reassignedCounts.generalTasks}, Marketing: ${reassignedCounts.marketingRequests + reassignedCounts.marketingTech}, Support: ${reassignedCounts.supportTickets}; TMS projects kept under their name: ${current.keptTmsProjects.length}`
     });
   }
 

@@ -275,10 +275,15 @@ export interface ReportSchedule {
   /** The working day the deadline falls on — Saturday's is Monday. */
   deadlineDate: string;
   deadlineAt: Date;
-  /** First nudge, 9:00 PM on the reporting date itself. */
-  eveningReminderAt: Date;
-  /** Final nudge on the deadline day; its copy states one hour remains. */
-  finalReminderAt: Date;
+  /**
+   * First nudge, on the reporting date itself — BEFORE the deadline, which
+   * falls on the next working day. null when evening_reminder_time is blank,
+   * which turns that nudge off; the same "a blank clock time means off"
+   * convention sales_auto_submit_time and draft_auto_submit_time already use.
+   */
+  eveningReminderAt: Date | null;
+  /** Final nudge on the deadline day. null when final_reminder_time is blank. */
+  finalReminderAt: Date | null;
 }
 
 /**
@@ -293,8 +298,8 @@ export function scheduleFor(reportDate: string, policy: DeadlinePolicy): ReportS
     reportDate,
     deadlineDate,
     deadlineAt: istInstant(deadlineDate, policy.deadlineTime),
-    eveningReminderAt: istInstant(reportDate, policy.eveningReminderTime),
-    finalReminderAt: istInstant(deadlineDate, policy.finalReminderTime)
+    eveningReminderAt: policy.eveningReminderTime ? istInstant(reportDate, policy.eveningReminderTime) : null,
+    finalReminderAt: policy.finalReminderTime ? istInstant(deadlineDate, policy.finalReminderTime) : null
   };
 }
 

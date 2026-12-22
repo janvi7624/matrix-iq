@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { parseDepartmentAmounts, parseProjectDepartments } from '@/lib/projectDepartmentOptions';
+import { parseDepartmentAmounts, parseProjectDepartments, type ProjectDepartment } from '@/lib/projectDepartmentOptions';
+import { parseDepartmentProducts } from '@/lib/projectDepartmentProducts';
 import { getViewerContext } from '@/lib/viewerContext';
 import { appendProjectTimeline, canAccessProject, findProjectById, projectStore, resolveProjectDeadlineTier } from '@/lib/projectStore';
 import { cancelTmsProjectForLostDeal } from '@/lib/tmsHandoff';
@@ -280,6 +281,18 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
               nextDepartments
             )
           : {};
+    }
+    // Products per department. Re-validated whenever departments or products
+    // change, against the NEW department list, so dropping a department drops
+    // its products with it.
+    if ('departments' in body || 'departmentProducts' in body) {
+      const nextDepartments = (patch.departments as ProjectDepartment[] | undefined) ?? existing.departments ?? [];
+      const parsedProducts = parseDepartmentProducts(
+        'departmentProducts' in body ? body.departmentProducts : existing.department_products,
+        nextDepartments
+      );
+      if (!parsedProducts.ok) return NextResponse.json({ error: parsedProducts.error }, { status: 400 });
+      patch.department_products = parsedProducts.value;
     }
     if (body.coldCallResponded === 'yes' || body.coldCallResponded === 'no' || body.coldCallResponded === '') patch.cold_call_responded = body.coldCallResponded;
     if (typeof body.remarks === 'string') patch.remarks = body.remarks.trim();

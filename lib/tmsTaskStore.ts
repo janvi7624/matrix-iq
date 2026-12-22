@@ -44,8 +44,8 @@ function toAttr(value: unknown, kind: string): unknown {
   return value;
 }
 
-const creatorInclude = { model: db.User, as: 'creator', attributes: ['id', 'username'] };
-const assigneeInclude = { model: db.User, as: 'assignee', attributes: ['id', 'name'] };
+const creatorInclude = { model: db.User, as: 'creator', paranoid: false, attributes: ['id', 'username'] };
+const assigneeInclude = { model: db.User, as: 'assignee', paranoid: false, attributes: ['id', 'name'] };
 const deptInclude = { model: db.Department, as: 'department', attributes: ['id', 'name'] };
 const projectInclude = { model: db.TmsProject, as: 'project', attributes: ['id', 'name'] };
 const ALL_INCLUDES = [creatorInclude, assigneeInclude, deptInclude, projectInclude];
@@ -302,7 +302,7 @@ export async function listTaskUpdates(taskId: string): Promise<TmsTaskUpdateReco
   if (!isUuid(taskId)) return [];
   const rows = await db.TmsTaskUpdate.findAll({
     where: { task_id: taskId } as never,
-    include: [{ model: db.User, as: 'updatedBy', attributes: ['id', 'username', 'name'] }],
+    include: [{ model: db.User, as: 'updatedBy', paranoid: false, attributes: ['id', 'username', 'name'] }],
     order: [['created_at', 'DESC']]
   });
   return rows.map(toUpdateRecord);
@@ -359,7 +359,7 @@ export async function listRecentTaskUpdatesForAssignee(userId: string, limit = 1
   if (!isUuid(userId)) return [];
   const rows = await db.TmsTaskUpdate.findAll({
     include: [
-      { model: db.User, as: 'updatedBy', attributes: ['id', 'username', 'name'] },
+      { model: db.User, as: 'updatedBy', paranoid: false, attributes: ['id', 'username', 'name'] },
       { model: db.TmsTask, as: 'task', attributes: ['id', 'name'], where: { assignee_id: userId } as never, required: true }
     ],
     order: [['created_at', 'DESC']],

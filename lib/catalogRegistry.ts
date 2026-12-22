@@ -213,7 +213,7 @@ export const CATALOGS: CatalogDef[] = [
       { key: 'name', label: 'Name', type: 'text' },
       { key: 'description', label: 'Description', type: 'text' },
       { key: 'includedFeatureNames', label: 'Included analytics (comma-separated; empty = all)', type: 'string-list', optional: true },
-      { key: 'aLaCarteValue', label: 'À-la-carte value (₹/cam/yr)', type: 'number' },
+      { key: 'aLaCarteValue', label: 'À-la-carte value (₹/cam)', type: 'number' },
       tierCreateField(),
       { key: 'savingsPercent', label: 'Savings %', type: 'number' }
     ],

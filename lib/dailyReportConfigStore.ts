@@ -25,6 +25,17 @@ function isoOrEmpty(value: unknown): string {
 // The two exceptions are deliberate and both fail safe: scheduler_enabled is
 // FALSE and dry_run is TRUE, so a deployment never starts emailing staff
 // merely because the migration ran. Arming it is two explicit admin actions.
+/**
+ * A reminder clock time as stored: a real HH:MM, or '' meaning that reminder
+ * is switched off. A stored '' is preserved; anything else unreadable falls
+ * back to that reminder's default, so a corrupt value lands on the documented
+ * policy rather than on an arbitrary one.
+ */
+function reminderClock(value: unknown, fallback: string): string {
+  if (value === '' || value === null || value === undefined) return value === '' ? '' : fallback;
+  return isClockTime(value) ? (value as string) : fallback;
+}
+
 export const DEFAULT_DAILY_REPORT_CONFIG: Omit<DailyReportConfigRecord, 'id' | 'updated_at' | 'updated_by_name'> = {
   timezone: 'Asia/Kolkata',
   working_days: [1, 2, 3, 4, 5, 6],
@@ -33,7 +44,23 @@ export const DEFAULT_DAILY_REPORT_CONFIG: Omit<DailyReportConfigRecord, 'id' | '
   // This company's policy: the third Saturday of every month is off.
   off_nth_weekdays: [{ nth: 3, weekday: 6 }],
   deadline_time: '11:00',
-  evening_reminder_time: '21:00',
+  // Blank = the first reminder is OFF, and that is deliberate.
+  //
+  // It used to default to '21:00'. The reminder fires on the REPORTING DATE,
+  // but the deadline is deadline_time on the NEXT working day — so it reaches
+  // everyone who files the following morning, which is on time and is how
+  // almost everyone here actually works. Measured on this org's own ledger
+  // over Dec 2026: the mail went to 26-29 of ~38 eligible staff EVERY working
+  // evening, and for most recipients it was followed by an on-time filing —
+  // several people (15 mails, 15 on-time filings, 0 late ever) had never once
+  // been late. A "Daily report pending" mail every single evening to someone
+  // with a spotless record is noise, and it is what made staff stop trusting
+  // these mails.
+  //
+  // The final reminder (deadline morning) and the missed-report warning still
+  // cover compliance completely, and neither can reach anyone who filed on
+  // time. Set a clock time here to turn the first nudge back on.
+  evening_reminder_time: '',
   final_reminder_time: '10:00',
   // Blank = Sales/GEM-Sales reports are NEVER auto-filed; the rep submits
   // their own report like every other department. Set a clock time here to
@@ -87,8 +114,12 @@ function toRecord(row: Model): DailyReportConfigRecord {
           .filter((rule) => Number.isInteger(rule.nth) && rule.nth >= 1 && rule.nth <= 5 && Number.isInteger(rule.weekday) && rule.weekday >= 0 && rule.weekday <= 6)
       : [],
     deadline_time: isClockTime(plain.deadline_time) ? (plain.deadline_time as string) : DEFAULT_DAILY_REPORT_CONFIG.deadline_time,
-    evening_reminder_time: isClockTime(plain.evening_reminder_time) ? (plain.evening_reminder_time as string) : DEFAULT_DAILY_REPORT_CONFIG.evening_reminder_time,
-    final_reminder_time: isClockTime(plain.final_reminder_time) ? (plain.final_reminder_time as string) : DEFAULT_DAILY_REPORT_CONFIG.final_reminder_time,
+    // Blank is MEANINGFUL for the two reminders: it switches that nudge off.
+    // So a stored '' is preserved rather than coerced back to the default —
+    // coercing it would silently re-arm a reminder an admin turned off. Only
+    // a value that is neither blank nor a clock time falls back.
+    evening_reminder_time: reminderClock(plain.evening_reminder_time, DEFAULT_DAILY_REPORT_CONFIG.evening_reminder_time),
+    final_reminder_time: reminderClock(plain.final_reminder_time, DEFAULT_DAILY_REPORT_CONFIG.final_reminder_time),
     // Falls back to '' (off), not to a time: anything that is not a readable
     // clock time must not be guessed into auto-filing someone's report.
     sales_auto_submit_time: isClockTime(plain.sales_auto_submit_time) ? (plain.sales_auto_submit_time as string) : '',
@@ -201,10 +232,24 @@ export async function updateDailyReportConfig(patch: DailyReportConfigPatch, upd
     });
   }
 
-  for (const key of ['deadline_time', 'evening_reminder_time', 'final_reminder_time'] as const) {
+  if (patch.deadline_time !== undefined) {
+    if (!isClockTime(patch.deadline_time)) throw new InvalidDailyReportConfigError('deadline time must be a 24-hour HH:MM time.');
+    attrs.deadline_time = patch.deadline_time;
+  }
+
+  // Blank is accepted for the two REMINDERS — it switches that nudge off —
+  // but not for deadline_time above, which the module cannot run without.
+  // The evening reminder in particular is sent on the reporting date itself,
+  // hours before the deadline on the next working day, so it reaches people
+  // who are not late and have not yet done anything wrong; an admin must be
+  // able to turn it off without turning the whole scheduler off.
+  for (const key of ['evening_reminder_time', 'final_reminder_time'] as const) {
     if (patch[key] === undefined) continue;
-    if (!isClockTime(patch[key])) throw new InvalidDailyReportConfigError(`${key.replace(/_/g, ' ')} must be a 24-hour HH:MM time.`);
-    attrs[key] = patch[key];
+    const value = String(patch[key]).trim();
+    if (value !== '' && !isClockTime(value)) {
+      throw new InvalidDailyReportConfigError(`${key.replace(/_/g, ' ')} must be a 24-hour HH:MM time, or blank to turn that reminder off.`);
+    }
+    attrs[key] = value;
   }
 
   // Handled apart from the three above because blank is MEANINGFUL here: it

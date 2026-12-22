@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getViewerContext } from '@/lib/viewerContext';
 import { resolveDepartmentOnlyScope } from '@/lib/departmentScope';
 import { countSuperAdmins, deleteUser, findUserById } from '@/lib/userStore';
-import { getAssignedWorkSummary } from '@/lib/employeeExitStore';
+import { getAssignedWorkSummary, openItemCount } from '@/lib/employeeExitStore';
 import { apiErrorResponse } from '@/lib/apiError';
 import { logAudit } from '@/lib/auditLogStore';
 import { getClientIp } from '@/lib/requestIp';
@@ -73,8 +73,7 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
     // and quotations behind a removed owner, which is exactly the mess the
     // exit flow exists to prevent — so this refuses and says what is left.
     const summary = await getAssignedWorkSummary(userId);
-    const open =
-      summary.projects.length + summary.tasks.length + summary.leads.length + summary.quotations.length;
+    const open = openItemCount(summary);
     if (open > 0) {
       return NextResponse.json(
         {

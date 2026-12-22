@@ -60,10 +60,18 @@ describe('the default', () => {
     expect(DEFAULT_DAILY_REPORT_CONFIG.sales_auto_submit_time).toBe('');
   });
 
+  it('ships with the first (same-evening) reminder off', () => {
+    // It fires on the reporting date, while the deadline is the NEXT working
+    // day — so it reaches people who are not late and mostly never will be.
+    // See the note on evening_reminder_time in lib/dailyReportConfigStore.ts.
+    expect(DEFAULT_DAILY_REPORT_CONFIG.evening_reminder_time).toBe('');
+  });
+
   it('still ships the event times the module cannot run without', () => {
-    // Guards against "off by default" being read as "blank everything".
+    // Guards against "off by default" being read as "blank everything": the
+    // deadline and the final reminder before it are not optional, and neither
+    // of them can reach somebody who has already filed.
     expect(DEFAULT_DAILY_REPORT_CONFIG.deadline_time).toMatch(/^\d{2}:\d{2}$/);
-    expect(DEFAULT_DAILY_REPORT_CONFIG.evening_reminder_time).toMatch(/^\d{2}:\d{2}$/);
     expect(DEFAULT_DAILY_REPORT_CONFIG.final_reminder_time).toMatch(/^\d{2}:\d{2}$/);
   });
 });

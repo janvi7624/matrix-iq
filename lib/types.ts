@@ -7,6 +7,7 @@ import type { LeadOrigin } from './leadSources';
 // Same arrangement: the values live in lib/projectDepartmentOptions.ts
 // because routes and client components need the list itself, not just the type.
 import type { DepartmentAmounts, ProjectDepartment } from './projectDepartmentOptions';
+import type { DepartmentProducts } from './projectDepartmentProducts';
 
 export type { LeadOrigin, ProjectDepartment, DepartmentAmounts };
 
@@ -1070,6 +1071,9 @@ export interface ProjectRecord {
   // which has nothing to divide (departmentValueOf falls back to the full
   // approx_price there).
   department_amounts: DepartmentAmounts;
+  // Product Manager products picked per department (+ an "Other" free text) —
+  // see lib/projectDepartmentProducts.ts. {} on projects predating the field.
+  department_products: DepartmentProducts;
   timeline: ProjectTimelineEvent[];
   updated_at: string;
   // Project Lead / Mentor — mandatory on every new project (one of the fixed

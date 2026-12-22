@@ -5,8 +5,8 @@ import { DeadlineExtensionReason, TmsDeadlineExtensionRecord } from './types';
 export type DeadlineApprovalTier = 'plain' | 'manager' | 'admin';
 
 const INCLUDES = [
-  { model: db.User, as: 'extendedBy', attributes: ['id', 'username', 'name'] },
-  { model: db.User, as: 'approvedBy', attributes: ['id', 'username', 'name'] }
+  { model: db.User, as: 'extendedBy', paranoid: false, attributes: ['id', 'username', 'name'] },
+  { model: db.User, as: 'approvedBy', paranoid: false, attributes: ['id', 'username', 'name'] }
 ];
 
 function isoOrEmpty(value: unknown): string {

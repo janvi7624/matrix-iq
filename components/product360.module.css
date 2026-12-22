@@ -1,0 +1,104 @@
+/* The bespoke "← My Products" text link was replaced by the shared
+   PageBackButton, which is the back control on every other detail screen. */
+.hero { display: flex; gap: 18px; align-items: flex-start; padding: 18px; margin-bottom: 14px; border-radius: var(--mx-radius-lg, 14px); background: var(--mx-surface); border: 1px solid var(--mx-border); flex-wrap: wrap; }
+.heroImg { width: 84px; height: 84px; border-radius: 12px; background: var(--mx-surface-sunken); display: grid; place-items: center; color: var(--mx-ink-muted); overflow: hidden; flex-shrink: 0; }
+.heroImg img { width: 100%; height: 100%; object-fit: cover; }
+.heroBody { flex: 1; min-width: 260px; }
+.heroBody h2 { margin: 0 0 6px; font-size: 20px; }
+.heroMeta { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; font-size: 13px; color: var(--mx-ink-muted); }
+.desc { margin: 10px 0 0; font-size: 13px; line-height: 1.5; color: var(--mx-ink); white-space: pre-line; }
+.heroPrice { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; min-width: 160px; }
+.heroPrice strong { font-size: 24px; font-variant-numeric: tabular-nums; }
+.priceLabel { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--mx-ink-muted); }
+.priceSub { font-size: 12px; color: var(--mx-ink-muted); }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+.muted { color: var(--mx-ink-muted); }
+
+.attention { padding: 12px 16px; margin-bottom: 14px; border-radius: var(--mx-radius-lg, 14px); background: #fffbeb; border: 1px solid #fde68a; }
+.attention h3 { margin: 0 0 8px; font-size: 13px; display: flex; align-items: center; gap: 6px; color: #92400e; }
+.attention ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.attention li { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px; font-size: 12.5px; background: #fff; border: 1px solid var(--mx-border); }
+.a_danger { color: #b91c1c; border-color: #fecaca !important; }
+.a_warn { color: #b45309; }
+.a_info { color: var(--mx-ink-muted); }
+
+.twoCol { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; margin-top: 14px; }
+
+.section { padding: 14px 16px; margin-bottom: 12px; border-radius: var(--mx-radius-lg, 14px); background: var(--mx-surface); border: 1px solid var(--mx-border); scroll-margin-top: 80px; }
+.sectionHead { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; }
+.sectionHead h3 { margin: 0; font-size: 14px; }
+.count { min-width: 22px; padding: 1px 8px; border-radius: 999px; background: var(--mx-surface-sunken); font-size: 12px; font-weight: 700; text-align: center; }
+.empty { margin: 0; font-size: 13px; color: var(--mx-ink-muted); }
+.more { margin-top: 8px; border: 0; background: none; padding: 0; font-size: 13px; color: var(--mx-brand, #1d4ed8); cursor: pointer; }
+
+.list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.row { display: flex; align-items: center; gap: 10px; padding: 8px 6px; border-top: 1px solid var(--mx-border); text-decoration: none; color: inherit; }
+.list li:first-child .row { border-top: 0; }
+.row:hover { background: var(--mx-surface-sunken); }
+.rowMain { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.rowTitle { font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rowSub { font-size: 12px; color: var(--mx-ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rowDate { font-size: 12px; color: var(--mx-ink-muted); min-width: 92px; text-align: right; }
+.overdue { color: #b91c1c !important; font-weight: 600; }
+.matchTag { margin-left: 6px; padding: 1px 6px; border-radius: 4px; font-size: 10.5px; color: var(--mx-ink-muted); border: 1px dashed var(--mx-border); white-space: nowrap; }
+
+/* The local status pill and its four colour classes are gone: statuses now
+   render through the shared StatusBadge, so "Approved" here is the same chip
+   as "Approved" on quotations, projects and every other list. */
+
+.simple { list-style: none; margin: 0 0 12px; padding: 0; }
+.simple li { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; border-top: 1px solid var(--mx-border); font-size: 13px; }
+.simple li:first-child { border-top: 0; }
+
+.chart { display: flex; align-items: flex-end; gap: 10px; height: 150px; padding-top: 6px; }
+.bar { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; height: 100%; }
+.barTrack { flex: 1; width: 100%; max-width: 42px; position: relative; display: flex; align-items: flex-end; justify-content: center; }
+.barQuoted { position: absolute; bottom: 0; width: 100%; background: #bfdbfe; border-radius: 4px 4px 0 0; }
+.barWon { position: absolute; bottom: 0; width: 55%; background: var(--mx-success, #16a34a); border-radius: 4px 4px 0 0; }
+.barLabel { font-size: 11px; color: var(--mx-ink-muted); }
+.legend { display: flex; gap: 14px; margin-top: 8px; font-size: 12px; color: var(--mx-ink-muted); }
+.legend i { display: inline-block; position: static; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+
+/* Matches .topRow/.tabRow on the other detail screens (see
+   partnerDetail.module.css) so the back control and the tab strip sit at the
+   same height and spacing here as they do there. */
+.topRow { display: flex; align-items: center; margin-bottom: 12px; }
+.tabRow { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 12px; }
+
+.tableWrap { overflow-x: auto; }
+.table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.table th { text-align: left; font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--mx-ink-muted); padding: 6px 8px; border-bottom: 1px solid var(--mx-border); white-space: nowrap; }
+.table td { padding: 8px; border-bottom: 1px solid var(--mx-border); vertical-align: top; }
+.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.footnote { margin: 16px 0 0; font-size: 12px; color: var(--mx-ink-muted); }
+
+/* My Products cards */
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.card { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: var(--mx-radius-lg, 14px); background: var(--mx-surface); border: 1px solid var(--mx-border); text-decoration: none; color: inherit; transition: box-shadow 0.15s, border-color 0.15s; }
+.card:hover { border-color: var(--mx-brand, #2563eb); box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08); }
+.cardTop { display: flex; gap: 10px; align-items: flex-start; }
+.cardImg { width: 44px; height: 44px; border-radius: 10px; background: var(--mx-surface-sunken); display: grid; place-items: center; color: var(--mx-ink-muted); overflow: hidden; flex-shrink: 0; }
+.cardImg img { width: 100%; height: 100%; object-fit: cover; }
+.cardName { font-size: 14px; font-weight: 700; line-height: 1.3; }
+.cardCat { font-size: 12px; color: var(--mx-ink-muted); }
+.cardPrice { margin-left: auto; font-size: 13px; font-weight: 700; white-space: nowrap; }
+.cardStats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.cardStats div { display: flex; flex-direction: column; padding: 6px 8px; border-radius: 8px; background: var(--mx-surface-sunken); }
+.cardStats span { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--mx-ink-muted); }
+.cardStats strong { font-size: 13px; font-variant-numeric: tabular-nums; }
+.cardFoot { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--mx-ink-muted); }
+.health { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; }
+.health::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.h_good { color: #16a34a; }
+.h_watch { color: #d97706; }
+.h_risk { color: #dc2626; }
+.h_new { color: var(--mx-ink-muted); }
+
+/* Product family card (NTRA …) on the Product Manager grid — opens its packages. */
+.familyCard { text-align: left; font: inherit; cursor: pointer; border-style: dashed; }
+.familyCardOpen { border-style: solid; border-color: var(--mx-brand, #dc2626); }
+.familyToggle { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; color: var(--mx-brand, #dc2626); }
+.familyCardOpen .familyToggle svg { transform: rotate(180deg); }
+.familyRow { grid-column: 1 / -1; padding: 12px; border-radius: var(--mx-radius-lg, 14px); background: var(--mx-surface-sunken); border: 1px dashed var(--mx-border); display: flex; flex-direction: column; gap: 10px; }
+.familyRowHead { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--mx-ink-muted); }

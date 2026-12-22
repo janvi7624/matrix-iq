@@ -474,3 +474,33 @@ describe('the 2-zero-day streak warning', () => {
     });
   });
 });
+
+// A blank clock time turns that reminder OFF. This is the lever for the real
+// complaint behind it: the EVENING reminder fires on the reporting date
+// itself, while the deadline is 11:00 the NEXT working day, so it reaches
+// everyone who files the following morning — people who are entirely on
+// time. Admins must be able to silence it without silencing the warning that
+// actually matters, or disabling the whole scheduler.
+describe('a reminder switched off by a blank time', () => {
+  const subjects = [{ employeeId: EMP, reportDate: MONDAY }];
+
+  it('plans no evening reminder when evening_reminder_time is blank', () => {
+    const planned = planSweep(subjects, state(), MONDAY_9PM, { ...MON_SAT, eveningReminderTime: '' });
+    expect(planned).toEqual([]);
+  });
+
+  it('still plans the final reminder and the warning with the evening one off', () => {
+    const planned = planSweep(subjects, state(), TUESDAY_11AM, { ...MON_SAT, eveningReminderTime: '' });
+    expect(planned.map((p) => p.kind)).toEqual(['REMINDER_FINAL', 'WARNING']);
+  });
+
+  it('plans no final reminder when final_reminder_time is blank', () => {
+    const planned = planSweep(subjects, state(), TUESDAY_10AM, { ...MON_SAT, finalReminderTime: '' });
+    expect(planned.map((p) => p.kind)).toEqual(['REMINDER_EVENING']);
+  });
+
+  it('never suppresses the warning itself — only the nudges are optional', () => {
+    const planned = planSweep(subjects, state(), TUESDAY_11AM, { ...MON_SAT, eveningReminderTime: '', finalReminderTime: '' });
+    expect(planned.map((p) => p.kind)).toEqual(['WARNING']);
+  });
+});

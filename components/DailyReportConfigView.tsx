@@ -560,10 +560,14 @@ export default function DailyReportConfigView() {
               <SettingRow label="Deadline" htmlFor="deadline-time" help="Reports are due at this time on the next working day.">
                 <input id="deadline-time" type="time" className={`${calcStyles.formControl} ${d.timeInput}`} value={config.deadline_time} onChange={(e) => set('deadline_time', e.target.value)} />
               </SettingRow>
-              <SettingRow label="First reminder" htmlFor="evening-reminder" help="Sent on the reporting date itself.">
+              <SettingRow
+                label="First reminder"
+                htmlFor="evening-reminder"
+                help="Sent on the reporting date itself — hours before the deadline, so it reaches people who are not late yet. Clear the field to turn it off; the final reminder and the missed-report warning are unaffected."
+              >
                 <input id="evening-reminder" type="time" className={`${calcStyles.formControl} ${d.timeInput}`} value={config.evening_reminder_time} onChange={(e) => set('evening_reminder_time', e.target.value)} />
               </SettingRow>
-              <SettingRow label="Final reminder" htmlFor="final-reminder" help="Sent on the deadline day, before the deadline.">
+              <SettingRow label="Final reminder" htmlFor="final-reminder" help="Sent on the deadline day, before the deadline. Clear the field to turn it off.">
                 <input id="final-reminder" type="time" className={`${calcStyles.formControl} ${d.timeInput}`} value={config.final_reminder_time} onChange={(e) => set('final_reminder_time', e.target.value)} />
               </SettingRow>
             </div>

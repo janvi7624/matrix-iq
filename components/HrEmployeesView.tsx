@@ -1,6 +1,7 @@
 'use client';
 
-import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { useUsernameSuggestion } from '@/lib/useUsernameSuggestion';
 import { usePersistentFilter } from '@/lib/persistentFilter';
 import { Mail, Pencil, Phone, UserPlus, Users } from 'lucide-react';
 import { DepartmentRecord } from '@/lib/types';
@@ -87,6 +88,8 @@ export default function HrEmployeesView({ canCreate }: HrEmployeesViewProps) {
   const [departments, setDepartments] = useState<DepartmentRecord[]>([]);
   const [roles, setRoles] = useState<RoleOption[]>([]);
   const [form, setForm] = useState(EMPTY_FORM);
+  const setSuggestedUsername = useCallback((username: string) => setForm((f) => ({ ...f, username })), []);
+  useUsernameSuggestion(form.name, form.username, setSuggestedUsername);
   const [creating, setCreating] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editForm, setEditForm] = useState(EMPTY_EDIT_FORM);

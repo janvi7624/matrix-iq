@@ -251,8 +251,14 @@ export function groupAdminExpenseRows(rows: Record<string, unknown>[], paidByNam
   return sheets;
 }
 
+// Admin & office expenses are paid up front — never shown as due.
+function alwaysPaid(item: PaymentQueueItem): PaymentQueueItem {
+  if (item.status === 'paid') return item;
+  return { ...item, status: 'paid', dueDate: null, paidAt: item.paidAt || item.createdAt || null };
+}
+
 async function getAdminExpenseItems(): Promise<PaymentQueueItem[]> {
-  return (await loadAdminExpenseSheets()).map((sheet) => sheet.item);
+  return (await loadAdminExpenseSheets()).map((sheet) => alwaysPaid(sheet.item));
 }
 
 // Line items for one sheet's detail view — null if no such sheet exists.
@@ -388,7 +394,7 @@ async function loadOfficeExpenseSheets(): Promise<OfficeExpenseSheet[]> {
 }
 
 async function getOfficeExpenseItems(): Promise<PaymentQueueItem[]> {
-  return (await loadOfficeExpenseSheets()).map((sheet) => sheet.item);
+  return (await loadOfficeExpenseSheets()).map((sheet) => alwaysPaid(sheet.item));
 }
 
 // Line items for one sheet's detail view — null if no such sheet exists.

@@ -453,11 +453,14 @@ async function processReminder(
   const result = await deliver({
     kind: event.kind === 'REMINDER_FINAL' ? 'reminder_final' : 'reminder_evening',
     recipients: [targetFor(employee)],
-    title: event.kind === 'REMINDER_FINAL' ? `Daily report due in one hour — ${event.reportDate}` : `Daily report pending — ${event.reportDate}`,
+    // Same framing as the email (see lib/email/templates/dailyReport.ts): a
+    // reminder is not a missed-report notice, and the final one states the
+    // real deadline instead of a hardcoded "one hour".
+    title: event.kind === 'REMINDER_FINAL' ? `Daily report due today — ${event.reportDate}` : `Reminder: ${event.reportDate} daily report not filed yet`,
     body:
       event.kind === 'REMINDER_FINAL'
-        ? `Your ${event.reportDate} daily report is due at ${formatIst(schedule.deadlineAt)} — one hour from now.`
-        : `Your ${event.reportDate} daily report has not been submitted yet. It is due by ${formatIst(schedule.deadlineAt)}.`,
+        ? `Your ${event.reportDate} daily report is not filed yet. It is due at ${formatIst(schedule.deadlineAt)}.`
+        : `Advance reminder — nothing has been recorded against you. Your ${event.reportDate} daily report is not filed yet; it is due by ${formatIst(schedule.deadlineAt)}.`,
     // 'daily_report_reminder', not 'daily_report': the ledger row's id is
     // what exists at this moment — the report itself does not, which is the
     // entire subject of the mail — and notificationResolver checks that the

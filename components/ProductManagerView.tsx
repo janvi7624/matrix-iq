@@ -1,10 +1,11 @@
 'use client';
 
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, Fragment, useEffect, useState } from 'react';
+import { groupFamilies } from '@/lib/productFamily';
 import AppShell from './AppShell';
 import AdminFeedbackView from './AdminFeedbackView';
 import { SkeletonStatCards, SkeletonTable } from './ui/Skeleton';
-import { Check, Copy, Lock, MessageSquare, Package, Plus, Sparkles, StickyNote, Trash2, Unlock } from 'lucide-react';
+import { Check, ChevronDown, Copy, Layers, Lock, MessageSquare, Package, Plus, Sparkles, StickyNote, Trash2, Unlock } from 'lucide-react';
 import CommonButton from './ui/CommonButton';
 import calcStyles from './calculator.module.css';
 import pm from './productManager.module.css';
@@ -22,6 +23,11 @@ import EmptyState from './ui/EmptyState';
 import ErrorState from './ui/ErrorState';
 import Select from './ui/Select';
 import ProductValueBreakdownDrawer from './ProductValueBreakdownDrawer';
+import Link from '@/components/ui/AppLink';
+import type { ProductCardStats } from '@/lib/product360';
+import p360 from './product360.module.css';
+
+const HEALTH_LABEL: Record<ProductCardStats['health'], string> = { good: 'Doing well', watch: 'Needs attention', risk: 'Losing deals', new: 'Not quoted yet' };
 
 interface MyData {
   rollup: ProductManagerRollup | null;
@@ -46,6 +52,17 @@ function money(n: number): string {
 
 export default function ProductManagerView() {
   const [data, setData] = useState<MyData | null>(null);
+  const [cardStats, setCardStats] = useState<Map<string, ProductCardStats>>(new Map());
+  // Product families (NTRA …) opened on the product grid.
+  const [openFamilies, setOpenFamilies] = useState<Set<string>>(() => new Set());
+  const toggleFamily = (k: string) => setOpenFamilies((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
+  const [categoryFilter, setCategoryFilter] = useState('');
+  useEffect(() => {
+    fetch('/api/product-manager/cards', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : []))
+      .then((rows: ProductCardStats[]) => setCardStats(new Map(rows.map((r) => [r.product_id, r]))))
+      .catch(() => {});
+  }, []);
   const [tab, setTab] = usePersistentFilter<Tab>('productManager.main.tab', 'overview');
   // Pending / Won / Lost tile -> the quotation lines behind it.
   const [valueDetail, setValueDetail] = useState<'pending' | 'won' | 'lost' | null>(null);
@@ -234,32 +251,12 @@ export default function ProductManagerView() {
   const visibleNotes = noteFilter === 'all' ? notes : notes.filter((n) => n.type === noteFilter);
 
   const tabs = [
-    { value: 'overview' as Tab, label: <>Overview</> },
+    { value: 'overview' as Tab, label: <>My Products</> },
     { value: 'log' as Tab, label: <>Feedback &amp; Plan{notes.length ? <span className={pm.tabCount}>{notes.length}</span> : null}</> },
     { value: 'forms' as Tab, label: <>Feedback Forms{forms.length ? <span className={pm.tabCount}>{forms.length}</span> : null}</> },
     ...(data?.managesMatrixIq ? [{ value: 'staff' as Tab, label: <>MatrixIQ Staff Feedback</> }] : [])
   ];
 
-  const productColumns: TableColumn<ProductRecord>[] = [
-    {
-      key: 'name',
-      header: 'Product',
-      render: (p) => (
-        <div className={pm.twoLine}>
-          <span className={pm.title} title={p.name}>{p.name}</span>
-          {p.sku && <span className={pm.mono}>{p.sku}</span>}
-        </div>
-      )
-    },
-    { key: 'category', header: 'Category', headerClassName: pm.cCategory, cellClassName: pm.clip, render: (p) => p.category || <span className={pm.muted}>—</span> },
-    { key: 'type', header: 'Type', headerClassName: pm.cType, render: (p) => <span className={pm.chip}>{p.type || '—'}</span> },
-    {
-      key: 'status',
-      header: 'Status',
-      headerClassName: pm.cStatus,
-      render: (p) => <span className={`${pm.pill} ${String(p.status).toLowerCase() === 'active' ? pm.pillOn : pm.pillOff}`}>{p.status}</span>
-    }
-  ];
 
   const noteColumns: TableColumn<ProductManagerNoteRecord>[] = [
     { key: 'type', header: 'Type', headerClassName: pm.cNoteType, render: (n) => <span className={`${pm.noteType} ${pm[`note_${n.type}`]}`}>{NOTE_LABEL[n.type]}</span> },
@@ -393,20 +390,94 @@ export default function ProductManagerView() {
 
           <FilterBar>
             <SearchInput placeholder="Search product, SKU, category…" value={productSearch} onChange={(v) => setProductSearch(v)} />
+            <Select value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)} aria-label="Category">
+              <option value="">All categories</option>
+              {Array.from(new Set(products.map((p) => p.category).filter(Boolean))).sort().map((c) => (
+                <option key={c} value={c}>{c}</option>
+              ))}
+            </Select>
           </FilterBar>
-          <Table
-            columns={productColumns}
-            rows={visibleProducts}
-            rowKey={(p) => p.id}
-            tableClassName={pm.fitTable}
-            empty={
-              <EmptyState
-                icon={Package}
-                title={products.length === 0 ? 'No products yet' : 'No products match'}
-                message={products.length === 0 ? 'Products are added from the Product Master screen (Admin) — whoever creates one becomes its Product Manager.' : 'Try another search.'}
-              />
-            }
-          />
+          <p className={pm.intro}>Click a product to see everything about it — quotations, projects, demos, orders, TMS, marketing and support.</p>
+          {visibleProducts.filter((p) => !categoryFilter || p.category === categoryFilter).length === 0 ? (
+            <EmptyState
+              icon={Package}
+              title={products.length === 0 ? 'No products yet' : 'No products match'}
+              message={products.length === 0 ? 'Products are added from the Product Master screen (Admin) — whoever creates one becomes its Product Manager.' : 'Try another search.'}
+            />
+          ) : (
+            <div className={p360.cards}>
+              {(() => {
+                const renderCard = (p: ProductRecord) => {
+                  const st = cardStats.get(p.id);
+                  const price = Number((p as unknown as { selling_price?: number; sellingPrice?: number }).selling_price ?? (p as unknown as { sellingPrice?: number }).sellingPrice ?? 0);
+                  const image = (p as unknown as { image_url?: string; imageUrl?: string }).image_url || (p as unknown as { imageUrl?: string }).imageUrl || '';
+                  return (
+                    <Link key={p.id} href={`/product-manager/${p.id}`} className={p360.card}>
+                      <div className={p360.cardTop}>
+                        <span className={p360.cardImg}>
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          {image ? <img src={image} alt="" /> : <Package size={20} aria-hidden="true" />}
+                        </span>
+                        <span>
+                          <div className={p360.cardName}>{p.name}</div>
+                          <div className={p360.cardCat}>{[p.category, p.sku].filter(Boolean).join(' · ') || '—'}</div>
+                        </span>
+                        {price > 0 && <span className={p360.cardPrice}>₹{money(price)}</span>}
+                      </div>
+                      <div className={p360.cardStats}>
+                        <div><span>Open</span><strong>₹{money(st?.pending || 0)}</strong></div>
+                        <div><span>Won</span><strong>₹{money(st?.won || 0)}</strong></div>
+                        <div><span>Projects</span><strong>{st?.projects ?? 0}</strong></div>
+                      </div>
+                      <div className={p360.cardFoot}>
+                        <span className={`${p360.health} ${p360[`h_${st?.health || 'new'}`]}`}>{HEALTH_LABEL[st?.health || 'new']}</span>
+                        <span>{st?.quotes ?? 0} quotation{st?.quotes === 1 ? '' : 's'} ›</span>
+                      </div>
+                    </Link>
+                  );
+                };
+                const list = visibleProducts.filter((p) => !categoryFilter || p.category === categoryFilter);
+                // A product line sold as packages (NTRA …) shows as ONE card; click it for the packages.
+                return groupFamilies(list, (p) => p.name, (p) => p.category || '').map((entry) => {
+                  if (entry.kind === 'single') return renderCard(entry.item);
+                  const fam = entry.family;
+                  const isOpen = openFamilies.has(fam.key) || !!productSearch.trim();
+                  const sum = fam.items.reduce(
+                    (acc, p) => { const st = cardStats.get(p.id); acc.pending += st?.pending || 0; acc.won += st?.won || 0; acc.projects += st?.projects || 0; acc.quotes += st?.quotes || 0; return acc; },
+                    { pending: 0, won: 0, projects: 0, quotes: 0 }
+                  );
+                  return (
+                    <Fragment key={fam.key}>
+                      <button type="button" className={`${p360.card} ${p360.familyCard} ${isOpen ? p360.familyCardOpen : ''}`} aria-expanded={isOpen} onClick={() => toggleFamily(fam.key)}>
+                        <div className={p360.cardTop}>
+                          <span className={p360.cardImg}><Layers size={20} aria-hidden="true" /></span>
+                          <span>
+                            <div className={p360.cardName}>{fam.name}</div>
+                            <div className={p360.cardCat}>{[fam.items[0].category, `${fam.items.length} packages`].filter(Boolean).join(' · ')}</div>
+                          </span>
+                        </div>
+                        <div className={p360.cardStats}>
+                          <div><span>Open</span><strong>₹{money(sum.pending)}</strong></div>
+                          <div><span>Won</span><strong>₹{money(sum.won)}</strong></div>
+                          <div><span>Projects</span><strong>{sum.projects}</strong></div>
+                        </div>
+                        <div className={p360.cardFoot}>
+                          <span>{sum.quotes} quotation{sum.quotes === 1 ? '' : 's'}</span>
+                          <span className={p360.familyToggle}>{isOpen ? 'Hide packages' : 'Show packages'} <ChevronDown size={14} /></span>
+                        </div>
+                      </button>
+                      {isOpen && (
+                        <div className={p360.familyRow}>
+                          <div className={p360.familyRowHead}>{fam.name} packages</div>
+                          <div className={p360.cards}>{fam.items.map(renderCard)}</div>
+                        </div>
+                      )}
+                    </Fragment>
+                  );
+                });
+              })()}
+            </div>
+          )}
         </>
       )}
 

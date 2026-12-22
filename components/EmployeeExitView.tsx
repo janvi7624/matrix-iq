@@ -16,7 +16,7 @@ import { ProjectRecord, QuotationRecord } from '@/lib/types';
 import calcStyles from './calculator.module.css';
 import exitStyles from './employeeExit.module.css';
 import Select from '@/components/ui/Select';
-import { AlertTriangle, CheckCircle2, ClipboardList, FileText, FolderKanban, UserRound } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ClipboardList, FileText, FolderKanban, LifeBuoy, ListChecks, Megaphone, UserRound, Wrench } from 'lucide-react';
 
 function initials(name: string): string {
   return name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? '').join('') || '?';
@@ -52,7 +52,31 @@ interface ExitSummary {
   tasks: WorkItem[];
   leads: WorkItem[];
   quotations: QuotationItem[];
+  generalTasks: WorkItem[];
+  marketingRequests: WorkItem[];
+  marketingTech: WorkItem[];
+  supportTickets: WorkItem[];
+  /** TMS projects they manage: kept as they are, under their name. */
+  keptTmsProjects: WorkItem[];
 }
+
+// Every kind of work a person can own. What a given employee has depends on
+// their role (sales, technical, marketing, HR, support); only the groups with
+// open items are shown, so each exit lists exactly that person's
+// responsibilities.
+type GroupKey = 'projects' | 'tasks' | 'leads' | 'quotations' | 'generalTasks' | 'marketingRequests' | 'marketingTech' | 'supportTickets';
+const GROUPS: { key: GroupKey; title: string; short: string; icon: ReactNode; kind?: 'project' | 'quotation' }[] = [
+  { key: 'projects', title: 'Sales Projects', short: 'Projects', icon: <FolderKanban />, kind: 'project' },
+  { key: 'leads', title: 'Open Leads', short: 'Leads', icon: <UserRound /> },
+  { key: 'quotations', title: 'Open Quotations', short: 'Quotations', icon: <FileText />, kind: 'quotation' },
+  { key: 'tasks', title: 'TMS Tasks', short: 'TMS tasks', icon: <ClipboardList /> },
+  { key: 'generalTasks', title: 'Assigned Tasks', short: 'Tasks', icon: <ListChecks /> },
+  { key: 'marketingRequests', title: 'Marketing Requests', short: 'Marketing', icon: <Megaphone /> },
+  { key: 'marketingTech', title: 'Marketing Technical Reviews', short: 'Tech reviews', icon: <Wrench /> },
+  { key: 'supportTickets', title: 'Support Tickets', short: 'Support', icon: <LifeBuoy /> }
+];
+const itemsOf = (s: ExitSummary, key: GroupKey): WorkItem[] => (s[key] as WorkItem[] | undefined) ?? [];
+const allItemsOf = (s: ExitSummary): WorkItem[] => GROUPS.flatMap((g) => itemsOf(s, g.key));
 
 type Assignments = Record<string, string>; // itemId -> newOwnerId
 
@@ -186,19 +210,21 @@ export default function EmployeeExitView({ embedded, initialEmployeeId, onDone }
   function applyToAll() {
     if (!summary || !bulkOwner) return;
     const next: Assignments = {};
-    for (const item of [...summary.projects, ...summary.tasks, ...summary.leads, ...summary.quotations]) next[item.id] = bulkOwner;
+    for (const item of allItemsOf(summary)) next[item.id] = bulkOwner;
     setAssignments(next);
   }
 
-  const totalItems = summary ? summary.projects.length + summary.tasks.length + summary.leads.length + summary.quotations.length : 0;
-  const assignedCount = summary ? [...summary.projects, ...summary.tasks, ...summary.leads, ...summary.quotations].filter((item) => assignments[item.id]).length : 0;
+  const totalItems = summary ? allItemsOf(summary).length : 0;
+  const assignedCount = summary ? allItemsOf(summary).filter((item) => assignments[item.id]).length : 0;
+  const shownGroups = summary ? GROUPS.filter((g) => itemsOf(summary, g.key).length > 0) : [];
+  const keptTms = summary?.keptTmsProjects ?? [];
   const allAssigned = summary ? Object.keys(assignments).length === totalItems && totalItems > 0 : false;
 
   async function handleSubmit() {
     if (!summary) return;
     const ok = await confirm({
       title: 'Confirm reassignment',
-      message: `Reassign ${summary.projects.length} project(s), ${summary.tasks.length} task(s), ${summary.leads.length} lead(s), and ${summary.quotations.length} quotation(s) from ${summary.employee.name}, and mark them inactive?`,
+      message: `Reassign ${shownGroups.map((g) => `${itemsOf(summary, g.key).length} ${g.short.toLowerCase()}`).join(', ') || 'nothing'} from ${summary.employee.name}, and mark them inactive?${keptTms.length ? ` Their ${keptTms.length} TMS project(s) stay as they are, under their name.` : ''}`,
       confirmLabel: 'Reassign & Mark Inactive',
       danger: true
     });
@@ -207,12 +233,7 @@ export default function EmployeeExitView({ embedded, initialEmployeeId, onDone }
     setSubmitting(true);
     try {
       const body = {
-        reassignments: {
-          projects: summary.projects.map((p) => ({ id: p.id, newOwnerId: assignments[p.id] })),
-          tasks: summary.tasks.map((t) => ({ id: t.id, newOwnerId: assignments[t.id] })),
-          leads: summary.leads.map((l) => ({ id: l.id, newOwnerId: assignments[l.id] })),
-          quotations: summary.quotations.map((q) => ({ id: q.id, newOwnerId: assignments[q.id] }))
-        },
+        reassignments: Object.fromEntries(GROUPS.map((g) => [g.key, itemsOf(summary, g.key).map((i) => ({ id: i.id, newOwnerId: assignments[i.id] }))])),
         setInactive: true
       };
       const response = await fetch(`/api/employee-exit/${encodeURIComponent(summary.employee.id)}/commit`, {
@@ -317,6 +338,34 @@ export default function EmployeeExitView({ embedded, initialEmployeeId, onDone }
     );
   }
 
+  // TMS projects they manage are not handed over: each stays exactly as it is,
+  // under this employee's name (like their reimbursements). Their open TMS
+  // tasks are in the "TMS Tasks" group above.
+  function renderKeptTms() {
+    return (
+      <div className={calcStyles.sectionPanel}>
+        <div className={exitStyles.groupHeader}>
+          <h3 className={exitStyles.groupTitle}>
+            <FolderKanban />
+            TMS Projects — stay as they are
+            <span className={exitStyles.groupCount}>{keptTms.length}</span>
+          </h3>
+        </div>
+        <p className={exitStyles.emptyGroup}>
+          These projects keep {summary?.employee.name || 'this employee'} as project manager, with their name, after the exit — nothing to reassign.
+        </p>
+        <Table
+          columns={[
+            { key: 'label', header: 'Project', render: (row: WorkItem) => row.label },
+            { key: 'status', header: 'Status', render: (row: WorkItem) => row.status.replace(/_/g, ' ') }
+          ]}
+          rows={keptTms}
+          rowKey={(row) => row.id}
+        />
+      </div>
+    );
+  }
+
   const progressPct = totalItems > 0 ? Math.round((assignedCount / totalItems) * 100) : 0;
 
   const content = (
@@ -368,10 +417,8 @@ export default function EmployeeExitView({ embedded, initialEmployeeId, onDone }
             </div>
             <div className={exitStyles.countGrid}>
               {([
-                ['Projects', summary.projects.length],
-                ['Tasks', summary.tasks.length],
-                ['Leads', summary.leads.length],
-                ['Quotations', summary.quotations.length]
+                ...shownGroups.map((g) => [g.short, itemsOf(summary, g.key).length]),
+                ...(keptTms.length ? [['TMS projects (kept)', keptTms.length]] : [])
               ] as [string, number][]).map(([label, count]) => (
                 <div key={label} className={exitStyles.countTile}>
                   <div className={exitStyles.countLabel}>{label}</div>
@@ -385,7 +432,8 @@ export default function EmployeeExitView({ embedded, initialEmployeeId, onDone }
             <EmptyState title="No eligible replacements" message="There are no other active employees within your scope to reassign work to." />
           ) : totalItems === 0 ? (
             <>
-              <EmptyState title="Nothing currently open" message="This employee has no open projects, tasks, leads, or quotations to reassign." />
+              <EmptyState title="Nothing currently open" message="This employee has no open work to reassign." />
+              {keptTms.length > 0 && renderKeptTms()}
               <div className={exitStyles.actionBar}>
                 <div className={exitStyles.progressWrap}>
                   <span className={exitStyles.progressText}>Ready to mark inactive</span>
@@ -411,10 +459,8 @@ export default function EmployeeExitView({ embedded, initialEmployeeId, onDone }
                 </div>
               </div>
 
-              {renderGroup('Active Projects', <FolderKanban />, summary.projects, 'project')}
-              {renderGroup('Open Tasks', <ClipboardList />, summary.tasks)}
-              {renderGroup('Open Leads', <UserRound />, summary.leads)}
-              {renderGroup('Open Quotations', <FileText />, summary.quotations, 'quotation')}
+              {shownGroups.map((g) => <div key={g.key}>{renderGroup(g.title, g.icon, itemsOf(summary, g.key), g.kind)}</div>)}
+              {keptTms.length > 0 && renderKeptTms()}
 
               <div className={exitStyles.actionBar}>
                 <div className={exitStyles.progressWrap}>
@@ -449,12 +495,7 @@ export default function EmployeeExitView({ embedded, initialEmployeeId, onDone }
           </div>
 
           <div className={exitStyles.countGrid}>
-            {([
-              ['Projects', result.reassignedCounts.projects],
-              ['Tasks', result.reassignedCounts.tasks],
-              ['Leads', result.reassignedCounts.leads],
-              ['Quotations', result.reassignedCounts.quotations]
-            ] as [string, number][]).map(([label, count]) => (
+            {(GROUPS.filter((g) => result.reassignedCounts[g.key]).map((g) => [g.short, result.reassignedCounts[g.key]]) as [string, number][]).map(([label, count]) => (
               <div key={label} className={exitStyles.countTile}>
                 <div className={exitStyles.countLabel}>{label} reassigned</div>
                 <div className={`${exitStyles.countValue} ${!count ? exitStyles.countValueZero : ''}`}>{count ?? 0}</div>
@@ -516,7 +557,7 @@ export default function EmployeeExitView({ embedded, initialEmployeeId, onDone }
 
   if (embedded) return content;
   return (
-    <AppShell title="Employee Exit" subtitle="Reassign a departing employee's projects, tasks, leads, and quotations.">
+    <AppShell title="Employee Exit" subtitle="Hand over a departing employee's open work — whatever their role.">
       {content}
     </AppShell>
   );

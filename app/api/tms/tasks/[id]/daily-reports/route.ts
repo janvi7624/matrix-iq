@@ -75,7 +75,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
           model: db.DailyReport,
           as: 'report',
           attributes: ['id', 'report_date', 'employee_id'],
-          include: [{ model: db.User, as: 'employee', attributes: ['id', 'name', 'username'] }]
+          include: [{ model: db.User, as: 'employee', paranoid: false, attributes: ['id', 'name', 'username'] }]
         }
       ],
       order: [[{ model: db.DailyReport, as: 'report' }, 'report_date', 'DESC']]

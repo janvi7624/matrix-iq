@@ -103,6 +103,7 @@ export async function submitPartnerProject(
         // report that sums department_amounts, which is exactly what keeping
         // their estimate out of approx_price exists to prevent.
         department_amounts: {},
+        department_products: {},
         expected_closing_date: input.expected_closing_date || null,
         remarks: input.remarks?.trim() || '',
         attachments: input.attachments || [],

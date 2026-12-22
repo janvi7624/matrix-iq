@@ -139,6 +139,7 @@ export async function createProjectFromLead(lead: LeadRecord, opts: CreateProjec
     // No split to record: a lead converts into a single-department project,
     // and departmentValueOf falls back to approx_price for those anyway.
     department_amounts: {},
+    department_products: {},
     assigned_technical_person_id: '',
     assigned_technical_person_name: '',
     assigned_technical_people: [],

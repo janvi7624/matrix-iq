@@ -2,7 +2,7 @@
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { FileSpreadsheet, FileText, Package, Plus, Trash2 } from 'lucide-react';
+import { Eye, FileSpreadsheet, FileText, Package, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import AppShell from './AppShell';
 import CommonButton from './ui/CommonButton';
 import Table, { TableColumn } from './ui/Table';
@@ -22,7 +22,9 @@ import { useConfirm } from './ui/ConfirmDialog';
 import s from './hrAssets.module.css';
 import { AssetLineFields, EmployeeFacts, api, employeeLabel, errorText, linePayload, newLine, today, type LineForm } from './hrAssetForm';
 import { usePersistentFilter } from '@/lib/persistentFilter';
+import { useOrgBranding } from '@/lib/shellDataStore';
 import { exportListToPdf } from '@/lib/exportPdf';
+import { ASSET_FORM_TITLE, assetFormSections, downloadAssetFormPdf, downloadAssetFormXlsx } from '@/lib/assetHandoverForm';
 import {
   ASSET_CONDITION_LABEL,
   ASSET_REPORT_HEADERS,
@@ -185,6 +187,22 @@ export default function HrAssetsView({ isAdmin, canEditMaster, fullAccess, handl
     router.push(selectedEmployee ? `/hr/assets/new?employee=${encodeURIComponent(selectedEmployee)}` : '/hr/assets/new');
   }
 
+  // View = the record as the standard Asset Handover Form, with Excel / PDF downloads.
+  const [viewing, setViewing] = useState<EmployeeAssetRecord | null>(null);
+  const branding = useOrgBranding();
+  const [formBusy, setFormBusy] = useState<'' | 'xlsx' | 'pdf'>('');
+  async function downloadForm(kind: 'xlsx' | 'pdf') {
+    if (!viewing) return;
+    setFormBusy(kind);
+    try {
+      await (kind === 'xlsx' ? downloadAssetFormXlsx(viewing, branding) : downloadAssetFormPdf(viewing, branding));
+    } catch (err) {
+      toast.error(errorText(err));
+    } finally {
+      setFormBusy('');
+    }
+  }
+
   function startEdit(r: EmployeeAssetRecord) {
     setEditing({
       record: r,
@@ -300,16 +318,19 @@ export default function HrAssetsView({ isAdmin, canEditMaster, fullAccess, handl
       header: '',
       render: (r) => (
         <div className={s.rowActions}>
-          <CommonButton variant="link" size="sm" onClick={(e) => { e.stopPropagation(); startEdit(r); }}>
-            {r.status === 'issued' ? 'Edit / Return' : 'Edit'}
+          <CommonButton variant="ghost" size="sm" iconOnly className={s.actView} aria-label="View asset form" title="View" onClick={(e) => { e.stopPropagation(); setViewing(r); }}>
+            <Eye />
+          </CommonButton>
+          <CommonButton variant="ghost" size="sm" iconOnly className={s.actEdit} aria-label={r.status === 'issued' ? 'Edit or return' : 'Edit'} title={r.status === 'issued' ? 'Edit / Return' : 'Edit'} onClick={(e) => { e.stopPropagation(); startEdit(r); }}>
+            <Pencil />
           </CommonButton>
           {r.status !== 'replaced' && (
-            <CommonButton variant="link" size="sm" onClick={(e) => { e.stopPropagation(); startReplace(r); }}>
-              {r.status === 'issued' ? 'Replace' : 'Re-issue'}
+            <CommonButton variant="ghost" size="sm" iconOnly className={s.actReplace} aria-label={r.status === 'issued' ? 'Replace' : 'Re-issue'} title={r.status === 'issued' ? 'Replace' : 'Re-issue'} onClick={(e) => { e.stopPropagation(); startReplace(r); }}>
+              <RefreshCw />
             </CommonButton>
           )}
           {isAdmin && (
-            <CommonButton variant="ghost" size="sm" iconOnly aria-label="Delete record" title="Delete record" onClick={(e) => { e.stopPropagation(); removeRecord(r); }}>
+            <CommonButton variant="ghost" size="sm" iconOnly className={s.actDelete} aria-label="Delete record" title="Delete" onClick={(e) => { e.stopPropagation(); removeRecord(r); }}>
               <Trash2 />
             </CommonButton>
           )}
@@ -739,6 +760,46 @@ export default function HrAssetsView({ isAdmin, canEditMaster, fullAccess, handl
             </>
           )}
         </>
+      )}
+
+      {viewing && (
+        <Modal
+          title={ASSET_FORM_TITLE}
+          ariaLabel={ASSET_FORM_TITLE}
+          size="wide"
+          onClose={() => setViewing(null)}
+          footer={
+            <>
+              <CommonButton variant="secondary" leadingIcon={<FileSpreadsheet />} loading={formBusy === 'xlsx'} loadingLabel="Preparing…" disabled={!!formBusy} onClick={() => downloadForm('xlsx')}>
+                Download Excel
+              </CommonButton>
+              <CommonButton variant="secondary" leadingIcon={<FileText />} loading={formBusy === 'pdf'} loadingLabel="Preparing…" disabled={!!formBusy} onClick={() => downloadForm('pdf')}>
+                Download PDF
+              </CommonButton>
+              <CommonButton variant="primary" leadingIcon={<Pencil />} onClick={() => { const r = viewing; setViewing(null); startEdit(r); }}>
+                Edit
+              </CommonButton>
+            </>
+          }
+        >
+          <div className={s.formHead}>
+            <span>{viewing.asset_description}</span>
+            {statusPill(viewing.status)}
+          </div>
+          {assetFormSections(viewing).map((sec) => (
+            <div key={sec.title} className={s.formSection}>
+              <div className={s.formSectionTitle}>{sec.title}</div>
+              <dl className={s.formGrid}>
+                {sec.fields.map(([label, value]) => (
+                  <div key={label} className={s.formField}>
+                    <dt>{label}</dt>
+                    <dd>{value || <span className={s.muted}>—</span>}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          ))}
+        </Modal>
       )}
 
       {editing && (

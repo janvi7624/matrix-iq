@@ -942,3 +942,5 @@ select.formControl[multiple] { background-image: none; padding-right: 14px; }
 
 /* Quotation History button sits at the right end of the top bar. */
 .topBarRight { margin-left: auto; }
+
+.linkButton { border: 0; background: none; padding: 0; color: var(--mx-blue-700, #1d4ed8); cursor: pointer; font: inherit; text-decoration: underline; }

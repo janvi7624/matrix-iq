@@ -58,15 +58,27 @@ export default function Popover({ trigger, children, triggerClassName, ariaLabel
     function onKey(e: KeyboardEvent) {
       if (e.key === 'Escape') setOpen(false);
     }
+    // Re-anchor rather than close. On a phone, closing on any scroll or
+    // resize meant the panel shut in the same frame it opened — leftover
+    // momentum from the flick that brought the trigger into view, or the
+    // address bar collapsing, is enough. Only close once the trigger has
+    // actually scrolled off screen.
     function onScrollOrResize() {
-      setOpen(false);
+      const rect = triggerRef.current?.getBoundingClientRect();
+      if (!rect || rect.bottom < 0 || rect.top > window.innerHeight) {
+        setOpen(false);
+        return;
+      }
+      place();
     }
     document.addEventListener('mousedown', onOutside);
+    document.addEventListener('touchstart', onOutside as EventListener);
     document.addEventListener('keydown', onKey);
     window.addEventListener('scroll', onScrollOrResize, true);
     window.addEventListener('resize', onScrollOrResize);
     return () => {
       document.removeEventListener('mousedown', onOutside);
+      document.removeEventListener('touchstart', onOutside as EventListener);
       document.removeEventListener('keydown', onKey);
       window.removeEventListener('scroll', onScrollOrResize, true);
       window.removeEventListener('resize', onScrollOrResize);

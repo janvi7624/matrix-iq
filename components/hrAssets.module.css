@@ -97,3 +97,20 @@
 /* Full-page Assign form (/hr/assets/new) */
 .page { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .pageActions { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; padding-bottom: 8px; }
+
+/* Row action icons: View / Edit / Replace / Delete — one size, tinted on hover. */
+.rowActions :global(button) { border-radius: 8px; }
+.actView:hover { color: var(--mx-brand, #dc2626); background: var(--mx-brand-subtle, #fef2f2); }
+.actEdit:hover { color: #2563eb; background: #eff6ff; }
+.actReplace:hover { color: var(--mx-warning); background: var(--mx-warning-subtle); }
+.actDelete { color: var(--mx-danger, #dc2626); }
+.actDelete:hover { color: var(--mx-danger, #dc2626); background: var(--mx-danger-subtle, #fef2f2); }
+
+/* View: the standard Asset Handover Form */
+.formHead { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 16px; font-weight: 700; color: var(--mx-ink); padding-bottom: 12px; border-bottom: 1px solid var(--mx-border, #e5e7eb); }
+.formSection { margin-top: 16px; border: 1px solid var(--mx-border, #e5e7eb); border-radius: 10px; overflow: hidden; }
+.formSectionTitle { font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--mx-ink-muted); background: var(--mx-surface-2, #f8f9fb); padding: 8px 14px; border-bottom: 1px solid var(--mx-border, #e5e7eb); }
+.formGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 12px 20px; margin: 0; padding: 14px; }
+.formField { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.formField dt { font-size: 11.5px; color: var(--mx-ink-muted); }
+.formField dd { margin: 0; font-size: 14px; font-weight: 600; color: var(--mx-ink); overflow-wrap: anywhere; }

@@ -36,7 +36,14 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const tasks = parseItems(body.reassignments.tasks);
     const leads = parseItems(body.reassignments.leads);
     const quotations = parseItems(body.reassignments.quotations);
-    if (!projects || !tasks || !leads || !quotations) {
+    // Role-specific groups (tech / marketing / HR / support). Optional for older
+    // clients: an omitted group is [] and the store rejects it if work is open.
+    const optional = (v: unknown) => (v === undefined ? [] : parseItems(v));
+    const generalTasks = optional(body.reassignments.generalTasks);
+    const marketingRequests = optional(body.reassignments.marketingRequests);
+    const marketingTech = optional(body.reassignments.marketingTech);
+    const supportTickets = optional(body.reassignments.supportTickets);
+    if (!projects || !tasks || !leads || !quotations || !generalTasks || !marketingRequests || !marketingTech || !supportTickets) {
       return NextResponse.json({ error: 'Each reassignment group must be an array of {id, newOwnerId}' }, { status: 400 });
     }
 
@@ -44,7 +51,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     // scope, and never the exiting employee themselves.
     const eligible = await listActiveEmployeesExcept(userId, scope.seesOrgWide ? null : scope.scopedUserIds);
     const eligibleIds = new Set(eligible.map((e) => e.id));
-    const allNewOwnerIds = [...projects, ...tasks, ...leads, ...quotations].map((i) => i.newOwnerId);
+    const allNewOwnerIds = [...projects, ...tasks, ...leads, ...quotations, ...generalTasks, ...marketingRequests, ...marketingTech, ...supportTickets].map((i) => i.newOwnerId);
     if (allNewOwnerIds.some((id) => !eligibleIds.has(id))) {
       return NextResponse.json({ error: 'One or more selected replacements are not active/eligible employees' }, { status: 400 });
     }
@@ -59,6 +66,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       tasks,
       leads,
       quotations,
+      generalTasks,
+      marketingRequests,
+      marketingTech,
+      supportTickets,
       setInactive
     });
 

@@ -30,7 +30,7 @@ function toRecord(row: Model): TmsProjectPhaseRecord {
   };
 }
 
-const INCLUDES = [{ model: db.User, as: 'creator', attributes: ['id', 'username', 'name'] }];
+const INCLUDES = [{ model: db.User, as: 'creator', paranoid: false, attributes: ['id', 'username', 'name'] }];
 
 // Delivery order, then creation order as the tie-break so two phases added
 // without an explicit sequence don't shuffle between reads.

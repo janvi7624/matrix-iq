@@ -71,6 +71,7 @@ import {
   matchesDepartmentFilter,
   sumDepartmentAmounts
 } from '@/lib/projectDepartmentOptions';
+import { departmentProductsError, type DepartmentProducts } from '@/lib/projectDepartmentProducts';
 import RowActions from './ui/RowActions';
 import StatTile from './ui/StatTile';
 import pv from './projectsView.module.css';
@@ -90,6 +91,7 @@ const EMPTY_FORM = {
   opportunityType: '' as OpportunityType | '',
   departments: [] as ProjectDepartment[],
   departmentAmounts: {} as DepartmentAmounts,
+  departmentProducts: {} as DepartmentProducts,
   source: '',
   priority: 'medium' as ProjectPriority,
   expectedClosingDate: '',
@@ -848,6 +850,11 @@ export default function ProjectsView({ currentUser, newClient = null }: Projects
       toast.error('Department is required — AI, AV, Robotics, or a combination.');
       return;
     }
+    const productError = departmentProductsError(form.departmentProducts, form.departments);
+    if (productError) {
+      toast.error(productError);
+      return;
+    }
     if (!isTechnicalCreator && !form.technicalPersonIds.length) {
       toast.error('Technical Person is required — pick at least one.');
       return;
@@ -1470,6 +1477,8 @@ export default function ProjectsView({ currentUser, newClient = null }: Projects
                 <ProjectDepartmentField
                   departments={form.departments}
                   amounts={form.departmentAmounts}
+                  products={form.departmentProducts}
+                  onProductsChange={(departmentProducts) => setForm((f) => ({ ...f, departmentProducts }))}
                   onChange={(departments, departmentAmounts) =>
                     setForm((f) => ({
                       ...f,
@@ -1483,7 +1492,7 @@ export default function ProjectsView({ currentUser, newClient = null }: Projects
                   }
                 />
                 <span className={calcStyles.lockedHint}>
-                  Tick every team working this deal. Pick more than one and you can split the value between them.
+                  Tick every team working this deal, then the products the client is interested in — the list comes from Product Manager; use Other for anything not listed.
                 </span>
               </Field>
               <Field label="Project Lead / Mentor *">

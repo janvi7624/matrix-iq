@@ -40,8 +40,10 @@ function toAttr(value: unknown, kind: string): unknown {
   return value;
 }
 
-const creatorInclude = { model: db.User, as: 'creator', attributes: ['id', 'username'] };
-const managerInclude = { model: db.User, as: 'projectManager', attributes: ['id', 'name'] };
+// paranoid: false on display includes — users are soft-deleted (Exit employee → Delete account);
+// their projects stay as they were, with their name (same as lib/reimbursementStore.ts).
+const creatorInclude = { model: db.User, as: 'creator', paranoid: false, attributes: ['id', 'username'] };
+const managerInclude = { model: db.User, as: 'projectManager', paranoid: false, attributes: ['id', 'name'] };
 const deptInclude = { model: db.Department, as: 'department', attributes: ['id', 'name'] };
 const departmentsInclude = { model: db.Department, as: 'departments', attributes: ['id', 'name'], through: { attributes: [] } };
 const ALL_INCLUDES = [creatorInclude, managerInclude, deptInclude, departmentsInclude];
@@ -57,7 +59,8 @@ async function resolveTeamNames(rows: Model[]): Promise<Map<string, string>> {
     (Array.isArray(plain.team_member_ids) ? (plain.team_member_ids as string[]) : []).forEach((id) => allIds.add(id));
   });
   if (!allIds.size) return new Map();
-  const users = await db.User.findAll({ where: { id: [...allIds] } as never, attributes: ['id', 'name'] });
+  // paranoid: false — an exited (soft-deleted) team member keeps their name on the project, like reimbursements.
+  const users = await db.User.findAll({ where: { id: [...allIds] } as never, attributes: ['id', 'name'], paranoid: false });
   return new Map(users.map((u) => [u.get('id') as string, u.get('name') as string]));
 }
 

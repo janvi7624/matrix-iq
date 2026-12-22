@@ -170,21 +170,22 @@ export default function Dropdown<V extends string = string>(props: DropdownProps
   }, []);
 
   // Position under the trigger (or above when there's no room below).
+  const place = useCallback(() => {
+    const t = triggerRef.current?.getBoundingClientRect();
+    const p = panelRef.current;
+    if (!t || !p) return;
+    const width = Math.max(t.width, 220);
+    const h = p.offsetHeight;
+    const below = t.bottom + 6;
+    const top = below + h > window.innerHeight - 8 && t.top - 6 - h > 8 ? t.top - 6 - h : Math.min(below, window.innerHeight - h - 8);
+    const left = Math.min(Math.max(8, t.left), window.innerWidth - Math.min(width, 420) - 8);
+    setPos({ top: Math.max(8, top), left, width });
+  }, []);
+
   useLayoutEffect(() => {
     if (!open) return;
-    const place = () => {
-      const t = triggerRef.current?.getBoundingClientRect();
-      const p = panelRef.current;
-      if (!t || !p) return;
-      const width = Math.max(t.width, 220);
-      const h = p.offsetHeight;
-      const below = t.bottom + 6;
-      const top = below + h > window.innerHeight - 8 && t.top - 6 - h > 8 ? t.top - 6 - h : Math.min(below, window.innerHeight - h - 8);
-      const left = Math.min(Math.max(8, t.left), window.innerWidth - Math.min(width, 420) - 8);
-      setPos({ top: Math.max(8, top), left, width });
-    };
     place();
-  }, [open, visible.length, nav.length]);
+  }, [open, visible.length, nav.length, place]);
 
   useEffect(() => {
     if (!open) return;
@@ -193,11 +194,25 @@ export default function Dropdown<V extends string = string>(props: DropdownProps
       if (panelRef.current?.contains(t) || triggerRef.current?.contains(t)) return;
       close(false);
     };
+    // Re-anchor rather than close. Closing on any scroll or resize made this
+    // unusable on a phone: leftover momentum from the flick that brought the
+    // field into view, the address bar collapsing, or the on-screen keyboard
+    // appearing for the search box all fire within a frame of the tap, so the
+    // panel shut before it was seen. Only close once the trigger itself has
+    // scrolled off screen, which is what the old rule was really protecting.
+    const reanchor = () => {
+      const t = triggerRef.current?.getBoundingClientRect();
+      if (!t || t.bottom < 0 || t.top > window.innerHeight) {
+        close(false);
+        return;
+      }
+      place();
+    };
     const onScroll = (e: Event) => {
       if (panelRef.current?.contains(e.target as Node)) return; // scrolling the list itself
-      close(false);
+      reanchor();
     };
-    const onResize = () => close(false);
+    const onResize = () => reanchor();
     document.addEventListener('mousedown', onDown);
     document.addEventListener('touchstart', onDown);
     window.addEventListener('scroll', onScroll, true);
@@ -208,7 +223,7 @@ export default function Dropdown<V extends string = string>(props: DropdownProps
       window.removeEventListener('scroll', onScroll, true);
       window.removeEventListener('resize', onResize);
     };
-  }, [open, close]);
+  }, [open, close, place]);
 
   // Keep the active option in view.
   useEffect(() => {

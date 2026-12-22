@@ -102,13 +102,19 @@ export function planSweep(subjects: SweepSubject[], state: SweepState, now: Date
     if (state.leaveCovered.has(key)) continue;
 
     const schedule = scheduleFor(subject.reportDate, policy);
-    const due: { kind: SweepEventKind; at: Date }[] = [
+    // A null `at` is a nudge switched off by a blank clock time in Daily
+    // Report Configuration (see ReportSchedule). It is dropped here rather
+    // than in the scheduler so that nothing is planned, claimed, counted or
+    // mailed for it — turning a reminder off has to mean nobody gets it, by
+    // any path, exactly as scheduler_enabled: false does.
+    const due: { kind: SweepEventKind; at: Date | null }[] = [
       { kind: 'REMINDER_EVENING', at: schedule.eveningReminderAt },
       { kind: 'REMINDER_FINAL', at: schedule.finalReminderAt },
       { kind: 'WARNING', at: schedule.deadlineAt }
     ];
 
     for (const event of due) {
+      if (!event.at) continue;
       if (event.at.getTime() > nowMs) continue;
       if (state.sent.has(eventKey(subject.employeeId, subject.reportDate, event.kind))) continue;
       planned.push({

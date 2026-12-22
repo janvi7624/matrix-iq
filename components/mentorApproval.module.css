@@ -1,0 +1,86 @@
+/* Project Lead / Mentor approval gate — the banner at the top of a project
+   that is waiting for its lead. Was a div with inline styles and a single
+   left border; this gives the three states (you must approve / you can
+   stand in / you are waiting) one consistent shape. */
+
+.panel {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  padding: 14px 16px;
+  margin-bottom: 16px;
+  border: 1px solid var(--mx-warning-border, #fcd9a4);
+  border-left: 4px solid var(--mx-warning, #d97706);
+  border-radius: var(--mx-radius-md);
+  background: var(--mx-warning-soft, #fffbf2);
+}
+
+/* Once approval is no longer the viewer's problem the panel is information,
+   not a call to action, so it drops the amber. */
+.panelMuted {
+  border-color: var(--mx-border);
+  border-left-color: var(--mx-ink-muted);
+  background: var(--mx-surface-sunken, #f8f9fb);
+}
+
+.icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--mx-warning, #d97706);
+  color: #fff;
+}
+
+.panelMuted .icon {
+  background: var(--mx-ink-muted);
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+
+.title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--mx-ink);
+}
+
+.text {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--mx-ink-muted);
+}
+
+.who {
+  font-weight: 600;
+  color: var(--mx-ink);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.sentNote {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--mx-success, #16a34a);
+}
+
+@media (max-width: 640px) {
+  .panel { flex-direction: column; gap: 10px; }
+  .actions > * { flex: 1 1 auto; }
+}

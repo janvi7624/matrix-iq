@@ -46,13 +46,13 @@ function toAttr(value: unknown, kind: string): unknown {
   return value;
 }
 
-const creatorInclude = { model: db.User, as: 'creator', attributes: ['id', 'username'] };
-const requestedByInclude = { model: db.User, as: 'requestedBy', attributes: ['id', 'name'] };
-const reviewedByInclude = { model: db.User, as: 'reviewedBy', attributes: ['id', 'name'] };
-const adminReviewedByInclude = { model: db.User, as: 'adminReviewedBy', attributes: ['id', 'name'] };
-const financeReviewedByInclude = { model: db.User, as: 'financeReviewedBy', attributes: ['id', 'name'] };
-const paymentMarkedByInclude = { model: db.User, as: 'paymentMarkedBy', attributes: ['id', 'name'] };
-const receivedByInclude = { model: db.User, as: 'receivedBy', attributes: ['id', 'name'] };
+const creatorInclude = { model: db.User, as: 'creator', paranoid: false, attributes: ['id', 'username'] };
+const requestedByInclude = { model: db.User, as: 'requestedBy', paranoid: false, attributes: ['id', 'name'] };
+const reviewedByInclude = { model: db.User, as: 'reviewedBy', paranoid: false, attributes: ['id', 'name'] };
+const adminReviewedByInclude = { model: db.User, as: 'adminReviewedBy', paranoid: false, attributes: ['id', 'name'] };
+const financeReviewedByInclude = { model: db.User, as: 'financeReviewedBy', paranoid: false, attributes: ['id', 'name'] };
+const paymentMarkedByInclude = { model: db.User, as: 'paymentMarkedBy', paranoid: false, attributes: ['id', 'name'] };
+const receivedByInclude = { model: db.User, as: 'receivedBy', paranoid: false, attributes: ['id', 'name'] };
 const deptInclude = { model: db.Department, as: 'department', attributes: ['id', 'name'] };
 const projectInclude = { model: db.TmsProject, as: 'project', attributes: ['id', 'name'] };
 const ALL_INCLUDES = [

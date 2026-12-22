@@ -10,6 +10,8 @@ import {
   sumDepartmentAmounts
 } from '@/lib/projectDepartmentOptions';
 import { formatMoney } from '@/lib/format';
+import ProjectProductPicker from './ProjectProductPicker';
+import { prunePicks, type DepartmentProducts } from '@/lib/projectDepartmentProducts';
 
 interface ProjectDepartmentFieldProps {
   departments: ProjectDepartment[];
@@ -25,6 +27,12 @@ interface ProjectDepartmentFieldProps {
    * then discarded, which is worse than not offering them.
    */
   showAmounts?: boolean;
+  /**
+   * Products per ticked department, from the Product Manager catalogue (+ an
+   * "Other" text). Pass both to show the product checkboxes under the chips.
+   */
+  products?: DepartmentProducts;
+  onProductsChange?: (next: DepartmentProducts) => void;
 }
 
 // Tick every department working the deal; once more than one is ticked, each
@@ -34,7 +42,7 @@ interface ProjectDepartmentFieldProps {
 // single department there is nothing to divide: its share is the project's
 // whole approx_price, and asking for the same number twice would just be a
 // second place for it to go stale (departmentValueOf relies on that).
-export default function ProjectDepartmentField({ departments, amounts, onChange, disabled, showAmounts = true }: ProjectDepartmentFieldProps) {
+export default function ProjectDepartmentField({ departments, amounts, onChange, disabled, showAmounts = true, products, onProductsChange }: ProjectDepartmentFieldProps) {
   const multi = showAmounts && departments.length > 1;
   const splitTotal = sumDepartmentAmounts(amounts);
 
@@ -49,6 +57,12 @@ export default function ProjectDepartmentField({ departments, amounts, onChange,
     const nextAmounts: DepartmentAmounts = {};
     for (const d of next) if (amounts[d] !== undefined) nextAmounts[d] = amounts[d];
     onChange(next, nextAmounts);
+    if (products && onProductsChange) {
+      const pruned = prunePicks(products, next);
+      // The Other department has nothing to tick but Other — open its box at once.
+      if (next.includes('other') && !pruned.other) pruned.other = { products: [], other: true, otherText: '' };
+      onProductsChange(pruned);
+    }
   }
 
   function setAmount(department: ProjectDepartment, raw: string) {
@@ -77,6 +91,10 @@ export default function ProjectDepartmentField({ departments, amounts, onChange,
           );
         })}
       </div>
+
+      {products && onProductsChange && (
+        <ProjectProductPicker departments={departments} value={products} onChange={onProductsChange} disabled={disabled} />
+      )}
 
       {multi && (
         <div className={calcStyles.deptAmountBox}>

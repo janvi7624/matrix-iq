@@ -3,7 +3,7 @@
 import { FormEvent, KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from '@/components/ui/AppLink';
-import { AlertTriangle, ArrowRightLeft, FileText, Handshake, Lock, MapPin, MessageSquare, Monitor, Package, Paperclip, Receipt, StickyNote, UserPlus, Users, Wrench, Clock, Hourglass, Download, Pencil, CheckCircle2, XCircle, Check, X, Printer, MoreVertical, PlayCircle, PauseCircle, Trophy, HelpCircle } from 'lucide-react';
+import { AlertTriangle, BellRing, ArrowRightLeft, FileText, Handshake, Lock, MapPin, MessageSquare, Monitor, Package, Paperclip, Receipt, StickyNote, UserPlus, Users, Wrench, Clock, Hourglass, Download, Pencil, CheckCircle2, XCircle, Check, X, Printer, MoreVertical, PlayCircle, PauseCircle, Trophy, HelpCircle } from 'lucide-react';
 import ProjectCloseRequests from './ProjectCloseRequests';
 import {
   CustomerResponseRecord,
@@ -41,10 +41,12 @@ import CommonButton from './ui/CommonButton';
 import PageBackButton from './ui/PageBackButton';
 import { SkeletonDetail } from './ui/Skeleton';
 import historyStyles from './quotationHistory.module.css';
+import ma from './mentorApproval.module.css';
 import { downloadQuotationFromRecord } from '@/lib/quotationPdfFromRecord';
 import calcStyles from './calculator.module.css';
 import ProjectDepartmentField from './ui/ProjectDepartmentField';
-import { DepartmentAmounts, ProjectDepartment, formatProjectDepartments } from '@/lib/projectDepartmentOptions';
+import { DepartmentAmounts, ProjectDepartment, formatProjectDepartments, PROJECT_DEPARTMENT_LABEL } from '@/lib/projectDepartmentOptions';
+import { departmentProductsError, pickedProductLabels, type DepartmentProducts } from '@/lib/projectDepartmentProducts';
 import styles from './projectDetail.module.css';
 import sp from './salesProjectDetail.module.css';
 import { todayDateInputValue } from '@/lib/dateHelpers';
@@ -340,6 +342,8 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
   const [orgUsers, setOrgUsers] = useState<{ id: string; username: string; name: string }[]>([]);
   const [confirmingAssignment, setConfirmingAssignment] = useState(false);
   const [mentorApproving, setMentorApproving] = useState(false);
+  const [mentorReminding, setMentorReminding] = useState(false);
+  const [mentorReminded, setMentorReminded] = useState(false);
   const [showClarifyInput, setShowClarifyInput] = useState(false);
   const [clarificationText, setClarificationText] = useState('');
   // Technical person: picking one opens a request (approved by the engineer
@@ -545,6 +549,27 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
     }
   }
 
+  // Nudge the Project Lead / Mentor. The button disables itself once sent so
+  // one click does not become five — the server deliberately keeps no
+  // cooldown of its own (see the route).
+  async function handleMentorRemind() {
+    setMentorReminding(true);
+    try {
+      const response = await fetch(`/api/projects/${projectId}/mentor-approve/remind`, { method: 'POST' });
+      const body = await response.json().catch(() => null);
+      if (!response.ok) {
+        toast.error(body?.error || 'Could not send the reminder.');
+        return;
+      }
+      setMentorReminded(true);
+      toast.success(`Reminder sent to ${body?.remindedName || 'the Project Lead / Mentor'}.`);
+    } catch {
+      toast.error('Could not reach the server.');
+    } finally {
+      setMentorReminding(false);
+    }
+  }
+
   async function handleRequestClarification() {
     if (!clarificationText.trim()) return;
     setConfirmingAssignment(true);
@@ -587,6 +612,7 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
   // box of a combined deal doesn't fire a save of the half-finished pick.
   const [departmentDraft, setDepartmentDraft] = useState<ProjectDepartment[] | null>(null);
   const [departmentAmountDraft, setDepartmentAmountDraft] = useState<DepartmentAmounts | null>(null);
+  const [productDraft, setProductDraft] = useState<DepartmentProducts | null>(null);
   const projectLeads = useProjectLeads();
 
   const overviewValue = (field: OverviewField): string =>
@@ -667,10 +693,16 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
   // Saved on the spot rather than through overviewDraft, which is a
   // string-per-field map and cannot carry a list. Same approach as
   // toggleSkippedStage below, the other list-valued edit on this page.
-  async function saveDepartments(next: ProjectDepartment[], nextAmounts: DepartmentAmounts) {
+  async function saveDepartments(next: ProjectDepartment[], nextAmounts: DepartmentAmounts, nextProducts?: DepartmentProducts) {
+    const productError = nextProducts ? departmentProductsError(nextProducts, next) : null;
+    if (productError) {
+      toast.error(productError);
+      return;
+    }
     setSavingDepartments(true);
     try {
-      await patchProject({ departments: next, departmentAmounts: nextAmounts });
+      await patchProject({ departments: next, departmentAmounts: nextAmounts, ...(nextProducts ? { departmentProducts: nextProducts } : {}) });
+      setProductDraft(null);
       // Only drop the draft once the write succeeded — a failed save must
       // leave the person's pick on screen to retry, not silently revert it.
       setDepartmentDraft(null);
@@ -1311,7 +1343,8 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
   const departmentDirty =
     (departmentDraft !== null && departmentDraft.join(',') !== (project.departments ?? []).join(',')) ||
     (departmentAmountDraft !== null &&
-      JSON.stringify(departmentAmountDraft) !== JSON.stringify(project.department_amounts ?? {}));
+      JSON.stringify(departmentAmountDraft) !== JSON.stringify(project.department_amounts ?? {})) ||
+    (productDraft !== null && JSON.stringify(productDraft) !== JSON.stringify(project.department_products ?? {}));
   const salesTeam = [...new Set([project.sales_person, ...siteVisits.flatMap((v) => v.team_sales)].filter(Boolean))];
   // "Change" once the project already has one — correcting a wrong sales
   // person is the everyday case for an admin, and "Assign" reads as if the
@@ -1356,24 +1389,80 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
           <PartnerSubmissionReviewPanel project={project} salesPeople={salesPeople} onReviewed={load} />
         )}
 
-        {project.mentor_approval_status === 'pending' && (
-          <div className={`${historyStyles.detailPanel} ${historyStyles.detailPanelFlush}`} style={{ borderLeft: '4px solid var(--mx-warning, #d97706)', marginBottom: 16 }}>
-            {project.project_lead_id === currentUser.id || currentUser.role === 'superadmin' ? (
-              <>
-                <strong>Your approval is needed.</strong> You are the Project Lead / Mentor on this project. It can&apos;t be closed as won, lost or put on hold until you approve it.
-                <div style={{ display: 'flex', gap: 10, marginTop: 10 }}>
-                  <CommonButton variant="primary" disabled={mentorApproving} onClick={handleMentorApprove}>
-                    {mentorApproving ? 'Approving…' : 'Approve Project'}
-                  </CommonButton>
-                </div>
-              </>
+        {/* Project Lead / Mentor approval gate. Three audiences, three
+            different things to do about it:
+              - the lead themselves: approve it;
+              - an admin: approve in the lead's absence (same rule as
+                app/api/projects/[id]/mentor-approve/route.ts) — the copy must
+                not tell them they ARE the lead, because the timeline records
+                a stand-in differently;
+              - whoever raised or sells the project: nudge the lead.
+            Anyone else just sees why the project is stuck. */}
+        {project.mentor_approval_status === 'pending' && (() => {
+          const leadName = project.project_lead_name || 'the Project Lead / Mentor';
+          const isTheLead = project.project_lead_id === currentUser.id;
+          const isAdmin = currentUser.role === 'admin' || currentUser.role === 'superadmin';
+          // Mirrors the remind route's own check, so the button is only
+          // offered to someone the server will actually accept it from.
+          const canRemind =
+            !isTheLead &&
+            !!project.project_lead_id &&
+            (isAdmin || project.created_by === currentUser.username || project.sales_person === currentUser.username);
+          const isActionable = isTheLead || isAdmin || canRemind;
+
+          const remindButton = canRemind && (
+            mentorReminded ? (
+              <span className={ma.sentNote}><Check size={15} /> Reminder sent to {leadName}</span>
             ) : (
-              <>
-                <strong>Waiting for approval from {project.project_lead_name || 'the Project Lead / Mentor'}.</strong> Until they approve, this project can&apos;t be closed as won, lost or put on hold.
-              </>
-            )}
-          </div>
-        )}
+              <CommonButton variant="secondary" leadingIcon={<BellRing size={15} />} disabled={mentorReminding} onClick={handleMentorRemind}>
+                {mentorReminding ? 'Sending…' : `Remind ${leadName}`}
+              </CommonButton>
+            )
+          );
+
+          return (
+            <div className={`${ma.panel} ${isActionable ? '' : ma.panelMuted}`}>
+              <span className={ma.icon} aria-hidden="true">
+                {isTheLead ? <BellRing size={18} /> : <Hourglass size={18} />}
+              </span>
+              <div className={ma.body}>
+                {isTheLead ? (
+                  <>
+                    <span className={ma.title}>Your approval is needed</span>
+                    <span className={ma.text}>
+                      You are the Project Lead / Mentor on this project. It can&apos;t be closed as won, lost or put on hold until you approve it.
+                    </span>
+                    <div className={ma.actions}>
+                      <CommonButton variant="primary" leadingIcon={<Check size={15} />} disabled={mentorApproving} onClick={handleMentorApprove}>
+                        {mentorApproving ? 'Approving…' : 'Approve Project'}
+                      </CommonButton>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <span className={ma.title}>
+                      Waiting for approval from <span className={ma.who}>{leadName}</span>
+                    </span>
+                    <span className={ma.text}>
+                      Until they approve, this project can&apos;t be closed as won, lost or put on hold.
+                      {isAdmin && ' As an admin you can approve on their behalf if they are unavailable — the timeline will record it as an admin approval.'}
+                    </span>
+                    {(isAdmin || canRemind) && (
+                      <div className={ma.actions}>
+                        {remindButton}
+                        {isAdmin && (
+                          <CommonButton variant="secondary" leadingIcon={<Check size={15} />} disabled={mentorApproving} onClick={handleMentorApprove}>
+                            {mentorApproving ? 'Approving…' : 'Approve on their behalf'}
+                          </CommonButton>
+                        )}
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            </div>
+          );
+        })()}
 
         {project.lead_confirmation_status === 'pending_confirmation' && project.created_by === currentUser.username && (
           <div className={`${historyStyles.detailPanel} ${historyStyles.detailPanelFlush}`} style={{ borderLeft: '4px solid var(--mx-warning, #d97706)', marginBottom: 16 }}>
@@ -2084,6 +2173,8 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
                       departments={departmentDraft ?? project.departments ?? []}
                       amounts={departmentAmountDraft ?? project.department_amounts ?? {}}
                       disabled={savingDepartments}
+                      products={productDraft ?? project.department_products ?? {}}
+                      onProductsChange={setProductDraft}
                       onChange={(departments, amounts) => {
                         setDepartmentDraft(departments);
                         setDepartmentAmountDraft(amounts);
@@ -2093,20 +2184,28 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
                       <div className={`${calcStyles.row} ${calcStyles.mt4}`}>
                         <CommonButton variant="primary"
                           disabled={savingDepartments}
-                          onClick={() => void saveDepartments(departmentDraft ?? project.departments ?? [], departmentAmountDraft ?? project.department_amounts ?? {})}
+                          onClick={() => void saveDepartments(departmentDraft ?? project.departments ?? [], departmentAmountDraft ?? project.department_amounts ?? {}, productDraft ?? project.department_products ?? {})}
                         >
                           {savingDepartments ? 'Saving…' : 'Save Department'}
                         </CommonButton>
                         <CommonButton variant="secondary"
                           disabled={savingDepartments}
-                          onClick={() => { setDepartmentDraft(null); setDepartmentAmountDraft(null); }}
+                          onClick={() => { setDepartmentDraft(null); setDepartmentAmountDraft(null); setProductDraft(null); }}
                         >
                           Cancel
                         </CommonButton>
                       </div>
                     )}
                   </>
-                ) : <div className={calcStyles.small}>{formatProjectDepartments(project.departments)}</div>}
+                ) : (
+                  <div className={calcStyles.small}>
+                    {formatProjectDepartments(project.departments)}
+                    {(project.departments ?? []).map((d) => {
+                      const labels = pickedProductLabels(project.department_products?.[d]);
+                      return labels.length ? <div key={d}><b>{PROJECT_DEPARTMENT_LABEL[d]}:</b> {labels.join(', ')}</div> : null;
+                    })}
+                  </div>
+                )}
               </div>
               <div className={calcStyles.field}>
                 <label className={calcStyles.label}>Current stage</label>

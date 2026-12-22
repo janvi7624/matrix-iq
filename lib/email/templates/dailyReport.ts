@@ -94,21 +94,28 @@ function compose(data: DailyReportEmailData): Composed {
   switch (data.kind) {
     case 'reminder_evening':
       return {
-        subject: subject(`Daily report pending — ${data.reportDate}`),
-        intro: `Your daily report for ${data.reportDate} has not been submitted yet. You can file it now, or any time before the deadline.`,
+        // Deliberately framed as "not due yet", not as "missing". This nudge
+        // goes out on the reporting date itself, while the deadline is still
+        // on the NEXT working day, so most people who receive it are not late
+        // and many never will be — filing the next morning is on time. Copy
+        // that reads as a missed-report notice to someone who then filed on
+        // time is what made this mail untrustworthy.
+        subject: subject(`Reminder: daily report for ${data.reportDate} is not filed yet`),
+        intro: `This is an advance reminder, not a missed-report notice — nothing has been recorded against you. Your daily report for ${data.reportDate} is not filed yet; you can file it now, or any time up to the deadline below.`,
         facts: base,
         actionLabel: 'File My Report'
       };
 
     case 'reminder_final':
       return {
-        subject: subject(`Final reminder: daily report for ${data.reportDate} is due in one hour`),
-        intro: `Your daily report for ${data.reportDate} is still outstanding.`,
+        subject: subject(`Final reminder: daily report for ${data.reportDate} is due today`),
+        intro: `Your daily report for ${data.reportDate} is not filed yet, and the deadline is today. Nothing has been recorded against you — there is still time.`,
         facts: base,
-        // The brief requires the final reminder to state explicitly that one
-        // hour remains, so it is an emphasised line rather than buried in
-        // the body copy.
-        emphasis: `You have one hour left — this report is due at ${data.deadlineLabel}. After that it will be recorded as a missed report.`,
+        // States the deadline itself rather than a fixed "one hour left".
+        // final_reminder_time and deadline_time are both configurable and are
+        // not an hour apart in this org (10:00 and 11:30), so the old copy
+        // told people they had less time than they really did.
+        emphasis: `This report is due at ${data.deadlineLabel}. If it is still unfiled after that, it is recorded as a missed report.`,
         actionLabel: 'File My Report Now'
       };
 

@@ -101,6 +101,9 @@ module.exports = (sequelize, DataTypes) => {
     // { "ai": 2700000, "av": 2300000 } on a 50L deal. Empty for a
     // single-department project, which has nothing to divide.
     department_amounts: { type: DataTypes.JSONB, allowNull: false, defaultValue: {} },
+    // Product Manager products this deal is about, per department — see
+    // lib/projectDepartmentProducts.ts. {} on projects predating it.
+    department_products: { type: DataTypes.JSONB, allowNull: false, defaultValue: {} },
     created_by: { type: DataTypes.UUID },
     // Project Lead / Mentor — see lib/projectLeadOptions.ts. Mandatory going
     // forward (enforced in the API, not here); NULL on older projects.

@@ -17,9 +17,9 @@ const ID2 = '22222222-2222-4222-8222-222222222222';
 const item = (patch: Record<string, unknown> = {}) => ({ assetMasterId: ID, condition: 'new', issueDate: '2026-12-01', ...patch });
 
 describe('asset master defaults', () => {
-  it('ships the 12 assets from the requirement, IT first then Admin', () => {
-    expect(DEFAULT_ASSET_MASTER).toHaveLength(12);
-    expect(DEFAULT_ASSET_MASTER.filter((a) => a.department === 'IT').map((a) => a.description)).toEqual(['Laptop', 'Charger', 'Mouse', 'Keyboard', 'PC', 'Printer', 'Gimbals', 'Connector']);
+  it('ships the 19 assets from the requirement, IT first then Admin', () => {
+    expect(DEFAULT_ASSET_MASTER).toHaveLength(19);
+    expect(DEFAULT_ASSET_MASTER.filter((a) => a.department === 'IT').map((a) => a.description)).toEqual(['Laptop', 'Charger', 'Mouse', 'Keyboard', 'PC', 'Printer', 'Gimbals', 'Connector', 'External HDD', 'RAM', 'Laptop Cooling Pad', 'Digital Wireless Microphone', '3D Laser Printer', 'Labelling Printer', 'Others']);
     expect(DEFAULT_ASSET_MASTER.filter((a) => a.department === 'Admin').map((a) => a.description)).toEqual(['Table', 'Chair', 'Cabin', 'AC']);
   });
 

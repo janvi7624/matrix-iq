@@ -1,6 +1,7 @@
 'use client';
 
-import { FormEvent, ReactNode, useEffect, useMemo, useState } from 'react';
+import { FormEvent, useCallback, ReactNode, useEffect, useMemo, useState } from 'react';
+import { useUsernameSuggestion } from '@/lib/useUsernameSuggestion';
 import { usePersistentFilter } from '@/lib/persistentFilter';
 import { Plus, Power, Trash2, User as UserIcon } from 'lucide-react';
 import { PublicUser, UserRole } from '@/lib/types';
@@ -65,6 +66,8 @@ export default function TmsUsersView({ currentUser, embedded, tabs }: TmsUsersVi
   const [status, setStatus] = useState('Loading...');
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
+  const setSuggestedUsername = useCallback((username: string) => setForm((f) => ({ ...f, username })), []);
+  useUsernameSuggestion(form.name, form.username, setSuggestedUsername);
   const [creating, setCreating] = useState(false);
 
   async function load() {

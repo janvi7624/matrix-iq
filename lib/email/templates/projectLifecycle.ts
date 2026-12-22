@@ -12,7 +12,8 @@ export type ProjectLifecycleEvent =
   | 'technical_requested'
   | 'technical_approved'
   | 'technical_declined'
-  | 'sales_assigned';
+  | 'sales_assigned'
+  | 'mentor_approval_pending';
 
 export interface ProjectLifecycleEmailData {
   name: string;
@@ -85,6 +86,15 @@ const EVENT_COPY: Record<ProjectLifecycleEvent, { subject: string; intro: (proje
     subject: 'A Project Was Assigned to You (Sales)',
     intro: (label) => `You are now the sales person for "${label}" — it's in your project pipeline.`,
     accentColor: '#2563eb'
+  },
+  // The Project Lead / Mentor approval gate. Sent to the lead when someone
+  // on the project nudges them, and to the lead's own reminder.
+  mentor_approval_pending: {
+    subject: 'Approval Needed — Project Lead / Mentor',
+    intro: (label) =>
+      `"${label}" is waiting for your approval as its Project Lead / Mentor. Until you approve it, the project cannot be closed as won or lost, or put on hold.`,
+    accentColor: '#d97706',
+    buttonLabel: 'Review Project'
   }
 };
 

@@ -1,6 +1,7 @@
 'use client';
 
 import { FormEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useUsernameSuggestion } from '@/lib/useUsernameSuggestion';
 import { createPortal } from 'react-dom';
 import Link from '@/components/ui/AppLink';
 import { ChevronDown, MoreVertical, Plus, Upload } from 'lucide-react';
@@ -184,6 +185,8 @@ export default function ManageUsersPage() {
   // reach the directory; creating an account is the occasional one.
   const [addOpen, setAddOpen] = useState(false);
   const [form, setForm] = useState<NewUserForm>(BLANK_FORM);
+  const setSuggestedUsername = useCallback((username: string) => setForm((f) => ({ ...f, username })), []);
+  useUsernameSuggestion(form.name, form.username, setSuggestedUsername);
   const [createBusy, setCreateBusy] = useState(false);
   const [createError, setCreateError] = useState('');
 

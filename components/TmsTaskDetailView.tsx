@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from '@/components/ui/AppLink';
-import { FolderOpen, Send } from 'lucide-react';
+import { CalendarClock, FolderOpen, Send } from 'lucide-react';
 import TaskAttachments from './TaskAttachments';
 import { AuditLogEntry, TmsPriority, TmsTaskRecord, TmsTaskStatus, TmsTaskUpdateRecord, UserRole } from '@/lib/types';
 import { EngineerTaskAction, TMS_PRIORITY_LABEL, TMS_PRIORITY_TONE, TMS_TASK_ACTION_LABEL, TMS_TASK_STATUS_LABEL, TMS_TASK_STATUS_TONE } from '@/lib/tmsLabels';
@@ -353,12 +353,13 @@ export default function TmsTaskDetailView({ taskId, currentUser }: TmsTaskDetail
                   excluded so its on-time record can't be rewritten. */}
               {!finished && (
                 <CommonButton
-                  variant="link"
+                  variant={dueTag === 'Overdue' ? 'primary' : 'outlined'}
                   size="sm"
+                  leadingIcon={<CalendarClock />}
                   onClick={() => setShowExtendDeadline(true)}
                   title={task.due_date ? 'Request a later due date' : 'Set a due date'}
                 >
-                  {task.due_date ? 'Extend' : 'Set date'}
+                  {task.due_date ? 'Extend due date' : 'Set due date'}
                 </CommonButton>
               )}
             </dd>

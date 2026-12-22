@@ -12,6 +12,7 @@ import { parseProjectIntake, ProjectIntakeError, projectNameBriefError, PROJECT_
 import { resolveProjectLead } from '@/lib/projectLeadStore';
 import { parseOpportunityType } from '@/lib/projectLeadOptions';
 import { parseDepartmentAmounts, parseProjectDepartments, sumDepartmentAmounts } from '@/lib/projectDepartmentOptions';
+import { parseDepartmentProducts } from '@/lib/projectDepartmentProducts';
 import { getClientIp } from '@/lib/requestIp';
 import { clientContactIssue } from '@/lib/clientContact';
 import { notifyMentorApprovalNeeded } from '@/lib/projectMentorApprovalNotify';
@@ -207,6 +208,9 @@ export async function POST(request: NextRequest) {
   if (departments.length > 1 && departments.some((d) => !departmentAmounts[d])) {
     return NextResponse.json({ error: 'Enter an approx. value for each department on a multi-department project' }, { status: 400 });
   }
+  // Products per department, from the Product Manager catalogue (+ Other text).
+  const departmentProducts = parseDepartmentProducts(body.departmentProducts, departments);
+  if (!departmentProducts.ok) return NextResponse.json({ error: departmentProducts.error }, { status: 400 });
 
   // Technical Person(s) — mandatory on every new project, unless the creator
   // IS the technical person (isTechnicalCreator, resolved below). Several
@@ -324,6 +328,7 @@ export async function POST(request: NextRequest) {
     skipped_stages: [],
     departments,
     department_amounts: departmentAmounts,
+    department_products: departmentProducts.value,
     // Never set on creation — see the technical-person request below.
     assigned_technical_person_id: '',
     assigned_technical_person_name: '',
