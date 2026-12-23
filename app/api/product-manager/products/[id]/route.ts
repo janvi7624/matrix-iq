@@ -1,11 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getViewerContext } from '@/lib/viewerContext';
 import { isUuid } from '@/lib/db';
-import { listMyProducts } from '@/lib/productManagerStore';
+import { listMyProducts, listTeamProducts } from '@/lib/productManagerStore';
 import { getProduct360 } from '@/lib/product360';
 import { apiErrorResponse } from '@/lib/apiError';
 
-// Product 360 — the product's manager, or a privileged role, only.
+// Product 360 — the product's manager, the head of the department that
+// manager sits in, or a privileged role. Read-only for all of them: this
+// route has no mutating method, so opening a team product's 360 can show a
+// department head everything and change nothing.
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -16,7 +19,11 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   try {
     if (!viewer.isPrivileged) {
       const mine = await listMyProducts(viewer.userId);
-      if (!mine.some((p) => p.id === id)) return NextResponse.json({ error: 'Forbidden — not your product' }, { status: 403 });
+      // listTeamProducts is only consulted when the product isn't the
+      // viewer's own — for the ordinary Product Manager, who heads no
+      // department, that second query never runs.
+      const allowed = mine.some((p) => p.id === id) || (await listTeamProducts(viewer.userId)).some((p) => p.id === id);
+      if (!allowed) return NextResponse.json({ error: 'Forbidden — not your product' }, { status: 403 });
     }
     const data = await getProduct360(id);
     if (!data) return NextResponse.json({ error: 'Product not found' }, { status: 404 });

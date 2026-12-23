@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSessionFromRequest } from '@/lib/auth';
 import { findUserById } from '@/lib/userStore';
-import { getProductManagerBreakdown, isProductManager, ProductManagerBucket } from '@/lib/productManagerStore';
+import { getProductManagerBreakdown, canUseProductManagerModule, ProductManagerBucket } from '@/lib/productManagerStore';
 import { apiErrorResponse } from '@/lib/apiError';
 
 // My Products: the quotation lines behind the viewer's OWN Pending / Won /
@@ -17,7 +17,7 @@ export async function GET(request: NextRequest) {
   try {
     const user = await findUserById(session.sub);
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    if (!(await isProductManager(user.id))) return NextResponse.json({ error: 'Forbidden — My Products is only for Product Managers' }, { status: 403 });
+    if (!(await canUseProductManagerModule(user.id))) return NextResponse.json({ error: 'Forbidden — My Products is only for Product Managers and their department heads' }, { status: 403 });
     return NextResponse.json(await getProductManagerBreakdown(user.id, bucket));
   } catch (error) {
     return apiErrorResponse(error);

@@ -72,3 +72,11 @@
 .answers { display: flex; flex-direction: column; gap: 6px; margin: 0; }
 .answers dt { font-size: 12px; font-weight: 700; color: var(--mx-ink-muted); }
 .answers dd { margin: 0; font-size: 13.5px; color: var(--mx-ink); white-space: pre-wrap; }
+
+/* "Managed by me" / "My team's products" scope switch, and the one-line
+   explanation of what the team scope is. Only a department manager ever sees
+   either (see ProductManagerView's hasTeam). */
+.scopeRow { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
+.scopeNote { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 14px; padding: 10px 14px; border-radius: var(--mx-radius-lg, 14px); font-size: 12.5px; line-height: 1.55; color: var(--mx-ink-muted); background: var(--mx-surface); border: 1px solid var(--mx-border); }
+.scopeNote svg { flex: none; margin-top: 2px; }
+.scopeNote strong { color: var(--mx-ink); }

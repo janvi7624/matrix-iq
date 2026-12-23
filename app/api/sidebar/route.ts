@@ -10,7 +10,7 @@ import { isMarketingManager, canAssignLeads } from '@/lib/permissions';
 import { demoScheduleStore } from '@/lib/demoScheduleStore';
 import { deliveryChallanStore } from '@/lib/deliveryChallanStore';
 import { departmentBlockedPaths, listVisibleModules } from '@/lib/moduleConfigStore';
-import { isProductManager } from '@/lib/productManagerStore';
+import { canUseProductManagerModule } from '@/lib/productManagerStore';
 import { resolvePartnerStakeholder } from '@/lib/partnerWorkspaceAccess';
 import { findPartnerById } from '@/lib/partnerStore';
 import { partnerOnboardingComplete } from '@/lib/partnerOnboarding';
@@ -108,7 +108,7 @@ export async function GET(request: NextRequest) {
       // lib/partnerWorkspaceAccess.ts.
       resolvePartnerStakeholder(viewer.userId),
       brandingOrNull(),
-      isProductManager(viewer.userId)
+      canUseProductManagerModule(viewer.userId)
     ]);
     const isDeptManager = Object.values(deptManagers).some((list) => list.some((m) => m.username === viewer.username));
 

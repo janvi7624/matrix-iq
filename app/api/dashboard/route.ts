@@ -5,7 +5,7 @@ import { getViewerContext } from '@/lib/viewerContext';
 import { belongsToClosedProject, closedProjectIds, isProjectClosed } from '@/lib/projectPipeline';
 import { apiErrorResponse } from '@/lib/apiError';
 import { listVisibleModules, isModuleAccessAllowed } from '@/lib/moduleConfigStore';
-import { isProductManager } from '@/lib/productManagerStore';
+import { canUseProductManagerModule } from '@/lib/productManagerStore';
 import { buildMyDailyReportStatus, buildDailyReportAdminBrief } from '@/lib/dailyReportService';
 import { buildMyTargetSummary } from '@/lib/myTargetSummary';
 import { getUpcomingCelebrations } from '@/lib/celebrationStore';
@@ -82,13 +82,13 @@ export async function GET(request: NextRequest) {
     // looked up once instead of twice. seesOrgWide joins them rather than
     // being awaited on its own later: it reads the cached roles list, and
     // isSalesLeadership() below needs it before the roster fetch is queued.
-    // isProductManager needs only the viewer, so it joins this group instead
+    // canUseProductManagerModule needs only the viewer, so it joins this group instead
     // of costing its own round trip afterwards.
     const [user, isDeptManager, seesOrgWide, viewerIsProductManager] = await Promise.all([
       findUserNameAndDeptByUsername(viewer.username),
       isUserADepartmentManager(viewer.username),
       hasCapability(viewer.role, 'viewAllDepartments'),
-      isProductManager(viewer.userId)
+      canUseProductManagerModule(viewer.userId)
     ]);
     const canSeeQueue = viewer.isPrivileged || viewer.role === 'engineer' || viewer.role === 'backoffice' || isDeptManager;
     const viewerForModules = { role: viewer.role, username: viewer.username, isPrivileged: viewer.isPrivileged, department: user?.department, isDepartmentManager: isDeptManager, isProductManager: viewerIsProductManager };

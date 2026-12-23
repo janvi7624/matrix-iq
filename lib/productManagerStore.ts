@@ -1,8 +1,11 @@
 import { Model } from 'sequelize';
 import { db, isUuid } from './db';
-import { LineItem, ProductManagerNoteRecord, ProductManagerNoteType, ProductManagerRollup, ProductRecord } from './types';
+import { LineItem, ProductManagerNoteRecord, ProductManagerNoteType, ProductManagerRollup, ProductRecord, TeamProductRecord } from './types';
+
+export type { TeamProductRecord };
 import { listProducts } from './productStore';
 import { latestVersionsOnly } from './quotationLatestVersion';
+import { listActiveDepartments } from './departmentStore';
 
 function isoOrEmpty(value: unknown): string {
   if (!value) return '';
@@ -76,6 +79,87 @@ export async function isProductManager(userId: string): Promise<boolean> {
     where: { [Op.or]: [{ managerId: userId }, { managerId: null, createdBy: userId }] } as never
   });
   return count > 0;
+}
+
+/**
+ * Active departments this user manages, by user id.
+ *
+ * departmentStore's departmentsManagedBy() answers the same question from a
+ * username; every caller here already holds a session user id, and resolving
+ * it back to a username only to look the id up again is a round trip for
+ * nothing. Both read the same cached listActiveDepartments(), so they cannot
+ * disagree. 'active' matters for the same reason it does there: managerIds is
+ * not cleared when a department is retired.
+ */
+async function departmentsManagedByUserId(userId: string): Promise<{ id: string; name: string }[]> {
+  if (!isUuid(userId)) return [];
+  const departments = await listActiveDepartments();
+  return departments.filter((d) => d.managerIds.includes(userId)).map((d) => ({ id: d.id, name: d.name }));
+}
+
+/**
+ * Every product managed by an active member of a department this user
+ * manages, EXCLUDING the user's own (those are listMyProducts').
+ *
+ * A product carries no department column of its own — the link is its
+ * manager's department (User.departmentId). That is the honest definition:
+ * "the products my people look after" is exactly what a department manager
+ * is accountable for, and it needs no new field to be backfilled or kept in
+ * step. The consequence worth knowing is that reassigning a product's
+ * manager moves it between departments implicitly, which is the behaviour
+ * you want — the new manager's department head is the one who should see it.
+ *
+ * Returns [] for anyone who manages no department, which is most people, so
+ * this is cheap to call on a gate.
+ */
+export async function listTeamProducts(userId: string): Promise<TeamProductRecord[]> {
+  const managed = await departmentsManagedByUserId(userId);
+  if (!managed.length) return [];
+
+  const departmentNameById = new Map(managed.map((d) => [d.id, d.name]));
+  // status: 'active' — a department manager inheriting a former employee's
+  // products would be looking at a seat nobody holds; Product Master's
+  // reassignment is the fix for that, not a ghost row in this list.
+  const members = await db.User.findAll({
+    where: { departmentId: managed.map((d) => d.id), status: 'active' } as never,
+    attributes: ['id', 'departmentId']
+  });
+  const departmentByMemberId = new Map<string, string>();
+  for (const member of members) {
+    const id = member.get('id') as string;
+    if (id === userId) continue; // the viewer's own products are "mine", never "team"
+    departmentByMemberId.set(id, member.get('departmentId') as string);
+  }
+  if (!departmentByMemberId.size) return [];
+
+  const all = await listProducts();
+  return all
+    .filter((p) => departmentByMemberId.has(p.manager_id))
+    .map((p) => {
+      const departmentId = departmentByMemberId.get(p.manager_id) as string;
+      return { ...p, department_id: departmentId, department_name: departmentNameById.get(departmentId) ?? '' };
+    });
+}
+
+/**
+ * May this user open the "My Products" module at all?
+ *
+ * Two ways in, and the module gate wants both: managing a product yourself
+ * (isProductManager), or managing a department whose people do
+ * (listTeamProducts). Kept separate from isProductManager rather than
+ * widening it, because the two answer genuinely different questions —
+ * several callers (Dashboard, /api/feedback, quick actions) ask "is this
+ * person a Product Manager?" about the person, not about what a page should
+ * let them through to, and silently making that true for every department
+ * head would be wrong.
+ *
+ * Self-limiting by construction: a department with no product managers in it
+ * yields no team products, so its head sees no tile. Nobody gains a menu
+ * entry that would open onto an empty page.
+ */
+export async function canUseProductManagerModule(userId: string): Promise<boolean> {
+  if (await isProductManager(userId)) return true;
+  return (await listTeamProducts(userId)).length > 0;
 }
 
 /** Every product this user manages — explicit Product.managerId assignment, falling back to the creator when none was ever set. */

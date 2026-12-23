@@ -1557,6 +1557,27 @@ export interface ProductRecord {
   type: ProductType;
 }
 
+/**
+ * A product shown to a DEPARTMENT MANAGER as oversight, not ownership:
+ * managed by one of their department's people, never by them.
+ *
+ * A separate type from ProductRecord on purpose. The two travel together
+ * through the Product Manager screen, and the whole point of the feature is
+ * that they must never be confused — a department head is accountable for
+ * these, has not quoted them, and does not get them counted in their own
+ * Pending/Won/Lost. The extra fields make the distinction impossible to lose
+ * by accident: anything holding a TeamProductRecord knows whose it is.
+ *
+ * Built by lib/productManagerStore.ts's listTeamProducts, which derives the
+ * department from the product manager's own User.departmentId — products
+ * carry no department column of their own.
+ */
+export interface TeamProductRecord extends ProductRecord {
+  /** The department whose manager seat grants the viewer sight of it. */
+  department_id: string;
+  department_name: string;
+}
+
 // One pending/action/plan/feedback note on a Product Manager's own timeline
 // — see lib/productManagerStore.ts. Scoped to the PM (every product they
 // created), not to one individual product.

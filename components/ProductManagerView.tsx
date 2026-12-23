@@ -2,14 +2,15 @@
 
 import { FormEvent, Fragment, useEffect, useState } from 'react';
 import { groupFamilies } from '@/lib/productFamily';
+
 import AppShell from './AppShell';
 import AdminFeedbackView from './AdminFeedbackView';
 import { SkeletonStatCards, SkeletonTable } from './ui/Skeleton';
-import { Check, ChevronDown, Copy, Layers, Lock, MessageSquare, Package, Plus, Sparkles, StickyNote, Trash2, Unlock } from 'lucide-react';
+import { Check, ChevronDown, Copy, Layers, Lock, MessageSquare, Package, Plus, Sparkles, StickyNote, Trash2, Unlock, Users } from 'lucide-react';
 import CommonButton from './ui/CommonButton';
 import calcStyles from './calculator.module.css';
 import pm from './productManager.module.css';
-import { ProductFeedbackFormRecord, ProductFeedbackQuestion, ProductFeedbackQuestionType, ProductFeedbackResponseRecord, ProductManagerNoteRecord, ProductManagerNoteType, ProductManagerRollup, ProductRecord } from '@/lib/types';
+import { ProductFeedbackFormRecord, ProductFeedbackQuestion, ProductFeedbackQuestionType, ProductFeedbackResponseRecord, ProductManagerNoteRecord, ProductManagerNoteType, ProductManagerRollup, ProductRecord, TeamProductRecord } from '@/lib/types';
 import { usePersistentFilter } from '@/lib/persistentFilter';
 import RowActions from './ui/RowActions';
 import Table, { TableColumn } from './ui/Table';
@@ -32,11 +33,25 @@ const HEALTH_LABEL: Record<ProductCardStats['health'], string> = { good: 'Doing 
 interface MyData {
   rollup: ProductManagerRollup | null;
   products: ProductRecord[];
+  /**
+   * Products the viewer's DEPARTMENT manages — present only for a department
+   * head, absent (or empty) for an ordinary Product Manager, whose screen is
+   * then exactly what it was before this existed.
+   */
+  teamProducts?: TeamProductRecord[];
   notes: ProductManagerNoteRecord[];
   managesMatrixIq?: boolean;
 }
 
 type Tab = 'overview' | 'log' | 'forms' | 'staff';
+
+/**
+ * Whose products the grid is showing. Not a filter over one list but two
+ * different lists with different meanings, which is why it is a scope switch
+ * above the filters rather than another dropdown inside them — "mine" is what
+ * the viewer is measured on, "team" is what they oversee.
+ */
+type Scope = 'mine' | 'team';
 
 const NOTE_LABEL: Record<ProductManagerNoteType, string> = { feedback: 'Feedback received', action: 'Action taken', plan: 'Next plan' };
 
@@ -57,6 +72,9 @@ export default function ProductManagerView() {
   const [openFamilies, setOpenFamilies] = useState<Set<string>>(() => new Set());
   const toggleFamily = (k: string) => setOpenFamilies((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
   const [categoryFilter, setCategoryFilter] = useState('');
+  const [scope, setScope] = usePersistentFilter<Scope>('productManager.overview.scope', 'mine');
+  // Team scope only: narrows to one of several departments the viewer heads.
+  const [deptFilter, setDeptFilter] = useState('');
   useEffect(() => {
     fetch('/api/product-manager/cards', { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : []))
@@ -244,9 +262,32 @@ export default function ProductManagerView() {
   const openForms = forms.filter((f) => f.status === 'open').length;
   const totalResponses = forms.reduce((s, f) => s + (f.response_count || 0), 0);
 
-  const visibleProducts = products.filter((p) => {
+  // Oversight list. Empty for everyone who heads no department, which is the
+  // normal case — every `team` branch below then simply never renders and the
+  // screen is identical to what it was.
+  const teamProducts = data?.teamProducts ?? [];
+  const hasTeam = teamProducts.length > 0;
+  // The stored preference can outlive the manager seat that justified it, so
+  // the effective scope is always re-derived rather than trusted.
+  const effScope: Scope = hasTeam ? scope : 'mine';
+  const teamDepartments = Array.from(new Set(teamProducts.map((p) => p.department_name).filter(Boolean))).sort();
+  const teamOwners = new Set(teamProducts.map((p) => p.manager_id));
+
+  // Team money comes from the per-product card figures, NOT from `rollup` —
+  // the rollup is deliberately the viewer's own and nothing else. That means
+  // these read 0 until /api/product-manager/cards lands, which is the honest
+  // failure mode: a blank figure beats attributing the department's pipeline
+  // to the person reading the page.
+  const teamTotals = teamProducts.reduce(
+    (acc, p) => { const st = cardStats.get(p.id); acc.pending += st?.pending || 0; acc.won += st?.won || 0; acc.quotes += st?.quotes || 0; return acc; },
+    { pending: 0, won: 0, quotes: 0 }
+  );
+
+  const scopeProducts: (ProductRecord | TeamProductRecord)[] = effScope === 'team' ? teamProducts : products;
+  const visibleProducts = scopeProducts.filter((p) => {
+    if (effScope === 'team' && deptFilter && (p as TeamProductRecord).department_name !== deptFilter) return false;
     const needle = productSearch.trim().toLowerCase();
-    return !needle || [p.name, p.sku, p.category, p.type].some((v) => (v || '').toLowerCase().includes(needle));
+    return !needle || [p.name, p.sku, p.category, p.type, (p as TeamProductRecord).department_name, p.manager_name].some((v) => (v || '').toLowerCase().includes(needle));
   });
   const visibleNotes = noteFilter === 'all' ? notes : notes.filter((n) => n.type === noteFilter);
 
@@ -355,6 +396,47 @@ export default function ProductManagerView() {
               tile still takes the width its value needs — 140 is a floor for
               the short tiles, not a cap on the long one. Checked at 1280,
               1366, 1440, 1536, 1600 and 1920: one row, nothing clipped. */}
+          {/* Whose products — only ever shown to someone who actually has a
+              team, so an ordinary Product Manager never sees a switch with
+              one position. Placed ABOVE the figures, not beside the filters,
+              because flipping it changes every number underneath; a control
+              that rewrites the stat row belongs upstream of it. */}
+          {hasTeam && (
+            <div className={pm.scopeRow}>
+              <SegmentedToggle<Scope>
+                value={effScope}
+                onChange={(v) => { setScope(v); setCategoryFilter(''); }}
+                options={[
+                  { value: 'mine', label: <>Managed by me<span className={pm.tabCount}>{products.length}</span></> },
+                  { value: 'team', label: <><Users size={14} aria-hidden="true" /> My team&rsquo;s products<span className={pm.tabCount}>{teamProducts.length}</span></> }
+                ]}
+              />
+            </div>
+          )}
+
+          {effScope === 'team' ? (
+            <>
+              {/* A department head's figures are deliberately NOT the same
+                  tiles as a manager's. No win rate and no Lost value: both
+                  need the lost side, which the card endpoint doesn't carry,
+                  and a half-computed win rate on someone else's products is
+                  worse than none. No breakdown drawer either — that route is
+                  scoped to the viewer's own quotations by design. */}
+              <StatCardGrid minWidth={140}>
+                <StatTile label="Team products" value={teamProducts.length} tone="brand" />
+                <StatTile label="Product managers" value={teamOwners.size} tone="info" />
+                <StatTile label="Open value" value={<span title={`₹${money(teamTotals.pending)}`}>₹{money(teamTotals.pending)}</span>} tone="warning" />
+                <StatTile label="Won value" value={<span title={`₹${money(teamTotals.won)}`}>₹{money(teamTotals.won)}</span>} tone="success" />
+                <StatTile label="Quotations" value={teamTotals.quotes} />
+              </StatCardGrid>
+              <p className={pm.scopeNote}>
+                <Users size={14} aria-hidden="true" />
+                <span>
+                  You see these as <strong>head of {teamDepartments.length === 1 ? teamDepartments[0] : `${teamDepartments.length} departments`}</strong> — they belong to the managers named on each card, and none of their value counts towards your own figures. Open any one to see its full history; nothing here is yours to edit.
+                </span>
+              </p>
+            </>
+          ) : (
           <StatCardGrid minWidth={140}>
             <StatTile label="My products" value={products.length} tone="brand" />
             <StatTile label="Pending value" value={<span title={`₹${money(pending)}`}>₹{money(pending)}</span>} tone="warning" onClick={pending ? () => setValueDetail('pending') : undefined} />
@@ -364,6 +446,7 @@ export default function ProductManagerView() {
             <StatTile label="Open forms" value={openForms} tone="info" onClick={() => setTab('forms')} />
             <StatTile label="Form responses" value={totalResponses} onClick={() => setTab('forms')} />
           </StatCardGrid>
+          )}
           {valueDetail && (
             <ProductValueBreakdownDrawer
               url={`/api/product-manager/breakdown?bucket=${valueDetail}`}
@@ -372,8 +455,9 @@ export default function ProductManagerView() {
             />
           )}
 
-          {/* Pending / Won / Lost as one split bar */}
-          {pending + won + lost > 0 && (
+          {/* Pending / Won / Lost as one split bar. Own scope only — it is a
+              picture of the viewer's own pipeline. */}
+          {effScope === 'mine' && pending + won + lost > 0 && (
             <section className={pm.splitPanel}>
               <div className={pm.splitBar} role="img" aria-label={`Pending ₹${money(pending)}, won ₹${money(won)}, lost ₹${money(lost)}`}>
                 <span className={pm.splitPending} style={{ flexGrow: pending }} />
@@ -389,20 +473,47 @@ export default function ProductManagerView() {
           )}
 
           <FilterBar>
-            <SearchInput placeholder="Search product, SKU, category…" value={productSearch} onChange={(v) => setProductSearch(v)} />
+            <SearchInput
+              placeholder={effScope === 'team' ? 'Search product, SKU, category, manager…' : 'Search product, SKU, category…'}
+              value={productSearch}
+              onChange={(v) => setProductSearch(v)}
+            />
+            {/* Categories come from the list on screen, not always from
+                `products` — in team scope the owner's categories are the ones
+                that can match, and offering the viewer's own would list
+                options that filter everything away. */}
             <Select value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)} aria-label="Category">
               <option value="">All categories</option>
-              {Array.from(new Set(products.map((p) => p.category).filter(Boolean))).sort().map((c) => (
+              {Array.from(new Set(scopeProducts.map((p) => p.category).filter(Boolean))).sort().map((c) => (
                 <option key={c} value={c}>{c}</option>
               ))}
             </Select>
+            {/* Only worth a control when the viewer heads more than one. */}
+            {effScope === 'team' && teamDepartments.length > 1 && (
+              <Select value={deptFilter} onChange={(e) => setDeptFilter(e.target.value)} aria-label="Department">
+                <option value="">All my departments</option>
+                {teamDepartments.map((d) => (
+                  <option key={d} value={d}>{d}</option>
+                ))}
+              </Select>
+            )}
           </FilterBar>
-          <p className={pm.intro}>Click a product to see everything about it — quotations, projects, demos, orders, TMS, marketing and support.</p>
+          <p className={pm.intro}>
+            {effScope === 'team'
+              ? 'Click a product to see everything about it — quotations, projects, demos, orders, TMS, marketing and support. Viewing only; the manager named on the card owns it.'
+              : 'Click a product to see everything about it — quotations, projects, demos, orders, TMS, marketing and support.'}
+          </p>
           {visibleProducts.filter((p) => !categoryFilter || p.category === categoryFilter).length === 0 ? (
             <EmptyState
-              icon={Package}
-              title={products.length === 0 ? 'No products yet' : 'No products match'}
-              message={products.length === 0 ? 'Products are added from the Product Master screen (Admin) — whoever creates one becomes its Product Manager.' : 'Try another search.'}
+              icon={effScope === 'team' ? Users : Package}
+              title={scopeProducts.length === 0 ? (effScope === 'team' ? 'Nobody in your team manages a product yet' : 'No products yet') : 'No products match'}
+              message={
+                scopeProducts.length === 0
+                  ? effScope === 'team'
+                    ? 'Products appear here once someone in your department is made a product\u2019s manager in Product Master (Admin).'
+                    : 'Products are added from the Product Master screen (Admin) — whoever creates one becomes its Product Manager.'
+                  : 'Try another search.'
+              }
             />
           ) : (
             <div className={p360.cards}>
@@ -421,6 +532,18 @@ export default function ProductManagerView() {
                         <span>
                           <div className={p360.cardName}>{p.name}</div>
                           <div className={p360.cardCat}>{[p.category, p.sku].filter(Boolean).join(' · ') || '—'}</div>
+                          {/* Whose it is, on the card itself — the one thing
+                              that must never be ambiguous in team scope. Not
+                              rendered at all in own scope, where every card
+                              is the viewer's and a row repeating their own
+                              name on each one is noise. */}
+                          {effScope === 'team' && (
+                            <div className={p360.cardOwner}>
+                              <Users size={12} aria-hidden="true" />
+                              <span>{p.manager_name || 'Unassigned'}</span>
+                              {(p as TeamProductRecord).department_name && <em>{(p as TeamProductRecord).department_name}</em>}
+                            </div>
+                          )}
                         </span>
                         {price > 0 && <span className={p360.cardPrice}>₹{money(price)}</span>}
                       </div>

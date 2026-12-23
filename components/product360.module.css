@@ -102,3 +102,12 @@
 .familyCardOpen .familyToggle svg { transform: rotate(180deg); }
 .familyRow { grid-column: 1 / -1; padding: 12px; border-radius: var(--mx-radius-lg, 14px); background: var(--mx-surface-sunken); border: 1px dashed var(--mx-border); display: flex; flex-direction: column; gap: 10px; }
 .familyRowHead { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--mx-ink-muted); }
+
+/* Who manages a product, shown on its card only in the Product Manager
+   screen's "My team's products" scope (components/ProductManagerView.tsx).
+   The department sits in an <em> styled as a quiet chip rather than italics:
+   it is a label, and a second line of running text under the category would
+   compete with the product name. */
+.cardOwner { display: flex; align-items: center; gap: 5px; margin-top: 4px; font-size: 11.5px; color: var(--mx-ink-muted); min-width: 0; }
+.cardOwner > span { font-weight: 600; color: var(--mx-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cardOwner em { flex: none; padding: 1px 7px; border-radius: 999px; font-style: normal; font-size: 10.5px; font-weight: 600; letter-spacing: 0.02em; background: var(--mx-surface-sunken); border: 1px solid var(--mx-border); }

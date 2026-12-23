@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getViewerContext } from '@/lib/viewerContext';
 import { listVisibleModules } from '@/lib/moduleConfigStore';
-import { isProductManager } from '@/lib/productManagerStore';
+import { canUseProductManagerModule } from '@/lib/productManagerStore';
 import { findUserNameAndDeptByUsername } from '@/lib/userStore';
 import { getQuickActionKeys, setQuickActionKeys, MAX_QUICK_ACTIONS, QuickActionsUnavailableError } from '@/lib/quickActionStore';
 import { apiErrorResponse } from '@/lib/apiError';
@@ -17,7 +17,7 @@ async function visibleModuleKeys(viewer: NonNullable<Awaited<ReturnType<typeof g
     username: viewer.username,
     isPrivileged: viewer.isPrivileged,
     department: user?.department,
-    isProductManager: await isProductManager(viewer.userId)
+    isProductManager: await canUseProductManagerModule(viewer.userId)
   });
   return new Set(modules.map((m) => m.key));
 }
