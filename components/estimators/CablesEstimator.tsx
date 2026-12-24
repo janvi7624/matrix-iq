@@ -7,7 +7,7 @@ import { formatMoney } from '@/lib/format';
 import { selectAllOnFocus } from '@/lib/numberInputHelpers';
 import { CostInputs, DomainResult, LineItem } from '@/lib/types';
 import { ModelPreset } from './ConferenceEstimator';
-import { applyOverride, extraProductKeys, overrideMapKey, OverrideMap } from '@/lib/catalogOverrides';
+import { activeKeys, applyOverride, extraProductKeys, overrideMapKey, OverrideMap } from '@/lib/catalogOverrides';
 import styles from '../calculator.module.css';
 import Select from '../ui/Select';
 
@@ -39,7 +39,7 @@ export default function CablesEstimator({ active, costInputs, onResultChange, pr
   // Admin-added products (Product Catalog) have no entry in the hardcoded
   // cableProducts file — union their keys in and merge overrides on top of
   // whatever base exists (or {} for a brand-new product).
-  const modelKeys = useMemo(() => [...Object.keys(cableProducts), ...extraProductKeys('cables', Object.keys(cableProducts), overrides)], [overrides]);
+  const modelKeys = useMemo(() => activeKeys('cables', [...Object.keys(cableProducts), ...extraProductKeys('cables', Object.keys(cableProducts), overrides)], overrides), [overrides]);
   const effectiveProducts = useMemo(() => {
     const map: Record<string, CableProduct> = {};
     modelKeys.forEach((key) => {

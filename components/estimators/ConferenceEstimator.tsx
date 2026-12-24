@@ -6,7 +6,7 @@ import { avCameraProducts, CameraProduct, CameraAccessory } from '@/lib/data/avC
 import { formatMoney } from '@/lib/format';
 import { selectAllOnFocus } from '@/lib/numberInputHelpers';
 import { CostInputs, DomainResult, LineItem } from '@/lib/types';
-import { applyOverride, extraProductKeys, overrideMapKey, OverrideMap } from '@/lib/catalogOverrides';
+import { activeKeys, applyOverride, extraProductKeys, overrideMapKey, OverrideMap } from '@/lib/catalogOverrides';
 import styles from '../calculator.module.css';
 import Select from '@/components/ui/Select';
 
@@ -35,9 +35,15 @@ export default function ConferenceEstimator({ active, costInputs, onResultChange
   // Admin-added products (Product Catalog) have no entry in the hardcoded
   // avCameraProducts file — union their keys in.
   const modelKeys = useMemo(
-    () => [...baseModelKeys, ...extraProductKeys('conference', baseModelKeys, overrides)].sort((a, b) => a.localeCompare(b)),
+    () => activeKeys('conference', [...baseModelKeys, ...extraProductKeys('conference', baseModelKeys, overrides)], overrides).sort((a, b) => a.localeCompare(b)),
     [overrides]
   );
+  // A model discontinued in Product Catalog drops out of modelKeys — move off it.
+  useEffect(() => {
+    if (modelKeys.length && !modelKeys.includes(modelKey)) setModelKey(modelKeys[0]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [modelKeys]);
+
 
   const baseProduct = avCameraProducts[modelKey];
   const conferenceOverride = overrides.get(overrideMapKey('conference', modelKey));

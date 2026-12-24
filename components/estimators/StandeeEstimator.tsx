@@ -6,7 +6,7 @@ import { standeeModels, StandeeModel, STANDEE_CATEGORIES, STANDEE_PREVIEW_BY_CAT
 import { formatMoney } from '@/lib/format';
 import { selectAllOnFocus } from '@/lib/numberInputHelpers';
 import { CostInputs, DomainResult, LineItem } from '@/lib/types';
-import { applyOverride, extraProductKeys, overrideMapKey, OverrideMap } from '@/lib/catalogOverrides';
+import { activeKeys, applyOverride, extraProductKeys, overrideMapKey, OverrideMap } from '@/lib/catalogOverrides';
 import styles from '../calculator.module.css';
 import Select from '@/components/ui/Select';
 
@@ -34,7 +34,7 @@ export default function StandeeEstimator({ active, costInputs, onResultChange, o
   // standeeModels file — union their keys in and merge overrides on top of
   // whatever base exists (or {} for a brand-new product) so they behave
   // identically to a hardcoded model everywhere below.
-  const modelKeys = useMemo(() => [...Object.keys(standeeModels), ...extraProductKeys('standee', Object.keys(standeeModels), overrides)], [overrides]);
+  const modelKeys = useMemo(() => activeKeys('standee', [...Object.keys(standeeModels), ...extraProductKeys('standee', Object.keys(standeeModels), overrides)], overrides), [overrides]);
   const effectiveModels = useMemo(() => {
     const map: Record<string, StandeeModel> = {};
     modelKeys.forEach((key) => {

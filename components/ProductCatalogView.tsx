@@ -69,6 +69,22 @@ function CatalogRow({ productKey, base, hasBase, override, catalog, onSave, onRe
     return init;
   });
   const [saving, setSaving] = useState(false);
+  const discontinued = override?.fields?.discontinued === true;
+
+  // Discontinue / Reactivate: flips fields.discontinued only — unsaved edits in
+  // the row are not sent. A discontinued model is hidden from new quotations
+  // (lib/catalogOverrides.ts activeKeys); saved quotations are untouched.
+  async function toggleDiscontinued() {
+    setSaving(true);
+    try {
+      const fields: Record<string, unknown> = { ...(override?.fields || {}) };
+      if (discontinued) delete fields.discontinued;
+      else fields.discontinued = true;
+      await onSave(productKey, catalog.nameField ? override?.name ?? null : null, fields);
+    } finally {
+      setSaving(false);
+    }
+  }
 
   async function handleSave() {
     setSaving(true);
@@ -93,7 +109,7 @@ function CatalogRow({ productKey, base, hasBase, override, catalog, onSave, onRe
   }
 
   return (
-    <tr>
+    <tr style={discontinued ? { opacity: 0.6 } : undefined}>
       <td className={historyStyles.num}>{productKey}</td>
       {catalog.nameField && (
         <td>
@@ -131,11 +147,14 @@ function CatalogRow({ productKey, base, hasBase, override, catalog, onSave, onRe
         )
       )}
       <td>
-        <span className={`${historyStyles.rolePill} ${override ? historyStyles.rolePillBackoffice : ''}`}>{!hasBase ? 'Admin-added' : override ? 'Overridden' : 'Default'}</span>
+        <span className={`${historyStyles.rolePill} ${override ? historyStyles.rolePillBackoffice : ''}`} style={discontinued ? { color: 'var(--mx-danger)' } : undefined}>{discontinued ? 'Discontinued' : !hasBase ? 'Admin-added' : override ? 'Overridden' : 'Default'}</span>
       </td>
       <td>
         <div className={pageStyles.actionsRow6}>
           <CommonButton variant="primary" size="sm" disabled={saving} onClick={handleSave}>{saving ? 'Saving…' : 'Save'}</CommonButton>
+          <CommonButton variant={discontinued ? 'outlined' : 'secondary'} size="sm" disabled={saving} onClick={toggleDiscontinued} title={discontinued ? 'Show this model in new quotations again' : 'Hide this model from new quotations'}>
+            {discontinued ? 'Reactivate' : 'Discontinue'}
+          </CommonButton>
           {override && (
             <CommonButton variant="destructive" size="sm" onClick={() => onReset(override.id)}>{hasBase ? 'Reset' : 'Delete'}</CommonButton>
           )}

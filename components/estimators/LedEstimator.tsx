@@ -20,7 +20,7 @@ import { cabinetSizeForPitch, computeCabinetGridOptions, pitchesForCategory, Cab
 import { formatMoney } from '@/lib/format';
 import { selectAllOnFocus } from '@/lib/numberInputHelpers';
 import { CostInputs, DomainResult, LineItem } from '@/lib/types';
-import { applyOverride, extraProductKeys, overrideMapKey, OverrideMap } from '@/lib/catalogOverrides';
+import { activeKeys, applyOverride, extraProductKeys, overrideMapKey, OverrideMap } from '@/lib/catalogOverrides';
 import styles from '../calculator.module.css';
 import CommonButton from '../ui/CommonButton';
 import Select from '@/components/ui/Select';
@@ -67,7 +67,7 @@ export default function LedEstimator({ active, costInputs, onResultChange, prese
   // ledModels file — union their keys in and merge overrides on top of
   // whatever base exists (or {} for a brand-new product).
   const modelKeys = useMemo(
-    () => [...Object.keys(ledModels), ...extraProductKeys('led', Object.keys(ledModels), overrides)].sort((a, b) => a.localeCompare(b)),
+    () => activeKeys('led', [...Object.keys(ledModels), ...extraProductKeys('led', Object.keys(ledModels), overrides)], overrides).sort((a, b) => a.localeCompare(b)),
     [overrides]
   );
   const effectiveModels = useMemo(() => {
@@ -78,7 +78,7 @@ export default function LedEstimator({ active, costInputs, onResultChange, prese
     return map;
   }, [modelKeys, overrides]);
 
-  const aioModelKeys = useMemo(() => [...Object.keys(aioModels), ...extraProductKeys('aio', Object.keys(aioModels), overrides)], [overrides]);
+  const aioModelKeys = useMemo(() => activeKeys('aio', [...Object.keys(aioModels), ...extraProductKeys('aio', Object.keys(aioModels), overrides)], overrides), [overrides]);
   const effectiveAioModels = useMemo(() => {
     const map: Record<string, AioModel> = {};
     aioModelKeys.forEach((key) => {

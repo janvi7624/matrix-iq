@@ -5,7 +5,7 @@ import { visitIqAddOns, visitIqPlans, VisitIqAddOn, VisitIqPlan } from '@/lib/da
 import { formatMoney } from '@/lib/format';
 import { selectAllOnFocus } from '@/lib/numberInputHelpers';
 import { DomainResult, LineItem } from '@/lib/types';
-import { applyOverride, extraProductKeys, overrideMapKey, OverrideMap } from '@/lib/catalogOverrides';
+import { isDiscontinued, applyOverride, extraProductKeys, overrideMapKey, OverrideMap } from '@/lib/catalogOverrides';
 import { Minus, Plus } from 'lucide-react';
 import CommonButton from '../ui/CommonButton';
 import styles from '../calculator.module.css';
@@ -40,13 +40,13 @@ export default function VisitIqEstimator({ active, onResultChange, overrides }: 
     const base = visitIqPlans.map((p) => applyOverride(p, overrides.get(overrideMapKey('visitiq-plan', p.id)), 'name'));
     const extraIds = extraProductKeys('visitiq-plan', visitIqPlans.map((p) => p.id), overrides);
     const extra = extraIds.map((id) => applyOverride({ id } as VisitIqPlan, overrides.get(overrideMapKey('visitiq-plan', id)), 'name'));
-    return [...base, ...extra];
+    return [...base, ...extra].filter((p) => !isDiscontinued('visitiq-plan', p.id, overrides));
   }, [overrides]);
   const effectiveAddOns = useMemo(() => {
     const base = visitIqAddOns.map((a) => applyOverride(a, overrides.get(overrideMapKey('visitiq-addon', a.key)), 'label'));
     const extraKeys = extraProductKeys('visitiq-addon', visitIqAddOns.map((a) => a.key), overrides);
     const extra = extraKeys.map((key) => applyOverride({ key } as VisitIqAddOn, overrides.get(overrideMapKey('visitiq-addon', key)), 'label'));
-    return [...base, ...extra];
+    return [...base, ...extra].filter((a) => !isDiscontinued('visitiq-addon', a.key, overrides));
   }, [overrides]);
 
   const plan = useMemo(() => effectivePlans.find((p) => p.id === planId) || effectivePlans[0], [planId, effectivePlans]);

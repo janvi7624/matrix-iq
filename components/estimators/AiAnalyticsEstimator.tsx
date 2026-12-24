@@ -21,7 +21,7 @@ import {
 import { formatMoney } from '@/lib/format';
 import { selectAllOnFocus } from '@/lib/numberInputHelpers';
 import { DomainResult, LineItem } from '@/lib/types';
-import { applyOverride, extraProductKeys, overrideMapKey, OverrideMap } from '@/lib/catalogOverrides';
+import { isDiscontinued, applyOverride, extraProductKeys, overrideMapKey, OverrideMap } from '@/lib/catalogOverrides';
 import CommonButton from '../ui/CommonButton';
 import styles from '../calculator.module.css';
 import Select from '@/components/ui/Select';
@@ -53,7 +53,11 @@ export default function AiAnalyticsEstimator({ active, onResultChange, canEditPr
   const [siteCount, setSiteCount] = useState(1);
   const [channel, setChannel] = useState<AiChannel>('customer');
   const [pricingMode, setPricingMode] = useState<PricingMode>('bundle');
-  const [bundleIndex, setBundleIndex] = useState(0);
+  // A quotation can carry several bundles, because a bundle IS a use case:
+  // "Factory – Standard" and "Retail – Plus" on one order are two use cases.
+  // The analytics inside a bundle are functionalities and never add to that
+  // count — see useCaseCount below.
+  const [bundleIndices, setBundleIndices] = useState<Set<number>>(new Set([0]));
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [detectionOverrides, setDetectionOverrides] = useState<Record<number, number>>({});
   const [installOverride, setInstallOverride] = useState<number | null>(null);
@@ -79,16 +83,22 @@ export default function AiAnalyticsEstimator({ active, onResultChange, canEditPr
     const base = aiAnalytics.map((f) => applyOverride(f, overrides.get(overrideMapKey('ai-analytics', f.name)), null));
     const extraNames = extraProductKeys('ai-analytics', aiAnalytics.map((f) => f.name), overrides);
     const extra = extraNames.map((name) => applyOverride({} as AiAnalyticsFeature, overrides.get(overrideMapKey('ai-analytics', name)), null));
-    return [...base, ...extra];
+    return [...base, ...extra].filter((f) => !isDiscontinued('ai-analytics', f.name, overrides));
   }, [overrides]);
   const effectiveBundles = useMemo(() => {
     const base = aiBundles.map((b) => applyOverride(b, overrides.get(overrideMapKey('ai-bundles', b.name)), 'name'));
     const extraNames = extraProductKeys('ai-bundles', aiBundles.map((b) => b.name), overrides);
     const extra = extraNames.map((name) => applyOverride({} as AiBundle, overrides.get(overrideMapKey('ai-bundles', name)), 'name'));
-    return [...base, ...extra];
+    // Keyed by the ORIGINAL name (override rows are), so check before the rename.
+    return [...base, ...extra].filter((_, i) => !isDiscontinued('ai-bundles', i < aiBundles.length ? aiBundles[i].name : extraNames[i - aiBundles.length], overrides));
   }, [overrides]);
 
-  const selectedBundle = effectiveBundles[bundleIndex] || effectiveBundles[0];
+  // In bundle order, so the quotation lines read in the order they are listed
+  // rather than the order they happened to be ticked.
+  const selectedBundles = useMemo(
+    () => effectiveBundles.filter((_, i) => bundleIndices.has(i)),
+    [effectiveBundles, bundleIndices]
+  );
 
   /** Add-on licence ₹/camera: slab price, then the channel discount (licence only). */
   function addOnRate(feature: AiAnalyticsFeature, index: number): number {
@@ -100,11 +110,28 @@ export default function AiAnalyticsEstimator({ active, onResultChange, canEditPr
   const customBundleCount = pricingMode === 'custom-bundle' ? selected.size : 0;
   const customBundleQualifies = customBundleCount >= CUSTOM_BUNDLE_MIN_FEATURES;
 
+  // Installation is per CAMERA, not per bundle: the same camera is configured
+  // once however many bundles run on it. So several bundles take the highest
+  // per-camera rate among them, never the sum, which would bill the same
+  // physical work twice.
+  const installPerCamera = Math.max(0, ...selectedBundles.map((b) => b.installationPerCamera || 0));
   const autoInstallation =
     pricingMode === 'bundle'
-      ? Math.max((selectedBundle?.installationPerCamera || 0) * cameras, AI_INSTALLATION_SITE_MIN * sites)
+      ? Math.max(installPerCamera * cameras, AI_INSTALLATION_SITE_MIN * sites)
       : AI_INSTALLATION_SITE_MIN * sites;
   const installation = installOverride ?? autoInstallation;
+
+  /**
+   * How many USE CASES the quotation covers.
+   *
+   * A use case is a packaged bundle, not a detection. Picking "Factory –
+   * Standard" (9 analytics) and "Retail – Plus" (6 analytics) is 2 use cases,
+   * not 15: the analytics are functionalities inside their use case. A custom
+   * bundle is one use case once it qualifies. Individual add-ons are
+   * functionalities on their own and never raise the count.
+   */
+  const useCaseCount =
+    pricingMode === 'bundle' ? selectedBundles.length : pricingMode === 'custom-bundle' && canEditPricing && selected.size >= CUSTOM_BUNDLE_MIN_FEATURES ? 1 : 0;
 
   const result = useMemo<DomainResult | null>(() => {
     const lineItems: LineItem[] = [];
@@ -112,19 +139,26 @@ export default function AiAnalyticsEstimator({ active, onResultChange, canEditPr
     let label = `NTRA AI Video Analytics — ${cameras} cameras`;
     const channelNote = channel === 'customer' ? '' : ` (${AI_CHANNEL_LABEL[channel]} price)`;
 
-    if (pricingMode === 'bundle' && selectedBundle) {
-      const rate = bundleLicenceRate(selectedBundle, slabIndex, channel);
-      const amount = rate * cameras;
-      licenceTotal += amount;
-      const names = resolveBundleFeatureNames(selectedBundle);
-      lineItems.push({
-        description: `${selectedBundle.name}${selectedBundle.code ? ` [${selectedBundle.code}]` : ''} bundle${channelNote} — ${names.length} analytics: ${names.join(', ')}`,
-        qty: cameras,
-        rate,
-        amount,
-        unit: UNIT
+    if (pricingMode === 'bundle' && selectedBundles.length) {
+      // One priced line per bundle — one per use case. The included analytics
+      // are still named so the client can see what they get, but WITHOUT a
+      // count in front of them: counting them was what made a single use case
+      // read as nine, and made totals across bundles meaningless.
+      selectedBundles.forEach((bundle) => {
+        const rate = bundleLicenceRate(bundle, slabIndex, channel);
+        const amount = rate * cameras;
+        licenceTotal += amount;
+        const names = resolveBundleFeatureNames(bundle);
+        lineItems.push({
+          description: `${bundle.name}${bundle.code ? ` [${bundle.code}]` : ''} bundle${channelNote}${names.length ? ` — includes: ${names.join(', ')}` : ''}`,
+          qty: cameras,
+          rate,
+          amount,
+          unit: UNIT
+        });
       });
-      label = `NTRA AI Video Analytics — ${selectedBundle.name} — ${cameras} cameras`;
+      const names = selectedBundles.map((b) => b.name).join(' + ');
+      label = `NTRA AI Video Analytics — ${names} — ${cameras} cameras`;
     }
 
     if (pricingMode === 'custom-bundle') {
@@ -140,13 +174,13 @@ export default function AiAnalyticsEstimator({ active, onResultChange, canEditPr
         const amount = rate * cameras;
         licenceTotal += amount;
         lineItems.push({
-          description: `Custom Bundle${channelNote} — ${picked.length} analytics: ${picked.join(', ')} — ${CUSTOM_BUNDLE_DISCOUNT_PERCENT}% off list`,
+          description: `Custom Bundle${channelNote} — includes: ${picked.join(', ')} — ${CUSTOM_BUNDLE_DISCOUNT_PERCENT}% off list`,
           qty: cameras,
           rate,
           amount,
           unit: UNIT
         });
-        label = `NTRA AI Video Analytics — Custom Bundle (${picked.length} analytics) — ${cameras} cameras`;
+        label = `NTRA AI Video Analytics — Custom Bundle — ${cameras} cameras`;
       }
     } else {
       // Add-ons: standalone (Individual) or on top of a bundle.
@@ -160,7 +194,10 @@ export default function AiAnalyticsEstimator({ active, onResultChange, canEditPr
     }
 
     if (installation > 0) {
-      const perCam = pricingMode === 'bundle' ? selectedBundle?.installationPerCamera || 0 : 0;
+      // installPerCamera, not the first bundle's rate: with several bundles
+      // the charge is the highest per-camera rate among them, so quoting any
+      // other number here would not match the amount being billed.
+      const perCam = pricingMode === 'bundle' ? installPerCamera : 0;
       lineItems.push({
         description: `Software installation — configuration, zone drawing, calibration & accuracy testing (${sites} site${sites > 1 ? 's' : ''}${perCam ? `, ₹${perCam.toLocaleString('en-IN')}/camera` : ''}, min ₹${AI_INSTALLATION_SITE_MIN.toLocaleString('en-IN')}/site)`,
         qty: 1,
@@ -208,7 +245,23 @@ export default function AiAnalyticsEstimator({ active, onResultChange, canEditPr
       { label: 'Channel', value: AI_CHANNEL_LABEL[channel] },
       {
         label: 'Pricing mode',
-        value: pricingMode === 'bundle' ? `Bundle — ${selectedBundle?.name || ''}` : pricingMode === 'custom-bundle' ? `Custom Bundle (${customBundleCount} analytics)` : 'Individual add-ons'
+        value:
+          pricingMode === 'bundle'
+            ? `Bundle — ${selectedBundles.map((b) => b.name).join(' + ') || 'none selected'}`
+            : pricingMode === 'custom-bundle'
+              ? 'Custom Bundle'
+              : 'Individual add-ons'
+      },
+      // The headline count the quotation is meant to report. Bundles, not
+      // detections: a use case stays one use case however many analytics it
+      // contains.
+      {
+        label: 'Total use cases',
+        value: useCaseCount
+          ? String(useCaseCount)
+          : pricingMode === 'ala-carte'
+            ? '0 — individual add-ons only'
+            : '0'
       },
       { label: 'Licence total (one-time)', value: formatMoney(licenceTotal) },
       { label: 'Installation (one-time)', value: formatMoney(installation) },
@@ -222,8 +275,8 @@ export default function AiAnalyticsEstimator({ active, onResultChange, canEditPr
     return { label, domainKey: 'ai', lineItems, subtotal: licenceTotal + installation + otherTotal + amcAmount + infraAmount, summary };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
-    pricingMode, selectedBundle, selected, slabIndex, cameras, sites, channel, installation, otherOptions, customDevIndex, customDevAmount,
-    includeAmc, amcPercent, infraCostMode, hardwareCost, cloudCost, detectionOverrides, canEditPricing, customBundleQualifies, customBundleCount, effectiveAnalytics
+    pricingMode, selectedBundles, selected, slabIndex, cameras, sites, channel, installation, otherOptions, customDevIndex, customDevAmount,
+    includeAmc, amcPercent, infraCostMode, hardwareCost, cloudCost, detectionOverrides, canEditPricing, customBundleQualifies, useCaseCount, effectiveAnalytics
   ]);
 
   useEffect(() => {
@@ -271,32 +324,55 @@ export default function AiAnalyticsEstimator({ active, onResultChange, canEditPr
             {canEditPricing && <option value="custom-bundle">Custom Bundle ({CUSTOM_BUNDLE_DISCOUNT_PERCENT}% off, min {CUSTOM_BUNDLE_MIN_FEATURES} add-ons)</option>}
           </Select>
         </div>
-        {pricingMode === 'bundle' && (
-          <div className={styles.field}>
-            <label className={styles.label} htmlFor="aiBundleSelect">Bundle</label>
-            <Select id="aiBundleSelect" value={bundleIndex} onChange={(e) => { setBundleIndex(parseInt(e.target.value, 10)); setInstallOverride(null); }}>
-              {effectiveBundles.map((b, i) => (
-                <option key={b.name} value={i}>
-                  {b.code ? `${b.code} · ` : ''}{b.name} — {formatMoney(bundleLicenceRate(b, slabIndex, channel))}/cam
-                </option>
-              ))}
-            </Select>
-          </div>
-        )}
       </div>
 
-      {pricingMode === 'bundle' && selectedBundle && (
-        <div className={styles.domainPanel}>
-          <p className={styles.small}><strong>For:</strong> {selectedBundle.description}</p>
-          <p className={styles.small}><strong>Includes ({resolveBundleFeatureNames(selectedBundle).length}):</strong> {resolveBundleFeatureNames(selectedBundle).join(', ')}</p>
+      {pricingMode === 'bundle' && (
+        <div className={styles.field}>
+          {/* Multi-select: one bundle is one use case, and a project can cover
+              several. Each ticked bundle becomes its own priced quotation
+              line. */}
+          <label className={styles.label}>
+            Bundles — tick one per use case
+            {useCaseCount > 0 && <span className={styles.small}> · {useCaseCount} selected</span>}
+          </label>
+          <div className={styles.aiFeatureList}>
+            {effectiveBundles.map((b, i) => (
+              <label key={b.name} className={`${styles.aiFeatureItem} ${bundleIndices.has(i) ? styles.aiFeatureItemOn : ''}`}>
+                <input
+                  type="checkbox"
+                  className={styles.aiFeatureCheckbox}
+                  checked={bundleIndices.has(i)}
+                  onChange={() => { toggle(setBundleIndices, i); setInstallOverride(null); }}
+                />
+                <div className={styles.aiFeatureInfo}>
+                  <div className={styles.aiFeatureName}>{b.code ? `${b.code} · ` : ''}{b.name}</div>
+                  <div className={styles.aiFeatureDesc}>{b.description}</div>
+                </div>
+                <div className={styles.aiFeaturePrice}>{formatMoney(bundleLicenceRate(b, slabIndex, channel))}/cam</div>
+              </label>
+            ))}
+          </div>
+          <span className={styles.small}>
+            Total use cases: <strong>{useCaseCount}</strong>
+            {useCaseCount === 0 && <span className={styles.dangerText}> — pick at least one bundle.</span>}
+          </span>
+        </div>
+      )}
+
+      {pricingMode === 'bundle' && selectedBundles.map((bundle) => (
+        <div key={bundle.name} className={styles.domainPanel}>
+          <p className={styles.small}><strong>{bundle.name}</strong> — for: {bundle.description}</p>
+          {/* Named, not counted: the analytics in a bundle are what the use
+              case does, not a quantity the quotation should total. */}
+          <p className={styles.small}><strong>Includes:</strong> {resolveBundleFeatureNames(bundle).join(', ')}</p>
           <div className={styles.lineItemRow}>
             <span className={styles.flexFill}>
-              Licence at {AI_SLAB_LABELS[slabIndex]}: <strong>{formatMoney(bundleLicenceRate(selectedBundle, slabIndex, channel))}/camera one-time</strong>
-              {' '}· Installation {formatMoney(selectedBundle.installationPerCamera || 0)}/camera
+              Licence at {AI_SLAB_LABELS[slabIndex]}: <strong>{formatMoney(bundleLicenceRate(bundle, slabIndex, channel))}/camera one-time</strong>
+              {' '}· Installation {formatMoney(bundle.installationPerCamera || 0)}/camera
             </span>
           </div>
         </div>
-      )}
+      ))}
 
       {pricingMode === 'custom-bundle' && (
         <div className={styles.domainPanel}>
@@ -314,7 +390,7 @@ export default function AiAnalyticsEstimator({ active, onResultChange, canEditPr
             const listRate = Math.round((feature.tiers[slabIndex] * channelFactor(channel)) / 100) * 100;
             const rate = addOnRate(feature, index);
             return (
-              <label key={feature.name} className={styles.aiFeatureItem}>
+              <label key={feature.name} className={`${styles.aiFeatureItem} ${selected.has(index) ? styles.aiFeatureItemOn : ''}`}>
                 <input type="checkbox" className={styles.aiFeatureCheckbox} checked={selected.has(index)} onChange={() => toggle(setSelected, index)} />
                 <div className={styles.aiFeatureInfo}>
                   <div className={styles.aiFeatureName}>{feature.name}</div>

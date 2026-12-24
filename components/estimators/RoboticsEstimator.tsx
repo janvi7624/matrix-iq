@@ -6,7 +6,7 @@ import { roboticsProducts, RoboticsProduct } from '@/lib/data/roboticsProducts';
 import { formatMoney } from '@/lib/format';
 import { selectAllOnFocus } from '@/lib/numberInputHelpers';
 import { DomainResult, LineItem } from '@/lib/types';
-import { applyOverride, extraProductKeys, overrideMapKey, OverrideMap } from '@/lib/catalogOverrides';
+import { activeKeys, applyOverride, extraProductKeys, overrideMapKey, OverrideMap } from '@/lib/catalogOverrides';
 import styles from '../calculator.module.css';
 import Select from '../ui/Select';
 
@@ -27,7 +27,13 @@ export default function RoboticsEstimator({ active, onResultChange, overrides }:
   // Admin-added products (Product Catalog) have no entry in the hardcoded
   // roboticsProducts file — union their keys in and merge overrides on top
   // of whatever base exists (or {} for a brand-new product).
-  const modelKeys = useMemo(() => [...baseModelKeys, ...extraProductKeys('robotics', baseModelKeys, overrides)], [overrides]);
+  const modelKeys = useMemo(() => activeKeys('robotics', [...baseModelKeys, ...extraProductKeys('robotics', baseModelKeys, overrides)], overrides), [overrides]);
+  // A model discontinued in Product Catalog drops out of modelKeys — move off it.
+  useEffect(() => {
+    if (modelKeys.length && !modelKeys.includes(modelKey)) setModelKey(modelKeys[0]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [modelKeys]);
+
   const effectiveProducts = useMemo(() => {
     const map: Record<string, RoboticsProduct> = {};
     modelKeys.forEach((key) => {

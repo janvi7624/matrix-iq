@@ -47,3 +47,15 @@ export function extraProductKeys(catalogId: string, baseKeys: string[], override
   });
   return extra;
 }
+
+// "Discontinued" (Product Catalog → Discontinue) is stored as
+// fields.discontinued = true on the override row. A discontinued model is
+// hidden from every estimator's pick list, so NEW quotations can't use it;
+// quotations already saved keep their lines untouched.
+export function isDiscontinued(catalogId: string, productKey: string, overrides: OverrideMap): boolean {
+  return overrides.get(overrideMapKey(catalogId, productKey))?.fields?.discontinued === true;
+}
+
+export function activeKeys(catalogId: string, keys: string[], overrides: OverrideMap): string[] {
+  return keys.filter((k) => !isDiscontinued(catalogId, k, overrides));
+}
