@@ -229,7 +229,7 @@ describe.skipIf(Boolean(refused))('moving an organization between two real datab
     await ctx.runAsOrg(ORG, () => dbm.db.Lead.create({ name: 'Flow lead D', company: 'Flow Corp' }));
     expect(await leadNames('shared')).toEqual(['Flow lead A', 'Flow lead B', 'Flow lead C', 'Flow lead D']);
     const logs = (await store.listMigrationLogs(firstId)).map((l) => l.message).join('\n');
-    expect(logs).toMatch(/Copying it back over the retained rows/);
+    expect(logs).toMatch(/Bringing NANTA's copy up to date/);
     expect(logs).toMatch(/Shared rows verified against the dedicated database/);
   });
 

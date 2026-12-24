@@ -19,7 +19,24 @@
 .fact { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .fact dt { font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--mx-ink-muted); }
 .fact dd { margin: 0; font-size: 14px; font-weight: 600; color: var(--mx-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dueLine { display: flex; align-items: center; gap: 8px; }
+/* The due date's value is a date PLUS an action button, not plain text.
+   `.fact dd` clips its cell to one line with an ellipsis, which is right for
+   a name or a department but sliced the "Extend due date" button in half at
+   the grid column's edge — it read as a stray "Extend". This cell opts out of
+   that clipping and lets the button drop under the date when the column is
+   too narrow for both. Needs `.fact dd.dueLine` to outrank `.fact dd`. */
+.fact dd.dueLine {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    overflow: visible;
+    white-space: normal;
+    text-overflow: clip;
+}
+/* The button keeps its full label; the date beside it gives way instead. */
+.dueLine > button { flex: none; }
+.dueLine > span { min-width: 0; }
 .progressBox { display: flex; flex-direction: column; gap: 8px; padding-left: 20px; border-left: 1px solid var(--mx-border); }
 .progressHead { display: flex; justify-content: space-between; align-items: baseline; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--mx-ink-muted); }
 .progressHead strong { font-size: 22px; letter-spacing: 0; color: var(--mx-ink); font-variant-numeric: tabular-nums; }
