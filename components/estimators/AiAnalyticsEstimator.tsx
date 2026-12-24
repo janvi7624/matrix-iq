@@ -59,6 +59,7 @@ export default function AiAnalyticsEstimator({ active, onResultChange, canEditPr
   // count — see useCaseCount below.
   const [bundleIndices, setBundleIndices] = useState<Set<number>>(new Set([0]));
   const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [addOnSearch, setAddOnSearch] = useState('');
   const [detectionOverrides, setDetectionOverrides] = useState<Record<number, number>>({});
   const [installOverride, setInstallOverride] = useState<number | null>(null);
   const [includeAmc, setIncludeAmc] = useState(false);
@@ -385,16 +386,32 @@ export default function AiAnalyticsEstimator({ active, onResultChange, canEditPr
 
       <div className={styles.field}>
         <label className={styles.label}>{pricingMode === 'bundle' ? 'Add-ons (optional, on top of the bundle)' : 'Select add-ons'}</label>
+        <input
+          type="search"
+          className={styles.formControl}
+          placeholder={`Search ${effectiveAnalytics.length} use cases…`}
+          value={addOnSearch}
+          onChange={(e) => setAddOnSearch(e.target.value)}
+          aria-label="Search add-ons"
+          style={{ marginBottom: 8 }}
+        />
         <div className={styles.aiFeatureList}>
           {effectiveAnalytics.map((feature, index) => {
+            const q = addOnSearch.trim().toLowerCase();
+            if (q && !selected.has(index) && !`${feature.name} ${feature.desc} ${feature.category}`.toLowerCase().includes(q)) return null;
+            const groupHeading = !q && feature.category && feature.category !== effectiveAnalytics[index - 1]?.category ? (
+              <div key={`grp-${feature.category}`} className={styles.label} style={{ gridColumn: '1 / -1', marginTop: index ? 10 : 0 }}>
+                {feature.category === 'Other' || feature.category === 'Add-on' ? 'Other add-ons' : `${feature.category} Group`}
+              </div>
+            ) : null;
             const listRate = Math.round((feature.tiers[slabIndex] * channelFactor(channel)) / 100) * 100;
             const rate = addOnRate(feature, index);
-            return (
+            return [groupHeading, (
               <label key={feature.name} className={`${styles.aiFeatureItem} ${selected.has(index) ? styles.aiFeatureItemOn : ''}`}>
                 <input type="checkbox" className={styles.aiFeatureCheckbox} checked={selected.has(index)} onChange={() => toggle(setSelected, index)} />
                 <div className={styles.aiFeatureInfo}>
                   <div className={styles.aiFeatureName}>{feature.name}</div>
-                  <div className={styles.aiFeatureDesc}>{feature.desc}</div>
+                  <div className={styles.aiFeatureDesc}>{feature.desc}{feature.placeholder ? ' · placeholder price' : ''}</div>
                 </div>
                 {canEditPricing ? (
                   <div className={`${styles.aiFeaturePrice} ${styles.inlineFlexGap6}`} onClick={(e) => e.preventDefault()}>
@@ -426,7 +443,7 @@ export default function AiAnalyticsEstimator({ active, onResultChange, canEditPr
                   <div className={styles.aiFeaturePrice}>{formatMoney(rate)}/cam</div>
                 )}
               </label>
-            );
+            )];
           })}
         </div>
       </div>

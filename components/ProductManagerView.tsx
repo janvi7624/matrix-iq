@@ -422,8 +422,26 @@ export default function ProductManagerView() {
                 value={effScope}
                 onChange={(v) => { setScope(v); setCategoryFilter(''); }}
                 options={[
-                  { value: 'mine', label: <>Managed by me<span className={pm.tabCount}>{products.length}</span></> },
-                  { value: 'team', label: <><Users size={14} aria-hidden="true" /> {seesAll ? 'All products' : <>My team&rsquo;s products</>}<span className={pm.tabCount}>{teamProducts.length}</span></> }
+                  {
+                    value: 'mine',
+                    label: (
+                      <span className={pm.scopeTab}>
+                        <Package size={14} aria-hidden="true" />
+                        Managed by me
+                        <span className={pm.scopeCount}>{products.length}</span>
+                      </span>
+                    )
+                  },
+                  {
+                    value: 'team',
+                    label: (
+                      <span className={pm.scopeTab}>
+                        <Users size={14} aria-hidden="true" />
+                        {seesAll ? 'All products' : <>My team&rsquo;s products</>}
+                        <span className={pm.scopeCount}>{teamProducts.length}</span>
+                      </span>
+                    )
+                  }
                 ]}
               />
             </div>

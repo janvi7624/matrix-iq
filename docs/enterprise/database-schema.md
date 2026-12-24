@@ -18,9 +18,13 @@ The last migration is the **expected schema version** (`EXPECTED_SCHEMA_VERSION`
 | `20261220100000-organization-storage-configs.js` | `organization_storage_configs` | Drops it. Files already in organization buckets become unreachable to the app. |
 | `20261221100000-database-migrations.js` | `database_migrations`, `database_migration_logs`, `organization_write_locks` | Drops them. **Loses** the migration history and releases every write lock. |
 | `20261222100000-infrastructure-change-requests.js` | `infrastructure_change_requests` | Drops it |
+| `20261222100000-project-department-products.js` | `projects.department_products` (JSONB, default `{}`: Product Manager products per delivery department; `lib/projectDepartmentProducts.ts`) | Drops the column. **Loses** every project's product picks. |
 | `20261223100000-organization-infrastructure-billing.js` | `organization_infrastructure_billing`; index `platform_invoices_org_kind_period` | Drops them |
 | `20261224100000-platform-audit-chain.js` | `platform_audit_logs.seq`, `prev_hash`, `hash`; append-only triggers; drops the table's foreign keys | Drops the triggers and columns. The foreign keys are **not** restored. |
 | `20261224110000-platform-session-revocation.js` | `platform_users.sessions_revoked_at` | Drops the column |
+| `20261224120000-tms-project-completion-details.js` | `tms_projects.completion_details` (JSONB, nullable: TMS Close Project → Completion & Handover record with edit history; `lib/tmsProjectCompletion.ts`) | Drops the column. **Loses** every handover record. Projects stay Completed. |
+| `20261224130000-project-external-technical-team.js` | `projects.external_technical_team` (JSONB, default `[]`: outside team doing the technical work; `lib/externalTechnicalTeam.ts`) | Drops the column. **Loses** every external team contact; projects that relied on one for Won keep their status. |
+| `20261224160000-products-department.js` | `products.departmentId` (nullable) and index `products_department_id_idx`; backfilled from the catalogue category | Drops the index and column. Product Manager screens fall back to the manager's department. |
 | `20261225100000-database-config-vault-refs.js` | Lets `organization_database_configs.secret_ref` hold `vault:` references | Restores the old constraint. Refuses to run while any configuration uses a vault password. |
 | `20261226100000-platform-totp-replay.js` | `platform_users.totp_last_step` | Drops the column. Authenticator codes can then be reused within their window again. |
 | `20261227100000-platform-rate-limits.js` | `platform_rate_limit_hits` | Drops it. Every count is lost, so locked accounts and IPs unlock. Set `RATE_LIMIT_STORE=memory` first, or sign-ins fail. |

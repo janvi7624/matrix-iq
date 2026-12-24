@@ -135,9 +135,13 @@ Set the switch back and restart (`CSP_MODE` needs a rebuild). See the exception 
 | `20261228100000-infrastructure-file-moves` | Drops the file-move history. No file is touched: copied files stay in both places. Wait until no move is running. |
 | `20261226100000-platform-totp-replay` | Drops `totp_last_step`. Safe, but authenticator codes become reusable within their window again. |
 | `20261225100000-database-config-vault-refs` | Refuses while any database configuration uses a `vault:` password. Move those to `env:` references first. |
+| `20261224160000-products-department` | Drops `products.departmentId`. Safe; products lose their department and the Product Manager screens show the manager's department again. |
+| `20261224130000-project-external-technical-team` | Drops `projects.external_technical_team`. External team contacts are lost; export them first if needed. |
+| `20261224120000-tms-project-completion-details` | Drops `tms_projects.completion_details`. Every handover record (contacts, serials, report links) is lost; uploaded files stay in storage. Export first. |
 | `20261224110000-platform-session-revocation` | Drops `sessions_revoked_at`. Safe. |
 | `20261224100000-platform-audit-chain` | Removes the chain columns and the append-only triggers. The foreign keys are **not** restored, and the chain can't be rebuilt afterwards. |
 | `20261223100000-organization-infrastructure-billing` | Every organization's infrastructure billing setting is lost. Invoices already drafted keep their lines. |
+| `20261222100000-project-department-products` | Drops `projects.department_products`. Every project's product picks are lost. |
 | `20261222100000-infrastructure-change-requests` | Every change request is lost. Their vault secrets stay in `infrastructure_secrets`. |
 | `20261221100000-database-migrations` | **First** roll back every cut-over organization and wait for no open migration. Undoing it drops the write locks and the migration history. |
 | `20261220100000-organization-storage-configs` | **First** disable every organization location. Files already in organization buckets become unreachable to the app, but they are not deleted from S3. |

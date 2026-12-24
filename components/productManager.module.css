@@ -76,7 +76,34 @@
 /* "Managed by me" / "My team's products" scope switch, and the one-line
    explanation of what the team scope is. Only a department manager ever sees
    either (see ProductManagerView's hasTeam). */
-.scopeRow { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
+/* max-width + overflow-x: the toggle track is inline-flex and its segments
+   do not shrink, so on a narrow screen it ran past the right edge of the
+   page and the active pill was cut off mid-word. It now scrolls sideways
+   within the row instead, with the scrollbar hidden. */
+.scopeRow { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; max-width: 100%; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.scopeRow::-webkit-scrollbar { display: none; }
+/* One unbreakable row per segment.
+   The icon, the wording and the count are separate nodes in the button's
+   label, so in normal inline flow they can break across lines — which is how
+   the icon ended up stacked above "My team's products" with the count
+   clipped at the pill's edge. inline-flex + nowrap makes that impossible
+   however narrow the toggle gets; the track scrolls instead of the label
+   folding. */
+.scopeTab { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.scopeTab svg { flex: none; }
+/* The count as a quiet pill rather than a loose number pressed against the
+   last word, and tabular so 8 and 18 occupy the same width. */
+.scopeCount {
+    flex: none;
+    min-width: 18px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+    background: rgba(0, 0, 0, 0.08);
+}
 .scopeNote { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 14px; padding: 10px 14px; border-radius: var(--mx-radius-lg, 14px); font-size: 12.5px; line-height: 1.55; color: var(--mx-ink-muted); background: var(--mx-surface); border: 1px solid var(--mx-border); }
 .scopeNote svg { flex: none; margin-top: 2px; }
 .scopeNote strong { color: var(--mx-ink); }

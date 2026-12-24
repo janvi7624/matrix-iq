@@ -135,9 +135,15 @@ export async function listTeamProducts(userId: string): Promise<TeamProductRecor
   }
   if (!departmentByMemberId.size) return [];
 
+  // The product's OWN department must be one the viewer heads too: an AI
+  // engineer managing AV products (LED Display, Standee) must not put those
+  // in the AI head's list. A product with no department falls back to its
+  // manager's seat, as before.
+  const managedNames = new Set(managed.map((d) => d.name.trim().toLowerCase()));
   const all = await listProducts();
   return all
     .filter((p) => departmentByMemberId.has(p.manager_id))
+    .filter((p) => !p.department_name || managedNames.has(p.department_name.trim().toLowerCase()))
     .map((p) => {
       const departmentId = departmentByMemberId.get(p.manager_id) as string;
       return { ...p, oversight_department_id: departmentId, oversight_department_name: departmentNameById.get(departmentId) ?? '' };

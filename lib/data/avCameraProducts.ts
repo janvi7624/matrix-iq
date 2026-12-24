@@ -38,9 +38,10 @@ export const avCameraProducts: Record<string, CameraProduct> = {
     modelTag: 'EC-VB360-4K',
     category: 'Video Bar',
     description: '4K BYOM 360°, Panoramic Camera, All-In-One Tabletop camera for Huddle Rooms. Four ultra-wide-angle lenses for 360° views, six-array microphones, and full-range speakers, with built-in AI-powered framing and noise cancellation. One-cable USB-C connection, BYOM mode.',
-    distributorPrice: 87000,
-    partnerPrice: 100000,
-    customerPrice: 115000,
+    // Updated 2026-12-24 from the price sheet (was 87,000 / 1,00,000 / 1,15,000).
+    distributorPrice: 78343,
+    partnerPrice: 90095,
+    customerPrice: 103609,
     image: '/av-assets/NT-EC-VB360-4K.png'
   },
   'NT-EC-VB-4K': {
