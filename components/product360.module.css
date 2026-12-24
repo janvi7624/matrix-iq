@@ -116,3 +116,5 @@
 .cardOwner { display: flex; align-items: center; gap: 5px; margin-top: 4px; font-size: 11.5px; color: var(--mx-ink-muted); min-width: 0; }
 .cardOwner > span { font-weight: 600; color: var(--mx-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cardOwner em { flex: none; padding: 1px 7px; border-radius: 999px; font-style: normal; font-size: 10.5px; font-weight: 600; letter-spacing: 0.02em; background: var(--mx-surface-sunken); border: 1px solid var(--mx-border); }
+
+.packagePick { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; font-size: 13px; color: var(--mx-ink-muted); }

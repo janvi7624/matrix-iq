@@ -137,6 +137,15 @@ describe.skipIf(Boolean(refused))('moving an organization between two real datab
         schema: EXPECTED_SCHEMA_VERSION
       }
     );
+    // Load the routing snapshot before the first model call. resolveBundle is
+    // synchronous and fails closed: with no snapshot it throws
+    // RoutingNotReadyError rather than guessing, and the app awaits this in
+    // its request path. The organization is still 'ready', not 'active', so
+    // the loaded snapshot is empty and these writes go to the shared
+    // database — which is what this setup wants.
+    const { ensureRoutingSnapshot } = await import('../../lib/infrastructure/databaseRouter');
+    await ensureRoutingSnapshot();
+
     // The organization's data, written as the app writes it: through the models, as that organization.
     await ctx.runAsOrg(ORG, async () => {
       await dbm.db.Lead.create({ name: 'Flow lead A', company: 'Flow Corp' });

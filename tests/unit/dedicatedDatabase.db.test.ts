@@ -53,6 +53,13 @@ describe.skipIf(!URL_TEXT)('dedicated database (real PostgreSQL)', () => {
     const [row] = (await handle.bundle.sequelize.query('SELECT current_database() AS db', { type: 'SELECT' })) as { db: string }[];
     expect(row.db).toBe(target!.database);
     expect(events.successes).toBeGreaterThan(0);
-    expect(JSON.stringify((handle.bundle.sequelize as unknown as { config: unknown }).config)).not.toContain(process.env.TEST_DEDICATED_DB_PASSWORD);
+    // The password must not be RETAINED on the connection config — it is
+    // resolved per connect. Asserted on the field itself, not by searching
+    // the serialized config for the password text: that config also carries
+    // the username and database name, so a password that happens to equal
+    // either (CI uses "matrixiq" for all three) failed the substring check
+    // even though password was already null.
+    const { password } = (handle.bundle.sequelize as unknown as { config: { password: unknown } }).config;
+    expect(password ?? null).toBeNull();
   });
 });

@@ -14,6 +14,9 @@ import SegmentedToggle from './ui/SegmentedToggle';
 import StatusBadge, { type StatusTone } from './ui/StatusBadge';
 import type { P360Row, Product360 } from '@/lib/product360';
 import s from './product360.module.css';
+import Select from './ui/Select';
+import { useRouter } from 'next/navigation';
+import { groupFamilies, variantLabel } from '@/lib/productFamily';
 
 const money = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
 const dateText = (v: string) => (v ? new Date(v.length === 10 ? `${v}T00:00:00` : v).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—');
@@ -98,6 +101,23 @@ export default function Product360View({ productId }: { productId: string }) {
   const [data, setData] = useState<Product360 | null>(null);
   const [error, setError] = useState('');
   const [tab, setTab] = useState<Tab>('overview');
+  const router = useRouter();
+  // Sibling packages (NTRA Retail – Plus, NTRA Campus – Standard …) for the switcher.
+  const [family, setFamily] = useState<{ name: string; items: { id: string; name: string }[] } | null>(null);
+  useEffect(() => {
+    let alive = true;
+    fetch('/api/products')
+      .then((r) => (r.ok ? r.json() : []))
+      .then((rows: { id: string; name: string; category?: string; status?: string }[]) => {
+        const list = (Array.isArray(rows) ? rows : []).filter((x) => x.name && x.status !== 'inactive');
+        const fam = groupFamilies(list, (x) => x.name, (x) => x.category || '').find((e) => e.kind === 'family' && e.family.items.some((x) => x.id === productId));
+        if (alive) setFamily(fam && fam.kind === 'family' ? { name: fam.family.name, items: fam.family.items } : null);
+      })
+      .catch(() => alive && setFamily(null));
+    return () => {
+      alive = false;
+    };
+  }, [productId]);
 
   useEffect(() => {
     let alive = true;
@@ -126,6 +146,14 @@ export default function Product360View({ productId }: { productId: string }) {
   const topRow = (
     <div className={s.topRow}>
       <PageBackButton fallbackRoute="/product-manager" />
+      {family && (
+        <label className={s.packagePick}>
+          <span>{family.name} package</span>
+          <Select auto value={productId} onChange={(e) => router.push(`/product-manager/${e.target.value}`)} aria-label={`${family.name} package`}>
+            {family.items.map((x) => <option key={x.id} value={x.id}>{variantLabel(family.name, x.name)}</option>)}
+          </Select>
+        </label>
+      )}
     </div>
   );
 

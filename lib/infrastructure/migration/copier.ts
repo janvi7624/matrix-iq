@@ -72,15 +72,42 @@ async function relaxForeignKeys(conn: Conn): Promise<boolean> {
   }
 }
 
-/** Advances every sequence of the table past the highest value now in it (never backwards). */
-export async function resetSequences(conn: Conn, table: TableInfo): Promise<void> {
+/**
+ * The highest value each sequenced column holds in a database, across EVERY
+ * organization. Used as a floor when resetting the target's sequences — see
+ * resetSequences.
+ */
+export async function sequenceFloors(conn: Conn, table: TableInfo): Promise<Map<string, number>> {
+  const floors = new Map<string, number>();
+  for (const column of table.sequenced) {
+    // Column names come from the catalog, never from input.
+    const [row] = await conn.select<{ max: string | null }>(`SELECT MAX(${ident(column)})::text AS max FROM ${ident(table.name)}`);
+    const max = Number(row?.max ?? 0);
+    if (Number.isFinite(max) && max > 0) floors.set(column, max);
+  }
+  return floors;
+}
+
+/**
+ * Advances every sequence of the table past the highest value now in it
+ * (never backwards), and past `floors` when given.
+ *
+ * The floor matters. A copy carries only ONE organization's rows, so the
+ * target's own MAX is that organization's highest id — not the highest id in
+ * the database it came from. A dedicated database seeded that way hands out
+ * ids that other organizations still hold back in the shared database, and
+ * moving the organization home then fails on the primary key. Passing the
+ * source's global maximum as the floor leaves a gap in the id range instead,
+ * which costs nothing and keeps the round trip collision-free.
+ */
+export async function resetSequences(conn: Conn, table: TableInfo, floors?: Map<string, number>): Promise<void> {
   for (const column of table.sequenced) {
     const [row] = await conn.select<{ seq: string | null }>('SELECT pg_get_serial_sequence(:t, :c) AS seq', { replacements: { t: ident(table.name), c: column } });
     if (!row?.seq) continue;
     // seq comes from the catalog (already quoted), never from input.
     await conn.exec(
-      `SELECT setval(:seq::regclass, GREATEST(COALESCE((SELECT MAX(${ident(column)}) FROM ${ident(table.name)}), 0), (SELECT last_value FROM ${row.seq}), 1), true)`,
-      { replacements: { seq: row.seq } }
+      `SELECT setval(:seq::regclass, GREATEST(COALESCE((SELECT MAX(${ident(column)}) FROM ${ident(table.name)}), 0), (SELECT last_value FROM ${row.seq}), :floor, 1), true)`,
+      { replacements: { seq: row.seq, floor: floors?.get(column) ?? 1 } }
     );
   }
 }
@@ -88,6 +115,10 @@ export async function resetSequences(conn: Conn, table: TableInfo): Promise<void
 /** Copies one tenant table's rows for the organization, in one target transaction. Returns rows copied. */
 export async function copyTable(source: Conn, target: Conn, table: TableInfo, orgId: string, relax: boolean): Promise<number> {
   const limit = batchSize(table);
+  // Read from the source OUTSIDE the target transaction: the floor is the
+  // source's highest id across all organizations, so ids minted in the
+  // target can never clash with rows that stayed behind.
+  const floors = await sequenceFloors(source, table);
   return target.transaction(async (t) => {
     if (relax) await relaxForeignKeys(t);
     let copied = 0;
@@ -99,7 +130,7 @@ export async function copyTable(source: Conn, target: Conn, table: TableInfo, or
       copied += n;
       if (n < limit) break;
     }
-    await resetSequences(t, table);
+    await resetSequences(t, table, floors);
     return copied;
   });
 }
@@ -154,6 +185,9 @@ export async function upsertTable(source: Conn, target: Conn, table: TableInfo, 
     });
   }
   const limit = batchSize(table);
+  // Same floor as copyTable, for the same reason: coming home, the target
+  // keeps other organizations' rows, so its sequence must clear both sides.
+  const floors = await sequenceFloors(source, table);
   return target.transaction(async (t) => {
     if (relax) await relaxForeignKeys(t);
     let copied = 0;
@@ -165,7 +199,7 @@ export async function upsertTable(source: Conn, target: Conn, table: TableInfo, 
       copied += n;
       if (n < limit) break;
     }
-    await resetSequences(t, table);
+    await resetSequences(t, table, floors);
     return copied;
   });
 }

@@ -1,12 +1,12 @@
 'use client';
 
-import { FormEvent, Fragment, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import { groupFamilies } from '@/lib/productFamily';
 
 import AppShell from './AppShell';
 import AdminFeedbackView from './AdminFeedbackView';
 import { SkeletonStatCards, SkeletonTable } from './ui/Skeleton';
-import { Check, ChevronDown, Copy, Layers, Lock, MessageSquare, Package, Plus, Sparkles, StickyNote, Trash2, Unlock, Users } from 'lucide-react';
+import { Check, Copy, Lock, MessageSquare, Package, Plus, Sparkles, StickyNote, Trash2, Unlock, Users } from 'lucide-react';
 import CommonButton from './ui/CommonButton';
 import calcStyles from './calculator.module.css';
 import pm from './productManager.module.css';
@@ -71,9 +71,6 @@ function money(n: number): string {
 export default function ProductManagerView() {
   const [data, setData] = useState<MyData | null>(null);
   const [cardStats, setCardStats] = useState<Map<string, ProductCardStats>>(new Map());
-  // Product families (NTRA …) opened on the product grid.
-  const [openFamilies, setOpenFamilies] = useState<Set<string>>(() => new Set());
-  const toggleFamily = (k: string) => setOpenFamilies((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
   const [categoryFilter, setCategoryFilter] = useState('');
   const [scope, setScope] = usePersistentFilter<Scope>('productManager.overview.scope', 'mine');
   // Team scope only: narrows to one of several departments the viewer heads.
@@ -599,42 +596,41 @@ export default function ProductManagerView() {
                   );
                 };
                 const list = visibleProducts.filter((p) => !categoryFilter || p.category === categoryFilter);
-                // A product line sold as packages (NTRA …) shows as ONE card; click it for the packages.
+                // A product line sold as packages (NTRA …) shows as ONE card, like any product.
                 return groupFamilies(list, (p) => p.name, (p) => p.category || '').map((entry) => {
                   if (entry.kind === 'single') return renderCard(entry.item);
                   const fam = entry.family;
-                  const isOpen = openFamilies.has(fam.key) || !!productSearch.trim();
+                  // One card, same as any single product — totals across every
+                  // package; it opens the first package's page, which has a
+                  // Package switcher for the rest (components/Product360View.tsx).
                   const sum = fam.items.reduce(
                     (acc, p) => { const st = cardStats.get(p.id); acc.pending += st?.pending || 0; acc.won += st?.won || 0; acc.projects += st?.projects || 0; acc.quotes += st?.quotes || 0; return acc; },
                     { pending: 0, won: 0, projects: 0, quotes: 0 }
                   );
+                  const prices = fam.items.map((p) => Number((p as unknown as { selling_price?: number; sellingPrice?: number }).selling_price ?? (p as unknown as { sellingPrice?: number }).sellingPrice ?? 0)).filter((n) => n > 0);
+                  const minPrice = prices.length ? Math.min(...prices) : 0;
+                  const healths = fam.items.map((p) => cardStats.get(p.id)?.health || 'new');
+                  const health = (['risk', 'watch', 'good'] as const).find((h) => healths.includes(h)) || 'new';
                   return (
-                    <Fragment key={fam.key}>
-                      <button type="button" className={`${p360.card} ${p360.familyCard} ${isOpen ? p360.familyCardOpen : ''}`} aria-expanded={isOpen} onClick={() => toggleFamily(fam.key)}>
-                        <div className={p360.cardTop}>
-                          <span className={p360.cardImg}><Layers size={20} aria-hidden="true" /></span>
-                          <span className={p360.cardMain}>
-                            <div className={p360.cardName}>{fam.name}</div>
-                            <div className={p360.cardCat}>{[fam.items[0].category, `${fam.items.length} packages`].filter(Boolean).join(' · ')}</div>
-                          </span>
-                        </div>
-                        <div className={p360.cardStats}>
-                          <div><span>Open</span><strong>₹{money(sum.pending)}</strong></div>
-                          <div><span>Won</span><strong>₹{money(sum.won)}</strong></div>
-                          <div><span>Projects</span><strong>{sum.projects}</strong></div>
-                        </div>
-                        <div className={p360.cardFoot}>
-                          <span>{sum.quotes} quotation{sum.quotes === 1 ? '' : 's'}</span>
-                          <span className={p360.familyToggle}>{isOpen ? 'Hide packages' : 'Show packages'} <ChevronDown size={14} /></span>
-                        </div>
-                      </button>
-                      {isOpen && (
-                        <div className={p360.familyRow}>
-                          <div className={p360.familyRowHead}>{fam.name} packages</div>
-                          <div className={p360.cards}>{fam.items.map(renderCard)}</div>
-                        </div>
-                      )}
-                    </Fragment>
+                    <Link key={fam.key} href={`/product-manager/${fam.items[0].id}`} className={p360.card}>
+                      <div className={p360.cardTop}>
+                        <span className={p360.cardImg}><Package size={20} aria-hidden="true" /></span>
+                        <span className={p360.cardMain}>
+                          <div className={p360.cardName}>{fam.name}</div>
+                          <div className={p360.cardCat}>{[fam.items[0].category, `${fam.items.length} packages`].filter(Boolean).join(' · ')}</div>
+                        </span>
+                        {minPrice > 0 && <span className={p360.cardPrice}>from ₹{money(minPrice)}</span>}
+                      </div>
+                      <div className={p360.cardStats}>
+                        <div><span>Open</span><strong>₹{money(sum.pending)}</strong></div>
+                        <div><span>Won</span><strong>₹{money(sum.won)}</strong></div>
+                        <div><span>Projects</span><strong>{sum.projects}</strong></div>
+                      </div>
+                      <div className={p360.cardFoot}>
+                        <span className={`${p360.health} ${p360[`h_${health}`]}`}>{HEALTH_LABEL[health]}</span>
+                        <span>{sum.quotes} quotation{sum.quotes === 1 ? '' : 's'} ›</span>
+                      </div>
+                    </Link>
                   );
                 });
               })()}
