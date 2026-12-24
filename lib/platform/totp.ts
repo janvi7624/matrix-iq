@@ -62,6 +62,29 @@ export function totpAt(secretBase32: string, atMs: number): string {
   return hotp(base32Decode(secretBase32), Math.floor(atMs / 1000 / STEP_SECONDS));
 }
 
+/**
+ * The 30-second step `code` belongs to (current, or one either side for clock
+ * drift), or null. Callers that sign someone in must also claim the step
+ * (claimPlatformTotpStep) so a code works only once. Constant-time compare.
+ */
+export function matchTotpStep(secretBase32: string, code: string, atMs = Date.now()): number | null {
+  const given = (code || '').replace(/\s/g, '');
+  if (!/^\d{6}$/.test(given)) return null;
+  let secret: Buffer;
+  try {
+    secret = base32Decode(secretBase32);
+  } catch {
+    return null;
+  }
+  const counter = Math.floor(atMs / 1000 / STEP_SECONDS);
+  let matched: number | null = null;
+  for (const delta of [-1, 0, 1]) {
+    const expected = Buffer.from(hotp(secret, counter + delta));
+    if (timingSafeEqual(expected, Buffer.from(given))) matched = counter + delta;
+  }
+  return matched;
+}
+
 /** Accepts the current code and one step either side (clock drift). Constant-time compare. */
 export function verifyTotp(secretBase32: string, code: string, atMs = Date.now()): boolean {
   const given = (code || '').replace(/\s/g, '');

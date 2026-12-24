@@ -4,16 +4,20 @@ import { usePathname } from 'next/navigation';
 import {
   Activity,
   BarChart3,
+  Blocks,
   Building2,
+  ClipboardList,
   CreditCard,
   Flag,
   HeartPulse,
+  Inbox,
   IndianRupee,
   LayoutDashboard,
   LifeBuoy,
   Megaphone,
   ScrollText,
   Tags,
+  TrendingUp,
   Users
 } from 'lucide-react';
 import Link from '@/components/ui/AppLink';
@@ -46,7 +50,10 @@ const GROUPS: { title: string; items: NavItem[] }[] = [
     title: 'Business',
     items: [
       { href: '/platform/plans', label: 'Plans & pricing', icon: Tags },
-      { href: '/platform/billing', label: 'Billing & invoices', icon: CreditCard }
+      { href: '/platform/modules', label: 'Module Master', icon: Blocks },
+      { href: '/platform/customizations', label: 'Customizations', icon: ClipboardList },
+      { href: '/platform/billing', label: 'Billing & invoices', icon: CreditCard },
+      { href: '/platform/revenue', label: 'Revenue', icon: TrendingUp }
     ]
   },
   {
@@ -55,6 +62,7 @@ const GROUPS: { title: string; items: NavItem[] }[] = [
       { href: '/platform/support', label: 'Support access', icon: LifeBuoy },
       { href: '/platform/announcements', label: 'Announcements', icon: Megaphone },
       { href: '/platform/flags', label: 'Feature flags', icon: Flag },
+      { href: '/platform/infrastructure-requests', label: 'Infrastructure requests', icon: Inbox },
       { href: '/platform/health', label: 'System health', icon: HeartPulse }
     ]
   },

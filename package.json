@@ -16,6 +16,8 @@
     "typecheck:ai": "tsc -p tsconfig.ai.json --noEmit",
     "db:migrate": "sequelize-cli db:migrate",
     "db:migrate:undo": "sequelize-cli db:migrate:undo",
+    "db:migrate:org": "node scripts/migrate-org-database.js",
+    "vault:rekey": "node scripts/vault-rekey.js",
     "db:seed:all": "sequelize-cli db:seed:all",
     "db:seed:allbotix": "sequelize-cli db:seed --seed 20261215100000-allbotix-demo-data.js",
     "db:seed:allbotix:undo": "sequelize-cli db:seed:undo --seed 20261215100000-allbotix-demo-data.js",

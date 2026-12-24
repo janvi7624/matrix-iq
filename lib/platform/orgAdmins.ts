@@ -2,6 +2,7 @@ import { db } from '../db';
 import { runAsOrg } from '../tenant/context';
 import { touchSessionEpoch, updateUser } from '../userStore';
 import { generateTempPassword } from '../passwords';
+import { recordUserInDirectory } from '../userDirectory';
 import { OrganizationInputError } from './createOrganization';
 import { applyOrgPrefix, currentOrgSlugForUsernames, orgUsernamePrefix } from '../tenant/orgUsername';
 
@@ -96,6 +97,7 @@ export async function updateOrgAdmin(
       });
       if (taken && taken.get('id') !== userId) throw new OrganizationInputError(`The username "${username}" is already used in this organization.`);
       await db.User.update({ username } as never, { where: { id: userId } as never });
+      await recordUserInDirectory(userId, orgId, username); // NANTA's user directory follows the rename
       changed.push('username');
     }
 

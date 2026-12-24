@@ -6,6 +6,7 @@ import { getPlan } from '../plans';
 import { orgMonthlyBill, readOrgBilling, type BillPlan } from './pricingShared';
 import { listPlatformPlans } from './planStore';
 import { runUnscoped } from '../tenant/context';
+import { selectAcrossDatabases } from '../infrastructure/crossDatabase';
 import type { PlatformRole } from './session';
 import { getCostRates, type CostRates } from './settings';
 import { listOrganizations } from './store';
@@ -255,10 +256,14 @@ async function loadDbUsage(): Promise<DbUsage> {
   // One table at a time: each is a full scan, so don't run them all at once.
   for (const table of tables) {
     try {
-      const rows = await select<{ org: string; n: string; bytes: string }>(
+      // Shared database plus every organization's dedicated one.
+      const { rows, warnings: dbWarnings } = await selectAcrossDatabases<{ org: string; n: string; bytes: string }>(
         `SELECT organization_id::text AS org, COUNT(*)::bigint AS n, COALESCE(SUM(pg_column_size(t.*)), 0)::bigint AS bytes
-         FROM "${table.replace(/"/g, '""')}" t GROUP BY organization_id`
+         FROM "${table.replace(/"/g, '""')}" t GROUP BY organization_id`,
+        {},
+        (r) => r.org
       );
+      for (const w of dbWarnings) if (!warnings.includes(w)) warnings.push(w);
       for (const r of rows) {
         const o = (byOrg[r.org] ??= { rows: 0, bytes: 0, tables: [] });
         o.rows += num(r.n);
@@ -294,9 +299,11 @@ async function loadStorageUsage(): Promise<StorageUsage> {
   const base = { generatedAt: new Date().toISOString(), backend };
   try {
     if (backend === 'database') {
-      const rows = await select<{ org: string; files: string; bytes: string }>(
+      const { rows } = await selectAcrossDatabases<{ org: string; files: string; bytes: string }>(
         `SELECT organization_id::text AS org, COUNT(*)::bigint AS files, COALESCE(SUM(octet_length(data)), 0)::bigint AS bytes
-         FROM file_objects GROUP BY organization_id`
+         FROM file_objects GROUP BY organization_id`,
+        {},
+        (r) => r.org
       );
       for (const r of rows) byOrg[r.org] = { files: num(r.files), bytes: num(r.bytes) };
       return { ...base, status: 'ok', message: null, byOrg };

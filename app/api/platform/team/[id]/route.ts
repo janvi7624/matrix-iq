@@ -5,12 +5,15 @@ import { getPlatformViewer, platformCan } from '@/lib/platform/viewer';
 import { resetTeamPassword, resetTeamTwoFactor, TeamError, updateTeamMember } from '@/lib/platform/team';
 import { findPlatformUserById, logPlatformAction } from '@/lib/platform/store';
 import type { PlatformRole } from '@/lib/platform/session';
+import { requireStepUp } from '@/lib/platform/stepUp';
 
 // { role } | { status } | { action: 'reset-password' | 'reset-2fa' }
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const viewer = await getPlatformViewer(request);
   if (!viewer) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   if (!platformCan(viewer, 'manageTeam')) return NextResponse.json({ error: 'Only platform owners manage the team.' }, { status: 403 });
+  const denied = requireStepUp(request, viewer);
+  if (denied) return denied;
   const { id } = await params;
   if (!isUuid(id)) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   const target = await findPlatformUserById(id);

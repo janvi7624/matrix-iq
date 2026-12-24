@@ -1,7 +1,10 @@
 import { sequelize } from '../db';
 import { runUnscoped } from '../tenant/context';
+import { selectAcrossDatabases } from '../infrastructure/crossDatabase';
+import { activeDedicatedBundles } from '../infrastructure/databaseRouter';
 import type { OrgStatus } from '../tenant/organizations';
 import type { PlatformRole } from './session';
+import { auditHash, storedDetails, verifyChain, type AuditContent, type ChainVerification } from './auditChain';
 
 // Platform data: platform_users, platform_audit_logs and the organizations
 // table (all global — db/migrations/20261205100000 and 20261207100000).
@@ -18,6 +21,10 @@ export interface PlatformUser {
   totp_enabled: boolean;
   status: 'active' | 'inactive';
   last_login_at: string | null;
+  /** Sessions issued before this are refused (migration 20261224110000). */
+  sessions_revoked_at?: string | Date | null;
+  /** The newest TOTP step accepted; a code at or before it is a reuse (migration 20261226100000). */
+  totp_last_step?: string | number | null;
 }
 
 async function select<T>(sql: string, replacements: Record<string, unknown> = {}): Promise<T[]> {
@@ -41,11 +48,29 @@ export async function findPlatformUserById(id: string): Promise<PlatformUser | n
 }
 
 export async function setPlatformTotpSecret(id: string, secret: string): Promise<void> {
-  await exec('UPDATE platform_users SET totp_secret = :secret, totp_enabled = false, updated_at = NOW() WHERE id = :id', { id, secret });
+  await exec('UPDATE platform_users SET totp_secret = :secret, totp_enabled = false, totp_last_step = NULL, updated_at = NOW() WHERE id = :id', { id, secret });
+}
+
+/**
+ * Takes TOTP step `step` for this person: true only if it is later than every
+ * step they have used before. One conditional UPDATE, so of two requests with
+ * the same code exactly one wins. A false means the code was already used.
+ */
+export async function claimPlatformTotpStep(id: string, step: number): Promise<boolean> {
+  const rows = await select<{ id: string }>(
+    'UPDATE platform_users SET totp_last_step = :step WHERE id = :id AND (totp_last_step IS NULL OR totp_last_step < :step) RETURNING id',
+    { id, step }
+  );
+  return rows.length === 1;
 }
 
 export async function enablePlatformTotp(id: string): Promise<void> {
   await exec('UPDATE platform_users SET totp_enabled = true, updated_at = NOW() WHERE id = :id', { id });
+}
+
+/** Ends every Platform session (and step-up) of this person issued before now. */
+export async function revokePlatformSessions(id: string): Promise<void> {
+  await exec('UPDATE platform_users SET sessions_revoked_at = NOW() WHERE id = :id', { id });
 }
 
 export async function touchPlatformLogin(id: string): Promise<void> {
@@ -62,21 +87,101 @@ export async function logPlatformAction(input: {
   details?: Record<string, unknown>;
   ip?: string;
 }): Promise<void> {
+  const row: AuditContent = {
+    at: new Date().toISOString(),
+    actorId: input.actorId,
+    actorEmail: (input.actorEmail || '').slice(0, 255),
+    organizationId: input.organizationId ?? null,
+    action: input.action.slice(0, 120),
+    details: storedDetails(input.details ?? {}),
+    ip: (input.ip || '').slice(0, 64)
+  };
   try {
-    await exec(
-      `INSERT INTO platform_audit_logs (actor_id, actor_email, organization_id, action, details, ip)
-       VALUES (:actorId, :actorEmail, :organizationId, :action, CAST(:details AS jsonb), :ip)`,
-      {
-        actorId: input.actorId,
-        actorEmail: input.actorEmail,
-        organizationId: input.organizationId ?? null,
-        action: input.action.slice(0, 120),
-        details: JSON.stringify(input.details ?? {}),
-        ip: (input.ip || '').slice(0, 64)
-      }
+    // One writer at a time extends the chain (docs/enterprise-saas-audit.md §17):
+    // the lock is held until this transaction commits.
+    await runUnscoped(() =>
+      sequelize.transaction(async (transaction) => {
+        await sequelize.query("SELECT pg_advisory_xact_lock(hashtext('platform_audit_chain'))", { transaction, type: 'SELECT' });
+        const [last] = (await sequelize.query('SELECT seq, hash FROM platform_audit_logs WHERE seq IS NOT NULL ORDER BY seq DESC LIMIT 1', {
+          transaction,
+          type: 'SELECT'
+        })) as { seq: string | number; hash: string }[];
+        const seq = last ? Number(last.seq) + 1 : 1;
+        const prevHash = last ? last.hash : '';
+        await sequelize.query(
+          `INSERT INTO platform_audit_logs (at, actor_id, actor_email, organization_id, action, details, ip, seq, prev_hash, hash)
+           VALUES (CAST(:at AS timestamptz), :actorId, :actorEmail, :organizationId, :action, CAST(:details AS jsonb), :ip, :seq, :prevHash, :hash)`,
+          {
+            transaction,
+            replacements: { ...row, details: JSON.stringify(row.details), seq, prevHash, hash: auditHash(seq, prevHash, row) }
+          }
+        );
+      })
     );
   } catch (error) {
-    console.error('[platform] audit log write failed', error);
+    console.error('[platform] audit log write failed', error instanceof Error ? error.message : error);
+  }
+}
+
+/**
+ * Re-checks the whole audit chain, oldest first, in batches. Rows written
+ * before the chain existed (seq NULL) are counted, not checked.
+ */
+/** The newest chained audit entry, as a checkpoint, or null when there is none. */
+export async function platformAuditHead(): Promise<{ seq: number; hash: string } | null> {
+  const rows = await select<{ seq: string; hash: string }>('SELECT seq, hash FROM platform_audit_logs WHERE seq IS NOT NULL ORDER BY seq DESC LIMIT 1');
+  return rows[0] ? { seq: Number(rows[0].seq), hash: rows[0].hash } : null;
+}
+
+/**
+ * Re-checks the whole chain. With a `checkpoint` saved earlier outside the
+ * database (lib/platform/auditCheckpoint.ts), it also fails when that entry
+ * is gone or different — the one tampering the chain alone can't show:
+ * entries cut off the end.
+ */
+export async function verifyPlatformAudit(batch = 2000, checkpoint: { seq: number; hash: string } | null = null): Promise<ChainVerification & { unchained: number }> {
+  const result = await verifyWholeChain(batch);
+  if (!result.ok || !checkpoint) return result;
+  const [row] = await select<{ hash: string }>('SELECT hash FROM platform_audit_logs WHERE seq = :seq', { seq: checkpoint.seq });
+  if (!row) {
+    const end = result.head ? `the log now ends at entry ${result.head.seq}` : 'the log has no chained entries';
+    return { ...result, ok: false, firstBreak: { seq: checkpoint.seq, reason: `is missing: ${end}, before the saved checkpoint (entries were removed from the end)` } };
+  }
+  if (row.hash !== checkpoint.hash) {
+    return { ...result, ok: false, firstBreak: { seq: checkpoint.seq, reason: 'does not match the saved checkpoint (the log was cut back and rewritten from there)' } };
+  }
+  return result;
+}
+
+async function verifyWholeChain(batch: number): Promise<ChainVerification & { unchained: number }> {
+  const [{ n }] = await select<{ n: string }>('SELECT COUNT(*)::bigint AS n FROM platform_audit_logs WHERE seq IS NULL');
+  let from: { seq: number; hash: string } | null = null;
+  let checked = 0;
+  for (;;) {
+    const rows = await select<{ seq: string; prev_hash: string; hash: string; at: Date | string; actor_id: string | null; actor_email: string; organization_id: string | null; action: string; details: unknown; ip: string }>(
+      `SELECT seq, prev_hash, hash, at, actor_id, actor_email, organization_id, action, details, ip FROM platform_audit_logs
+       WHERE seq IS NOT NULL AND seq > :after ORDER BY seq LIMIT :batch`,
+      { after: from?.seq ?? 0, batch }
+    );
+    const result = verifyChain(
+      rows.map((r) => ({
+        seq: Number(r.seq),
+        prevHash: r.prev_hash ?? '',
+        hash: r.hash ?? '',
+        at: r.at instanceof Date ? r.at.toISOString() : String(r.at),
+        actorId: r.actor_id,
+        actorEmail: r.actor_email,
+        organizationId: r.organization_id,
+        action: r.action,
+        details: r.details,
+        ip: r.ip
+      })),
+      from
+    );
+    checked += result.checked;
+    if (!result.ok) return { ...result, checked, unchained: Number(n) };
+    from = result.head;
+    if (rows.length < batch) return { ok: true, checked, head: from, firstBreak: null, unchained: Number(n) };
   }
 }
 
@@ -138,12 +243,32 @@ export async function listOrganizations(options: { includeDeleted?: boolean } = 
   const where = options.includeDeleted
     ? "o.status <> 'deleted' OR o.profile->'deleted' IS NOT NULL OR o.slug LIKE '%-deleted-%'"
     : "o.status <> 'deleted'";
-  return select<OrganizationRow>(`SELECT ${ORG_COLUMNS} FROM organizations o WHERE ${where} ORDER BY o.created_at`);
+  return withLiveUserCounts(await select<OrganizationRow>(`SELECT ${ORG_COLUMNS} FROM organizations o WHERE ${where} ORDER BY o.created_at`));
 }
 
 export async function findOrganization(id: string): Promise<OrganizationRow | null> {
-  const rows = await select<OrganizationRow>(`SELECT ${ORG_COLUMNS} FROM organizations o WHERE o.id = :id`, { id });
+  const rows = await withLiveUserCounts(await select<OrganizationRow>(`SELECT ${ORG_COLUMNS} FROM organizations o WHERE o.id = :id`, { id }));
   return rows[0] ?? null;
+}
+
+/**
+ * user_count above is read from the shared database. For an organization now
+ * served by its own database that is the retained old copy, so its count is
+ * read from its own database instead (docs/enterprise-saas-audit.md §14).
+ * No dedicated organizations (the default): nothing extra runs.
+ */
+async function withLiveUserCounts(rows: OrganizationRow[]): Promise<OrganizationRow[]> {
+  const dedicated = await activeDedicatedBundles().catch(() => []);
+  const ids = new Set(dedicated.map((d) => d.orgId));
+  if (!rows.some((r) => ids.has(r.id))) return rows;
+  const { rows: counts } = await selectAcrossDatabases<{ org: string; n: number }>(
+    `SELECT organization_id::text AS org, COUNT(*)::int AS n FROM users
+      WHERE organization_id IN (:ids) AND "deletedAt" IS NULL AND status <> 'inactive' GROUP BY 1`,
+    { ids: [...ids] },
+    (r) => r.org
+  );
+  const byOrg = new Map(counts.map((c) => [c.org, Number(c.n)]));
+  return rows.map((r) => (ids.has(r.id) ? { ...r, user_count: byOrg.get(r.id) ?? 0 } : r));
 }
 
 export async function organizationSlugTaken(slug: string): Promise<boolean> {

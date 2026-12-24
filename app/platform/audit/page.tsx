@@ -1,7 +1,8 @@
 import { redirect } from 'next/navigation';
 import { ScrollText as PageGlyph } from 'lucide-react';
 import Link from '@/components/ui/AppLink';
-import { getPlatformViewerFromCookies } from '@/lib/platform/viewer';
+import { getPlatformViewerFromCookies, platformCan } from '@/lib/platform/viewer';
+import AuditIntegrityCheck from '@/components/platform/AuditIntegrityCheck';
 import { listOrganizations, listPlatformAuditWithOrg } from '@/lib/platform/store';
 import styles from '@/components/platform/platform.module.css';
 
@@ -21,6 +22,7 @@ export default async function PlatformAuditPage() {
         <p className={styles.sub}>The latest 300 platform actions.</p>
       </div>
       </div>
+      {platformCan(viewer, 'manageTeam') && <AuditIntegrityCheck />}
       <section className={styles.card}>
         <table className={styles.table}>
           <thead><tr><th>When</th><th>Who</th><th>What</th><th>Organization</th><th>IP</th></tr></thead>

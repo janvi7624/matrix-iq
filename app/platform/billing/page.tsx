@@ -1,48 +1,45 @@
 import { redirect } from 'next/navigation';
 import { CreditCard as PageGlyph } from 'lucide-react';
 import { getPlatformViewerFromCookies, platformCan } from '@/lib/platform/viewer';
-import { billingSummary, listInvoices } from '@/lib/platform/billing';
+import { getGstSettings, listInvoices, listPayments } from '@/lib/platform/billing';
+import { billingOverview } from '@/lib/platform/invoiceRules';
 import { listOrganizations } from '@/lib/platform/store';
-import { listPlatformPlans } from '@/lib/platform/planStore';
-import { orgMonthlyBill, readOrgBilling } from '@/lib/platform/pricingShared';
 import { istDate } from '@/lib/dailyReportTime';
 import BillingView from '@/components/platform/BillingView';
+import GstSettingsForm from '@/components/platform/GstSettingsForm';
 import styles from '@/components/platform/platform.module.css';
-
-function todayIst(): string {
-  return istDate(new Date());
-}
 
 export default async function BillingPage() {
   const viewer = await getPlatformViewerFromCookies();
   if (!viewer) redirect('/platform/login');
-  const [invoices, orgs, plans] = await Promise.all([listInvoices(), listOrganizations(), listPlatformPlans()]);
-  const planById = new Map(plans.map((p) => [p.id, p]));
-  // An invoice starts at the organization's monthly bill: plan (or custom plan) + extra employees + add-ons.
-  const monthlyBill = (o: (typeof orgs)[number]): number | null => {
-    const { custom, addOns } = readOrgBilling(o.profile);
-    const plan = planById.get(o.profile?.plan || '') ?? null;
-    if (!plan && !custom) return null;
-    const bill = orgMonthlyBill({ plan, custom, addOns, employees: o.user_count });
-    return bill.quoted ? null : bill.total;
-  };
-  const today = todayIst();
+  const canManage = platformCan(viewer, 'manageBilling');
+  const [invoices, payments, orgs, gst] = await Promise.all([listInvoices(), listPayments(), listOrganizations(), getGstSettings()]);
+  const today = istDate(new Date());
   return (
     <>
       <div className={styles.pageHeadMain}>
         <span className={styles.pageIcon} aria-hidden="true"><PageGlyph size={22} /></span>
-      <div>
-        <h1 className={styles.title}>Billing & invoices</h1>
-        <p className={styles.sub}>Invoice organizations, track what is outstanding and collected.</p>
-      </div>
+        <div>
+          <h1 className={styles.title}>Billing & invoices</h1>
+          <p className={styles.sub}>Subscription, add-on and customization invoices; offline payments (bank transfer, UPI, cheque) recorded, verified and receipted. A payment that doesn’t arrive never removes modules or data.</p>
+        </div>
       </div>
       <BillingView
         invoices={invoices}
-        orgs={orgs.map((o) => ({ id: o.id, name: o.name, plan: o.profile?.plan || '', planPrice: monthlyBill(o) }))}
+        pendingPayments={payments.filter((p) => p.status === 'pending')}
+        orgs={orgs.filter((o) => o.status !== 'deleted').map((o) => ({ id: o.id, name: o.name, plan: o.profile?.plan || '' }))}
         today={today}
-        summary={billingSummary(invoices, today)}
-        canManage={platformCan(viewer, 'manageBilling')}
+        summary={billingOverview(invoices, payments, today)}
+        defaultGstRate={gst.defaultRate}
+        gstRegistered={!!gst.sellerGstin}
+        canManage={canManage}
       />
+      {canManage && (
+        <GstSettingsForm
+          initial={{ sellerName: gst.sellerName, sellerGstin: gst.sellerGstin, sellerStateCode: gst.sellerStateCode, sellerAddress: gst.sellerAddress, sacCode: gst.sacCode, defaultRate: String(gst.defaultRate), paymentInstructions: gst.paymentInstructions }}
+          updated={gst.updatedAt ? `${gst.updatedAt.slice(0, 10)} by ${gst.updatedBy}` : null}
+        />
+      )}
     </>
   );
 }

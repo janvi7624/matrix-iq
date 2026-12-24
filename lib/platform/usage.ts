@@ -1,6 +1,7 @@
 import { sequelize } from '../db';
 import { cached } from '../memoCache';
 import { runUnscoped } from '../tenant/context';
+import { selectAcrossDatabases } from '../infrastructure/crossDatabase';
 import { listOrganizations, type OrganizationRow } from './store';
 
 // Usage & feature analytics across every organization, for the platform panel
@@ -274,6 +275,20 @@ async function select<T>(sql: string, replacements: Record<string, unknown> = {}
   return (await runUnscoped(() => sequelize.query(sql, { replacements, type: 'SELECT' }))) as T[];
 }
 
+/**
+ * Per-organization rows (`org` column) from the shared database and every
+ * organization's dedicated database (lib/infrastructure/crossDatabase.ts).
+ * A dedicated database that can't be read is added to `warnings`.
+ */
+async function selectOrgRows<T extends { org: string }>(sql: string, replacements: Record<string, unknown> = {}, warnings?: string[]): Promise<T[]> {
+  const result = await selectAcrossDatabases<T>(sql, replacements, (r) => r.org);
+  if (result.warnings.length) {
+    console.warn('[platform] usage:', result.warnings.join(' | '));
+    warnings?.push(...result.warnings);
+  }
+  return result.rows;
+}
+
 export interface TableColumns {
   table: string;
   created: string | null;
@@ -321,22 +336,23 @@ async function usableModules(warnings: string[]): Promise<{ mod: ModuleDef; cols
 }
 
 /** Records created per org per IST day, in [fromSql, toSql). One UNION ALL statement. */
-async function createdPerOrgDay(tables: { cols: TableColumns }[], fromSql: string, toSql: string | null, replacements: Record<string, unknown> = {}): Promise<RawDayRow[]> {
+async function createdPerOrgDay(tables: { cols: TableColumns }[], fromSql: string, toSql: string | null, replacements: Record<string, unknown> = {}, warnings?: string[]): Promise<RawDayRow[]> {
   if (!tables.length) return [];
   const parts = tables.map(({ cols }) => {
     const c = q(cols.created as string);
     return `SELECT organization_id::text AS org, ${istDate(c)} AS day, COUNT(*)::bigint AS n
             FROM ${q(cols.table)} WHERE ${c} >= ${fromSql}${toSql ? ` AND ${c} < ${toSql}` : ''} GROUP BY 1, 2`;
   });
-  return select<RawDayRow>(`SELECT org, day, SUM(n)::bigint AS n FROM (${parts.join('\nUNION ALL\n')}) x GROUP BY org, day`, replacements);
+  return selectOrgRows<RawDayRow>(`SELECT org, day, SUM(n)::bigint AS n FROM (${parts.join('\nUNION ALL\n')}) x GROUP BY org, day`, replacements, warnings);
 }
 
-async function loginsPerOrgDay(fromSql: string, toSql: string | null, replacements: Record<string, unknown> = {}): Promise<RawDayRow[]> {
-  return select<RawDayRow>(
+async function loginsPerOrgDay(fromSql: string, toSql: string | null, replacements: Record<string, unknown> = {}, warnings?: string[]): Promise<RawDayRow[]> {
+  return selectOrgRows<RawDayRow>(
     `SELECT organization_id::text AS org, ${istDate('"at"')} AS day, COUNT(*)::bigint AS n
      FROM login_history WHERE success = true AND "at" >= ${fromSql}${toSql ? ` AND "at" < ${toSql}` : ''}
      GROUP BY 1, 2`,
-    replacements
+    replacements,
+    warnings
   );
 }
 
@@ -365,12 +381,12 @@ async function loadUsage(): Promise<PlatformUsage> {
                 COUNT(*) FILTER (WHERE ${c} >= ${since})::bigint AS recent
               FROM ${q(cols.table)}${cols.deleted ? ` WHERE ${q(cols.deleted)} IS NULL` : ''} GROUP BY organization_id`;
     });
-    return select<RawModuleRow>(parts.join('\nUNION ALL\n'));
+    return selectOrgRows<RawModuleRow>(parts.join('\nUNION ALL\n'), {}, warnings);
   });
-  const createdPerDay = await guard('Records per day', warnings, [], () => createdPerOrgDay(modules, sinceDays(30), null));
-  const loginsPerDay = await guard('Logins per day', warnings, [], () => loginsPerOrgDay(sinceDays(30), null));
+  const createdPerDay = await guard('Records per day', warnings, [], () => createdPerOrgDay(modules, sinceDays(30), null, {}, warnings));
+  const loginsPerDay = await guard('Logins per day', warnings, [], () => loginsPerOrgDay(sinceDays(30), null, {}, warnings));
   const employees = await guard<RawEmployeeRow[]>('Employees', warnings, [], () =>
-    select<RawEmployeeRow>(
+    selectOrgRows<RawEmployeeRow>(
       `SELECT u.organization_id::text AS org,
               COALESCE(NULLIF(d.name, ''), NULLIF(u.department, ''), 'Unassigned') AS dept,
               COUNT(*)::int AS total,
@@ -386,7 +402,9 @@ async function loadUsage(): Promise<PlatformUsage> {
          GROUP BY 1, 2
        ) a ON a.organization_id = u.organization_id AND a.uname = lower(u.username)
        WHERE u."deletedAt" IS NULL AND u.status <> 'inactive'
-       GROUP BY 1, 2`
+       GROUP BY 1, 2`,
+      {},
+      warnings
     )
   );
 
@@ -432,8 +450,8 @@ export function getActivityForRange(start: string, end: string): Promise<{ byOrg
       const from = `(CAST(:start AS timestamp) AT TIME ZONE '${TIME_ZONE}')`;
       const to = `(CAST(:end AS timestamp) AT TIME ZONE '${TIME_ZONE}')`;
       const modules = await guard('Module tables', warnings, [], () => usableModules([]));
-      const created = await guard('Records created', warnings, [], () => createdPerOrgDay(modules, from, to, { start, end }));
-      const logins = await guard('Logins', warnings, [], () => loginsPerOrgDay(from, to, { start, end }));
+      const created = await guard('Records created', warnings, [], () => createdPerOrgDay(modules, from, to, { start, end }, warnings));
+      const logins = await guard('Logins', warnings, [], () => loginsPerOrgDay(from, to, { start, end }, warnings));
       const byOrg: Record<string, OrgActivity> = {};
       for (const r of created) (byOrg[r.org] ??= { records: 0, logins: 0 }).records += num(r.n);
       for (const r of logins) (byOrg[r.org] ??= { records: 0, logins: 0 }).logins += num(r.n);

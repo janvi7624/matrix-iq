@@ -80,6 +80,8 @@ export default function AddOnsManager({ initialModel, initialCatalog, canEdit }:
   }
 
   function openEdit(item: AddOnItem) {
+    // Module Master add-ons are priced in the Module Master, and never listed here.
+    if (item.kind === 'module') return;
     const custom = item.kind === 'custom' ? catalog.custom.find((c) => `${CUSTOM_ADDON_PREFIX}${c.id}` === item.key) : null;
     setEdit({
       key: item.key,

@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { base32Decode, base32Encode, hotp, totpAt, verifyTotp, generateTotpSecret } from '../../lib/platform/totp';
 import { createPlatformToken, verifyPlatformToken, PLATFORM_MFA_TTL_MS } from '../../lib/platform/session';
 import { hostSlug, isValidOrgSlug, orgLoginUrl } from '../../lib/tenant/hostSlug';
-import { clearPlatformLoginFailures, platformLoginLocked, recordPlatformLoginFailure } from '../../lib/platform/viewer';
+import { beginPlatformAttempt } from '../../lib/platform/viewer';
+import { __resetRateLimitsForTests } from '../../lib/platform/rateLimits';
 
 vi.mock('next/headers', () => ({ cookies: async () => ({ get: () => undefined }) }));
 vi.mock('../../lib/platform/store', () => ({ findPlatformUserById: async () => null }));
@@ -93,14 +94,15 @@ describe('organization addresses', () => {
 });
 
 describe('platform login lockout', () => {
-  it('locks after 5 failures in the window and clears on success', () => {
+  it('locks after 5 counted attempts in the window and clears on success', async () => {
+    __resetRateLimitsForTests();
     const keys = ['email:x@y.z'];
     const now = 1_000_000;
-    for (let i = 0; i < 4; i++) recordPlatformLoginFailure(keys, now);
-    expect(platformLoginLocked(keys, now)).toBe(false);
-    recordPlatformLoginFailure(keys, now);
-    expect(platformLoginLocked(keys, now)).toBe(true);
-    expect(platformLoginLocked(keys, now + 16 * 60 * 1000)).toBe(false);
-    clearPlatformLoginFailures(keys);
+    for (let i = 0; i < 5; i++) expect(await beginPlatformAttempt(keys, now)).not.toBeNull();
+    expect(await beginPlatformAttempt(keys, now)).toBeNull();
+    const later = await beginPlatformAttempt(keys, now + 16 * 60 * 1000);
+    expect(later).not.toBeNull();
+    await later!.clear();
+    for (let i = 0; i < 5; i++) expect(await beginPlatformAttempt(keys, now + 16 * 60 * 1000)).not.toBeNull();
   });
 });

@@ -18,6 +18,9 @@ import { getMetaEnvConfig } from '@/lib/metaConfig';
 import { markWebhookVerified, touchWebhookReceived } from '@/lib/metaIntegrationConfigStore';
 import { ingestMetaLead } from '@/lib/metaLeadIngest';
 import { GET, POST } from '../../app/api/integrations/meta/webhook/route';
+import { currentOrgId } from '../../lib/tenant/context';
+import { NANTA_ORG_ID } from '../../lib/tenant/organizations';
+import { metaWebhookOrgId } from '../../lib/metaWebhookOrg';
 
 const envMock = vi.mocked(getMetaEnvConfig);
 const APP_SECRET = 'top-secret';
@@ -141,5 +144,67 @@ describe('POST — signature verification and lead-event dispatch', () => {
 
     expect(res.status).toBe(200);
     expect(ingestMetaLead).not.toHaveBeenCalled();
+  });
+});
+
+function signedRequest(body: string): NextRequest {
+  return new NextRequest('https://app.example.com/api/integrations/meta/webhook', {
+    method: 'POST',
+    headers: { 'x-hub-signature-256': signedBody(body) },
+    body
+  });
+}
+
+const leadEvent = (pageId: string, leadgenId = '777') =>
+  JSON.stringify({ object: 'page', entry: [{ id: pageId, time: 1, changes: [{ field: 'leadgen', value: { leadgen_id: leadgenId, page_id: pageId, form_id: 'f' } }] }] });
+
+describe('POST — organization context (no session on a webhook)', () => {
+  it('ingests inside the owning organization, never with no tenant context', async () => {
+    let seen: string | null = 'not called';
+    vi.mocked(ingestMetaLead).mockImplementationOnce(async () => {
+      seen = currentOrgId();
+      return { status: 'created', leadId: 'lead-1' } as never;
+    });
+    vi.mocked(touchWebhookReceived).mockImplementationOnce(async () => {
+      expect(currentOrgId()).toBe(NANTA_ORG_ID);
+    });
+
+    const res = await POST(signedRequest(leadEvent('page-1')));
+
+    expect(res.status).toBe(200);
+    expect(seen).toBe(NANTA_ORG_ID);
+  });
+
+  it('drops an event for a page other than the configured one instead of guessing its organization', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const res = await POST(signedRequest(leadEvent('someone-elses-page')));
+
+    expect(res.status).toBe(200);
+    expect(ingestMetaLead).not.toHaveBeenCalled();
+  });
+
+  it('runs the verification handshake write inside the owning organization', async () => {
+    vi.mocked(markWebhookVerified).mockImplementationOnce(async () => {
+      expect(currentOrgId()).toBe(NANTA_ORG_ID);
+    });
+    const req = new NextRequest(`https://app.example.com/api/integrations/meta/webhook?hub.mode=subscribe&hub.verify_token=${VERIFY_TOKEN}&hub.challenge=c1`);
+
+    const res = await GET(req);
+
+    expect(res.status).toBe(200);
+    expect(markWebhookVerified).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('metaWebhookOrgId', () => {
+  it('belongs to NANTA, whose env credentials signed it', () => {
+    expect(metaWebhookOrgId({ pageId: 'p1' }, 'p1')).toBe(NANTA_ORG_ID);
+    expect(metaWebhookOrgId({ pageId: '' }, 'p9')).toBe(NANTA_ORG_ID);
+    expect(metaWebhookOrgId({ pageId: 'p1' }, undefined)).toBe(NANTA_ORG_ID);
+  });
+
+  it('refuses a page that is not the configured one', () => {
+    expect(metaWebhookOrgId({ pageId: 'p1' }, 'p2')).toBeNull();
   });
 });

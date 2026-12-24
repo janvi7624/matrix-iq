@@ -25,11 +25,14 @@ vi.mock('../../lib/tenant/jobs', () => ({
   listJobOrganizationIds: async () => ['test-org'],
   cronResponseBody: (results: unknown[]) => results
 }));
+// Module entitlements (lib/entitlements.ts) read the Module Master from the
+// database; these tests are about the schedule, so every job is entitled.
+vi.mock('../../lib/entitlements', () => ({ jobEntitled: async () => true }));
 vi.mock('../../lib/monthlySummaryJobs', () => ({
   runMonthlySummaries: vi.fn(async () => ({ dailyReport: { error: 'stubbed' }, backOffice: { error: 'stubbed' } }))
 }));
 
-import { nextRunAt, startDailyReportAutoSweep, sweepClockTimes } from '../../lib/dailyReportAutoSweep';
+import { mergeSweepTimes, nextRunAt, startDailyReportAutoSweep, sweepClockTimes } from '../../lib/dailyReportAutoSweep';
 
 const CONFIG = {
   final_reminder_time: '10:00',
@@ -184,5 +187,15 @@ describe('arming the schedule', () => {
     await vi.advanceTimersByTimeAsync(0);
     const timer = global.__nantaDailyReportSweepTimer as unknown as { hasRef?: () => boolean };
     expect(timer.hasRef?.()).toBe(false);
+  });
+});
+
+describe('mergeSweepTimes — one timer, every organization\'s schedule', () => {
+  it('wakes at each organization\'s own times, once per minute, in order', () => {
+    expect(mergeSweepTimes([['10:00', '21:00'], ['09:30', '10:00'], []])).toEqual(['09:30', '10:00', '21:00']);
+  });
+
+  it('is empty when no organization has a schedule (the caller then uses its fallback)', () => {
+    expect(mergeSweepTimes([])).toEqual([]);
   });
 });

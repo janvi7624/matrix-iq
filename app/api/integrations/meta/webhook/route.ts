@@ -3,6 +3,8 @@ import crypto from 'crypto';
 import { getMetaEnvConfig } from '@/lib/metaConfig';
 import { markWebhookVerified, touchWebhookReceived } from '@/lib/metaIntegrationConfigStore';
 import { ingestMetaLead } from '@/lib/metaLeadIngest';
+import { metaWebhookOrgId } from '@/lib/metaWebhookOrg';
+import { runAsOrg } from '@/lib/tenant/context';
 
 // Meta's webhook GET verification handshake — sent once when the webhook
 // is configured (and again any time it's re-verified) in the Meta
@@ -19,7 +21,9 @@ export async function GET(request: NextRequest) {
     return new NextResponse('Forbidden', { status: 403 });
   }
 
-  await markWebhookVerified();
+  // No session here: the org whose Meta app this is (lib/metaWebhookOrg.ts).
+  const orgId = metaWebhookOrgId(env);
+  if (orgId) await runAsOrg(orgId, () => markWebhookVerified());
   return new NextResponse(challenge, { status: 200, headers: { 'Content-Type': 'text/plain' } });
 }
 
@@ -93,7 +97,10 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: true }, { status: 200 });
   }
 
-  await touchWebhookReceived();
+  // Every database call below runs as the organization the event belongs to
+  // (lib/metaWebhookOrg.ts) — never with no tenant context.
+  const receivingOrgId = metaWebhookOrgId(env);
+  if (receivingOrgId) await runAsOrg(receivingOrgId, () => touchWebhookReceived());
 
   const leadgenEvents = (payload.entry || []).flatMap((entry) =>
     (entry.changes || [])
@@ -107,12 +114,21 @@ export async function POST(request: NextRequest) {
   // recover, not surfaced as a non-200 response (which would just make
   // Meta retry the whole batch, including leads that already succeeded).
   for (const { value } of leadgenEvents) {
+    const orgId = metaWebhookOrgId(env, value.page_id);
+    if (!orgId) {
+      // A page that is not this deployment's configured page: refused, not
+      // guessed. Logged by id only — never the payload.
+      console.warn(`[meta-webhook] Ignored leadgen_id=${value.leadgen_id}: page ${value.page_id} is not the configured page.`);
+      continue;
+    }
     try {
-      await ingestMetaLead(value.leadgen_id as string, {
-        pageId: value.page_id,
-        formId: value.form_id,
-        rawPayloadForLog: value
-      });
+      await runAsOrg(orgId, () =>
+        ingestMetaLead(value.leadgen_id as string, {
+          pageId: value.page_id,
+          formId: value.form_id,
+          rawPayloadForLog: value
+        })
+      );
     } catch (err) {
       // ingestMetaLead persists failure state to meta_webhook_events for
       // any failure it can reach a database for — this catch only guards

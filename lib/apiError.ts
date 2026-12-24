@@ -45,6 +45,12 @@ export function apiErrorResponse(error: unknown): NextResponse {
       { status: 503 }
     );
   }
+  // The organization's data is being moved to another database and its
+  // writes are paused (lib/infrastructure/writeLocks.ts, audit doc §14). The
+  // message is written for the user; 423 Locked says "not now, try again".
+  if (error instanceof Error && error.name === 'OrgWriteLockedError') {
+    return NextResponse.json({ error: message }, { status: 423 });
+  }
   // A business-rule refusal written for the person reading it (e.g. a second
   // version of one quotation being marked Won) — see lib/quotationStore.ts.
   if (error instanceof Error && error.name === 'ConflictError') {

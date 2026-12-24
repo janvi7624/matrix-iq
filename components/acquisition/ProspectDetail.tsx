@@ -14,6 +14,7 @@ import { SkeletonRows } from '../ui/Skeleton';
 import { useToast } from '../ui/ToastProvider';
 import { ClientChip, ProspectFields, StatusChip } from './AcquisitionWorkspace';
 import styles from './acquisition.module.css';
+import { usePrompt } from '@/components/ui/PromptDialog';
 
 interface Insight {
   id: string;
@@ -364,6 +365,7 @@ function MatchSection({ d, running, runAi, error, reload }: { d: Detail; running
 }
 
 function PitchSection({ d, reload }: { d: Detail; reload: () => Promise<void> }) {
+  const promptText = usePrompt();
   const toast = useToast();
   const [busy, setBusy] = useState('');
   const [genError, setGenError] = useState('');
@@ -449,7 +451,7 @@ function PitchSection({ d, reload }: { d: Detail; reload: () => Promise<void> })
                   {x.status === 'submitted' && perm.approve && !mine && (
                     <>
                       <CommonButton size="sm" variant="success" loading={busy === `${x.id}:approve`} onClick={() => act(x.id, 'approve', { note: '' })}>Approve</CommonButton>
-                      <CommonButton size="sm" variant="destructive" loading={busy === `${x.id}:reject`} onClick={() => { const note = prompt('Reason for rejection'); if (note) void act(x.id, 'reject', { note }); }}>Reject</CommonButton>
+                      <CommonButton size="sm" variant="destructive" loading={busy === `${x.id}:reject`} onClick={async () => { const note = await promptText({ title: 'Reject', message: 'Reason for rejection', confirmLabel: 'Reject' }); if (note) void act(x.id, 'reject', { note }); }}>Reject</CommonButton>
                     </>
                   )}
                   {x.status === 'submitted' && mine && <span className={styles.muted}>Waiting for another approver — authors cannot approve their own pitch.</span>}

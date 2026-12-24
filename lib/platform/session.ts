@@ -30,6 +30,8 @@ export interface PlatformSession {
   email: string;
   role: PlatformRole;
   stage: PlatformStage;
+  /** Issued at (ms). Tokens from before Phase 9 have none and read as 0. */
+  iat?: number;
   exp: number;
 }
 
@@ -70,6 +72,7 @@ export async function createPlatformToken(user: { id: string; email: string; rol
     email: user.email,
     role: user.role,
     stage,
+    iat: now,
     exp: now + (stage === 'full' ? PLATFORM_FULL_TTL_MS : PLATFORM_MFA_TTL_MS)
   };
   const body = toBase64Url(encoder.encode(JSON.stringify(payload)));

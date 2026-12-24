@@ -3,6 +3,7 @@ import { Tags as PageGlyph } from 'lucide-react';
 import { getPlatformViewerFromCookies, platformCan } from '@/lib/platform/viewer';
 import PlanEditor from '@/components/platform/PlanEditor';
 import { getPricingModel } from '@/lib/platform/pricing';
+import { listModules } from '@/lib/platform/entitlementStore';
 import styles from '@/components/platform/platform.module.css';
 
 export default async function NewPlanPage() {
@@ -21,6 +22,7 @@ export default async function NewPlanPage() {
         pricing={(await getPricingModel()).model}
         isNew
         canEdit
+        catalog={(await listModules()).filter((m) => m.status !== 'archived').map((m) => ({ key: m.key, name: m.name, category: m.category, status: m.status }))}
         initial={{ id: '', name: '', tagline: '', priceMonthly: '', priceYearly: '', includedUsers: '', extraUserPrice: '', modules: [], limits: {}, trialDays: '14', isPublic: true, isActive: true, sort: '10' }}
       />
     </>

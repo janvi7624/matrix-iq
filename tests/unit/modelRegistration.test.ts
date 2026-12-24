@@ -28,12 +28,14 @@ describe('db/models/index.js', () => {
       .filter((f) => f.endsWith('.js') && f !== 'index.js')
       .sort();
 
-    const indexSource = fs.readFileSync(path.join(modelsDir, 'index.js'), 'utf8');
-    const unregistered = onDisk.filter((file) => !indexSource.includes(`./${file}`));
+    // The model list lives in db/modelBundle.js (shared by the shared
+    // database and every dedicated one); index.js builds the shared bundle.
+    const indexSource = fs.readFileSync(path.resolve(process.cwd(), 'db/modelBundle.js'), 'utf8');
+    const unregistered = onDisk.filter((file) => !indexSource.includes(`./models/${file}`));
 
     expect(
       unregistered,
-      `These model files exist but are not required in db/models/index.js, so db.<Model> will be undefined at runtime: ${unregistered.join(', ')}`
+      `These model files exist but are not required in db/modelBundle.js, so db.<Model> will be undefined at runtime: ${unregistered.join(', ')}`
     ).toEqual([]);
   });
 
@@ -59,7 +61,15 @@ describe('db/models/index.js', () => {
 // Scoped to the tables this feature touches rather than every model: a few
 // older tables legitimately carry columns no model declares, and a blanket
 // assertion would fail for reasons that are not bugs.
-describe('model attributes match the database columns', () => {
+//
+// Reads a MIGRATED TEST database (TEST_DATABASE_URL), never the application's
+// own: unit tests can't reach DATABASE_URL (tests/setup/noLiveDatabase.ts,
+// docs/enterprise-saas-audit.md §17). Before Phase 9 this queried the live
+// database's information_schema on every run. Skipped without
+// TEST_DATABASE_URL — run it with one after a migration:
+//   $env:TEST_DATABASE_URL = '<test url>'; npx vitest run tests/unit/modelRegistration.test.ts
+const COLUMNS_URL = process.env.TEST_DATABASE_URL || '';
+describe.skipIf(!COLUMNS_URL)('model attributes match the database columns (TEST_DATABASE_URL)', () => {
   const TABLES: { model: string; table: string }[] = [
     { model: 'AppConfig', table: 'app_config' },
     { model: 'Partner', table: 'partners' },
@@ -69,12 +79,15 @@ describe('model attributes match the database columns', () => {
   for (const { model, table } of TABLES) {
     it(`${model} declares every column of ${table}`, async () => {
       const mod = (await import('../../db/models')) as unknown as Record<string, { rawAttributes?: Record<string, unknown> }>;
-      const sequelize = (mod as unknown as { sequelize: { query: (sql: string, o: unknown) => Promise<unknown[]> } }).sequelize;
-
-      const rows = (await sequelize.query(
-        `select column_name from information_schema.columns where table_name = '${table}'`,
-        { logging: false }
-      ))[0] as { column_name: string }[];
+      const { Client } = await import('pg');
+      const client = new Client({ connectionString: COLUMNS_URL });
+      await client.connect();
+      let rows: { column_name: string }[];
+      try {
+        rows = (await client.query('select column_name from information_schema.columns where table_name = $1', [table])).rows;
+      } finally {
+        await client.end();
+      }
 
       // Sequelize maps camelCase attributes onto snake_case columns on an
       // underscored model, so compare both spellings.

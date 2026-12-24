@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-require-imports -- CommonJS: sequelize-cli loads this file with plain require() */
 // Next.js auto-loads .env.local into process.env for the app itself, but
 // sequelize-cli (and any other plain `node` invocation of this file) is a
 // separate process that doesn't know that convention — so we load it here
@@ -16,14 +17,17 @@ const DUMMY_DATABASE_URL = 'postgres://user:pass@localhost:5432/placeholder';
 const url = process.env.DATABASE_URL || DUMMY_DATABASE_URL;
 const schema = process.env.DATABASE_SCHEMA || 'public';
 
-// Supabase's pooler requires SSL; a plain local/self-hosted Postgres (e.g.
-// 127.0.0.1 or a Docker container on the same machine) generally has no SSL
-// listener at all, so forcing `ssl: { require: true }` against one fails the
-// connection outright ("the server does not support SSL connections").
-// Decided from the URL's own hostname rather than an extra env var, so
-// switching DATABASE_URL between a local and a hosted database "just works"
-// without also having to remember to flip a separate SSL toggle.
-const isLocalDatabaseHost = /^(127\.0\.0\.1|localhost|::1)$/i.test(new URL(url).hostname);
+// TLS for the shared connection: DATABASE_SSL_MODE (disable / require /
+// verify-full) and DATABASE_SSL_CA — see db/config/ssl.js. Unset, a local host
+// gets no TLS and any other host gets 'require' (encrypted, certificate not
+// verified), which is what this file always did. Production says so once at
+// start-up, so an unverified connection is a visible choice, not a default
+// nobody noticed (audit finding S6).
+const { sharedSslOptions } = require('./ssl');
+const sharedSsl = sharedSslOptions(process.env, url);
+if (process.env.NODE_ENV === 'production' && sharedSsl.mode === 'require' && process.env.DATABASE_URL) {
+  console.warn('[db] DATABASE_SSL_MODE=require: the database connection is encrypted but its certificate is not verified. Set DATABASE_SSL_MODE=verify-full and DATABASE_SSL_CA to verify it.');
+}
 
 // Sequelize's own ConnectionManager._loadDialectModule() does a computed
 // require(dialectModule) internally (node_modules/sequelize/lib/dialects/
@@ -42,20 +46,16 @@ const pg = require('pg');
 
 // Pool size per Node process. Every process (each PM2/cluster worker, each
 // instance, plus any old process still alive during a redeploy) holds its own
-// pool, so the database sees processes × max connections. Postgres keeps its
+// pool, so the database sees processes x max connections. Postgres keeps its
 // last few slots for superusers; once the rest are taken every new connection
 // fails with "remaining connection slots are reserved for roles with the
-// SUPERUSER attribute". Keep processes × DB_POOL_MAX well below the server's
-// max_connections (SHOW max_connections; default 100).
-// Set on the server as DATABASE_POOL_MAX / DATABASE_POOL_MIN /
-// DATABASE_POOL_IDLE_MS.
-function intFromEnv(name, fallback) {
-  const n = Number.parseInt(process.env[name] || '', 10);
-  return Number.isFinite(n) && n >= 0 ? n : fallback;
+// SUPERUSER attribute". Keep processes x DATABASE_POOL_MAX well below the
+// server's max_connections (SHOW max_connections; default 100).
+// A whole number from the environment within [lo, hi], else the default.
+function poolInt(name, fallback, lo, hi) {
+  const n = Number(process.env[name]);
+  return Number.isInteger(n) && n >= lo && n <= hi ? n : fallback;
 }
-const poolMax = Math.max(1, intFromEnv('DATABASE_POOL_MAX', 5));
-const poolMin = Math.min(poolMax, intFromEnv('DATABASE_POOL_MIN', 1));
-const poolIdleMs = Math.max(1000, intFromEnv('DATABASE_POOL_IDLE_MS', 60000));
 
 // Server-side guards so a connection the app forgot about cannot hold a slot
 // forever: a session left "idle in transaction" (a transaction never
@@ -83,7 +83,7 @@ const base = {
     ...sessionOptions,
     keepAlive: true,
     keepAliveInitialDelayMillis: 10000,
-    ...(isLocalDatabaseHost ? {} : { ssl: { require: true, rejectUnauthorized: false } })
+    ...(sharedSsl.ssl ? { ssl: sharedSsl.ssl } : {})
   },
   // The second line of defence, for a socket that dies anyway. Sequelize runs
   // this around its whole query block INCLUDING `getConnection()` (see
@@ -145,15 +145,19 @@ const base = {
   // Do not raise these again without first adding connection validation on
   // checkout (or a Sequelize `retry` matching ECONNRESET) — otherwise a
   // bigger, longer-lived pool just means more dead sockets in circulation.
-  // 2026-12-21: max lowered 10 → 5 (DATABASE_POOL_MAX) and min 2 → 1
-  // (DATABASE_POOL_MIN) after production ran out of Postgres connection
-  // slots — see poolMax above.
+  // 2026-12-21: every process kept 2 connections open and up to 10 for a
+  // minute after use. With several processes (live, staging, dev servers,
+  // scripts) on one database, that filled its 100 slots ("remaining
+  // connection slots are reserved for roles with the SUPERUSER attribute").
+  // Now each process holds at most DATABASE_POOL_MAX (default 5), keeps none
+  // open when idle (DATABASE_POOL_MIN, default 0) and gives an idle one back
+  // after DATABASE_POOL_IDLE_MS (default 10 s).
   pool: {
-    max: poolMax,
-    min: poolMin,
-    idle: poolIdleMs,
+    max: poolInt('DATABASE_POOL_MAX', 5, 1, 50),
+    min: poolInt('DATABASE_POOL_MIN', 0, 0, 10),
+    idle: poolInt('DATABASE_POOL_IDLE_MS', 10000, 1000, 600000),
     acquire: 30000,
-    evict: 30000
+    evict: 5000
   }
 };
 

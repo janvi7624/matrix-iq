@@ -1,9 +1,18 @@
-import { S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand } from '@aws-sdk/client-s3';
+import {
+  S3Client,
+  PutObjectCommand,
+  GetObjectCommand,
+  HeadObjectCommand
+} from '@aws-sdk/client-s3';
 import { QueryTypes } from 'sequelize';
 import { sequelize } from './db';
 import { sqlOrgId } from './tenant/scoping';
-import { tenantScopingMode } from './tenant/context';
+import { runAsOrg, tenantScopingMode } from './tenant/context';
 import { NANTA_ORG_ID } from './tenant/organizations';
+import { orgStorageTarget } from './infrastructure/storageRouter';
+import type { StorageTarget } from './infrastructure/storageConfigStore';
+import { objectKey, sseParams } from './infrastructure/storageConfigRules';
+import { s3ClientFor } from './infrastructure/s3Clients';
 
 // Attachment storage — bills, business cards, PO documents, demo reports.
 //
@@ -237,6 +246,17 @@ function s3(): S3Client {
   return client;
 }
 
+/**
+ * NANTA's shared S3 bucket, for moving an organization's files to or from its
+ * own bucket (lib/infrastructure/fileMove.ts). Null unless FILE_STORAGE=s3
+ * and the bucket is fully configured: with the database backend, files live
+ * in file_objects and move with the organization's database.
+ */
+export function sharedS3Bucket(): { client: S3Client; bucket: string } | null {
+  if (storageBackend() !== 's3' || !BUCKET || !REGION || !ACCESS_KEY_ID || !SECRET_ACCESS_KEY) return null;
+  return { client: s3(), bucket: BUCKET };
+}
+
 function assertS3Configured(): void {
   const missing = [
     !BUCKET && 'AWS_S3_BUCKET',
@@ -250,14 +270,73 @@ function assertS3Configured(): void {
   }
 }
 
+// One S3 place files are read from / written to: the shared bucket (env, as
+// before — keys as-is, no extra headers) or an organization's own location
+// (docs/enterprise-saas-audit.md §13 — its prefix, SSE-S3 or SSE-KMS on every
+// write, and ExpectedBucketOwner on every request).
+interface S3Location {
+  client(): S3Client;
+  bucket: string;
+  region: string;
+  key(storageKey: string): string;
+  writeExtras: Record<string, unknown>;
+  ownerExtras: { ExpectedBucketOwner?: string };
+  assertReady(): void;
+}
+
+const SHARED_S3: S3Location = {
+  client: () => s3(),
+  get bucket() {
+    return BUCKET;
+  },
+  get region() {
+    return REGION;
+  },
+  key: (k) => k,
+  writeExtras: {},
+  ownerExtras: {},
+  assertReady: () => assertS3Configured()
+};
+
+function orgLocation(target: StorageTarget): S3Location {
+  return {
+    client: () => {
+      try {
+        return s3ClientFor(target.region);
+      } catch (error) {
+        console.error(`[storage] organization ${target.orgId}: ${(error as Error).message}`);
+        unavailable('File storage is not configured on this server. Please report this to IT.');
+      }
+    },
+    bucket: target.bucket,
+    region: target.region,
+    key: (k) => objectKey(target.prefix, k),
+    writeExtras: sseParams(target.kmsKeyArn),
+    ownerExtras: target.expectedBucketOwner ? { ExpectedBucketOwner: target.expectedBucketOwner } : {},
+    assertReady: () => undefined
+  };
+}
+
+/** The organization's own storage location, if any (ORG_STORAGE_ROUTING). Fails closed as StorageUnavailableError. */
+async function ownLocation(orgId: string): Promise<{ location: S3Location; writable: boolean } | null> {
+  let target: StorageTarget | null;
+  try {
+    target = await orgStorageTarget(orgId);
+  } catch (error) {
+    console.error('[storage] organization storage routing unavailable:', (error as Error)?.message);
+    unavailable('Attachments are unavailable right now — the file store could not be determined. Please report this to IT.');
+  }
+  return target ? { location: orgLocation(target), writable: target.writable } : null;
+}
+
 function isMissingObject(error: { name?: string; Code?: string; $metadata?: { httpStatusCode?: number } }): boolean {
   return error?.name === 'NoSuchKey' || error?.name === 'NotFound' || error?.Code === 'NoSuchKey' || error?.$metadata?.httpStatusCode === 404;
 }
 
-function asS3Error(error: unknown, action: string): never {
+function asS3Error(error: unknown, action: string, location: S3Location = SHARED_S3): never {
   const err = error as { name?: string; message?: string; cause?: { code?: string; message?: string }; $metadata?: { httpStatusCode?: number } };
   const detail = err?.cause?.code || err?.cause?.message || err?.message || String(error);
-  console.error(`[storage] could not ${action} s3://${BUCKET} in ${REGION}: ${err?.name || ''} ${detail}`, error);
+  console.error(`[storage] could not ${action} s3://${location.bucket} in ${location.region}: ${err?.name || ''} ${detail}`, error);
   // A permissions problem is worth separating: it is the difference between
   // "retry later" and "someone must fix the IAM policy".
   const isAuth = err?.name === 'AccessDenied' || err?.$metadata?.httpStatusCode === 403 || /InvalidAccessKeyId|SignatureDoesNotMatch/.test(err?.name || '');
@@ -268,28 +347,36 @@ function asS3Error(error: unknown, action: string): never {
   );
 }
 
-async function s3Put(pathname: string, bytes: Buffer, contentType: string): Promise<void> {
-  assertS3Configured();
+async function s3Put(pathname: string, bytes: Buffer, contentType: string, location: S3Location = SHARED_S3): Promise<void> {
+  location.assertReady();
   try {
-    await s3().send(
-      new PutObjectCommand({ Bucket: BUCKET, Key: pathname, Body: bytes, ContentType: contentType, ContentLength: bytes.byteLength })
+    await location.client().send(
+      new PutObjectCommand({
+        Bucket: location.bucket,
+        Key: location.key(pathname),
+        Body: bytes,
+        ContentType: contentType,
+        ContentLength: bytes.byteLength,
+        ...location.writeExtras,
+        ...location.ownerExtras
+      })
     );
   } catch (error) {
-    asS3Error(error, 'upload to');
+    asS3Error(error, 'upload to', location);
   }
 }
 
-async function s3Get(pathname: string): Promise<{ blob: Blob; contentType: string } | null> {
-  assertS3Configured();
+async function s3Get(pathname: string, location: S3Location = SHARED_S3): Promise<{ blob: Blob; contentType: string } | null> {
+  location.assertReady();
   try {
-    const result = await s3().send(new GetObjectCommand({ Bucket: BUCKET, Key: pathname }));
+    const result = await location.client().send(new GetObjectCommand({ Bucket: location.bucket, Key: location.key(pathname), ...location.ownerExtras }));
     if (!result.Body) return null;
     const bytes = await result.Body.transformToByteArray();
     const contentType = result.ContentType || 'application/octet-stream';
     return { blob: new Blob([new Uint8Array(bytes)], { type: contentType }), contentType };
   } catch (error) {
     if (isMissingObject(error as Record<string, never>)) return null;
-    asS3Error(error, 'download from');
+    asS3Error(error, 'download from', location);
   }
 }
 
@@ -312,17 +399,17 @@ async function dbExisting(pathnames: string[], orgId: string): Promise<Set<strin
   }
 }
 
-async function s3Existing(pathnames: string[]): Promise<Set<string>> {
-  assertS3Configured();
+async function s3Existing(pathnames: string[], location: S3Location = SHARED_S3): Promise<Set<string>> {
+  location.assertReady();
   const found = new Set<string>();
   const queue = [...pathnames];
   const worker = async () => {
     for (let key = queue.shift(); key !== undefined; key = queue.shift()) {
       try {
-        await s3().send(new HeadObjectCommand({ Bucket: BUCKET, Key: key }));
+        await location.client().send(new HeadObjectCommand({ Bucket: location.bucket, Key: location.key(key), ...location.ownerExtras }));
         found.add(key);
       } catch (error) {
-        if (!isMissingObject(error as Record<string, never>)) asS3Error(error, 'check');
+        if (!isMissingObject(error as Record<string, never>)) asS3Error(error, 'check', location);
       }
     }
   };
@@ -355,7 +442,13 @@ export async function filesExist(pathnames: string[]): Promise<Set<string>> {
   const primaryIsS3 = storageBackend() === 's3';
   // s3 keys have no row: an s3 key counts only when its prefix is this org's.
   const s3Keys = (keys: string[]) => keys.filter((k) => storageKeyVisibleToOrg(k, orgId));
-  const found = await (primaryIsS3 ? s3Existing(s3Keys(unique)) : dbExisting(unique, orgId));
+  // The organization's own location first (when it has one), then the shared
+  // store for files written before it — or after it was disabled.
+  const own = await ownLocation(orgId);
+  const found = own ? await s3Existing(s3Keys(unique), own.location) : new Set<string>();
+  const sharedKeys = unique.filter((p) => !found.has(p));
+  if (!sharedKeys.length) return found;
+  (await (primaryIsS3 ? s3Existing(s3Keys(sharedKeys)) : dbExisting(sharedKeys, orgId))).forEach((p) => found.add(p));
   const remaining = unique.filter((p) => !found.has(p));
   if (!remaining.length) return found;
   try {
@@ -375,6 +468,11 @@ export async function filesExist(pathnames: string[]): Promise<Set<string>> {
 // TENANT_SCOPING=off nothing changes, because path-shape checks elsewhere
 // (partner prefix, material and bill folders) still expect the bare key.
 export async function putFile(pathname: string, file: File, uploadedBy = ''): Promise<{ pathname: string }> {
+  if (isPlatformStorageKey(pathname)) throw new UnsupportedFileTypeError('This folder is reserved.');
+  return writeOwnFile(pathname, file, uploadedBy);
+}
+
+async function writeOwnFile(pathname: string, file: File, uploadedBy: string): Promise<{ pathname: string }> {
   const orgId = await sqlOrgId('file storage put');
   const key = tenantScopingMode() === 'off' ? pathname : orgStorageKey(pathname, orgId);
   // Buffered rather than streamed on purpose: the routes cap uploads at 10MB,
@@ -386,20 +484,39 @@ export async function putFile(pathname: string, file: File, uploadedBy = ''): Pr
   if (!contentType) {
     throw new UnsupportedFileTypeError(`${file.name || 'This file'} is not a supported file type.`);
   }
-  if (storageBackend() === 's3') await s3Put(key, bytes, contentType);
+  const own = await ownLocation(orgId);
+  if (own?.writable) await s3Put(key, bytes, contentType, own.location);
+  else if (storageBackend() === 's3') await s3Put(key, bytes, contentType);
   else await dbPut(key, bytes, contentType, uploadedBy, orgId);
   return { pathname: key };
 }
+
 
 // Same other-backend fallback as filesExist, and for the same reason: a file
 // left behind by a FILE_STORAGE switch should still open, not 404. Only tried
 // on a clean "not found" from the primary — an outage there (StorageUnavailableError)
 // still propagates immediately rather than being masked by a fallback miss.
 export async function getFile(pathname: string): Promise<{ blob: Blob; contentType: string } | null> {
+  // Platform documents (customization attachments, payment proofs) sit in the
+  // organization's own storage area but are NOT company attachments: any
+  // employee can read those through /api/uploads/file. Only the dedicated
+  // platform routes read them, through getPlatformFile.
+  if (isPlatformStorageKey(pathname)) return null;
+  return readOwnFile(pathname);
+}
+
+async function readOwnFile(pathname: string): Promise<{ blob: Blob; contentType: string } | null> {
   const orgId = await sqlOrgId('file storage get');
   const primaryIsS3 = storageBackend() === 's3';
   // s3 has no row to check, so ownership comes from the key's org prefix.
   const s3GetOwn = async (key: string) => (storageKeyVisibleToOrg(key, orgId) ? s3Get(key) : null);
+  // The organization's own location first (read-only once disabled), then the
+  // shared store. An outage there propagates, like the primary's.
+  const own = await ownLocation(orgId);
+  if (own && storageKeyVisibleToOrg(pathname, orgId)) {
+    const fromOwn = await s3Get(pathname, own.location);
+    if (fromOwn) return fromOwn;
+  }
   const result = await (primaryIsS3 ? s3GetOwn(pathname) : dbGet(pathname, orgId));
   if (result) return result;
   try {
@@ -407,4 +524,34 @@ export async function getFile(pathname: string): Promise<{ blob: Blob; contentTy
   } catch {
     return null;
   }
+}
+
+/* ------------------------------ platform documents ------------------------------ */
+
+// Documents the Platform keeps about an organization — customization specs
+// and attachments, offline-payment proofs (docs/enterprise-saas-audit.md §5.2).
+// They are stored in that organization's own storage area (so they follow it
+// to its own bucket once storage routing exists), under a reserved
+// platform/ folder that putFile refuses and getFile never serves.
+const PLATFORM_FOLDER = 'platform/';
+
+/** Is this a reserved platform key (with or without the orgs/<id>/ prefix)? Pure. */
+export function isPlatformStorageKey(pathname: string): boolean {
+  return unprefixedStorageKey(pathname.replace(/^\/+/, '')).startsWith(PLATFORM_FOLDER);
+}
+
+/** Stores a platform document for `orgId`. `relativePath` is placed under platform/. */
+export async function putPlatformFile(orgId: string, relativePath: string, file: File, uploadedBy: string): Promise<{ pathname: string; contentType: string; size: number }> {
+  const clean = relativePath.replace(/^\/+/, '').replace(/\.\.+/g, '.');
+  const stored = await runAsOrg(orgId, () => writeOwnFile(`${PLATFORM_FOLDER}${clean}`, file, uploadedBy));
+  const head = Buffer.from(await file.slice(0, 16).arrayBuffer());
+  return { pathname: stored.pathname, contentType: sniffContentType(head) || 'application/octet-stream', size: file.size };
+}
+
+/** Reads a platform document of `orgId`; null for any other key. Callers authorize first. */
+export async function getPlatformFile(orgId: string, pathname: string): Promise<{ blob: Blob; contentType: string } | null> {
+  if (!isPlatformStorageKey(pathname)) return null;
+  const owner = storageKeyOrgId(pathname);
+  if (pathname.startsWith(ORG_KEY_PREFIX) && owner !== orgId) return null;
+  return runAsOrg(orgId, () => readOwnFile(pathname));
 }

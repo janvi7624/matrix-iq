@@ -194,7 +194,7 @@ export default function OrgBillingControl({
         <div className={styles.section} style={{ marginBottom: 6 }}>Add-on features</div>
         <p className={styles.hint} style={{ margin: '0 0 8px' }}>
           Features not in the plan and other add-ons, paid for on top. The price starts at the add-on’s price for {billedEmployees} employees (from{' '}
-          <Link href="/platform/plans/add-ons">Add-ons</Link>); you can change it for this organization.
+          <Link href="/platform/plans/add-ons">Add-ons</Link>), or at a module’s list price per month (from the <Link href="/platform/modules">Module Master</Link>); you can change it for this organization.
         </p>
         <div className={styles.addOnList}>
           {available.map((item) => {
@@ -206,7 +206,7 @@ export default function OrgBillingControl({
                 <span>
                   {item.name}
                   <span className={styles.muted}>
-                    {' '}· {item.kind === 'custom' ? 'other add-on' : 'feature'} · suggested {inr(suggested.price)}/mo
+                    {' '}· {item.kind === 'custom' ? 'other add-on' : item.kind === 'module' ? 'Module Master list price' : 'feature'} · suggested {inr(suggested.price)}/mo
                     {item.charge === 'perEmployee' ? ` (₹${item.unitPrice} × ${billedEmployees})` : ''}
                     {!item.active ? ' · no longer offered' : ''}
                   </span>

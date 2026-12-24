@@ -12,12 +12,24 @@ import OrgCostPanel from '@/components/platform/OrgCostPanel';
 import OrgBillingControl from '@/components/platform/OrgBillingControl';
 import OrgDetailsCard from '@/components/platform/OrgDetailsCard';
 import OrgAdminsCard from '@/components/platform/OrgAdminsCard';
+import OrgEntitlementsPanel from '@/components/platform/OrgEntitlementsPanel';
+import OrgInfrastructurePanel from '@/components/platform/OrgInfrastructurePanel';
+import OrgStorageSection from '@/components/platform/OrgStorageSection';
+import OrgInfraRequestsSection from '@/components/platform/OrgInfraRequestsSection';
+import OrgDataMoveSection from '@/components/platform/OrgDataMoveSection';
+import OrgInfraBillingPanel from '@/components/platform/OrgInfraBillingPanel';
+import { getInfraBilling } from '@/lib/platform/infraBilling';
+import { storageSetup } from '@/lib/infrastructure/storageSetup';
+import { getDatabaseConfig, listHealthChecks } from '@/lib/infrastructure/databaseConfigStore';
+import { dedicatedDatabasesEnabled } from '@/lib/infrastructure/databaseRouter';
+import { EXPECTED_SCHEMA_VERSION } from '@/lib/infrastructure/schemaVersion';
+import { listModules, listOrgOverrides, resolveOrgEntitlements } from '@/lib/platform/entitlementStore';
 import { listPlatformPlans } from '@/lib/platform/planStore';
 import { getAddOns } from '@/lib/platform/pricing';
 import { CUSTOM_PLAN_ID, readOrgBilling } from '@/lib/platform/pricingShared';
 import { platformOrgLogoUrl } from '@/lib/platform/orgLogo';
 import { OrgLogo, PageHeader, Section, StatCard, StatGrid, StatusBadge } from '@/components/platform/ui';
-import { CalendarDays, Clock, Tags, Trash2, Users } from 'lucide-react';
+import { CalendarDays, Clock, Receipt, Tags, Trash2, Users } from 'lucide-react';
 import styles from '@/components/platform/platform.module.css';
 
 /** Days until the trial ends (negative once it has), or null when not on a trial. Reads the clock, so outside the component. */
@@ -28,9 +40,11 @@ function trialDaysLeft(trialEndsAt: string | null): number | null {
 
 const TABS = [
   { key: 'overview', label: 'Overview' },
+  { key: 'modules', label: 'Modules' },
   { key: 'branding', label: 'Branding' },
   { key: 'usage', label: 'Usage' },
   { key: 'cost', label: 'Cost & margin' },
+  { key: 'infrastructure', label: 'Infrastructure' },
   { key: 'activity', label: 'Activity' }
 ] as const;
 type TabKey = (typeof TABS)[number]['key'];
@@ -49,11 +63,16 @@ export default async function OrganizationDetailPage({
   const org = await findOrganization(id);
   if (!org) notFound();
   const rawTab = (await searchParams).tab;
-  const tab: TabKey = (TABS.map((t) => t.key) as string[]).includes(String(rawTab)) ? (rawTab as TabKey) : 'overview';
+  // Infrastructure (host names, database health) only for roles that may see it.
+  const canViewInfra = platformCan(viewer, 'viewInfrastructure');
+  const tabs = TABS.filter((t) => t.key !== 'infrastructure' || canViewInfra);
+  const tab: TabKey = (tabs.map((t) => t.key) as string[]).includes(String(rawTab)) ? (rawTab as TabKey) : 'overview';
   const p = org.profile || {};
   // A deleted organization stays viewable (it was a customer) but read-only.
   const isDeleted = org.status === 'deleted';
   const canManage = platformCan(viewer, 'manageOrganizations') && !isDeleted;
+  // Infrastructure billing: the billing roles (owner, admin, billing).
+  const canViewBilling = platformCan(viewer, 'manageBilling');
   const shortName = originalSlug(org);
 
   const [allPlans, addOnData] = await Promise.all([listPlatformPlans(), getAddOns()]);
@@ -100,7 +119,7 @@ export default async function OrganizationDetailPage({
       )}
 
       <nav className={styles.tabs}>
-        {TABS.map((t) => (
+        {tabs.map((t) => (
           <Link key={t.key} href={`/platform/organizations/${org.id}?tab=${t.key}`} className={`${styles.tab} ${tab === t.key ? styles.tabActive : ''}`}>
             {t.label}
           </Link>
@@ -164,12 +183,50 @@ export default async function OrganizationDetailPage({
               canEdit={canManage}
             />
           </Section>
+
+          {canViewBilling && (
+            <Section
+              title="Infrastructure billing & monthly bill"
+              icon={Receipt}
+              description="How this organization’s infrastructure is charged — included, a monthly add-on, by usage, or on its own invoice — and what next month’s invoices would contain, by component."
+            >
+              <OrgInfraBillingPanel orgId={org.id} initial={await getInfraBilling(org.id)} canEdit={canViewBilling && !isDeleted} />
+            </Section>
+          )}
         </>
       )}
 
+      {tab === 'modules' && (
+        <OrgEntitlementsPanel
+          orgId={org.id}
+          canEdit={canManage}
+          modules={[...(await resolveOrgEntitlements(org.id)).values()]}
+          overrides={await listOrgOverrides(org.id)}
+          catalog={(await listModules()).map((m) => ({ key: m.key, name: m.name, category: m.category, availability: m.availability, ownerOrganizationId: m.ownerOrganizationId }))}
+        />
+      )}
       {tab === 'branding' && <BrandingEditor orgId={org.id} canEdit={canManage} />}
       {tab === 'usage' && <OrgUsagePanel orgId={org.id} />}
       {tab === 'cost' && <OrgCostPanel orgId={org.id} />}
+      {tab === 'infrastructure' && canViewInfra && (
+        <OrgInfraRequestsSection orgId={org.id} canEdit={platformCan(viewer, 'manageInfrastructure') && !isDeleted} />
+      )}
+      {tab === 'infrastructure' && canViewInfra && (
+        <OrgInfrastructurePanel
+          orgId={org.id}
+          config={await getDatabaseConfig(org.id)}
+          checks={await listHealthChecks(org.id)}
+          expectedSchemaVersion={EXPECTED_SCHEMA_VERSION}
+          routingEnabled={dedicatedDatabasesEnabled()}
+          canEdit={platformCan(viewer, 'manageInfrastructure') && !isDeleted}
+        />
+      )}
+      {tab === 'infrastructure' && canViewInfra && (
+        <OrgStorageSection orgId={org.id} setup={await storageSetup(org.id)} canEdit={platformCan(viewer, 'manageInfrastructure') && !isDeleted} />
+      )}
+      {tab === 'infrastructure' && canViewInfra && (
+        <OrgDataMoveSection orgId={org.id} canEdit={platformCan(viewer, 'manageInfrastructure') && !isDeleted} />
+      )}
 
       {tab === 'activity' && (
         <section className={styles.card}>

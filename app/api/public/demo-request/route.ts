@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getClientIp } from '@/lib/requestIp';
+import { takeRateLimitSlots } from '@/lib/platform/rateLimits';
 import { ingestDemoRequest } from '@/lib/demoRequestIntake';
 import { INDUSTRY_OPTIONS, INTEREST_OPTIONS, TEAM_SIZE_OPTIONS } from '@/lib/landingContent';
 
@@ -8,20 +9,9 @@ import { INDUSTRY_OPTIONS, INTEREST_OPTIONS, TEAM_SIZE_OPTIONS } from '@/lib/lan
 // is the same whether the lead was new or merged, so it reveals nothing about
 // who is already a customer.
 
-const WINDOW_MS = 60 * 60 * 1000;
-const MAX_PER_WINDOW = 5;
-const hits = new Map<string, number[]>();
-
-function rateLimited(ip: string): boolean {
-  const now = Date.now();
-  const recent = (hits.get(ip) ?? []).filter((t) => now - t < WINDOW_MS);
-  recent.push(now);
-  hits.set(ip, recent);
-  if (hits.size > 5000) {
-    for (const [k, v] of hits) if (!v.some((t) => now - t < WINDOW_MS)) hits.delete(k);
-  }
-  return recent.length > MAX_PER_WINDOW;
-}
+// 5 per IP per hour, counted in lib/platform/rateLimits.ts (shared by every
+// app instance and kept across restarts, docs/enterprise-saas-audit.md §20).
+const DEMO_REQUEST_LIMIT = { max: 5, windowMs: 60 * 60 * 1000 };
 
 const str = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '');
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -34,7 +24,7 @@ export async function POST(request: NextRequest) {
   if (str(body.website, 200)) return NextResponse.json({ ok: true });
 
   const ip = getClientIp(request) || 'unknown';
-  if (rateLimited(ip)) {
+  if (!(await takeRateLimitSlots([`demo-request:${ip}`], DEMO_REQUEST_LIMIT))) {
     return NextResponse.json({ error: 'Too many requests. Please try again later, or call us.' }, { status: 429 });
   }
 

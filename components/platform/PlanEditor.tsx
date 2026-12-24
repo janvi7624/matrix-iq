@@ -4,7 +4,6 @@ import { FormEvent, useState } from 'react';
 import { marginOnCost, quotePrice, type PricingModel } from '@/lib/platform/pricingShared';
 import type { ModuleKey } from '@/lib/plans';
 import Link from '@/components/ui/AppLink';
-import { MODULE_GROUPS } from '@/lib/plans';
 import styles from './platform.module.css';
 
 // Create / edit a plan: prices, included modules and limits (empty = unlimited).
@@ -39,7 +38,29 @@ export interface PlanEditorValue {
 
 const inr = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
 
-export default function PlanEditor({ initial, isNew, canEdit, pricing }: { initial: PlanEditorValue; isNew: boolean; canEdit: boolean; pricing: PricingModel }) {
+/** A Module Master module, as the plan editor's picker needs it. */
+export interface PlanCatalogModule {
+  key: string;
+  name: string;
+  category: string;
+  status: string;
+}
+
+export default function PlanEditor({
+  initial,
+  isNew,
+  canEdit,
+  pricing,
+  catalog
+}: {
+  initial: PlanEditorValue;
+  isNew: boolean;
+  canEdit: boolean;
+  pricing: PricingModel;
+  /** The Module Master (Platform → Module Master): what a plan can include. */
+  catalog: PlanCatalogModule[];
+}) {
+  const groups = [...new Set(catalog.map((m) => m.category))].map((title) => ({ title, modules: catalog.filter((m) => m.category === title) }));
   const [v, setV] = useState(initial);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
@@ -178,12 +199,13 @@ export default function PlanEditor({ initial, isNew, canEdit, pricing }: { initi
       ))}
 
       <div className={styles.section}>Modules included ({v.modules.length})</div>
-      {MODULE_GROUPS.map((g) => (
+      {groups.map((g) => (
         <div key={g.title} className={styles.field}>
           <label>{g.title}</label>
           {g.modules.map((m) => (
             <label key={m.key} style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13.5, fontWeight: 500 }}>
               <input type="checkbox" checked={v.modules.includes(m.key)} onChange={() => toggleModule(m.key)} disabled={!canEdit} /> {m.name}
+              {m.status !== 'active' && <span className={styles.muted}>({m.status})</span>}
             </label>
           ))}
         </div>

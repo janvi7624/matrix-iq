@@ -3,6 +3,7 @@ import { BRAND } from './branding';
 import { cached, invalidateCache } from './memoCache';
 import { getTenantContext, runUnscoped } from './tenant/context';
 import { requestOrgId } from './tenant/requestOrg';
+import { missingOrgFallback } from './tenant/configOrg';
 import { NANTA_ORG_ID } from './tenant/organizations';
 import {
   DEFAULT_PRIMARY_COLOR,
@@ -111,7 +112,7 @@ export async function getOrgBranding(orgId: string): Promise<OrgBranding> {
 /** Branding of the organization this request / job belongs to. */
 export async function getCurrentOrgBranding(): Promise<OrgBranding> {
   const ctx = getTenantContext();
-  const orgId = (!ctx?.unscoped && ctx?.orgId) || (await requestOrgId()) || NANTA_ORG_ID;
+  const orgId = (!ctx?.unscoped && ctx?.orgId) || (await requestOrgId()) || missingOrgFallback('branding');
   return getOrgBranding(orgId);
 }
 

@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { connection } from "next/server";
 import { Geist, Geist_Mono } from "next/font/google";
 import { BRAND } from "@/lib/branding";
 import AppProviders from "@/components/ui/AppProviders";
@@ -65,11 +66,15 @@ export const viewport: Viewport = {
   // fails WCAG 1.4.4 and isn't needed to fix any layout issue here.
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  // With CSP_SCRIPT_NONCE on, every page must render per request so it can
+  // carry that request's nonce: a static page's scripts would have none and
+  // be blocked (lib/security/contentSecurityPolicy.js). Fixed at build time.
+  if (process.env.MX_CSP_SCRIPT_NONCE === 'on') await connection();
   return (
     <html
       lang="en"

@@ -9,6 +9,8 @@ export default defineConfig({
     environment: 'node',
     globals: false,
     include: ['tests/**/*.test.ts'],
+    // Never the real database: see tests/setup/noLiveDatabase.ts.
+    setupFiles: ['tests/setup/noLiveDatabase.ts'],
     css: false,
     coverage: {
       provider: 'v8',

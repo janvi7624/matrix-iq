@@ -1,5 +1,6 @@
 import os from 'node:os';
 import type { NextConfig } from "next";
+import { cspHeaders, cspMode, scriptNonceEnabled } from "./lib/security/contentSecurityPolicy.js";
 
 // How many worker processes `next build` may fork for compilation and static
 // generation. Left alone, Next forks one per CPU — which is the right answer on
@@ -40,14 +41,12 @@ function buildWorkerCount(): number {
 }
 
 // Security headers applied to EVERY response (pages and API routes alike).
-// Deliberately NOT including Content-Security-Policy here: a wrong CSP
-// silently breaks real functionality (a blocked inline script/style/font
-// just fails quietly in the console) on a live app real staff depend on,
-// and building one correctly means auditing every actual source this app
-// loads from first — that's a dedicated follow-up, not a guess bundled into
-// a general security-header pass. Everything below is the subset that is
-// essentially risk-free: none of it can break working functionality, it can
-// only remove things an attacker could otherwise do.
+// Everything below is the subset that is essentially risk-free: none of it
+// can break working functionality, it can only remove things an attacker
+// could otherwise do. Content-Security-Policy comes from
+// lib/security/contentSecurityPolicy.js: a risk-free baseline always, and the
+// full policy report-only until CSP_MODE=enforce — a wrong CSP silently
+// breaks real functionality, so it is watched before it is enforced.
 const SECURITY_HEADERS = [
   // Stops the browser from MIME-sniffing a response into executing as a
   // different content-type than declared — the same class of protection
@@ -70,7 +69,8 @@ const SECURITY_HEADERS = [
   { key: 'Strict-Transport-Security', value: 'max-age=31536000; includeSubDomains' },
   // Explicitly denies browser features this app never uses, rather than
   // leaving them at the browser's permissive default.
-  { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(), payment=()' }
+  { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(), payment=()' },
+  ...cspHeaders(process.env)
 ];
 
 const nextConfig: NextConfig = {
@@ -78,6 +78,14 @@ const nextConfig: NextConfig = {
   // framework-fingerprinting information an attacker doesn't need handed
   // to them for free.
   poweredByHeader: false,
+  // The CSP settings this build was made with, fixed into every bundle so
+  // proxy.ts (per-request nonce) and app/layout.tsx (dynamic rendering) agree
+  // with the static headers above whatever the runtime environment says
+  // (lib/security/contentSecurityPolicy.js). Not secret: a CSP is public.
+  env: {
+    MX_CSP_MODE: cspMode(process.env),
+    MX_CSP_SCRIPT_NONCE: scriptNonceEnabled(process.env) ? 'on' : 'off',
+  },
   async headers() {
     return [{ source: '/:path*', headers: SECURITY_HEADERS }];
   },

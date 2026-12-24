@@ -229,7 +229,10 @@ export function mergePricingModel(stored: unknown): PricingModel {
 
 /** A feature an organization pays for on top of its plan, at the price agreed when it was added. */
 export interface OrgAddOn {
-  /** A feature's key (e.g. 'expenses'), or 'custom:<id>' for an add-on from the catalog. */
+  /**
+   * A feature's key (e.g. 'expenses'), 'custom:<id>' for an add-on from the
+   * catalog, or 'module:<key>' for a Module Master module sold at its list price.
+   */
   key: string;
   priceMonthly: number;
 }
@@ -281,7 +284,7 @@ export function orgMonthlyBill(input: {
   const included = custom ? custom.employees : plan ? plan.included_users : null;
   const extraPrice = (custom ? custom.extraEmployeePrice : plan?.extra_user_price) ?? 0;
   const baseModules = custom ? custom.modules : plan?.modules ?? [];
-  const addOns = (input.addOns ?? []).filter((a) => isAddOnKey(a.key) && !(baseModules as string[]).includes(a.key));
+  const addOns = (input.addOns ?? []).filter((a) => isAddOnKey(a.key) && !(baseModules as string[]).includes(addOnModuleKey(a.key) ?? a.key));
   const extraEmployees = included === null ? 0 : Math.max(0, Math.floor(input.employees) - included);
   const extraEmployeesTotal = extraEmployees * extraPrice;
   const addOnsTotal = addOns.reduce((n, a) => n + (Number(a.priceMonthly) || 0), 0);
@@ -355,7 +358,7 @@ export function parseOrgBillingInput(
   const addOns: OrgAddOn[] = [];
   for (const a of Array.isArray(raw.addOns) ? raw.addOns : []) {
     const key = String((a as OrgAddOn)?.key ?? '');
-    if (!addOnNames.has(key) || base.has(key) || seen.has(key)) continue;
+    if (!addOnNames.has(key) || base.has(addOnModuleKey(key) ?? key) || seen.has(key)) continue;
     seen.add(key);
     addOns.push({ key, priceMonthly: money((a as OrgAddOn).priceMonthly, `${addOnNames.get(key)} add-on`) });
   }
@@ -365,10 +368,61 @@ export function parseOrgBillingInput(
 /* --------------------------------- add-on catalog --------------------------------- */
 
 export const CUSTOM_ADDON_PREFIX = 'custom:';
+/** A Module Master module sold as an add-on (docs/enterprise-saas-audit.md §21). */
+export const MODULE_ADDON_PREFIX = 'module:';
+const MODULE_ADDON_RE = /^module:([a-z][a-zA-Z0-9-]{1,59})$/;
 
-/** A feature key, or 'custom:<id>'. */
+/**
+ * A feature key, 'custom:<id>', or 'module:<key>' for a Module Master module
+ * that isn't a built-in feature (built-in features are sold by their own key).
+ */
 export function isAddOnKey(key: string): boolean {
-  return MODULE_KEYS.has(key) || /^custom:[a-z0-9-]{1,40}$/.test(key);
+  if (MODULE_KEYS.has(key) || /^custom:[a-z0-9-]{1,40}$/.test(key)) return true;
+  const m = MODULE_ADDON_RE.exec(key);
+  return !!m && !MODULE_KEYS.has(m[1]);
+}
+
+/** The module an add-on unlocks: the feature's key, the Module Master key, or null for a non-module add-on. Pure. */
+export function addOnModuleKey(key: string): string | null {
+  if (MODULE_KEYS.has(key)) return key;
+  const m = MODULE_ADDON_RE.exec(key);
+  return m && !MODULE_KEYS.has(m[1]) ? m[1] : null;
+}
+
+/** The fields of a Module Master module that decide whether, and at what price, it is sold as an add-on. */
+export interface SellableModule {
+  key: string;
+  name: string;
+  description: string;
+  status: 'draft' | 'active' | 'deprecated' | 'archived';
+  availability: 'platform' | 'shared' | 'org_specific';
+  priceMonthly: number | null;
+}
+
+/**
+ * Module Master modules sold as add-ons, at their list price per month (flat).
+ * Only modules that aren't built-in features (those sell from the feature
+ * catalog), have a list price (null = not sold separately), aren't built for
+ * one organization (billed through its customization), and are live. A
+ * deprecated module is no longer offered, but an organization that has it
+ * keeps it. Pure.
+ */
+export function moduleAddOnItems(modules: readonly SellableModule[]): AddOnItem[] {
+  return modules
+    .filter((m) => !MODULE_KEYS.has(m.key) && m.priceMonthly !== null && m.priceMonthly >= 0 && m.availability !== 'org_specific')
+    .filter((m) => m.status === 'active' || m.status === 'deprecated')
+    .map((m) => ({
+      key: `${MODULE_ADDON_PREFIX}${m.key}`,
+      name: m.name,
+      description: m.description,
+      kind: 'module' as const,
+      group: 'Module Master',
+      charge: 'flat' as const,
+      unitCost: 0,
+      unitPrice: m.priceMonthly as number,
+      autoPrice: false,
+      active: m.status === 'active'
+    }));
 }
 
 /** An add-on made in the Platform (not a feature): e.g. extra storage, priority support, onboarding. */
@@ -405,7 +459,8 @@ export interface AddOnItem {
   key: string;
   name: string;
   description: string;
-  kind: 'feature' | 'custom';
+  /** feature: a built-in feature; custom: made in Add-ons; module: a Module Master module at its list price. */
+  kind: 'feature' | 'custom' | 'module';
   group: string;
   charge: 'perEmployee' | 'flat';
   /** Max cost per unit (per employee, or per month when flat), ₹. */

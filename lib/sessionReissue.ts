@@ -4,6 +4,7 @@ import { resolveIsPrivileged } from './permissions';
 import { isConfiguredPartnerCreator } from './partnerAccess';
 import { isUserADepartmentManager } from './departmentStore';
 import type { UserRecord } from './types';
+import { NANTA_ORG_ID } from './tenant/organizations';
 
 /**
  * A fresh session token for a user who is already signed in, after their
@@ -14,7 +15,7 @@ import type { UserRecord } from './types';
 export async function reissueSessionToken(user: UserRecord, session: SessionPayload, sessionEpochMs?: number): Promise<string> {
   const [isPrivileged, status, partnerCreator, departmentHead] = await Promise.all([
     resolveIsPrivileged(user.role),
-    findUserStatusById(user.id),
+    findUserStatusById(user.id, session.orgId || NANTA_ORG_ID),
     isConfiguredPartnerCreator(user.id),
     isUserADepartmentManager(user.username)
   ]);
