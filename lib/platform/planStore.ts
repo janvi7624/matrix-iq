@@ -1,6 +1,7 @@
 import { sequelize } from '../db';
 import { runUnscoped } from '../tenant/context';
 import { ALL_MODULES, PLANS, TRIAL_DAYS, type ModuleKey } from '../plans';
+import { invalidateEntitlements } from './entitlementCache';
 import { quotePrice, type OrgAddOn, type OrgCustomPlan, type PricingModel } from './pricingShared';
 
 // Plans & pricing as data (platform_plans, migration 20261207130000). The
@@ -36,6 +37,8 @@ export interface PlatformPlan {
   is_active: boolean;
   sort: number;
   updated_at: string;
+  /** Archived plans stay readable (organizations may still be on them) but cannot be picked. */
+  archived_at: string | null;
 }
 
 async function select<T>(sql: string, replacements: Record<string, unknown> = {}): Promise<T[]> {
@@ -98,8 +101,13 @@ export interface PlanInput {
   sort: number;
 }
 
-/** Pure validation of the plan editor's payload. */
-export function parsePlanInput(raw: Record<string, unknown>, isNew: boolean): PlanInput {
+/**
+ * Pure validation of the plan editor's payload. `knownModules`: the Module
+ * Master's keys (lib/platform/entitlementStore.ts listModules), so a module
+ * created in the Platform can be put in a plan; defaults to the built-in
+ * catalogue for callers that have not loaded it.
+ */
+export function parsePlanInput(raw: Record<string, unknown>, isNew: boolean, knownModules?: ReadonlySet<string>): PlanInput {
   const s = (k: string, max: number) => (typeof raw[k] === 'string' ? (raw[k] as string).trim().slice(0, max) : '');
   const money = (k: string): number | null => {
     const v = raw[k];
@@ -118,8 +126,9 @@ export function parsePlanInput(raw: Record<string, unknown>, isNew: boolean): Pl
   if (isNew && !/^[a-z][a-z0-9-]{1,39}$/.test(id)) throw new PlanInputError('Plan id: lowercase letters, digits, hyphens (e.g. "pro").');
   const name = s('name', 80);
   if (!name) throw new PlanInputError('Plan name is required.');
-  const known = new Set(ALL_MODULES.map((m) => m.key));
-  const modules = (Array.isArray(raw.modules) ? raw.modules : []).filter((m): m is ModuleKey => typeof m === 'string' && known.has(m as ModuleKey));
+  const known: ReadonlySet<string> = knownModules ?? new Set(ALL_MODULES.map((m) => m.key));
+  // Typed as ModuleKey for the pricing helpers, which skip keys they have no cost for.
+  const modules = (Array.isArray(raw.modules) ? raw.modules : []).filter((m): m is ModuleKey => typeof m === 'string' && known.has(m));
   const rawLimits = (raw.limits && typeof raw.limits === 'object' ? raw.limits : {}) as Record<string, unknown>;
   const limits: PlanInput['limits'] = {};
   for (const key of PLAN_LIMIT_KEYS) limits[key] = count(rawLimits[key]);
@@ -170,6 +179,48 @@ export async function savePlatformPlan(input: PlanInput, isNew: boolean): Promis
       )
     );
   }
+  // Every organization on this plan may have gained or lost modules.
+  invalidateEntitlements();
+}
+
+/**
+ * A copy of a plan under a new id — same prices, modules and limits — created
+ * retired (not offered to new organizations, hidden from the pricing page)
+ * so it can be adjusted before anyone sees it.
+ */
+export async function duplicatePlatformPlan(sourceId: string, newId: string, newName: string): Promise<void> {
+  const source = await getPlatformPlan(sourceId);
+  if (!source) throw new PlanInputError('Plan to copy not found.');
+  const id = newId.trim().toLowerCase();
+  if (!/^[a-z][a-z0-9-]{1,39}$/.test(id)) throw new PlanInputError('Plan id: lowercase letters, digits, hyphens (e.g. "pro").');
+  const name = newName.trim().slice(0, 80);
+  if (!name) throw new PlanInputError('Plan name is required.');
+  if ((await select('SELECT id FROM platform_plans WHERE id = :id', { id })).length) throw new PlanInputError(`A plan with id "${id}" already exists.`);
+  await runUnscoped(() =>
+    sequelize.query(
+      `INSERT INTO platform_plans (id, name, tagline, price_monthly, price_yearly, currency, included_users, extra_user_price, modules, limits, trial_days, is_public, is_active, sort)
+       SELECT :id, :name, tagline, price_monthly, price_yearly, currency, included_users, extra_user_price, modules, limits, trial_days, false, false, sort + 1
+         FROM platform_plans WHERE id = :sourceId`,
+      { replacements: { id, name, sourceId } }
+    )
+  );
+}
+
+/**
+ * Archives a plan (or restores it). Archiving also retires it and hides it
+ * from the pricing page; organizations already on it keep it and its modules.
+ * Restoring only clears the archive mark — offering it again is a separate,
+ * deliberate edit.
+ */
+export async function setPlatformPlanArchived(id: string, archived: boolean): Promise<void> {
+  await runUnscoped(() =>
+    sequelize.query(
+      archived
+        ? 'UPDATE platform_plans SET archived_at = NOW(), is_active = false, is_public = false, updated_at = NOW() WHERE id = :id'
+        : 'UPDATE platform_plans SET archived_at = NULL, updated_at = NOW() WHERE id = :id',
+      { replacements: { id } }
+    )
+  );
 }
 
 /** Organizations on each plan (organizations.profile.plan), for the plans list. */
@@ -193,6 +244,7 @@ export async function setOrganizationPlan(orgId: string, planId: string, trialDa
       { replacements: { orgId, planId, trialDays } }
     )
   );
+  invalidateEntitlements(orgId);
 }
 
 /** Saves an organization's custom plan (null clears it) and add-on features in its profile. */
@@ -208,6 +260,7 @@ export async function setOrganizationBilling(orgId: string, billing: { custom: O
       { replacements: { orgId, patch: JSON.stringify(patch) } }
     )
   );
+  invalidateEntitlements(orgId);
 }
 
 export interface PlanPriceChange {

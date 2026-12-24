@@ -3,6 +3,7 @@ import { getClientIp } from '@/lib/requestIp';
 import { getPlatformViewer, platformCan } from '@/lib/platform/viewer';
 import { listPlatformPlans, parsePlanInput, PlanInputError, savePlatformPlan } from '@/lib/platform/planStore';
 import { logPlatformAction } from '@/lib/platform/store';
+import { listModules } from '@/lib/platform/entitlementStore';
 
 export async function GET(request: NextRequest) {
   const viewer = await getPlatformViewer(request);
@@ -15,7 +16,7 @@ export async function POST(request: NextRequest) {
   if (!viewer) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   if (!platformCan(viewer, 'managePlans')) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   try {
-    const input = parsePlanInput((await request.json().catch(() => null)) ?? {}, true);
+    const input = parsePlanInput((await request.json().catch(() => null)) ?? {}, true, new Set((await listModules()).map((m) => m.key)));
     await savePlatformPlan(input, true);
     await logPlatformAction({ actorId: viewer.id, actorEmail: viewer.email, action: 'Plan created', details: { id: input.id, name: input.name }, ip: getClientIp(request) });
     return NextResponse.json({ ok: true, id: input.id }, { status: 201 });

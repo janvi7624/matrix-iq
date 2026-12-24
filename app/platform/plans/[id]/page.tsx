@@ -2,6 +2,8 @@ import { notFound, redirect } from 'next/navigation';
 import { Tags as PageGlyph } from 'lucide-react';
 import { getPlatformViewerFromCookies, platformCan } from '@/lib/platform/viewer';
 import { getPlatformPlan } from '@/lib/platform/planStore';
+import { listModules } from '@/lib/platform/entitlementStore';
+import PlanActions from '@/components/platform/PlanActions';
 import PlanEditor from '@/components/platform/PlanEditor';
 import { getPricingModel } from '@/lib/platform/pricing';
 import styles from '@/components/platform/platform.module.css';
@@ -14,18 +16,27 @@ export default async function EditPlanPage({ params }: { params: Promise<{ id: s
   const { id } = await params;
   const plan = await getPlatformPlan(id);
   if (!plan) notFound();
+  const canEdit = platformCan(viewer, 'managePlans');
+  const catalog = (await listModules())
+    .filter((m) => m.status !== 'archived' || (plan.modules as string[]).includes(m.key))
+    .map((m) => ({ key: m.key, name: m.name, category: m.category, status: m.status }));
   return (
     <>
-      <div className={styles.pageHeadMain}>
-        <span className={styles.pageIcon} aria-hidden="true"><PageGlyph size={22} /></span>
-        <div>
-        <h1 className={styles.title}>{plan.name}</h1>
+      <div className={styles.pageHead}>
+        <div className={styles.pageHeadMain}>
+          <span className={styles.pageIcon} aria-hidden="true"><PageGlyph size={22} /></span>
+          <div>
+            <h1 className={styles.title}>{plan.name}</h1>
+            {plan.archived_at && <p className={styles.sub}>Archived {new Date(plan.archived_at).toLocaleDateString('en-IN', { dateStyle: 'medium' })} — organizations already on it keep it.</p>}
+          </div>
         </div>
+        {canEdit && <PlanActions id={plan.id} name={plan.name} archived={!!plan.archived_at} />}
       </div>
       <PlanEditor
         pricing={(await getPricingModel()).model}
         isNew={false}
-        canEdit={platformCan(viewer, 'managePlans')}
+        canEdit={canEdit}
+        catalog={catalog}
         initial={{
           id: plan.id,
           name: plan.name,

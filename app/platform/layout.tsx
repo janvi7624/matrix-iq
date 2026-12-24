@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { getPlatformViewerFromCookies } from '@/lib/platform/viewer';
 import PlatformSidebar from '@/components/platform/PlatformSidebar';
 import PlatformLogoutButton from '@/components/platform/PlatformLogoutButton';
+import StepUpDialog from '@/components/platform/StepUpDialog';
 import { Avatar } from '@/components/platform/ui';
 import styles from '@/components/platform/platform.module.css';
 
@@ -31,6 +32,7 @@ export default async function PlatformLayout({ children }: { children: React.Rea
           <PlatformLogoutButton />
         </header>
         <main className={styles.main}>{children}</main>
+        <StepUpDialog />
       </div>
     </div>
   );

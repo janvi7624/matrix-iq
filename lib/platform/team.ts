@@ -62,22 +62,25 @@ export function leavesNoActiveOwner(team: Pick<TeamMember, 'id' | 'platform_role
   return !after.some((m) => m.platform_role === 'owner' && m.status === 'active');
 }
 
+// Every change below ends the person's open sessions (sessions_revoked_at,
+// docs/enterprise-saas-audit.md §17): a new role, password or two-factor takes
+// effect on their next sign-in, and a stolen session dies with the old credential.
 export async function updateTeamMember(actorId: string, targetId: string, change: { role?: PlatformRole; status?: 'active' | 'inactive' }): Promise<void> {
   if (change.role && !PLATFORM_ROLES.includes(change.role)) throw new TeamError('Pick a role.');
   if (targetId === actorId && change.status === 'inactive') throw new TeamError("You can't deactivate yourself.");
   const team = await listTeam();
   if (!team.some((m) => m.id === targetId)) throw new TeamError('Not found.');
   if (leavesNoActiveOwner(team, targetId, change)) throw new TeamError('The platform must keep at least one active owner.');
-  if (change.role) await select('UPDATE platform_users SET platform_role = :role, updated_at = NOW() WHERE id = :id RETURNING id', { id: targetId, role: change.role });
-  if (change.status) await select('UPDATE platform_users SET status = :status, updated_at = NOW() WHERE id = :id RETURNING id', { id: targetId, status: change.status });
+  if (change.role) await select('UPDATE platform_users SET platform_role = :role, sessions_revoked_at = NOW(), updated_at = NOW() WHERE id = :id RETURNING id', { id: targetId, role: change.role });
+  if (change.status) await select('UPDATE platform_users SET status = :status, sessions_revoked_at = NOW(), updated_at = NOW() WHERE id = :id RETURNING id', { id: targetId, status: change.status });
 }
 
 export async function resetTeamPassword(targetId: string): Promise<string> {
   const password = strongPassword();
-  await select('UPDATE platform_users SET password_hash = :hash, updated_at = NOW() WHERE id = :id RETURNING id', { id: targetId, hash: await hashPassword(password) });
+  await select('UPDATE platform_users SET password_hash = :hash, sessions_revoked_at = NOW(), updated_at = NOW() WHERE id = :id RETURNING id', { id: targetId, hash: await hashPassword(password) });
   return password;
 }
 
 export async function resetTeamTwoFactor(targetId: string): Promise<void> {
-  await select('UPDATE platform_users SET totp_secret = NULL, totp_enabled = false, updated_at = NOW() WHERE id = :id RETURNING id', { id: targetId });
+  await select('UPDATE platform_users SET totp_secret = NULL, totp_enabled = false, totp_last_step = NULL, sessions_revoked_at = NOW(), updated_at = NOW() WHERE id = :id RETURNING id', { id: targetId });
 }

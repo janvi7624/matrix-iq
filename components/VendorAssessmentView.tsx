@@ -29,6 +29,7 @@ import {
   VendorFile,
   relationLabel
 } from '@/lib/vendorAssessmentShared';
+import { useConfirm } from '@/components/ui/ConfirmDialog';
 
 type Row = VendorAssessmentRecord & { can_edit: boolean; can_decide: boolean };
 type Tab = 'action' | 'pending' | 'approved' | 'rejected' | 'all';
@@ -97,6 +98,7 @@ function initials(name: string) {
 }
 
 export default function VendorAssessmentView({ currentUserId }: { currentUserId: string }) {
+  const confirm = useConfirm();
   const toast = useToast();
   const params = useSearchParams();
   const [rows, setRows] = useState<Row[]>([]);
@@ -346,7 +348,7 @@ export default function VendorAssessmentView({ currentUserId }: { currentUserId:
   }
 
   async function remove(r: Row) {
-    if (!window.confirm(`Delete the assessment for ${r.company_name}? This cannot be undone.`)) return;
+    if (!(await confirm({ title: 'Delete assessment?', message: `Delete the assessment for ${r.company_name}? This cannot be undone.`, confirmLabel: 'Delete', danger: true }))) return;
     const res = await fetch(`/api/vendor-assessments/${r.id}`, { method: 'DELETE' });
     if (!res.ok) {
       toast.error('Could not delete.');

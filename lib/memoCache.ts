@@ -1,5 +1,5 @@
 import { getTenantContext } from './tenant/context';
-import { NANTA_ORG_ID } from './tenant/organizations';
+import { missingOrgFallback } from './tenant/configOrg';
 import { requestOrgId } from './tenant/requestOrg';
 
 // Tiny in-process TTL cache for read-heavy, rarely-written reference data
@@ -25,7 +25,10 @@ const SEP = '::';
 
 async function scopedKey(key: string): Promise<string> {
   const ctx = getTenantContext();
-  const org = ctx?.unscoped ? 'unscoped' : ctx?.orgId || (await requestOrgId()) || NANTA_ORG_ID;
+  // No organization known: never key under NANTA silently, or a caller with no
+  // context would get NANTA's cached rows without a query ever being checked.
+  // missingOrgFallback logs (observe) or throws (enforce).
+  const org = ctx?.unscoped ? 'unscoped' : ctx?.orgId || (await requestOrgId()) || missingOrgFallback('cache');
   return `${org}${SEP}${key}`;
 }
 

@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getClientIp } from '@/lib/requestIp';
 import { createPlatformToken, platformCookieOptions, PLATFORM_COOKIE, verifyPlatformToken } from '@/lib/platform/session';
-import { enablePlatformTotp, findPlatformUserById, logPlatformAction, touchPlatformLogin } from '@/lib/platform/store';
-import { verifyTotp } from '@/lib/platform/totp';
-import { platformLoginLocked, recordPlatformLoginFailure } from '@/lib/platform/viewer';
+import { claimPlatformTotpStep, enablePlatformTotp, findPlatformUserById, logPlatformAction, touchPlatformLogin } from '@/lib/platform/store';
+import { matchTotpStep } from '@/lib/platform/totp';
+import { beginPlatformAttempt } from '@/lib/platform/viewer';
 
 // Platform login, step 2 of 2: the 6-digit code from the authenticator app.
 // Needs the 'mfa' session from step 1. Turns two-factor on the first time,
@@ -18,16 +18,25 @@ export async function POST(request: NextRequest) {
   const code = typeof body?.code === 'string' ? body.code : '';
   const ip = getClientIp(request);
   const keys = [`email:${pending.email}`, `ip:${ip}`];
-  if (platformLoginLocked(keys)) {
+  // Counted before the code is checked; a wrong or reused code leaves it counted.
+  const attempt = await beginPlatformAttempt(keys);
+  if (!attempt) {
     return NextResponse.json({ error: 'Too many attempts. Try again in 15 minutes.' }, { status: 429 });
   }
 
   const user = await findPlatformUserById(pending.sub);
-  if (!user || user.status !== 'active' || !user.totp_secret || !verifyTotp(user.totp_secret, code)) {
-    recordPlatformLoginFailure(keys);
+  const step = user && user.status === 'active' && user.totp_secret ? matchTotpStep(user.totp_secret, code) : null;
+  if (!user || step === null) {
     await logPlatformAction({ actorId: pending.sub, actorEmail: pending.email, action: 'Platform two-factor failed', ip });
     return NextResponse.json({ error: 'That code is not right. Check the time on your phone and try the newest code.' }, { status: 401 });
   }
+  // Each code works once (docs/enterprise-saas-audit.md §19): a code seen over
+  // someone's shoulder, or replayed from a captured request, is refused.
+  if (!(await claimPlatformTotpStep(user.id, step))) {
+    await logPlatformAction({ actorId: user.id, actorEmail: user.email, action: 'Platform two-factor code reused', ip });
+    return NextResponse.json({ error: 'That code was already used. Wait for the next code in your app.' }, { status: 401 });
+  }
+  await attempt.release();
 
   if (!user.totp_enabled) {
     await enablePlatformTotp(user.id);

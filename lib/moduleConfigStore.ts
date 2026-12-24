@@ -3,9 +3,8 @@ import { FEEDBACK_MODULE_KEY, isFeedbackWindowOpen } from './feedbackWindow';
 import { ModuleConfigRecord, UserRole } from './types';
 import { db, isUuid } from './db';
 import { cached, invalidateCache } from './memoCache';
-import { getTenantContext } from './tenant/context';
-import { NANTA_ORG_ID } from './tenant/organizations';
-import { requestOrgId } from './tenant/requestOrg';
+import { configOrgId } from './tenant/configOrg';
+import { blockedPrefixesForOrg, checkNavKeyEntitlement, filterEntitledTiles } from './entitlements';
 import { modulePath } from './modulePathGate';
 import { TMS_ROLE_KEYS, TMS_DEPARTMENTS } from './tmsConstants';
 import { SALES_DEPARTMENTS } from './technicalRoles';
@@ -33,14 +32,12 @@ import { ASSET_MODULE_KEY, canAccessAssets } from './assetAccess';
 const MODULES_CACHE_PREFIX = 'modules:';
 
 // module_config holds one full set of rows per organization. It is scoped
-// here explicitly rather than relying on the TENANT_SCOPING hooks, which are
-// off by default — without this every org's copy of each module showed up
-// in the sidebar side by side. Jobs (runAsOrg) and requests resolve their
-// own org; anything else falls back to NANTA, the original single tenant.
-async function moduleOrgId(): Promise<string> {
-  const ctx = getTenantContext();
-  if (ctx?.orgId) return ctx.orgId;
-  return (await requestOrgId()) || NANTA_ORG_ID;
+// here explicitly as well as by the TENANT_SCOPING hooks — without this every
+// org's copy of each module showed up in the sidebar side by side. Jobs
+// (runAsOrg) and requests resolve their own org; with neither, configOrgId
+// decides by scoping mode (NANTA when off/observe, an error when enforced).
+function moduleOrgId(): Promise<string> {
+  return configOrgId('module config');
 }
 const orgWhere = (orgId: string, where: Record<string, unknown> = {}) => ({ ...where, organization_id: orgId }) as never;
 async function invalidateModules(): Promise<void> {
@@ -438,6 +435,16 @@ const SEED_MODULES: Omit<ModuleConfigRecord, 'id'>[] = [
   { key: 'app-settings', label: 'Application Settings', desc: 'Company details, tax, terms, and numbering.', icon: 'settings', href: '/admin/settings', section: 'Administration', order: 7, enabled: true, isCustom: false, visibleToRoles: PRIVILEGED_ROLES },
   { key: 'module-manager', label: 'Module Manager', desc: 'Enable, disable, rename, and reorder every module.', icon: 'puzzle', href: '/admin/modules', section: 'Administration', order: 8, enabled: true, isCustom: false, visibleToRoles: PRIVILEGED_ROLES },
   { key: 'custom-modules', label: 'Custom Module Builder', desc: 'Create new business modules without writing code.', icon: 'wrench', href: '/admin/custom-modules', section: 'Administration', order: 9, enabled: true, isCustom: false, visibleToRoles: PRIVILEGED_ROLES },
+  // Requests to NANTA TECH for functionality built for this organization
+  // (docs/enterprise-saas-audit.md §5.2) — proposals, approvals, delivery.
+  { key: 'customization-requests', label: 'Customization Requests', desc: 'Ask NANTA TECH for features built for your organization, review proposals and accept deliveries.', icon: 'clipboard-list', href: '/admin/customizations', section: 'Administration', order: 10, enabled: true, isCustom: false, visibleToRoles: PRIVILEGED_ROLES },
+  // Where this organization's data lives, masked; infrastructure change
+  // requests and secure credential submission (docs/enterprise-saas-audit.md §15).
+  // Super Admin only — the page and its APIs enforce the same.
+  { key: 'infrastructure-settings', label: 'Infrastructure', desc: 'Where your data is kept, its health and usage; request a dedicated database or storage.', icon: 'database', href: '/settings/infrastructure', section: 'Administration', order: 10, enabled: true, isCustom: false, visibleToRoles: ['superadmin'] },
+  // Invoices from NANTA TECH and payment receipts, read-only
+  // (docs/enterprise-saas-audit.md §16). Super Admin only — the pages enforce the same.
+  { key: 'billing-settings', label: 'Billing', desc: 'Your invoices from NANTA TECH, what is outstanding, and payment receipts.', icon: 'receipt-indian-rupee', href: '/settings/billing', section: 'Administration', order: 10, enabled: true, isCustom: false, visibleToRoles: ['superadmin'] },
   { key: 'employee-exit', label: 'Employee Exit', desc: "Reassign a departing employee's projects, tasks, leads, and quotations.", icon: 'log-out', href: '/employee-exit', section: 'Administration', order: 11, enabled: true, isCustom: false, visibleToRoles: PRIVILEGED_ROLES },
   // Upgraded from "Assign Task" into the full Task Planner (Board/List/
   // Calendar/People/Reports) — key stays 'admin-task-assignment' on purpose
@@ -819,12 +826,15 @@ function toRecord(row: Model): ModuleConfigRecord {
  * AppShell. Only department limits — role visibility keeps working as before.
  */
 export async function departmentBlockedPaths(viewer: { isPrivileged: boolean; department?: string | null; partnerId?: string | null }): Promise<string[]> {
-  if (viewer.isPrivileged || viewer.partnerId) return [];
+  // Pages of modules the ORGANIZATION is not entitled to — for everyone,
+  // privileged or not (empty unless MODULE_ENTITLEMENTS=enforce).
+  const notEntitled = await blockedPrefixesForOrg(await configOrgId('module entitlement'));
+  if (viewer.isPrivileged || viewer.partnerId) return notEntitled;
   const all = await listModuleConfigs();
   const paths = all
     .filter((m) => m.enabled && m.visibleToDepartments?.length && !departmentAllowsModule(m, viewer.department, false))
     .map((m) => modulePath(m.href));
-  return [...new Set(paths)];
+  return [...new Set([...paths, ...notEntitled])];
 }
 
 /** Keys whose access comes from a special rule rather than visibleToRoles; the department limit is applied to them separately. */
@@ -1098,7 +1108,10 @@ export async function listVisibleModules(viewer: {
   // AI Settings and AI Knowledge are one page for whoever has both (a
   // Knowledge tab inside AI Settings), so the sidebar shows one entry. A
   // department manager who has only AI Knowledge keeps that entry.
-  return visible.some((m) => m.key === 'ai-sales-agent') ? visible.filter((m) => m.key !== 'ai-knowledge') : visible;
+  const merged = visible.some((m) => m.key === 'ai-sales-agent') ? visible.filter((m) => m.key !== 'ai-knowledge') : visible;
+  // Tiles of modules the organization is not entitled to (lib/entitlements.ts)
+  // — the same step 0 isModuleAccessAllowed applies, so nav and API agree.
+  return filterEntitledTiles(merged);
 }
 
 // Real access control for a module's record/page API — the single source of
@@ -1117,6 +1130,11 @@ export async function isModuleAccessAllowed(
   const all = await listModuleConfigs();
   const config = all.find((m) => m.key === key);
   if (!config || !config.enabled) return false;
+
+  // Step 0 — the organization's module entitlements (plan, add-ons, Platform
+  // grants; lib/entitlements.ts). Before every role/department rule: no
+  // permission inside an organization can widen what its plan allows.
+  if (!(await checkNavKeyEntitlement(key)).allowed) return false;
 
   // Partner Portal gate, checked FIRST so neither direction can fall through
   // to a later bypass — mirrors listVisibleModules above, and must stay in

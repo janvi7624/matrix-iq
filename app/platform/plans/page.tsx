@@ -24,7 +24,7 @@ export default async function PlansPage() {
           <span className={styles.pageIcon} aria-hidden="true"><PageGlyph size={22} /></span>
         <div>
           <h1 className={styles.title}>Plans & pricing</h1>
-          <p className={styles.sub}>What each plan costs, which modules it includes and its limits. Prices are checked against the max cost to serve + {model.marginPct}% margin. Click a plan to edit it.</p>
+          <p className={styles.sub}>What each plan costs, which modules it includes (from the <Link href="/platform/modules">Module Master</Link>) and its limits. Prices are checked against the max cost to serve + {model.marginPct}% margin. Click a plan to edit it.</p>
         </div>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -57,7 +57,7 @@ export default async function PlansPage() {
                 </td>
                 <td>{counts[p.id] ?? 0}</td>
                 <td>
-                  <span className={`${styles.badge} ${p.is_active ? styles.badge_active : styles.badge_cancelled}`}>{p.is_active ? 'Active' : 'Retired'}</span>
+                  <span className={`${styles.badge} ${p.is_active ? styles.badge_active : styles.badge_cancelled}`}>{p.archived_at ? 'Archived' : p.is_active ? 'Active' : 'Retired'}</span>
                   {!p.is_public && <div className={styles.muted}>Hidden from pricing page</div>}
                 </td>
               </PlanRow>

@@ -33,6 +33,10 @@ Migrations run via `sequelize-cli` (`npm run db:migrate`), reading `DATABASE_URL
 
 **Not reconstructed** — rebuilding migration files for tables nothing uses would be pure busywork. **Not dropped either** (out of scope for a deployment doc; a drop of 4 live tables is its own, separate, deliberate decision with real data in them, not something to bundle into a documentation fix). If a future cleanup wants to drop the 4 orphaned `daily_task_*` tables, confirm no analytics/reporting job outside this codebase still reads them first.
 
+### Enterprise SaaS migrations (dedicated databases, modules, billing)
+
+The enterprise work adds thirteen migrations (`20261217100000` … `20261228100000`), a second migration step for each dedicated organization database (`npm run db:migrate:org -- <organizationId>`), and feature switches that must be turned on in order. Follow [`docs/enterprise/operations.md`](./docs/enterprise/operations.md) for those deploys.
+
 ## Restart strategy — read this before changing the deploy process
 
 This app's Node process **caches Sequelize model definitions for its entire lifetime**. A real incident during this engagement (the session-epoch migration) required a manual process restart (`taskkill` + relaunch) before a newly-added database column was recognized — the running process kept using its stale, pre-migration model definition until restarted.

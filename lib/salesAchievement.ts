@@ -1,5 +1,6 @@
 import { QueryTypes } from 'sequelize';
 import { db, sequelize } from './db';
+import { sqlOrgId } from './tenant/scoping';
 import { periodEndExclusive, periodContainingDate, TargetPeriodType } from './targetPeriod';
 import { findSalesTarget } from './salesTargetStore';
 import { istInstant, addDays } from './dailyReportTime';
@@ -129,6 +130,9 @@ const EFFECTIVE_DATE_SQL = `COALESCE(to_char(MIN(po.po_date), 'YYYY-MM-DD'), to_
  * plain objects, with the same associations, as before.
  */
 async function fetchQualifyingRows(periodStart: string, periodEnd: string) {
+  // Scoped here, not only by the model load below: unfiltered, this scanned
+  // every organization's quotations on each call.
+  const orgId = await sqlOrgId('sales achievement');
   const dated = await sequelize.query<{ id: string; effective_date: string }>(
     `SELECT q.id, ${EFFECTIVE_DATE_SQL} AS effective_date
        FROM quotations q
@@ -136,17 +140,20 @@ async function fetchQualifyingRows(periodStart: string, periodEnd: string) {
          ON p.id = q.project_id
         AND p.status = 'won'
         AND p.deleted_at IS NULL
+        AND p.organization_id = q.organization_id
        LEFT JOIN purchase_orders po
          ON po.project_id = p.id
         AND po.deleted_at IS NULL
-      WHERE q.status = 'approved'
+        AND po.organization_id = q.organization_id
+      WHERE q.organization_id = :orgId
+        AND q.status = 'approved'
         AND q.project_id IS NOT NULL
         AND q.deleted_at IS NULL
       GROUP BY q.id, q.created_at
      HAVING ${EFFECTIVE_DATE_SQL} >= :periodStart
         AND ${EFFECTIVE_DATE_SQL} < :periodEndExclusive`,
     {
-      replacements: { periodStart, periodEndExclusive: periodEndExclusive(periodEnd) },
+      replacements: { orgId, periodStart, periodEndExclusive: periodEndExclusive(periodEnd) },
       type: QueryTypes.SELECT
     }
   );

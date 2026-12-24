@@ -1,5 +1,7 @@
 import { runDailyReportSweep } from './dailyReportScheduler';
 import { forEachJobOrganization } from './tenant/jobs';
+import { currentOrgId } from './tenant/context';
+import { jobEntitled } from './entitlements';
 import { getDailyReportConfig } from './dailyReportConfigStore';
 import { runMonthlySummaries } from './monthlySummaryJobs';
 import { runPartnerOnboardingReminders } from './partnerOnboardingReminderJob';
@@ -88,6 +90,26 @@ export function nextRunAt(times: string[], now: Date): Date | null {
   return istInstant(addDays(today, 1), times[0]);
 }
 
+/**
+ * Every organization's wake-up times as one list. The process has a single
+ * timer, and each organization's daily-report config sets its own times, so
+ * the timer wakes at all of them. A wake-up at another organization's time is
+ * harmless: the sweep only sends what is due for each organization.
+ */
+export function mergeSweepTimes(lists: readonly (readonly string[])[]): string[] {
+  return [...new Set(lists.flat())].sort();
+}
+
+/**
+ * Each job organization's configured times, read inside that organization's
+ * own context. This used to read one config with no organization context at
+ * all, so every organization ran on NANTA's times.
+ */
+async function configuredSweepTimes(): Promise<string[]> {
+  const results = await forEachJobOrganization('sweep-schedule', async () => sweepClockTimes(await getDailyReportConfig()));
+  return mergeSweepTimes(results.map((r) => r.result ?? []));
+}
+
 /** Used only when the configuration cannot be read at all — see scheduleNext. */
 const FALLBACK_TIMES = ['10:00', '10:30', '11:30', '21:00'];
 
@@ -149,7 +171,42 @@ async function tick(reason: 'boot' | 'scheduled'): Promise<void> {
   await forEachJobOrganization('sweep', () => tickForOrganization(reason));
 }
 
+/**
+ * Whether the organization this tick runs for has the module a job belongs to
+ * (lib/entitlements.ts). Each job below is checked on its own: an organization
+ * without Partner Portal still gets its daily-report reminders.
+ */
+async function entitledHere(moduleKey: string, label: string): Promise<boolean> {
+  const orgId = currentOrgId();
+  return orgId ? jobEntitled(orgId, moduleKey, label) : true;
+}
+
 async function tickForOrganization(reason: 'boot' | 'scheduled'): Promise<void> {
+  if (await entitledHere('dailyReports', 'daily-report sweep')) await runSweepQuietly(reason);
+
+  // The monthly summaries ride along on this schedule, AFTER the sweep.
+  //
+  // They were built as HTTP endpoints for an external cron that was never
+  // set up: both run ledgers held zero rows, so no department manager, nor
+  // Mayank Jani, nor Back Office had ever received a monthly review — while
+  // this sweep had run 157 times. Running them here removes the dependency
+  // on infrastructure that does not exist.
+  //
+  // After, not before. Running them first delayed the sweep behind a job
+  // that touches every department and sends mail — the sweep is the
+  // time-critical one, since it drives that day's reminders and warnings.
+  // In its own function rather than inside the sweep's try/catch, so a sweep failure
+  // still cannot suppress the monthly mail.
+  //
+  // Each job claims its month before sending, so being called on every
+  // wake-up is a no-op after the first call of the month.
+  if (await entitledHere('dailyReports', 'monthly summaries')) await runMonthlySummariesQuietly(reason);
+  if (await entitledHere('partnerPortal', 'partner onboarding reminders')) await runPartnerRemindersQuietly(reason);
+  if (await entitledHere('projects', 'deal follow-up reminders')) await runDealFollowUpsQuietly(reason);
+  if (await entitledHere('leads', 'sales follow-up sheet')) await runFollowUpSheetsQuietly(reason);
+}
+
+async function runSweepQuietly(reason: 'boot' | 'scheduled'): Promise<void> {
   try {
     const result = await runDailyReportSweep({ trigger: 'auto' });
     // Quiet on the ordinary no-op: a skipped run is the expected state when
@@ -176,39 +233,30 @@ async function tickForOrganization(reason: 'boot' | 'scheduled'): Promise<void> 
     // what keeps the next wake-up from being the one that never comes.
     console.error('[daily-report] auto sweep threw, which it should not; the schedule continues.', error);
   }
+}
 
-  // The monthly summaries ride along on this schedule, AFTER the sweep.
-  //
-  // They were built as HTTP endpoints for an external cron that was never
-  // set up: both run ledgers held zero rows, so no department manager, nor
-  // Mayank Jani, nor Back Office had ever received a monthly review — while
-  // this sweep had run 157 times. Running them here removes the dependency
-  // on infrastructure that does not exist.
-  //
-  // After, not before. Running them first delayed the sweep behind a job
-  // that touches every department and sends mail — the sweep is the
-  // time-critical one, since it drives that day's reminders and warnings.
-  // Outside the try/catch above rather than inside it, so a sweep failure
-  // still cannot suppress the monthly mail.
-  //
-  // Each job claims its month before sending, so being called on every
-  // wake-up is a no-op after the first call of the month.
-  await runMonthlySummariesQuietly(reason);
-  // Partner onboarding nudges, Mon + Thu — self-deduplicating per day.
+// Partner onboarding nudges, Mon + Thu — self-deduplicating per day.
+async function runPartnerRemindersQuietly(reason: 'boot' | 'scheduled'): Promise<void> {
   try {
     const { sent } = await runPartnerOnboardingReminders();
     if (sent) console.info(`[partner-onboarding-reminder] (${reason}) sent for ${sent} partner(s).`);
   } catch (error) {
     console.error("[partner-onboarding-reminder] failed; the sweep continues.", error);
   }
-  // Deals with no update for 7+ days -> their sales person, daily from 10:00 IST.
+}
+
+// Deals with no update for 7+ days -> their sales person, daily from 10:00 IST.
+async function runDealFollowUpsQuietly(reason: 'boot' | 'scheduled'): Promise<void> {
   try {
     const { people, deals } = await runProjectFollowUpReminders();
     if (people) console.info(`[deal-follow-up] (${reason}) reminded ${people} sales person(s) about ${deals} deal(s).`);
   } catch (error) {
     console.error('[deal-follow-up] failed; the sweep continues.', error);
   }
-  // Sales' everyday follow-up sheet, emailed each morning from 10:00 IST.
+}
+
+// Sales' everyday follow-up sheet, emailed each morning from 10:00 IST.
+async function runFollowUpSheetsQuietly(reason: 'boot' | 'scheduled'): Promise<void> {
   try {
     const { sent } = await runSalesFollowUpSheets();
     if (sent) console.info(`[follow-up-sheet] (${reason}) emailed ${sent} sales person(s).`);
@@ -228,7 +276,7 @@ async function tickForOrganization(reason: 'boot' | 'scheduled'): Promise<void> 
 async function scheduleNext(): Promise<void> {
   let times = FALLBACK_TIMES;
   try {
-    const configured = sweepClockTimes(await getDailyReportConfig());
+    const configured = await configuredSweepTimes();
     if (configured.length) times = configured;
   } catch (error) {
     // A database that is not up yet must not end the chain — fall back to the

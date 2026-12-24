@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 import { HeartPulse as PageGlyph } from 'lucide-react';
-import { getPlatformViewerFromCookies } from '@/lib/platform/viewer';
+import { getPlatformViewerFromCookies, platformCan } from '@/lib/platform/viewer';
+import RunMigrationsCard from '@/components/platform/RunMigrationsCard';
 import { getHealthReport } from '@/lib/platform/health';
 import { worstStatus } from '@/lib/platform/healthRules';
 import HealthRefreshButton from '@/components/platform/HealthRefreshButton';
@@ -45,6 +46,7 @@ export default async function PlatformHealthPage() {
           </section>
         ))}
       </div>
+      {platformCan(viewer, 'viewInfrastructure') && <RunMigrationsCard canRun={platformCan(viewer, 'manageInfrastructure')} />}
     </>
   );
 }

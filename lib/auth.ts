@@ -224,10 +224,38 @@ export async function verifySessionToken(token: string | undefined | null): Prom
   }
 }
 
+// Request gates: checks that need live data (module entitlements) but must
+// run for EVERY authenticated API route — and this file must stay free of any
+// database import, because proxy.ts loads it (see the header of proxy.ts).
+// So the gate is registered from the database side instead: lib/db.ts
+// registers it when it loads, which every route that touches data does
+// before its handler runs. proxy.ts never loads lib/db.ts, so it never runs
+// a gate. A gate returning false makes the request count as signed out.
+export type RequestGate = (request: NextRequest, session: SessionPayload) => Promise<boolean>;
+
+declare global {
+  var __mxRequestGates: Map<string, RequestGate> | undefined;
+}
+
+/** Registers (or replaces) a named gate, once per process. */
+export function registerRequestGate(name: string, gate: RequestGate): void {
+  (globalThis.__mxRequestGates ??= new Map()).set(name, gate);
+}
+
 // Convenience for route handlers that need role-aware logic beyond what
 // proxy.ts's coarse gating covers (e.g. "only superadmin may do X").
+// Every authenticated API resolves its session here (getViewerContext too),
+// so registered request gates apply to all of them.
 export async function getSessionFromRequest(request: NextRequest): Promise<SessionPayload | null> {
-  return verifySessionToken(request.cookies.get(SESSION_COOKIE)?.value);
+  const session = await verifySessionToken(request.cookies.get(SESSION_COOKIE)?.value);
+  if (!session) return null;
+  const gates = globalThis.__mxRequestGates;
+  if (gates) {
+    for (const gate of gates.values()) {
+      if (!(await gate(request, session))) return null;
+    }
+  }
+  return session;
 }
 
 // Pure comparison — no DB access, safe for proxy.ts too if it's ever needed

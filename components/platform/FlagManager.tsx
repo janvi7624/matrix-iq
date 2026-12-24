@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { FLAG_DESCRIPTION_MAX, FLAG_KEY_MAX, resolveFlag, validateFlagKey, type FeatureFlagRecord } from '@/lib/platform/featureFlagRules';
 import styles from './platform.module.css';
 import Select from '@/components/ui/Select';
+import { useConfirm } from '@/components/ui/ConfirmDialog';
 
 interface Option {
   id: string;
@@ -39,6 +40,7 @@ function FlagCard({
   busy: boolean;
   run: (action: () => Promise<Result>) => Promise<boolean>;
 }) {
+  const confirm = useConfirm();
   const [description, setDescription] = useState(flag.description);
   const [pickOrg, setPickOrg] = useState('');
   const [pickValue, setPickValue] = useState<'on' | 'off'>('on');
@@ -66,8 +68,8 @@ function FlagCard({
               type="button"
               className={`${styles.smallBtn} ${styles.dangerBtn}`}
               disabled={busy}
-              onClick={() => {
-                if (window.confirm(`Delete the flag “${flag.key}”? Code that checks it will see it as off.`)) run(() => send(flagUrl(flag.key), 'DELETE'));
+              onClick={async () => {
+                if (await confirm({ title: 'Delete flag?', message: `Delete the flag “${flag.key}”? Code that checks it will see it as off.`, confirmLabel: 'Delete', danger: true })) run(() => send(flagUrl(flag.key), 'DELETE'));
               }}
             >
               Delete

@@ -21,28 +21,56 @@ async function resolve(store: { get(name: string): { value: string } | undefined
   // support, or while scoping was off, when every user read as NANTA's), and
   // trusting it showed that person NANTA's records. One primary-key lookup,
   // once per request (cached below).
-  const fromUser = await userOrganizationId(session.sub);
-  // Tokens issued before multi-organization support carry no orgId: NANTA's.
-  return fromUser || session.orgId || NANTA_ORG_ID;
+  const fromUser = await userOrganizationId(session.sub, session.orgId);
+  if (fromUser) return fromUser;
+  // No user row to go by (deleted user, or the lookup failed). Enforce mode
+  // fails closed: no organization, so tenant queries refuse to run, rather
+  // than trusting a token that may say NANTA for someone else. Off/observe
+  // keep the old answer — the token's org, or NANTA for tokens issued before
+  // multi-organization support.
+  const { tenantScopingMode } = await import('./context');
+  if (tenantScopingMode() === 'enforce') return null;
+  return session.orgId || NANTA_ORG_ID;
 }
 
-/** users.organization_id for one user, read without any org filter (it is what tells us the org). null if unknown. */
-export async function userOrganizationId(userId: string): Promise<string | null> {
+/**
+ * users.organization_id for one user, read without any org filter (it is what
+ * tells us the org). null if unknown.
+ *
+ * `claimedOrgId` is the session token's organization. It only decides WHERE
+ * to look: an organization served by its own database (lib/infrastructure/
+ * databaseRouter.ts) keeps its users there, so the row is read from that
+ * database, and must still name that organization — a token can't point a
+ * user at another organization's data by claiming it.
+ */
+export async function userOrganizationId(userId: string, claimedOrgId?: string | null): Promise<string | null> {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId || '')) return null;
+  const { isDedicatedOrg, ensureRoutingSnapshot } = await import('../infrastructure/databaseRouter');
+  // Which organizations have their own database. If that can't be loaded,
+  // the org-resolved queries that follow refuse to run anyway (fail closed).
+  await ensureRoutingSnapshot().catch(() => undefined);
+  const dedicated = claimedOrgId && isDedicatedOrg(claimedOrgId) ? claimedOrgId : null;
   // Concurrent requests of one page share this lookup while it is in flight
   // (lib/inflight.ts) — nothing is kept after it settles.
   const { coalesce } = await import('../inflight');
-  return coalesce(`userOrg:${userId}`, () => loadUserOrganizationId(userId));
+  return coalesce(`userOrg:${dedicated ?? 'shared'}:${userId}`, () => loadUserOrganizationId(userId, dedicated));
 }
 
-async function loadUserOrganizationId(userId: string): Promise<string | null> {
-  const { tenantScopingMode, runUnscoped } = await import('./context');
+async function loadUserOrganizationId(userId: string, dedicatedOrgId: string | null): Promise<string | null> {
+  const { tenantScopingMode, runUnscoped, runAsOrg } = await import('./context');
   if (tenantScopingMode() === 'off') return null;
   try {
     const { sequelize } = await import('../db');
-    const rows = (await runUnscoped(() =>
-      sequelize.query('SELECT organization_id FROM users WHERE id = :id LIMIT 1', { replacements: { id: userId }, type: 'SELECT' })
-    )) as { organization_id: string | null }[];
+    const query = () =>
+      sequelize.query('SELECT organization_id FROM users WHERE id = :id LIMIT 1', { replacements: { id: userId }, type: 'SELECT' }) as Promise<
+        { organization_id: string | null }[]
+      >;
+    if (dedicatedOrgId) {
+      const rows = await runAsOrg(dedicatedOrgId, query);
+      const orgId = rows[0]?.organization_id ?? null;
+      return orgId === dedicatedOrgId ? orgId : null;
+    }
+    const rows = await runUnscoped(query);
     return rows[0]?.organization_id ?? null;
   } catch {
     return null;

@@ -1,6 +1,9 @@
 import { sequelize } from '../db';
 import { runAsOrg, runUnscoped, tenantScopingMode } from './context';
 import { NANTA_ORG_ID } from './organizations';
+import { jobEntitled } from '../entitlements';
+import { ensureRoutingSnapshot } from '../infrastructure/databaseRouter';
+import { orgWriteLock } from '../infrastructure/writeLocks';
 
 // Background work runs once per organization, each inside its own tenant
 // context (docs/platform-multi-tenancy-design.md §6 "Jobs"). One org failing
@@ -26,12 +29,38 @@ export interface OrgJobResult<T> {
   orgId: string;
   result?: T;
   error?: string;
+  /** Set when the organization was not run (e.g. not entitled to the job's module). */
+  skipped?: string;
+}
+
+export interface JobOptions {
+  /**
+   * The Module Master module this job belongs to (lib/moduleCatalog.ts).
+   * Organizations not entitled to it are skipped — in MODULE_ENTITLEMENTS
+   * enforce mode; observe mode logs and runs it anyway. Omit for jobs that
+   * belong to the platform itself.
+   */
+  module?: string;
 }
 
 /** Runs `job` for every active organization, sequentially, isolating failures. */
-export async function forEachJobOrganization<T>(label: string, job: () => Promise<T>): Promise<OrgJobResult<T>[]> {
+export async function forEachJobOrganization<T>(label: string, job: () => Promise<T>, options: JobOptions = {}): Promise<OrgJobResult<T>[]> {
   const out: OrgJobResult<T>[] = [];
+  // Dedicated databases: know which organizations have one before running
+  // any. If the snapshot can't load, each organization's queries refuse to
+  // run (and are reported as failed) rather than reaching the wrong database.
+  await ensureRoutingSnapshot().catch((error) => console.error(`[${label}] database routing unavailable.`, error));
   for (const orgId of await listJobOrganizationIds()) {
+    // Data being moved to another database (docs/enterprise-saas-audit.md §14):
+    // its writes are refused anyway, so the job waits for the next run.
+    if ((await orgWriteLock(orgId).catch(() => null)) === 'migrating') {
+      out.push({ orgId, skipped: 'data migration in progress' });
+      continue;
+    }
+    if (options.module && !(await jobEntitled(orgId, options.module, label))) {
+      out.push({ orgId, skipped: `not entitled to module "${options.module}"` });
+      continue;
+    }
     try {
       out.push({ orgId, result: await runAsOrg(orgId, job) });
     } catch (error) {
@@ -44,5 +73,5 @@ export async function forEachJobOrganization<T>(label: string, job: () => Promis
 
 /** Cron responses keep their old single-result shape while there is one organization. */
 export function cronResponseBody<T>(results: OrgJobResult<T>[]): unknown {
-  return results.length === 1 && !results[0].error ? results[0].result : { organizations: results };
+  return results.length === 1 && !results[0].error && !results[0].skipped ? results[0].result : { organizations: results };
 }

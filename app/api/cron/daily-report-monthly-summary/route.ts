@@ -51,7 +51,7 @@ async function run(request: NextRequest): Promise<NextResponse> {
   const denied = authorize(request);
   if (denied) return denied;
   // Once per organization (lib/tenant/jobs.ts).
-  return NextResponse.json(cronResponseBody(await forEachJobOrganization('runDailyReportMonthlySummary', () => runDailyReportMonthlySummary())));
+  return NextResponse.json(cronResponseBody(await forEachJobOrganization('runDailyReportMonthlySummary', () => runDailyReportMonthlySummary(), { module: 'dailyReports' })));
 }
 
 export async function POST(request: NextRequest) {

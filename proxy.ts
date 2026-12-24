@@ -6,6 +6,10 @@ import { SESSION_COOKIE, verifySessionToken } from '@/lib/auth';
 // never-touch-the-database rule documented below.
 import { PARTNER_HOME, isPartnerPath, isPartnerPortalArea } from '@/lib/partnerRoles';
 import { mayReachAdminArea } from '@/lib/adminAreaAccess';
+// Web Crypto only, no imports of its own.
+import { trustedOrgHeaders } from '@/lib/tenant/orgHeader';
+// Pure, no imports of its own (shared with next.config.ts).
+import { nonceCspHeader } from '@/lib/security/contentSecurityPolicy.js';
 
 // IMPORTANT — this file must never import anything that touches the database
 // (Sequelize/lib/db.ts or anything built on it, directly or transitively).
@@ -78,7 +82,7 @@ export async function proxy(request: NextRequest) {
   if (isPlatformArea(pathname)) return platformGate(request, pathname);
 
   if (PUBLIC_PATHS.has(pathname) || PUBLIC_PREFIXES.some((prefix) => pathname.startsWith(prefix))) {
-    return NextResponse.next();
+    return passThrough(request, null);
   }
 
   const isApi = pathname.startsWith('/api/');
@@ -92,7 +96,7 @@ export async function proxy(request: NextRequest) {
     // with no session (app/page.tsx decides — a signed-in user gets the
     // dashboard there), plus pricing, the demo form and the SEO files. Its
     // submit API sits under /api/public/ above.
-    if (LOGGED_OUT_PUBLIC_PATHS.has(pathname) || isPublicFeaturePath(pathname)) return NextResponse.next();
+    if (LOGGED_OUT_PUBLIC_PATHS.has(pathname) || isPublicFeaturePath(pathname)) return passThrough(request, null);
     if (isApi) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     const loginUrl = new URL('/login', request.url);
     loginUrl.searchParams.set('next', pathname);
@@ -157,7 +161,35 @@ export async function proxy(request: NextRequest) {
     return NextResponse.json({ error: 'Forbidden — superadmin only' }, { status: 403 });
   }
 
-  return NextResponse.next();
+  return passThrough(request, session.orgId ?? null);
+}
+
+// Every request that goes on to a route carries the organization of its
+// VERIFIED session to the database router (lib/infrastructure/
+// requestOrgHeader.ts) — and never a client-sent one: any incoming copy of
+// those headers is removed first, on every path, including the public ones.
+//
+// With CSP_SCRIPT_NONCE on (fixed at build time, next.config.ts), every page
+// request also gets a fresh nonce: the policy goes on the request, where Next
+// reads the nonce and puts it on its own scripts, and on the response.
+async function passThrough(request: NextRequest, orgId: string | null): Promise<NextResponse> {
+  const headers = await trustedOrgHeaders(request.headers, orgId, process.env.ADMIN_SESSION_SECRET);
+  const csp = request.nextUrl.pathname.startsWith('/api/') ? null : pageCsp();
+  if (csp) headers.set(csp.key, csp.value);
+  const response = NextResponse.next({ request: { headers } });
+  if (csp) response.headers.set(csp.key, csp.value);
+  return response;
+}
+
+/** This request's nonce policy, or null when nonces are off for this build. */
+function pageCsp(nonce: string = createNonce()): { key: string; value: string } | null {
+  return nonceCspHeader({ CSP_MODE: process.env.MX_CSP_MODE, CSP_SCRIPT_NONCE: process.env.MX_CSP_SCRIPT_NONCE, NODE_ENV: process.env.NODE_ENV }, nonce);
+}
+
+/** 128 random bits, base64: unguessable and new for every request. */
+function createNonce(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return btoa(String.fromCharCode(...bytes));
 }
 
 // Public product pages (app/features). Segment-bounded so '/featuresX' is not public.
@@ -172,10 +204,10 @@ function isPlatformArea(pathname: string): boolean {
 }
 
 async function platformGate(request: NextRequest, pathname: string): Promise<NextResponse> {
-  if (PLATFORM_PUBLIC_PATHS.has(pathname)) return NextResponse.next();
+  if (PLATFORM_PUBLIC_PATHS.has(pathname)) return passThrough(request, null);
   const session = await verifyPlatformToken(request.cookies.get(PLATFORM_COOKIE)?.value);
   // Only a session that has passed two-factor ('full') reaches the panel.
-  if (session?.stage === 'full') return NextResponse.next();
+  if (session?.stage === 'full') return passThrough(request, null);
   if (pathname.startsWith('/api/')) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   return NextResponse.redirect(new URL('/platform/login', request.url));
 }

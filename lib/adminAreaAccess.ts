@@ -6,7 +6,9 @@
 // and boolean logic only.
 
 /** The prefixes proxy.ts treats as admin-only. */
-export const ADMIN_ONLY_PREFIXES = ['/admin', '/quotation-history', '/api/admin'] as const;
+// /settings is the organization's own infrastructure area (Super Admin; the
+// page and /api/settings re-check the role).
+export const ADMIN_ONLY_PREFIXES = ['/admin', '/quotation-history', '/api/admin', '/settings', '/api/settings'] as const;
 
 /**
  * Partner Management — the one /admin area a non-privileged account can

@@ -6,6 +6,7 @@ import { findPartnerById, isPartnerUsable } from './partnerStore';
 import { partnerOnboardingComplete } from './partnerOnboarding';
 import { isModuleAccessAllowed } from './moduleConfigStore';
 import { PartnerRecord, UserRole } from './types';
+import { NANTA_ORG_ID } from './tenant/organizations';
 
 export interface PartnerPageViewer {
   id: string;
@@ -37,7 +38,7 @@ export async function requirePartnerPage(
   const session = await verifySessionToken(cookieStore.get(SESSION_COOKIE)?.value);
   if (!session) redirect('/login');
 
-  const user = await findUserStatusById(session.sub);
+  const user = await findUserStatusById(session.sub, session.orgId || NANTA_ORG_ID);
   if (!user || user.status === 'inactive') redirect('/login');
   // An internal account reaching a portal page means proxy.ts let it through
   // — send it home rather than rendering a partner screen with no partner.

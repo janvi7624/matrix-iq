@@ -5,6 +5,8 @@ import type { TeamMember } from '@/lib/platform/team';
 import type { PlatformRole } from '@/lib/platform/session';
 import styles from './platform.module.css';
 import Select from '@/components/ui/Select';
+import { fetchWithStepUp } from '@/lib/platform/stepUpClient';
+import { useConfirm } from '@/components/ui/ConfirmDialog';
 
 const ROLES: { key: PlatformRole; label: string }[] = [
   { key: 'owner', label: 'Owner' },
@@ -14,13 +16,14 @@ const ROLES: { key: PlatformRole; label: string }[] = [
 ];
 
 export default function TeamView({ team, meId, canManage, roleHelp }: { team: TeamMember[]; meId: string; canManage: boolean; roleHelp: Record<string, string> }) {
+  const confirm = useConfirm();
   const [form, setForm] = useState({ email: '', name: '', role: 'admin' as PlatformRole });
   const [secret, setSecret] = useState<{ email: string; password: string } | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
   async function call(url: string, method: string, body: unknown) {
-    const response = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const response = await fetchWithStepUp(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data?.error || 'Something went wrong.');
     return data;
@@ -42,7 +45,7 @@ export default function TeamView({ team, meId, canManage, roleHelp }: { team: Te
   }
 
   async function act(member: TeamMember, body: Record<string, unknown>, confirmText?: string) {
-    if (confirmText && !window.confirm(confirmText)) return;
+    if (confirmText && !(await confirm({ title: 'Are you sure?', message: confirmText, confirmLabel: 'Yes, continue' }))) return;
     setError('');
     try {
       const data = await call(`/api/platform/team/${member.id}`, 'PATCH', body);

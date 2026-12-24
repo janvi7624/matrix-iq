@@ -66,7 +66,8 @@ export async function getViewerContext(request: NextRequest, options?: ViewerCon
   // Independent lookups (one hits users, the other the cached roles list) —
   // run them concurrently instead of one-after-another. Neither depends on
   // the other's result.
-  const [currentUser, isPrivileged] = await Promise.all([findUserStatusById(session.sub), resolveIsPrivileged(session.role)]);
+  // session.orgId (signed) says which organization — and so which database — the user signed in to.
+  const [currentUser, isPrivileged] = await Promise.all([findUserStatusById(session.sub, session.orgId || NANTA_ORG_ID), resolveIsPrivileged(session.role)]);
   if (!currentUser || currentUser.status === 'inactive') return null;
   // Logout/password-change revocation — see SessionPayload.sessionEpoch.
   if (!isSessionEpochCurrent(session, currentUser.sessionEpoch)) return null;

@@ -4,6 +4,7 @@ import { getPlatformViewer, platformCan } from '@/lib/platform/viewer';
 import { addTeamMember, listTeam, TeamError } from '@/lib/platform/team';
 import { logPlatformAction } from '@/lib/platform/store';
 import type { PlatformRole } from '@/lib/platform/session';
+import { requireStepUp } from '@/lib/platform/stepUp';
 
 export async function GET(request: NextRequest) {
   const viewer = await getPlatformViewer(request);
@@ -15,6 +16,8 @@ export async function POST(request: NextRequest) {
   const viewer = await getPlatformViewer(request);
   if (!viewer) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   if (!platformCan(viewer, 'manageTeam')) return NextResponse.json({ error: 'Only platform owners manage the team.' }, { status: 403 });
+  const denied = requireStepUp(request, viewer);
+  if (denied) return denied;
   const body = await request.json().catch(() => null);
   try {
     const created = await addTeamMember({ email: String(body?.email || ''), name: String(body?.name || ''), role: body?.role as PlatformRole });

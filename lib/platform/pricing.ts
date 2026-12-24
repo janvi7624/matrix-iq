@@ -1,7 +1,8 @@
 import { sequelize } from '../db';
 import { runUnscoped } from '../tenant/context';
 import { currentMonth, getCostReport, parseMonth, previousMonths } from './costs';
-import { listAddOns, mergeAddOnCatalog, mergePricingModel, type AddOnCatalog, type AddOnItem, type PricingModel } from './pricingShared';
+import { listAddOns, mergeAddOnCatalog, mergePricingModel, moduleAddOnItems, type AddOnCatalog, type AddOnItem, type PricingModel } from './pricingShared';
+import { listModules } from './entitlementStore';
 
 // The pricing model (lib/platform/pricingShared.ts) stored in platform_settings,
 // and what our measured costs say each part should be. Server only.
@@ -115,8 +116,21 @@ export async function saveAddOnCatalog(catalog: AddOnCatalog, updatedBy: string)
   );
 }
 
-/** Every add-on with its cost and price, from the saved pricing model and catalog. */
+/**
+ * Every add-on with its cost and price: the saved pricing model and catalog,
+ * then the Module Master modules sold at their list price
+ * (docs/enterprise-saas-audit.md §21). If the Module Master can't be read the
+ * list goes without them, and says so in the log: this list only offers and
+ * names add-ons. What an organization pays is its own stored price.
+ */
 export async function getAddOns(): Promise<{ model: PricingModel; catalog: AddOnCatalog; items: AddOnItem[] }> {
-  const [{ model }, catalog] = await Promise.all([getPricingModel(), getAddOnCatalog()]);
-  return { model, catalog, items: listAddOns(model, catalog) };
+  const [{ model }, catalog, modules] = await Promise.all([
+    getPricingModel(),
+    getAddOnCatalog(),
+    listModules().catch((error) => {
+      console.warn('[platform] Module Master unavailable; its add-ons are not listed', error instanceof Error ? error.message : error);
+      return [];
+    })
+  ]);
+  return { model, catalog, items: [...listAddOns(model, catalog), ...moduleAddOnItems(modules)] };
 }

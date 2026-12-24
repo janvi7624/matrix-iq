@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join, relative } from 'node:path';
 
 // lib/fileStorage imports lib/db (a live Sequelize connection); the helpers
 // tested below are pure, so the connection is stubbed out.
@@ -19,21 +19,47 @@ import { NANTA_ORG_ID } from '../../lib/tenant/organizations';
 const migration = require('../../db/migrations/20261205100000-create-organizations-and-tenant-columns.js') as { TENANT_TABLES: string[] };
 const TENANT = new Set(migration.TENANT_TABLES);
 
-const FILES = [
-  'lib/appreciationAccess.ts',
-  'lib/appreciationStore.ts',
-  'lib/dailyReportEligibility.ts',
-  'lib/fileStorage.ts',
-  'lib/leadCall.ts',
-  'lib/missingBills.ts',
-  'lib/poRegisterStore.ts',
-  'lib/projectDetailReminders.ts',
-  'lib/projectFollowUpReminderJob.ts',
-  'lib/projectStore.ts',
-  'lib/quickActionStore.ts',
-  'lib/quotationStore.ts',
-  'lib/trashStore.ts',
-  'lib/vendorAssessmentStore.ts'
+const ROOT = join(__dirname, '../..');
+
+/** Every .ts/.tsx under the app's source folders, as repo-relative paths with forward slashes. */
+function sourceFiles(dir: string, out: string[] = []): string[] {
+  for (const name of readdirSync(dir)) {
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) sourceFiles(path, out);
+    else if (/\.(ts|tsx)$/.test(name)) out.push(relative(ROOT, path).split('\\').join('/'));
+  }
+  return out;
+}
+
+// Discovered, not listed: a fixed list missed new raw SQL (an unscoped query
+// in lib/dailyReportLinkLog.ts returned other organizations' entries).
+const FILES = ['lib', 'app', 'components']
+  .flatMap((d) => sourceFiles(join(ROOT, d)))
+  .filter((f) => /sequelize\.query/.test(readFileSync(join(ROOT, f), 'utf8')))
+  .sort();
+
+// Control-plane code: reads and writes global platform tables and works
+// across organizations ON PURPOSE, inside runUnscoped with explicit org ids.
+// Never checked against the per-org rule, and nothing tenant-facing may live here.
+// lib/infrastructure/migration/ is the data-migration engine (§14): it moves
+// ONE organization's rows between databases with SQL built from the catalog,
+// every statement filtered by an explicit organization id (tested in
+// dbMigration.test.ts).
+const CONTROL_PLANE = /^lib\/(platform|tenant|infrastructure\/migration)\//;
+
+// Files whose SQL is passed through a local helper (select(sql, …) /
+// exec(sql, …)), so sequelize.query itself only ever sees a variable. The
+// helper's literal call sites are checked instead. A new dynamic
+// sequelize.query anywhere else fails 'no unreviewed dynamic SQL' below.
+const WRAPPERS: { file: string; fns: string[]; reason?: string }[] = [
+  { file: 'lib/assetStore.ts', fns: ['select', 'exec'] },
+  { file: 'lib/acquisition/store.ts', fns: ['select', 'exec'] },
+  { file: 'lib/projectCloseRequestStore.ts', fns: ['select'] },
+  {
+    file: 'lib/trashStore.ts',
+    fns: ['restoreOnlyQuery'],
+    reason: 'restore/purge SQL is built from foreign-key discovery; every statement binds :orgId (reviewed)'
+  }
 ];
 
 // Exempt on purpose, with the reason. Matched against the call text.
@@ -103,16 +129,52 @@ function tenantTablesIn(sql: string): string[] {
   return [...found];
 }
 
-const read = (file: string) => readFileSync(join(__dirname, '../..', file), 'utf8');
+const read = (file: string) => readFileSync(join(ROOT, file), 'utf8');
+
+/** Literal-SQL calls of a local helper, e.g. select('SELECT …', { org }). */
+function helperCalls(src: string, fn: string): string[] {
+  const calls: string[] = [];
+  const re = new RegExp(`(?<![\\w.])${fn}(<[^>]*>)?\\(\\s*[\`'"]`, 'g');
+  for (let m = re.exec(src); m; m = re.exec(src)) {
+    const open = src.indexOf('(', m.index);
+    calls.push(src.slice(m.index, skipBalanced(src, open + 1, '(', ')')));
+  }
+  return calls;
+}
+
+/** Whether a sequelize.query call's SQL is a string literal (checkable) or a variable. */
+function isLiteralCall(call: string): boolean {
+  return /^sequelize\.query(<[^>]*>)?\(\s*[`'"]/.test(call.replace(/^.*?(?=sequelize\.query)/s, ''));
+}
+
+const TENANT_FILES = FILES.filter((f) => !CONTROL_PLANE.test(f));
 
 describe('raw SQL is organization-scoped', () => {
   it('finds the call sites it is meant to check', () => {
-    const total = FILES.reduce((n, f) => n + sequelizeQueryCalls(read(f)).length, 0);
-    for (const f of FILES) expect(sequelizeQueryCalls(read(f)).length, f).toBeGreaterThan(0);
+    const total = TENANT_FILES.reduce((n, f) => n + sequelizeQueryCalls(read(f)).length, 0);
+    // The original hand-picked files must all still be found by discovery.
+    for (const f of ['lib/quotationStore.ts', 'lib/poRegisterStore.ts', 'lib/fileStorage.ts', 'lib/dailyReportLinkLog.ts', 'lib/salesAchievement.ts', 'lib/assetStore.ts']) {
+      expect(TENANT_FILES, f).toContain(f);
+    }
     expect(total).toBeGreaterThanOrEqual(43);
   });
 
-  it.each(FILES)('%s: every statement on a tenant table mentions organization_id', (file) => {
+  it('no unreviewed dynamic SQL: a sequelize.query on a variable must be a listed helper', () => {
+    const unreviewed = TENANT_FILES.filter(
+      (f) => sequelizeQueryCalls(read(f)).some((c) => !isLiteralCall(c)) && !WRAPPERS.some((w) => w.file === f)
+    );
+    expect(unreviewed).toEqual([]);
+  });
+
+  it.each(WRAPPERS)('$file: every helper call on a tenant table mentions organization_id', ({ file, fns }) => {
+    const src = read(file);
+    const calls = fns.flatMap((fn) => helperCalls(src, fn));
+    if (fns.includes('select') || fns.includes('exec')) expect(calls.length).toBeGreaterThan(0);
+    const offenders = calls.filter((c) => tenantTablesIn(c).length && !/organization_id/.test(c)).map((c) => c.slice(0, 160));
+    expect(offenders).toEqual([]);
+  });
+
+  it.each(TENANT_FILES)('%s: every statement on a tenant table mentions organization_id', (file) => {
     const offenders: string[] = [];
     for (const call of sequelizeQueryCalls(read(file))) {
       if (EXEMPT.some((e) => e.file === file && e.marker.test(call))) continue;

@@ -1,5 +1,7 @@
 import { Model } from 'sequelize';
-import { getTenantContext, runUnscoped, tenantScopingMode } from './tenant/context';
+import { getTenantContext, runAsOrg, runUnscoped, tenantScopingMode } from './tenant/context';
+import { dedicatedDatabasesEnabled, ensureRoutingSnapshot, isDedicatedOrg } from './infrastructure/databaseRouter';
+import { findUserDirectoryEntry, recordUserInDirectory, removeUserFromDirectory } from './userDirectory';
 import { NANTA_ORG_ID } from './tenant/organizations';
 import { PublicUser, UserRecord, UserRole } from './types';
 import { hashPassword, verifyPassword } from './passwords';
@@ -87,7 +89,7 @@ async function ensureSeedAdmin(): Promise<void> {
   if (!superadminRole) return;
 
   const passwordHash = await hashPassword(password);
-  await db.User.create({
+  const seeded = await db.User.create({
     username,
     passwordHash,
     name: 'Admin',
@@ -100,6 +102,7 @@ async function ensureSeedAdmin(): Promise<void> {
     reportingManagerId: '',
     status: 'active'
   } as never);
+  await recordUserInDirectory(seeded.get('id') as string, rowOrganization(seeded), username);
 }
 
 async function resolveDepartmentId(name: string): Promise<string | null> {
@@ -184,37 +187,72 @@ export async function findAdminUsers(): Promise<{ id: string; username: string; 
 // lib/viewerContext.ts) because this already runs on essentially every
 // authenticated request — adding one column to an existing primary-key
 // lookup is free, a second round trip is not.
+//
+// orgId: the organization the user signed in to (the signed session's orgId),
+// or the current organization context when omitted (e.g. inside login's
+// runAsOrg). It decides WHICH database holds the user: an organization linked
+// to its own database is looked up there — the same database login checked
+// and every other query of the request uses — and everyone else in NANTA's
+// database (DATABASE_URL).
 export async function findUserStatusById(
-  id: string
+  id: string,
+  orgId?: string | null
 ): Promise<{ id: string; status: string; name: string; partnerId: string; sessionEpoch: number | null; organizationId: string } | undefined> {
   if (!isUuid(id)) return undefined;
+  const org = orgId ?? getTenantContext()?.orgId ?? null;
   // Concurrent calls for the same user (a page fires several API requests at
   // once) share one in-flight query — no caching beyond that (lib/inflight.ts).
-  const shared = await coalesce(`userStatus:${id}`, () => loadUserStatusById(id));
+  const shared = await coalesce(`userStatus:${org ?? '-'}:${id}`, () => loadUserStatusById(id, org));
   return shared ? { ...shared } : undefined;
 }
 
+/** Is this organization served from its own database right now? Loads the routing snapshot first. */
+async function usesOwnDatabase(orgId: string | null): Promise<boolean> {
+  if (!orgId || orgId === NANTA_ORG_ID || !dedicatedDatabasesEnabled()) return false;
+  await ensureRoutingSnapshot();
+  return isDedicatedOrg(orgId);
+}
+
 async function loadUserStatusById(
-  id: string
+  id: string,
+  sessionOrgId: string | null
 ): Promise<{ id: string; status: string; name: string; partnerId: string; sessionEpoch: number | null; organizationId: string } | undefined> {
-  // Looked up by its globally-unique id BEFORE the request's organization is
-  // known — this row is what tells us the organization — so it runs unscoped
-  // on purpose (lib/tenant/context.ts).
   const scoped = tenantScopingMode() !== 'off';
-  const row = await runUnscoped(() =>
-    db.User.findByPk(id, { attributes: ['id', 'status', 'name', 'partnerId', 'sessionEpoch', ...(scoped ? ['organization_id'] : [])] })
-  );
+  const attributes = ['id', 'status', 'name', 'partnerId', 'sessionEpoch', 'username', ...(scoped ? ['organization_id'] : [])];
+  // Which organization the user belongs to: NANTA's user directory first
+  // (lib/userDirectory.ts), else the organization they signed in to.
+  const entry = await findUserDirectoryEntry(id);
+  const orgId = entry?.orgId ?? sessionOrgId;
+  // An organization on its own database: the user is looked up THERE (as that
+  // organization, so the row must also carry its organization_id). Not found
+  // there means no such user — never a fallback to NANTA's read-only copy,
+  // whose status and sessionEpoch stop being current after the move.
+  // Otherwise: by its globally-unique id in NANTA's database, unscoped on
+  // purpose — this row is what tells us the organization (lib/tenant/context.ts).
+  const row = orgId && (await usesOwnDatabase(orgId))
+    ? await runAsOrg(orgId, () => db.User.findByPk(id, { attributes }))
+    : await runUnscoped(() => db.User.findByPk(id, { attributes }));
   if (!row) return undefined;
   const sessionEpoch = row.get('sessionEpoch') as Date | null;
+  // Before the tenancy migration (scoping off) every user is NANTA's.
+  const organizationId = (scoped && (row.get('organization_id') as string)) || NANTA_ORG_ID;
+  const username = (row.get('username') as string) || '';
+  // Heals the directory: users of an organization that was already on its own
+  // database before the directory existed, or whose entry is out of date.
+  if (!entry || entry.orgId !== organizationId || entry.username !== username) void recordUserInDirectory(id, organizationId, username);
   return {
     id: row.get('id') as string,
     status: row.get('status') as string,
     name: (row.get('name') as string) || '',
     partnerId: (row.get('partnerId') as string) || '',
     sessionEpoch: sessionEpoch ? sessionEpoch.getTime() : null,
-    // Before the tenancy migration (scoping off) every user is NANTA's.
-    organizationId: (scoped && (row.get('organization_id') as string)) || NANTA_ORG_ID
+    organizationId
   };
+}
+
+/** The organization a freshly written user row belongs to (stamped by the tenant hooks). */
+function rowOrganization(row: Model): string {
+  return (row.get('organization_id') as string) || getTenantContext()?.orgId || NANTA_ORG_ID;
 }
 
 export async function findUserByUsername(username: string): Promise<UserRecord | undefined> {
@@ -396,6 +434,8 @@ export async function createUser(rawInput: CreateUserInput): Promise<PublicUser>
     throw error;
   }
 
+  // Stored in the organization's database (above) AND listed in NANTA's user directory.
+  await recordUserInDirectory(row.get('id') as string, rowOrganization(row as Model), input.username);
   const created = await db.User.findByPk(row.get('id') as string, { include: [roleInclude, deptInclude] });
   const publicUser = toPublicUser(toUserRecord(created as Model));
 
@@ -440,6 +480,12 @@ export interface UpdateUserInput {
   // one-off bulk resend script whose own process lifetime is the only thing
   // guaranteeing the send completes — can set this to await it instead.
   awaitNotifications?: boolean;
+}
+
+/** Does this update end the user's open sessions? An admin password reset or a role change does. Pure. */
+export function sessionEndingChange(patch: Pick<UpdateUserInput, 'role' | 'password' | 'passwordChangeInitiatedBy'>, currentRole: string): boolean {
+  if (patch.role !== undefined && patch.role !== currentRole) return true;
+  return !!patch.password && patch.passwordChangeInitiatedBy === 'admin';
 }
 
 export async function updateUser(id: string, patch: UpdateUserInput): Promise<PublicUser | null> {
@@ -518,6 +564,14 @@ export async function updateUser(id: string, patch: UpdateUserInput): Promise<Pu
     shouldEmailPasswordChange = patch.passwordChangeInitiatedBy === 'admin' || !samePassword;
   }
   if (patch.mustChangePassword !== undefined) attrs.mustChangePassword = patch.mustChangePassword;
+  // Critical security changes end the person's open sessions
+  // (docs/enterprise-saas-audit.md §17): the session token carries the role,
+  // so without this a demoted user kept the old role until the token expired,
+  // and a password reset by an admin left a stolen session working. Bumping
+  // sessionEpoch makes every older token fail isSessionEpochCurrent. A user
+  // changing their own password is handled by its route, which bumps the
+  // epoch and re-issues their own session.
+  if (sessionEndingChange(patch, before.role)) attrs.sessionEpoch = new Date();
 
   await row.update(attrs as never, { transaction: t });
   const updatedRow = await db.User.findByPk(id, { include: [roleInclude, deptInclude], transaction: t });
@@ -563,6 +617,7 @@ export async function deleteUser(id: string): Promise<boolean> {
   const row = await db.User.findByPk(id);
   if (!row) return false;
   await row.destroy();
+  await removeUserFromDirectory(id);
   return true;
 }
 

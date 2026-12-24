@@ -40,7 +40,7 @@ async function sweep(request: NextRequest): Promise<NextResponse> {
   const denied = authorize(request);
   if (denied) return denied;
   // Once per organization (lib/tenant/jobs.ts).
-  const results = await forEachJobOrganization('festival-campaigns', () => runFestivalCampaignSweep());
+  const results = await forEachJobOrganization('festival-campaigns', () => runFestivalCampaignSweep(), { module: 'festivalCampaigns' });
   const failed = results.some((r) => r.error || (r.result?.errors.length ?? 0) > 0);
   return NextResponse.json(cronResponseBody(results), { status: failed ? 207 : 200 });
 }

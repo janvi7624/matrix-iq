@@ -183,7 +183,7 @@ async function list(viewerUsername: string, viewerIsPrivileged: boolean): Promis
     // exact production crash this caused — every non-privileged dashboard
     // load hit this on every login). See the identical fix already applied
     // to lib/userStore.ts / lib/departmentStore.ts.
-    const { Op, literal } = db.Sequelize as unknown as { Op: Record<string, symbol>; literal: (val: string) => unknown };
+    const { Op } = db.Sequelize as unknown as { Op: Record<string, symbol> };
     const user = await db.User.findOne({ where: { username: viewerUsername } as never });
     const userId = user ? (user.get('id') as string) : '00000000-0000-0000-0000-000000000000';
     // A reporting manager (users.reportingManagerId — e.g. Mahendra for Ajay)
@@ -195,7 +195,8 @@ async function list(viewerUsername: string, viewerIsPrivileged: boolean): Promis
       [Op.or]: [
         { created_by: userId },
         ...(directReportIds.length ? [{ created_by: { [Op.in]: directReportIds } }] : []),
-        literal(`companion_ids @> '"${userId}"'`)
+        // Bound, not interpolated: jsonb array containment of the user's id.
+        { companion_ids: { [Op.contains]: [userId] } }
       ]
     };
   }

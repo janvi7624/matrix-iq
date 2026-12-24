@@ -1,0 +1,24 @@
+.layout { display: grid; grid-template-columns: minmax(260px, 360px) minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
+.list { display: flex; flex-direction: column; gap: 8px; }
+.item { text-align: left; border: 1px solid var(--mx-border, #e2e8f0); background: var(--mx-surface, #fff); border-radius: 12px; padding: 12px 14px; cursor: pointer; display: flex; flex-direction: column; gap: 4px; font: inherit; color: inherit; }
+.item:hover { border-color: var(--mx-brand, #2563eb); }
+.itemActive { border-color: var(--mx-brand, #2563eb); box-shadow: 0 0 0 1px var(--mx-brand, #2563eb); }
+.meta { font-size: 12.5px; color: var(--mx-text-muted, #64748b); display: flex; gap: 8px; flex-wrap: wrap; }
+.status { font-size: 11.5px; font-weight: 800; border-radius: 999px; padding: 2px 8px; background: #f1f5f9; color: #334155; }
+.statusAction { background: #fef3c7; color: #92400e; }
+.statusDone { background: #dcfce7; color: #166534; }
+.statusClosed { background: #fee2e2; color: #991b1b; }
+.panel { display: flex; flex-direction: column; gap: 16px; }
+.money { display: grid; grid-template-columns: 1fr auto; gap: 6px 16px; font-size: 14px; max-width: 420px; }
+.moneyTotal { font-weight: 800; border-top: 1px solid var(--mx-border, #e2e8f0); padding-top: 6px; }
+.decision { border: 1px solid #fcd34d; background: #fffbeb; border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.timeline { display: flex; flex-direction: column; }
+.event { padding: 10px 0; border-bottom: 1px solid var(--mx-border, #eef1f5); }
+.event:last-child { border-bottom: none; }
+.eventBody { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; margin-top: 2px; }
+.pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.fieldGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.label { display: block; font-size: 13px; font-weight: 700; margin-bottom: 4px; }
+.error { color: var(--mx-danger, #dc2626); font-size: 13.5px; }

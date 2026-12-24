@@ -1,25 +1,36 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getClientIp } from '@/lib/requestIp';
 import { isUuid } from '@/lib/db';
-import { getPlatformViewer, platformCan } from '@/lib/platform/viewer';
-import { canTransition, findInvoice, INVOICE_STATUSES, setInvoiceStatus, type InvoiceStatus } from '@/lib/platform/billing';
-import { logPlatformAction } from '@/lib/platform/store';
+import { platformRoute } from '@/lib/platform/routeAuth';
+import { findInvoice, INVOICE_STATUSES, InvoiceInputError, listInvoiceLines, listPayments, setInvoiceStatus, type InvoiceStatus } from '@/lib/platform/billing';
 
-// Issue / mark paid / void.
-export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const viewer = await getPlatformViewer(request);
-  if (!viewer) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  if (!platformCan(viewer, 'manageBilling')) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+type Ctx = { params: Promise<{ id: string }> };
+
+export async function GET(request: NextRequest, { params }: Ctx) {
+  const auth = await platformRoute(request, 'viewOrganizations');
+  if (auth instanceof NextResponse) return auth;
   const { id } = await params;
-  if (!isUuid(id)) return NextResponse.json({ error: 'Not found' }, { status: 404 });
-  const invoice = await findInvoice(id);
+  const invoice = isUuid(id) ? await findInvoice(id) : null;
+  if (!invoice) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  const [lines, payments] = await Promise.all([listInvoiceLines(id), listPayments({ invoiceId: id })]);
+  return NextResponse.json({ invoice, lines, payments });
+}
+
+// Issue / void; "paid" records a verified payment for what is still due.
+export async function PATCH(request: NextRequest, { params }: Ctx) {
+  const auth = await platformRoute(request, 'manageBilling');
+  if (auth instanceof NextResponse) return auth;
+  const { id } = await params;
+  const invoice = isUuid(id) ? await findInvoice(id) : null;
   if (!invoice) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   const body = await request.json().catch(() => null);
   const status = body?.status as InvoiceStatus;
-  if (!INVOICE_STATUSES.includes(status) || !canTransition(invoice.status, status)) {
-    return NextResponse.json({ error: `An invoice that is ${invoice.status} can't become ${status}.` }, { status: 400 });
+  if (!INVOICE_STATUSES.includes(status)) return NextResponse.json({ error: 'Unknown status.' }, { status: 400 });
+  try {
+    await setInvoiceStatus(id, status, typeof body?.paymentRef === 'string' ? body.paymentRef : '', auth.viewer.email);
+  } catch (error) {
+    if (error instanceof InvoiceInputError) return NextResponse.json({ error: error.message }, { status: 400 });
+    throw error;
   }
-  await setInvoiceStatus(id, status, typeof body?.paymentRef === 'string' ? body.paymentRef : '');
-  await logPlatformAction({ actorId: viewer.id, actorEmail: viewer.email, organizationId: invoice.organization_id, action: `Invoice ${status}`, details: { number: invoice.number, total: invoice.total }, ip: getClientIp(request) });
+  await auth.audit(`Invoice ${status}`, invoice.organization_id, { number: invoice.number, total: invoice.total });
   return NextResponse.json({ ok: true });
 }

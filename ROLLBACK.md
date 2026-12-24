@@ -28,6 +28,10 @@ To revert more than one, run it repeatedly (once per migration), or use `sequeli
 
 **Before rolling back a schema migration in production**: confirm no code already deployed depends on the column/table being reverted — a `down()` running cleanly does not by itself guarantee the currently-running application code doesn't still expect the column to exist. Roll back code first, or simultaneously, not schema-only.
 
+### Enterprise SaaS migrations
+
+Several of the enterprise migrations' `down()` steps drop tables that hold real data (payments, customizations, database configurations, vault secrets), and some must never run while an organization is on a dedicated database. Read the per-migration table in [`docs/enterprise/operations.md`](./docs/enterprise/operations.md#rollback) before undoing any migration from `20261217100000` onward. To move one organization back to the shared database, use its **Roll back** action, not a schema rollback.
+
 ## What's NOT yet covered here
 
 - **Data loss from a bad migration that already ran against production data** (as opposed to a pure schema change) is not something `down()` alone fixes — that requires an actual data restore. See `QA_REPORTS/FINAL_RELEASE_CERTIFICATION/OPEN_FINDINGS.csv`'s `REL-DB-003` finding: no backup/restore tooling or documentation exists in this repo for the core database, and what exists at the infrastructure level (if anything) has not been confirmed. **Do not assume a backup exists** — confirm with whoever manages the Supabase/Postgres instance before relying on one.

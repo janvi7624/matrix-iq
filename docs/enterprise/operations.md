@@ -1,0 +1,150 @@
+# Operations: deployment, rollout, migration and rollback
+
+The general release procedure is in [`../../DEPLOYMENT.md`](../../DEPLOYMENT.md) and [`../../ROLLBACK.md`](../../ROLLBACK.md). This page covers what the enterprise work adds. Read DEPLOYMENT.md's **restart strategy** note first: the app caches model definitions for the life of the process, so a schema-adding deploy needs a hard restart.
+
+## Deploying this release
+
+1. **Back up the shared database.** Several migrations' `down()` steps drop tables (see [Rollback](#rollback)). ROLLBACK.md notes that no backup tooling is confirmed for this database, so take one deliberately.
+2. **Set the environment** for the target stage ([environment.md](environment.md#per-stage)). Leave the new feature switches at their defaults for the first deploy.
+3. **Migrate the shared database:**
+
+   ```bash
+   npm ci
+   npm run db:migrate      # applies 20261217100000 … 20261228100000
+   ```
+
+4. **Build and hard-restart:**
+
+   ```bash
+   npm run build           # CSP_MODE is read here
+   npm start
+   ```
+
+5. **Migrate each dedicated database**, if any exist, to the same schema. A dedicated database whose schema is behind this build is refused (fail closed):
+
+   ```bash
+   npm run db:migrate:org -- <organizationId> --status   # list applied / pending
+   npm run db:migrate:org -- <organizationId>
+   ```
+
+   Then press **Test connection** on the organization's Infrastructure tab. This records the schema version the router checks.
+6. **Check:**
+   - `GET /api/health`.
+   - Sign in to `/platform`.
+   - Open Platform → Audit log → **Check integrity**: rows from before this release show as "unchained", and new ones verify.
+   - Look for `[entitlements]` and `[csp]` lines in the logs.
+
+With the switches at their defaults, step 6 should show the app behaving exactly as before.
+
+**CI** (`.github/workflows/ci.yml`) runs `npm run db:migrate` against a fresh Postgres 16 container, so every push exercises all twelve migrations, including the audit triggers, on a real database. It also creates three disposable test databases on the same service and runs the real-database tests against them; see [testing.md](testing.md#in-ci).
+
+<a id="rollout"></a>
+## Rollout order of the switches
+
+Change one switch per deploy and watch the logs before the next. Every switch can be turned back off with a restart, with the one exception marked below.
+
+| Step | Switch | Before turning it on | Watch for |
+|---|---|---|---|
+| 1 | `TENANT_SCOPING=enforce` | Run `observe` on staging. No "query with no organization" log lines. | 500s from queries with no organization |
+| 2 | Platform owners set up two-factor, then `PLATFORM_MFA=required` | Every Platform user has two-factor | — |
+| 3 | `DATABASE_SSL_MODE=verify-full` (+ `DATABASE_SSL_CA`) | Check `npm run db:migrate` connects with it | A start-up failure means the CA or host name is wrong |
+| 4 | `MODULE_ENTITLEMENTS=enforce` | Plans assigned. No `[entitlements] would deny …` lines left (fix the plan, or the module's route prefixes). | Users suddenly signed out of one module means a missing grant or mapping |
+| 5 | `CSP_MODE=enforce` (rebuild) | A week of `[csp]` lines reviewed on staging | Broken scripts, images or embeds |
+| 5b | `CSP_SCRIPT_NONCE=on` (rebuild), first with `CSP_MODE=report-only`, then `enforce` | Step 5 done. Accept that every page, the public ones included, now renders per request. | `[csp]` lines naming `script-src`; slower public pages |
+| 6 | `ORG_STORAGE_ROUTING=on` | AWS credentials and `AWS_S3_PRINCIPAL_ARN` set; a sandbox bucket tested end to end | Failed uploads or downloads, and `[storage-router]` log lines |
+| 7 | `DEDICATED_DATABASES=on` | `INFRA_VAULT_KEYS` set; a full rehearsal on staging ([below](#moving-an-organization-to-a-dedicated-database)) | Routing errors in the logs |
+
+**Exception:** don't turn `DEDICATED_DATABASES` off while any organization is cut over. Its shared rows are read-only and nothing would route to its database. Roll that organization back first.
+
+## Runbooks
+
+### Moving an organization to a dedicated database
+
+Prerequisites:
+
+- `DEDICATED_DATABASES=on`.
+- An empty PostgreSQL database reachable from the app server, with TLS.
+- The migration role may set `session_replication_role` (superuser, or `GRANT SET` on PG 15+). Without it, tables with cyclic foreign keys may fail to copy.
+
+1. **Configure.** Platform → Organization → Infrastructure → Database: host, port, database, user, TLS mode and password. The password can be an `env:NAME` reference, or typed in, in which case it goes into the vault. The configuration is saved as a draft. Saving needs **step-up**.
+
+   Or the organization's Super Admin requests it under Administration → Infrastructure. A Platform owner then tests and approves it, and approval also saves a draft.
+2. **Create the schema:** `npm run db:migrate:org -- <organizationId>`.
+3. **Test connection.** It must pass, and it records the schema version.
+4. **Start migration** (step-up). Writes are locked, so users can read but not save, and they see a maintenance notice. The target is validated, the data copied and verified table by table. The result is `verified`, or `failed` with the partial copy removed and the shared data untouched.
+5. **Review the verification table** (row counts and checksums per table), then **Cut over** (step-up). From then on, the organization is served from its own database. The shared rows stay, read-only, for the rollback window.
+6. **Roll back** at any time during the window (step-up). Changes made in the dedicated database are copied back and verified, and the organization returns to the shared database.
+
+The retained shared rows are never deleted. After the window they simply stay, read-only, in the shared database.
+
+### Moving an organization's files to its own bucket
+
+1. Platform → Organization → Infrastructure → Storage: choose `nanta_dedicated` or `customer_s3`, then bucket, region, optional prefix and KMS key. For a customer bucket, also enter the customer's 12-digit AWS account ID. Saving needs step-up.
+2. For a customer bucket, give the customer the generated **bucket policy** and the **ownership file** (`<prefix>.matrixiq-ownership`, containing the shown token).
+3. **Test storage:** ownership check, encrypted write, read-back, delete.
+4. **Activate** (step-up, within 24 hours of a passing test). New files go to the bucket. Existing files stay where they are and are still read from there.
+5. **Disable** makes the location read-only. Nothing is deleted.
+
+<a id="vault-key-rotation"></a>
+### Vault key rotation
+
+1. Put the new key **first**: `INFRA_VAULT_KEYS=<new>,<old>`. Restart. New secrets are sealed with `<new>`, and old ones still open.
+2. Re-seal the existing secrets:
+
+   ```bash
+   npm run vault:rekey              # dry run: counts what would change
+   npm run vault:rekey -- --apply   # re-seals, one row per transaction
+   ```
+
+3. When it reports 0 left, remove `<old>` and restart.
+
+Losing every key in `INFRA_VAULT_KEYS` makes every vault password unreadable. The affected databases then need their passwords submitted again.
+
+### Monthly billing
+
+1. Platform → Billing & invoices → **Generate** for the month. This drafts subscription invoices, plus separate infrastructure invoices where that mode is set. Running it again creates nothing new.
+2. Review the drafts against each organization's Overview preview, then issue them.
+3. Record payments as they arrive. A second person verifies each one, which issues the receipt.
+
+Nothing happens automatically to an organization that doesn't pay.
+
+<a id="rollback"></a>
+## Rollback
+
+### Code
+
+Follow ROLLBACK.md. With the new switches at their defaults, the previous release runs against the new schema: every change is additive, and no existing column was removed or renamed. **So roll back code and leave the schema in place.** That is the safe default.
+
+Before rolling back code past this release:
+
+- roll back every cut-over organization to the shared database, because the previous release can't route to a dedicated database;
+- disable organization storage locations whose files the previous release must read. Files written to organization buckets are reachable only with routing on.
+
+### Feature switches
+
+Set the switch back and restart (`CSP_MODE` needs a rebuild). See the exception for `DEDICATED_DATABASES` above.
+
+### Schema
+
+**Roll back the code first** (ROLLBACK.md): this release's code expects every table below. Then undo one migration at a time, newest first, with `npm run db:migrate:undo`. Rolling back these migrations **destroys data**, so take a backup first, and do it only when the data in these tables is disposable.
+
+| Undo | Effect, and what to check first |
+|---|---|
+| `20261227100000-platform-rate-limits` | **First** set `RATE_LIMIT_STORE=memory` and restart, or every sign-in fails. Drops the counts, so locked accounts and IPs unlock. |
+| `20261229100000-infrastructure-user-directory` | Drops NANTA's user directory. Safe: no user record is in it, and the session check falls back to the signed session's organization. Running it again refills it from `users`; users of organizations on their own database are re-added as they sign in. |
+| `20261228100000-infrastructure-file-moves` | Drops the file-move history. No file is touched: copied files stay in both places. Wait until no move is running. |
+| `20261226100000-platform-totp-replay` | Drops `totp_last_step`. Safe, but authenticator codes become reusable within their window again. |
+| `20261225100000-database-config-vault-refs` | Refuses while any database configuration uses a `vault:` password. Move those to `env:` references first. |
+| `20261224110000-platform-session-revocation` | Drops `sessions_revoked_at`. Safe. |
+| `20261224100000-platform-audit-chain` | Removes the chain columns and the append-only triggers. The foreign keys are **not** restored, and the chain can't be rebuilt afterwards. |
+| `20261223100000-organization-infrastructure-billing` | Every organization's infrastructure billing setting is lost. Invoices already drafted keep their lines. |
+| `20261222100000-infrastructure-change-requests` | Every change request is lost. Their vault secrets stay in `infrastructure_secrets`. |
+| `20261221100000-database-migrations` | **First** roll back every cut-over organization and wait for no open migration. Undoing it drops the write locks and the migration history. |
+| `20261220100000-organization-storage-configs` | **First** disable every organization location. Files already in organization buckets become unreachable to the app, but they are not deleted from S3. |
+| `20261219100000-infrastructure-database-routing` | **Never** while an organization is active on a dedicated database. Every database configuration and vault secret is lost. |
+| `20261218100000-platform-customizations-billing` | Customizations, milestones, events, releases, invoice lines, **payments and receipts** are lost. One-time invoices get a period, and `partially_paid` becomes `issued`. Export billing records first. |
+| `20261217180000-users-demo-approval-sync` | Each manager's sync setting is lost; demos go back to the two-step approval. |
+| `20261217120000-create-project-close-requests` | Every close request and its decision trail is lost. Projects already closed stay closed. |
+| `20261217100000-platform-module-master` | Module Master edits and every per-organization override are lost. |
+
+To roll back a single organization's data move, use the **Roll back** action, not a schema rollback.

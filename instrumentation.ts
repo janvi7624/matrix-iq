@@ -14,4 +14,26 @@ export async function register(): Promise<void> {
   if (process.env.NEXT_RUNTIME !== 'nodejs') return;
   const { startDailyReportAutoSweep } = await import('./lib/dailyReportAutoSweep');
   startDailyReportAutoSweep();
+  // Dedicated databases (DEDICATED_DATABASES): load which organizations have
+  // one before the first request, in the background. Until it has loaded,
+  // organization queries refuse to run instead of guessing the database.
+  const { dedicatedDatabasesEnabled, ensureRoutingSnapshot } = await import('./lib/infrastructure/databaseRouter');
+  if (dedicatedDatabasesEnabled()) {
+    ensureRoutingSnapshot().catch((err) => console.error('[db-router] initial routing snapshot failed:', (err as Error)?.message));
+  }
+  // The Platform audit chain's head, written to the server log daily: a copy
+  // outside the database, so entries cut off the end can be detected
+  // (lib/platform/auditCheckpoint.ts). Only sets a timer.
+  const [{ startAuditHeadLog }, { platformAuditHead }] = await Promise.all([import('./lib/platform/auditCheckpoint'), import('./lib/platform/store')]);
+  startAuditHeadLog(platformAuditHead);
+  // Rate limits and lockouts (lib/platform/rateLimits.ts): a bad
+  // RATE_LIMIT_STORE is reported now (sign-ins would refuse to run with it),
+  // and attempts older than a day are deleted hourly. Only sets a timer.
+  const { rateLimitStore, startRateLimitPrune } = await import('./lib/platform/rateLimits');
+  try {
+    rateLimitStore();
+  } catch (err) {
+    console.error('[rate-limits]', (err as Error).message);
+  }
+  startRateLimitPrune();
 }

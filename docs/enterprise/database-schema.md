@@ -1,0 +1,263 @@
+# Database schema changes
+
+Eleven migrations, applied in order with `npm run db:migrate`. All of them are additive to existing data: no existing column is dropped or renamed, and existing rows keep working with every feature flag off.
+
+Every table below is **control-plane data** in the shared database. The exception is that a dedicated database receives the same schema (the same migration set runs everywhere), but its control-plane tables stay empty and unused there.
+
+The last migration is the **expected schema version** (`EXPECTED_SCHEMA_VERSION` in `lib/infrastructure/schemaVersion.ts`). A dedicated database whose recorded version is older is refused by the router (fail closed). After deploying, run `npm run db:migrate:org -- <id>` for each dedicated database; see [operations.md](operations.md).
+
+## Migration files
+
+| File | Adds | `down()` |
+|---|---|---|
+| `20261217100000-platform-module-master.js` | `platform_modules`, `organization_module_entitlements`, `platform_plans.archived_at` | Drops both tables and the column. **Loses** Module Master edits and every override. |
+| `20261217120000-create-project-close-requests.js` | `project_close_requests` (Sales Project → Close Project → "Other": a manager approves the close; raw SQL in `lib/projectCloseRequestStore.ts`, scoped by `organization_id`) | Drops the table. **Loses** every close request and its decision trail. |
+| `20261217180000-users-demo-approval-sync.js` | `users.demo_approval_sync` (per-manager "Sync Manager & Assigned Person Approval" on Demo Schedule; default off) | Drops the column. Every manager goes back to the two-step demo approval. |
+| `20261218100000-platform-customizations-billing.js` | `customization_requests`, `customization_milestones`, `customization_events`, `platform_module_releases`, `platform_invoice_lines`, `platform_payments`; new columns on `platform_invoices` | Drops the tables and columns. One-time invoices get a period, and `partially_paid` becomes `issued`. **Loses** customizations, invoice lines, payments and receipts. |
+| `20261219100000-infrastructure-database-routing.js` | `infrastructure_secrets`, `organization_database_configs`, `infrastructure_health_checks` | Drops the tables. **Loses** every database configuration and stored secret. |
+| `20261220100000-organization-storage-configs.js` | `organization_storage_configs` | Drops it. Files already in organization buckets become unreachable to the app. |
+| `20261221100000-database-migrations.js` | `database_migrations`, `database_migration_logs`, `organization_write_locks` | Drops them. **Loses** the migration history and releases every write lock. |
+| `20261222100000-infrastructure-change-requests.js` | `infrastructure_change_requests` | Drops it |
+| `20261223100000-organization-infrastructure-billing.js` | `organization_infrastructure_billing`; index `platform_invoices_org_kind_period` | Drops them |
+| `20261224100000-platform-audit-chain.js` | `platform_audit_logs.seq`, `prev_hash`, `hash`; append-only triggers; drops the table's foreign keys | Drops the triggers and columns. The foreign keys are **not** restored. |
+| `20261224110000-platform-session-revocation.js` | `platform_users.sessions_revoked_at` | Drops the column |
+| `20261225100000-database-config-vault-refs.js` | Lets `organization_database_configs.secret_ref` hold `vault:` references | Restores the old constraint. Refuses to run while any configuration uses a vault password. |
+| `20261226100000-platform-totp-replay.js` | `platform_users.totp_last_step` | Drops the column. Authenticator codes can then be reused within their window again. |
+| `20261227100000-platform-rate-limits.js` | `platform_rate_limit_hits` | Drops it. Every count is lost, so locked accounts and IPs unlock. Set `RATE_LIMIT_STORE=memory` first, or sign-ins fail. |
+| `20261228100000-infrastructure-file-moves.js` | `infrastructure_file_moves` | Drops it: the move history is lost. No file is touched. |
+| `20261229100000-infrastructure-user-directory.js` | `infrastructure_user_directory` (user id → organization, username; filled from `users`) | Drops it. Nothing is lost: users stay in their organizations' databases, and the session check falls back to the signed session's organization. |
+
+Read [operations.md § Rollback](operations.md#rollback) before running any `down()` in an environment with real data.
+
+## Module engine (`20261217100000`)
+
+**`platform_modules`**: the Module Master.
+
+| Column | Type | Notes |
+|---|---|---|
+| `key` | varchar(60) PK | `^[a-z][a-zA-Z0-9-]{1,59}$` |
+| `name`, `description`, `category`, `version` | text | |
+| `status` | varchar | `draft`, `active`, `deprecated` or `archived` |
+| `tier` | varchar | `standard`, `premium` or `custom` |
+| `availability` | varchar | `platform`, `shared` or `org_specific`. `org_specific` requires `owner_organization_id`. |
+| `owner_organization_id` | uuid FK organizations (RESTRICT) | |
+| `price_monthly` | numeric(12,2) | Add-on list price |
+| `depends_on`, `nav_keys`, `route_prefixes` | jsonb arrays | What the module needs, and what it gates |
+| `sort`, `created_at`, `updated_at`, `updated_by` | | |
+
+**`organization_module_entitlements`**: per-organization overrides.
+
+| Column | Notes |
+|---|---|
+| `id` uuid PK, `organization_id` FK (CASCADE), `module_key` FK platform_modules | |
+| `source` | `assigned`, `promo`, `custom` or `restriction` |
+| `effect` | `grant` or `deny`. `deny` exactly when the source is `restriction`. |
+| `starts_at`, `expires_at` | `expires_at` must be after `starts_at` |
+| `price_monthly`, `reason`, `created_by`, `created_at` | |
+| `revoked_at`, `revoked_by` | Revoked rows are kept as history |
+
+Index: `org_module_ent_live_idx`. Plans gain **`platform_plans.archived_at`**.
+
+## Customizations and billing (`20261218100000`)
+
+**`customization_requests`**:
+
+| Columns | Notes |
+|---|---|
+| `id`, `number` (unique) | |
+| `organization_id` FK (RESTRICT) | |
+| `title`, `category`, `scope`, `spec` | |
+| `priority` | `low`, `normal`, `high` or `urgent` |
+| `status` | One of the 12 states listed in [architecture.md](architecture.md#customization-management) |
+| `requested_via`, `requested_by` | `requested_via` is `platform` or `organization` |
+| `estimate_hours`, `estimated_cost`, `eta`, `assignees` | |
+| `one_time_fee`, `discount`, `gst_rate` (0–28) | The discount can't exceed the one-time fee |
+| `recurring_fee`, `maintenance_fee` | Money columns are ≥ 0 |
+| `module_key` FK platform_modules (SET NULL) | |
+| `proposal_sent_at`, `approved_at`, `approved_by`, `delivered_at` | |
+| `created_by`, `created_at`, `updated_at` | |
+
+**`customization_milestones`**:
+
+- `request_id` (FK, CASCADE), `title`, `amount` > 0, `due_date`, `sort`;
+- `invoice_id` FK platform_invoices (SET NULL).
+
+**`customization_events`**:
+
+- `request_id`;
+- `kind`: `status`, `comment`, `attachment`, `proposal`, `decision`, `pricing`, `invoice` or `release`;
+- `visibility`: `internal` or `client`;
+- `body`, `from_status`, `to_status`, `attachment` (jsonb file reference);
+- `actor_type` (`platform`, `organization` or `system`), `actor`, `created_at`.
+
+**`platform_module_releases`**:
+
+- `module_key`, `version` (unique together), `notes`;
+- `customization_id`, `released_by`, `released_at`.
+
+**`platform_invoices`**, new columns:
+
+- `kind`: `subscription`, `addon`, `customization`, `infrastructure`, `maintenance` or `other`; default `subscription`;
+- `customization_id`, `invoice_date`, `discount`;
+- `cgst_amount`, `sgst_amount`, `igst_amount`;
+- `seller`, `buyer` (jsonb snapshots, so a later settings change doesn't rewrite an issued invoice);
+- `amount_paid`.
+
+Two other changes to `platform_invoices`:
+
+- `status` may now also be `partially_paid`;
+- `period_start` and `period_end` became nullable, because one-time invoices have no period.
+
+**`platform_invoice_lines`**:
+
+- `invoice_id` (CASCADE);
+- `kind`: `plan`, `extra_employees`, `addon`, `module`, `custom_module`, `customization`, `milestone`, `maintenance`, `infrastructure` or `other`;
+- `description`, `quantity`, `unit_price`, `amount`;
+- **`recurring`**: a constraint forbids `true` for `customization` and `milestone`;
+- `source_ref`, `sort`.
+
+**`platform_payments`**:
+
+- `invoice_id` (RESTRICT), `organization_id`, `amount` > 0;
+- `method`: `bank`, `upi`, `cheque`, `cash` or `other`;
+- `reference`, `paid_on`, `proof` (jsonb file reference);
+- `status`: `pending`, `verified` or `rejected`;
+- `receipt_number` (unique, set when verified);
+- `recorded_by` / `recorded_at`, `verified_by` / `verified_at`, `rejected_reason`, `notes`.
+
+## Dedicated databases (`20261219100000`)
+
+**`infrastructure_secrets`**: sealed secrets.
+
+| Column | Notes |
+|---|---|
+| `id`, `organization_id` (CASCADE), `purpose` | |
+| `iv`, `tag`, `ciphertext` | AES-256-GCM. No plaintext is ever stored. |
+| `key_id` | Which vault key sealed it. Used by `vault:rekey`. |
+| `created_by`, `created_at`, `revoked_at` | |
+
+**`organization_database_configs`**: one row per organization.
+
+| Column | Notes |
+|---|---|
+| `organization_id` PK | |
+| `mode` | `shared` or `dedicated`. `dedicated` requires host, database and user. |
+| `provider` | `nanta_managed`, `customer_managed`, `aws_rds` or `on_prem` |
+| `host`, `port` (1–65535), `database_name`, `username` | |
+| `secret_ref`, `ca_cert_ref` | A reference, never the secret. `secret_ref` must match `^(env\|local\|vault\|aws-sm):` (since `20261225100000`). No password column exists. |
+| `tls_mode` | `disable`, `require` or `verify-full` (default) |
+| `allow_private_network` | Default false |
+| `pool_max` (1–10), `statement_timeout_ms` (1 s–10 min) | |
+| `status` | `draft`, `validated`, `ready`, `active`, `disabled` or `error`. `active` requires `dedicated` and a `schema_version`. |
+| `version` | Optimistic concurrency |
+| `schema_version`, `last_checked_at`, `last_check_ok` | |
+| `created_by`, `updated_by`, `created_at`, `updated_at` | |
+
+**`infrastructure_health_checks`**:
+
+- `organization_id`, `target` (`database` / `storage`), `config_version`;
+- `ok`, `latency_ms`, `server_version`, `tls`, `schema_version`;
+- `message` (secrets redacted), `checked_by`, `checked_at`.
+
+## Storage (`20261220100000`)
+
+**`organization_storage_configs`**:
+
+| Column | Notes |
+|---|---|
+| `organization_id` PK | |
+| `mode` | `shared`, `nanta_dedicated` or `customer_s3`. A non-shared mode needs a bucket and region; `customer_s3` also needs `expected_bucket_owner`. |
+| `bucket`, `region`, `prefix`, `kms_key_arn` | |
+| `expected_bucket_owner` | 12-digit AWS account ID |
+| `ownership_token` | The value the customer's ownership file must contain |
+| `status` | `draft`, `verified`, `active` or `disabled`. `active` requires `activated_at`. |
+| `version`, `activated_at`, `last_checked_at`, `last_check_ok`, `last_check_version` | |
+| `created_by`, `updated_by`, `created_at`, `updated_at` | |
+
+## Migration engine (`20261221100000`)
+
+**`database_migrations`**:
+
+- `organization_id`, `direction` (`to_dedicated`), `config_version`;
+- `status` (`running`, `verified`, `failed`, `cut_over`, `rolling_back`, `rolled_back` …), `step`;
+- `plan`, `source_checksums`, `target_checksums`, `rows_copied`, `error`;
+- `started_by`, `cut_over_at`, `cut_over_by`, `retain_until`, `finished_at`.
+
+The unique index `database_migrations_one_open_per_org` allows only one open migration per organization.
+
+**`database_migration_logs`**:
+
+- `migration_id`, `at`, `step`;
+- `level` (`info`, `warn` or `error`), `message`, `details`.
+
+**`organization_write_locks`**:
+
+- `organization_id` PK;
+- `kind`: `migrating`, or `source_retained` (the shared rows are read-only after cut-over, and stay locked after they are removed);
+- `migration_id`, `reason`, `created_at`.
+
+## Organization change requests (`20261222100000`)
+
+**`infrastructure_change_requests`**:
+
+| Column | Notes |
+|---|---|
+| `id`, `organization_id` | |
+| `kind` | `database`, `database_password`, `storage` or `other` |
+| `status` | `submitted`, `approved`, `rejected` or `cancelled`. `decided_at` is set exactly when the request is approved or rejected. |
+| `details` (jsonb), `message` | |
+| `secret_ref` | `vault:` only; the password itself is never stored here |
+| `submitted_by`, `decided_by`, `decision_note`, `decided_at` | |
+| `last_test`, `created_at`, `updated_at` | |
+
+`infra_cr_one_open` allows one open request per organization and kind.
+
+## Infrastructure billing (`20261223100000`)
+
+**`organization_infrastructure_billing`**:
+
+- `organization_id` PK;
+- `mode`: `included`, `monthly_addon`, `usage` or `separate`;
+- `monthly_amount`;
+- `included_db_gb`, `db_rate_per_gb`, `included_file_gb`, `file_rate_per_gb`;
+- `maintenance_monthly`, `description`;
+- `version`, `updated_by`, `updated_at`.
+
+Every amount is ≥ 0. Organizations with no row are billed as `included`.
+
+## Audit chain (`20261224100000`)
+
+**`platform_audit_logs`** gains:
+
+- `seq` bigint (unique);
+- `prev_hash`, `hash` (SHA-256 hex).
+
+The function `platform_audit_logs_append_only()` and the triggers `platform_audit_logs_no_change` (BEFORE UPDATE OR DELETE) and `platform_audit_logs_no_truncate` refuse every change to existing rows. All foreign keys on the table are dropped, because a cascading delete or SET NULL would rewrite history. Rows written before this migration have `seq` NULL and are reported as "unchained".
+
+## Session revocation (`20261224110000`)
+
+**`platform_users.sessions_revoked_at`** (timestamptz). Platform sessions and step-ups issued before it are refused.
+
+## Vault references in database configurations (`20261225100000`)
+
+This migration fixes a defect from the dedicated-database work. `20261219100000` allowed only `env:`, `local:` and `aws-sm:` in `organization_database_configs.secret_ref`, because it was written before the vault existed. Approving an organization's database or password request stores a `vault:` reference there, so on a real database every such approval would have failed. The constraint now also accepts `vault:`. `tests/unit/schemaConstraints.test.ts` checks the newest definition of this constraint against every reference kind the secret box accepts.
+
+## One-time authenticator codes (`20261226100000`)
+
+**`platform_users.totp_last_step`** (bigint): the newest 30-second TOTP step this person has signed in or confirmed a sensitive action with. A code is accepted only if its step is later, and the step is claimed with one conditional `UPDATE … WHERE totp_last_step IS NULL OR totp_last_step < :step`, so the same code can't be used twice, even by two requests at once. It is cleared whenever the authenticator secret changes.
+
+## Rate limits and lockouts (`20261227100000`)
+
+**`platform_rate_limit_hits`**: one row per counted attempt (`id` bigserial, `bucket`, `hit_at`). It is global, kept in the shared database, and never moved to a dedicated database (the `platform_` prefix).
+
+- **`bucket`** is the SHA-256 (hex) of the limit's key, such as `email:…`, `ip:…` or `infra-net:<organization>`, never the key itself. The CHECK `platform_rate_limit_hits_bucket_check` (`^[0-9a-f]{64}$`) refuses anything else, so no email or IP address is stored.
+- **Indexes:** `(bucket, hit_at)` for counting, and `(hit_at)` for pruning.
+- **Pruning:** the server deletes rows older than a day every hour. Taking a slot also deletes that key's rows that have left its window.
+
+## File moves (`20261228100000`)
+
+**`infrastructure_file_moves`**: one row per move of an organization's files between NANTA's shared S3 store and its own bucket. It stays in the shared database (the `infrastructure_` prefix).
+
+- **`direction`**: `to_own` (NANTA → the organization's bucket) or `to_nanta` (back). **`status`**: `running`, `done` or `failed`. The partial unique index `ifm_one_running` allows one running move per organization.
+- **Progress:** `files_total`, `files_copied`, `files_skipped` (already present with the same size), `bytes_copied`, `step`, `message`, `error`.
+- Files are copied, never deleted: the source keeps its copy.

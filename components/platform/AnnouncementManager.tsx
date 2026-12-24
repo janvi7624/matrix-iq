@@ -12,6 +12,7 @@ import {
 } from '@/lib/platform/announcementRules';
 import styles from './platform.module.css';
 import Select from '@/components/ui/Select';
+import { useConfirm } from '@/components/ui/ConfirmDialog';
 
 type Row = AnnouncementRecord & { state: AnnouncementState };
 
@@ -91,6 +92,7 @@ export default function AnnouncementManager({
   plans: Option[];
   canManage: boolean;
 }) {
+  const confirm = useConfirm();
   const [rows, setRows] = useState<Row[]>(initial);
   const [editing, setEditing] = useState<string | null>(null); // 'new' or an id
   const [form, setForm] = useState<FormState>(EMPTY);
@@ -155,8 +157,8 @@ export default function AnnouncementManager({
     run(() => send(`/api/platform/announcements/${a.id}`, 'PATCH', { active }));
   }
 
-  function remove(a: Row) {
-    if (!window.confirm(`Delete the announcement “${a.title}”?`)) return;
+  async function remove(a: Row) {
+    if (!(await confirm({ title: 'Delete announcement?', message: `Delete the announcement “${a.title}”?`, confirmLabel: 'Delete', danger: true }))) return;
     run(() => send(`/api/platform/announcements/${a.id}`, 'DELETE'), () => {
       if (editing === a.id) setEditing(null);
     });

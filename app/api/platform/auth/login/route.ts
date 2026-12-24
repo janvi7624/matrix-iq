@@ -4,7 +4,7 @@ import { getClientIp } from '@/lib/requestIp';
 import { createPlatformToken, platformCookieOptions, platformMfaRequired, PLATFORM_COOKIE } from '@/lib/platform/session';
 import { findPlatformUserByEmail, logPlatformAction, setPlatformTotpSecret, touchPlatformLogin } from '@/lib/platform/store';
 import { generateTotpSecret, totpUri } from '@/lib/platform/totp';
-import { clearPlatformLoginFailures, platformLoginLocked, recordPlatformLoginFailure } from '@/lib/platform/viewer';
+import { beginPlatformAttempt } from '@/lib/platform/viewer';
 
 // Platform login, step 1 of 2: email + password. Success sets a short-lived
 // 'mfa' session that is only good for step 2 (/api/platform/auth/verify).
@@ -22,17 +22,18 @@ export async function POST(request: NextRequest) {
   if (!email || !password) return NextResponse.json({ error: 'Email and password are required' }, { status: 400 });
 
   const keys = [`email:${email}`, `ip:${ip}`];
-  if (platformLoginLocked(keys)) {
+  // Counted before the password is checked; a wrong password leaves it counted.
+  const attempt = await beginPlatformAttempt(keys);
+  if (!attempt) {
     return NextResponse.json({ error: 'Too many attempts. Try again in 15 minutes.' }, { status: 429 });
   }
 
   const user = await findPlatformUserByEmail(email);
   if (!user || user.status !== 'active' || !(await verifyPassword(password, user.password_hash))) {
-    recordPlatformLoginFailure(keys);
     await logPlatformAction({ actorId: user?.id ?? null, actorEmail: email, action: 'Platform login failed', ip });
     return NextResponse.json({ error: GENERIC }, { status: 401 });
   }
-  clearPlatformLoginFailures(keys);
+  await attempt.clear();
 
   // Two-factor is optional (PLATFORM_MFA=required turns it on for everyone).
   // An account without it signs straight in.
