@@ -177,3 +177,20 @@
     /* The action buttons are CommonButtons now, so target the children, not the old classes. */
     .confirmActions > * { width: 100%; }
 }
+
+/* Dialog scrollbars: the track ran the card's full height and poked out past
+   the rounded top/bottom corners. Inset it from the corners and drop the
+   track fill so only the thumb shows inside the card. Chrome/Edge only —
+   Firefox already draws a thin overlay scrollbar here. */
+.confirmCard::-webkit-scrollbar-track,
+.wideCard::-webkit-scrollbar-track,
+.fullCard::-webkit-scrollbar-track {
+    margin-block: 18px;
+    background: transparent;
+    box-shadow: none;
+}
+.confirmCard::-webkit-scrollbar,
+.wideCard::-webkit-scrollbar,
+.fullCard::-webkit-scrollbar {
+    width: 8px;
+}
