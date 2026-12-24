@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSessionFromRequest } from '@/lib/auth';
 import { findUserById } from '@/lib/userStore';
-import { addProductManagerNote, getProductManagerRollup, canUseProductManagerModule, listMyProducts, listProductManagerNotes, listTeamProducts } from '@/lib/productManagerStore';
+import { addProductManagerNote, getProductManagerRollup, canUseProductManagerModule, getProductOversight, listMyProducts, listProductManagerNotes } from '@/lib/productManagerStore';
+import { resolveIsPrivileged } from '@/lib/permissions';
 import { apiErrorResponse } from '@/lib/apiError';
 import { managesMatrixIqProduct } from '@/lib/staffFeedbackReport';
 
@@ -12,11 +13,15 @@ import { managesMatrixIqProduct } from '@/lib/staffFeedbackReport';
 // no separate "am I a Product Manager" role; ownership is just
 // Product.createdBy (see lib/productManagerStore.ts).
 //
-// `teamProducts` is the separate, oversight-only list a department manager
-// gets: products their people manage. Returned as its OWN key rather than
-// appended to `products`, and never summed into `rollup` — the rollup is the
-// viewer's personal Pending/Won/Lost and stays that way, or a department head
-// would appear to have personally quoted their whole department's pipeline.
+// `teamProducts` is the separate, oversight-only list: what a department head
+// sees of their own people's products, or — for a privileged role —  every
+// product in the organization. `teamBasis` says which of the two it is, so
+// the screen can word itself correctly without asking "am I an admin?" again.
+//
+// Returned as its OWN key rather than appended to `products`, and never
+// summed into `rollup` — the rollup is the viewer's personal Pending/Won/Lost
+// and stays that way, or an admin would appear to have personally quoted the
+// entire company's pipeline.
 export async function GET(request: NextRequest) {
   const session = await getSessionFromRequest(request);
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -24,16 +29,24 @@ export async function GET(request: NextRequest) {
   try {
     const user = await findUserById(session.sub);
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    if (!(await canUseProductManagerModule(user.id))) return NextResponse.json({ error: 'Forbidden — My Products is only for Product Managers and their department heads' }, { status: 403 });
+    const isPrivileged = await resolveIsPrivileged(session.role);
+    if (!(await canUseProductManagerModule(user.id, isPrivileged))) return NextResponse.json({ error: 'Forbidden — My Products is only for Product Managers, their department heads and admins' }, { status: 403 });
 
-    const [rollup, products, teamProducts, notes, managesMatrixIq] = await Promise.all([
+    const [rollup, products, oversight, notes, managesMatrixIq] = await Promise.all([
       getProductManagerRollup(user.id),
       listMyProducts(user.id),
-      listTeamProducts(user.id),
+      getProductOversight(user.id, isPrivileged),
       listProductManagerNotes(user.id),
       managesMatrixIqProduct(user.id)
     ]);
-    return NextResponse.json({ rollup, products, teamProducts, notes, managesMatrixIq });
+    return NextResponse.json({
+      rollup,
+      products,
+      teamProducts: oversight.products,
+      teamBasis: oversight.basis,
+      notes,
+      managesMatrixIq
+    });
   } catch (error) {
     return apiErrorResponse(error);
   }
@@ -55,7 +68,7 @@ export async function POST(request: NextRequest) {
   try {
     const user = await findUserById(session.sub);
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    if (!(await canUseProductManagerModule(user.id))) return NextResponse.json({ error: 'Forbidden — My Products is only for Product Managers and their department heads' }, { status: 403 });
+    if (!(await canUseProductManagerModule(user.id, await resolveIsPrivileged(session.role)))) return NextResponse.json({ error: 'Forbidden — My Products is only for Product Managers, their department heads and admins' }, { status: 403 });
 
     const note = await addProductManagerNote(user.id, type, text.slice(0, 4000), user.id);
     return NextResponse.json(note, { status: 201 });

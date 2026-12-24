@@ -72,6 +72,7 @@ const FIELDS = [
   { name: 'departments', kind: 'json' as const },
   { name: 'department_amounts', kind: 'json' as const },
   { name: 'department_products', kind: 'json' as const },
+  { name: 'external_technical_team', kind: 'json' as const },
   { name: 'assigned_technical_person_id', kind: 'nullable' as const },
   { name: 'project_lead_id', kind: 'nullable' as const },
   { name: 'opportunity_type', kind: 'nullable' as const },
@@ -880,6 +881,7 @@ function normalizeProject(project: ProjectRecord): ProjectRecord {
     departments: project.departments ?? [],
     department_amounts: project.department_amounts ?? {},
     department_products: project.department_products ?? {},
+    external_technical_team: project.external_technical_team ?? [],
     timeline: project.timeline ?? [],
     source: project.source ?? ''
   };

@@ -3,7 +3,8 @@
 import { FormEvent, KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from '@/components/ui/AppLink';
-import { AlertTriangle, BellRing, ArrowRightLeft, FileText, Handshake, Lock, MapPin, MessageSquare, Monitor, Package, Paperclip, Receipt, StickyNote, UserPlus, Users, Wrench, Clock, Hourglass, Download, Pencil, CheckCircle2, XCircle, Check, X, Printer, MoreVertical, PlayCircle, PauseCircle, Trophy, HelpCircle } from 'lucide-react';
+import { Building2, AlertTriangle, BellRing, ArrowRightLeft, FileText, Handshake, Lock, MapPin, MessageSquare, Monitor, Package, Paperclip, Receipt, StickyNote, UserPlus, Users, Wrench, Clock, Hourglass, Download, Pencil, CheckCircle2, XCircle, Check, X, Printer, MoreVertical, PlayCircle, PauseCircle, Trophy, HelpCircle } from 'lucide-react';
+import { EMPTY_EXTERNAL, externalContactError, type ExternalTechContact } from '@/lib/externalTechnicalTeam';
 import ProjectCloseRequests from './ProjectCloseRequests';
 import {
   CustomerResponseRecord,
@@ -735,8 +736,37 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
     }
   }
 
+  // External team (name / company / number / email) instead of an internal person.
+  const [externalDraft, setExternalDraft] = useState<ExternalTechContact | null>(null);
+  const [externalError, setExternalError] = useState('');
+  const [savingExternal, setSavingExternal] = useState(false);
+  async function saveExternal() {
+    if (!externalDraft || !data) return;
+    const err = externalContactError(externalDraft);
+    setExternalError(err ?? '');
+    if (err) return;
+    setSavingExternal(true);
+    const ok = await patchProject({ externalTechnicalTeam: [...(data.project.external_technical_team ?? []), externalDraft] });
+    setSavingExternal(false);
+    if (ok) {
+      setExternalDraft(null);
+      toast.success('External team added.');
+    }
+  }
+  async function removeExternal(index: number) {
+    if (!data) return;
+    const list = data.project.external_technical_team ?? [];
+    if (!(await confirm({ message: `Remove external team ${list[index]?.name ?? ''} from this project?`, danger: true }))) return;
+    await patchProject({ externalTechnicalTeam: list.filter((_, i) => i !== index) });
+  }
+
   function handleTechnicalPersonSelect(value: string) {
     if (!value) return;
+    if (value === '__external__') {
+      setExternalError('');
+      setExternalDraft({ ...EMPTY_EXTERNAL });
+      return;
+    }
     setTechPick({ personId: value, note: '', neededBy: '' });
   }
 
@@ -1109,8 +1139,8 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
   // error toast and hunt for the field.
   function openCloseWon() {
     if (!data) return;
-    if (!data.project.assigned_technical_person_id && !data.technicalRequests.length) {
-      toast.error('Assign a technical owner first — use "Request a technical person" in the Assigned Technical People field below, then close as won.');
+    if (!data.project.assigned_technical_person_id && !data.technicalRequests.length && !(data.project.external_technical_team ?? []).length) {
+      toast.error('Assign a technical owner first — use "Request a technical person" (or add an External team) in the Assigned Technical People field below, then close as won.');
       return;
     }
     setWonDraft({
@@ -2259,7 +2289,17 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
                     independently requested/approved and independently
                     removable; nothing here is "the" lead any more. */}
                 <label className={calcStyles.label}>Assigned Technical People</label>
-                {project.assigned_technical_people.length === 0 && <div className={calcStyles.small}>Unassigned</div>}
+                {project.assigned_technical_people.length === 0 && !(project.external_technical_team ?? []).length && <div className={calcStyles.small}>Unassigned</div>}
+                {(project.external_technical_team ?? []).map((ext, i) => (
+                  <div key={`ext-${i}`} className={styles.techAssignedRow}>
+                    <Building2 size={13} aria-hidden="true" />
+                    <span>
+                      <strong>{ext.name}</strong> · {ext.company} <em className={calcStyles.small}>(External)</em>
+                      <span className={calcStyles.small} style={{ display: 'block' }}>{ext.phone}{ext.email ? ` · ${ext.email}` : ''}</span>
+                    </span>
+                    {canEdit && <CommonButton variant="link" size="sm" onClick={() => void removeExternal(i)}>Remove</CommonButton>}
+                  </div>
+                ))}
                 {project.assigned_technical_people.map((person) => (
                   <div key={person.id} className={styles.techAssignedRow}>
                     <CheckCircle2 size={13} aria-hidden="true" />
@@ -2293,7 +2333,22 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
                       .map((person) => (
                         <option key={person.id} value={person.id}>{person.name}{person.department ? ` — ${person.department}` : ''}</option>
                       ))}
+                    <option value="__external__">+ External team (outside company)…</option>
                   </Select>
+                )}
+                {canEdit && externalDraft && (
+                  <div className={calcStyles.mt4} style={{ display: 'grid', gap: 6, padding: 10, border: '1px solid var(--mx-border)', borderRadius: 10 }}>
+                    <strong className={calcStyles.small}>External technical team</strong>
+                    <input className={calcStyles.formControl} aria-label="External contact name" placeholder="Contact name *" maxLength={120} value={externalDraft.name} onChange={(e) => setExternalDraft({ ...externalDraft, name: e.target.value })} />
+                    <input className={calcStyles.formControl} aria-label="External company" placeholder="Company *" maxLength={160} value={externalDraft.company} onChange={(e) => setExternalDraft({ ...externalDraft, company: e.target.value })} />
+                    <input className={calcStyles.formControl} aria-label="External contact number" type="tel" inputMode="tel" placeholder="Contact number *" maxLength={25} value={externalDraft.phone} onChange={(e) => setExternalDraft({ ...externalDraft, phone: e.target.value })} />
+                    <input className={calcStyles.formControl} aria-label="External email" type="email" placeholder="Email" maxLength={160} value={externalDraft.email} onChange={(e) => setExternalDraft({ ...externalDraft, email: e.target.value })} />
+                    {externalError && <div className={calcStyles.small} style={{ color: 'var(--mx-danger)' }}>{externalError}</div>}
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <CommonButton variant="primary" size="sm" onClick={() => void saveExternal()} loading={savingExternal} loadingLabel="Saving…">Add external team</CommonButton>
+                      <CommonButton variant="secondary" size="sm" onClick={() => setExternalDraft(null)} disabled={savingExternal}>Cancel</CommonButton>
+                    </div>
+                  </div>
                 )}
               </div>
               <div className={calcStyles.field}>

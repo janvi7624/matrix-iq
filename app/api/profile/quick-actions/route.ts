@@ -17,7 +17,7 @@ async function visibleModuleKeys(viewer: NonNullable<Awaited<ReturnType<typeof g
     username: viewer.username,
     isPrivileged: viewer.isPrivileged,
     department: user?.department,
-    isProductManager: await canUseProductManagerModule(viewer.userId)
+    isProductManager: await canUseProductManagerModule(viewer.userId, viewer.isPrivileged)
   });
   return new Set(modules.map((m) => m.key));
 }

@@ -29,7 +29,15 @@ module.exports = (sequelize, DataTypes) => {
     // admin can hand a product to a different Product Manager later
     // without rewriting who created it. Falls back to createdBy when unset
     // (every product that existed before this field was added).
-    managerId: { type: DataTypes.UUID }
+    managerId: { type: DataTypes.UUID },
+    // Which department the product belongs to — deliberately NOT derived from
+    // the manager. A product can be owned by someone outside the department
+    // that sells it (Om Prajapati sits in AI and manages AV products), and
+    // before this column the Product Manager screens showed the manager's
+    // department, which got exactly those wrong. Null means "not categorised
+    // yet"; those screens fall back to the manager's department for it, which
+    // is how they behaved before this column existed.
+    departmentId: { type: DataTypes.UUID }
   }, {
     tableName: 'products',
     underscored: false,
@@ -40,6 +48,7 @@ module.exports = (sequelize, DataTypes) => {
     Product.belongsTo(models.ProductCategory, { foreignKey: 'categoryId', as: 'productCategory' });
     Product.belongsTo(models.User, { foreignKey: 'createdBy', as: 'creator' });
     Product.belongsTo(models.User, { foreignKey: 'managerId', as: 'manager' });
+    Product.belongsTo(models.Department, { foreignKey: 'departmentId', as: 'department' });
     Product.hasMany(models.ProductPricing, { foreignKey: 'productId', as: 'pricingHistory' });
   };
 

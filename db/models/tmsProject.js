@@ -34,6 +34,9 @@ module.exports = (sequelize, DataTypes) => {
     progress_percent: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
     remarks: { type: DataTypes.TEXT },
     attachments: { type: DataTypes.JSONB, allowNull: false, defaultValue: [] },
+    // Completion & Handover record, set when the project is closed — see
+    // lib/tmsProjectCompletion.ts. Null until then.
+    completion_details: { type: DataTypes.JSONB },
     created_by: { type: DataTypes.UUID },
     // Where this project came from, when it did — set once by
     // lib/tmsHandoff.ts at the moment a Sales project's technical-person

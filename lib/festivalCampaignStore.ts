@@ -163,6 +163,9 @@ export async function findCampaign(id: string): Promise<FestivalCampaignRecord |
 export async function listCampaignOverview(now: Date = new Date()): Promise<FestivalCampaignOverviewRow[]> {
   const today = istDateOnly(now);
   const festivals = await db.Festival.findAll({ where: { date: { [Op.gte]: addDays(today, -30) } } as never, order: [['date', 'ASC']] });
+  // Pick up a Marketing delivery right away instead of waiting for the hourly sweep.
+  const waiting = await db.FestivalCampaign.findAll({ where: { status: 'awaiting_creative' } as never });
+  for (const row of waiting) await syncCreative(row).catch(() => false);
   const campaigns = await db.FestivalCampaign.findAll({ include: campaignIncludes });
   const byFestival = new Map(campaigns.map((c) => [c.get('festival_id') as string, toRecord(c)]));
   return festivals.map((f) => {

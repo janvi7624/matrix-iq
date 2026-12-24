@@ -5,7 +5,7 @@ import { LineItem, ProductManagerNoteRecord, ProductManagerNoteType, ProductMana
 export type { TeamProductRecord };
 import { listProducts } from './productStore';
 import { latestVersionsOnly } from './quotationLatestVersion';
-import { listActiveDepartments } from './departmentStore';
+import { listActiveDepartments, listDepartments } from './departmentStore';
 
 function isoOrEmpty(value: unknown): string {
   if (!value) return '';
@@ -101,13 +101,16 @@ async function departmentsManagedByUserId(userId: string): Promise<{ id: string;
  * Every product managed by an active member of a department this user
  * manages, EXCLUDING the user's own (those are listMyProducts').
  *
- * A product carries no department column of its own — the link is its
- * manager's department (User.departmentId). That is the honest definition:
- * "the products my people look after" is exactly what a department manager
- * is accountable for, and it needs no new field to be backfilled or kept in
- * step. The consequence worth knowing is that reassigning a product's
- * manager moves it between departments implicitly, which is the behaviour
- * you want — the new manager's department head is the one who should see it.
+ * VISIBILITY is by the manager's department (User.departmentId): "the
+ * products my people look after" is exactly what a department manager is
+ * accountable for. Reassigning a product's manager therefore moves it
+ * between department heads, which is the behaviour you want.
+ *
+ * That is recorded as oversight_department_*, and is NOT the product's own
+ * department (ProductRecord.department_*, Product.departmentId), which the
+ * card displays. The two differ whenever someone manages a product outside
+ * their own department — Om Prajapati sits in AI and manages AV products —
+ * and conflating them is what previously filed those under AI.
  *
  * Returns [] for anyone who manages no department, which is most people, so
  * this is cheap to call on a gate.
@@ -137,29 +140,104 @@ export async function listTeamProducts(userId: string): Promise<TeamProductRecor
     .filter((p) => departmentByMemberId.has(p.manager_id))
     .map((p) => {
       const departmentId = departmentByMemberId.get(p.manager_id) as string;
-      return { ...p, department_id: departmentId, department_name: departmentNameById.get(departmentId) ?? '' };
+      return { ...p, oversight_department_id: departmentId, oversight_department_name: departmentNameById.get(departmentId) ?? '' };
     });
+}
+
+/**
+ * Every product in the organization except the viewer's own, each tagged
+ * with the department its manager sits in (the oversight seat). The
+ * product's own department rides along on ProductRecord and is what the UI
+ * shows.
+ *
+ * The admin/Super Admin case. Unlike the department version this is not
+ * filtered by anything — a privileged role already sees every record
+ * everywhere in this app (ViewerContext.isPrivileged), and Product Master
+ * already lists every product; withholding them here would be an
+ * inconsistency, not a safeguard.
+ *
+ * The department tag is best-effort and may be '': a product's manager can
+ * sit in no department at all, or in one that has since been retired. That
+ * is shown as a blank chip rather than guessed at.
+ */
+async function listAllProductsForOversight(userId: string): Promise<TeamProductRecord[]> {
+  // Every department, not just active ones: a product whose manager sits in
+  // a retired department should still read with that department's name
+  // rather than go blank, since the product itself is live.
+  const [departments, users, all] = await Promise.all([
+    listDepartments(),
+    db.User.findAll({ attributes: ['id', 'departmentId'] }),
+    listProducts()
+  ]);
+  const departmentNameById = new Map(departments.map((d) => [d.id, d.name]));
+  const departmentByUserId = new Map(users.map((u) => [u.get('id') as string, (u.get('departmentId') as string) || '']));
+
+  return all
+    .filter((p) => p.manager_id !== userId) // the viewer's own stay under "mine"
+    .map((p) => {
+      const departmentId = departmentByUserId.get(p.manager_id) || '';
+      return { ...p, oversight_department_id: departmentId, oversight_department_name: departmentNameById.get(departmentId) ?? '' };
+    });
+}
+
+/** Why a viewer is being shown products that aren't theirs — drives the UI's wording. */
+export type ProductOversightBasis = 'none' | 'department' | 'all';
+
+export interface ProductOversight {
+  basis: ProductOversightBasis;
+  /** Department names behind a 'department' basis; [] for the others. */
+  departments: string[];
+  products: TeamProductRecord[];
+}
+
+/**
+ * The oversight list for this viewer: products they can see but do not own.
+ *
+ * One function with one return shape for both routes into it, because the UI
+ * renders them identically apart from the wording — and because the wording
+ * genuinely differs, `basis` says which it is rather than leaving the client
+ * to infer "am I an admin?" a second time.
+ *
+ *   'all'        privileged role — every product in the organization
+ *   'department' department head — only what their own people manage
+ *   'none'       everybody else; an empty list and no scope switch
+ *
+ * Privilege wins when someone is both, since it is the strictly larger list.
+ */
+export async function getProductOversight(userId: string, isPrivileged: boolean): Promise<ProductOversight> {
+  if (!isUuid(userId)) return { basis: 'none', departments: [], products: [] };
+  if (isPrivileged) {
+    return { basis: 'all', departments: [], products: await listAllProductsForOversight(userId) };
+  }
+  const products = await listTeamProducts(userId);
+  if (!products.length) return { basis: 'none', departments: [], products: [] };
+  return {
+    basis: 'department',
+    departments: Array.from(new Set(products.map((p) => p.department_name).filter(Boolean))).sort(),
+    products
+  };
 }
 
 /**
  * May this user open the "My Products" module at all?
  *
- * Two ways in, and the module gate wants both: managing a product yourself
- * (isProductManager), or managing a department whose people do
- * (listTeamProducts). Kept separate from isProductManager rather than
- * widening it, because the two answer genuinely different questions —
- * several callers (Dashboard, /api/feedback, quick actions) ask "is this
- * person a Product Manager?" about the person, not about what a page should
- * let them through to, and silently making that true for every department
- * head would be wrong.
+ * Three ways in, and the module gate wants all of them: managing a product
+ * yourself (isProductManager), managing a department whose people do, or
+ * holding a privileged role that sees everything. Kept separate from
+ * isProductManager rather than widening it, because the two answer genuinely
+ * different questions — several callers (Dashboard, /api/feedback, quick
+ * actions) ask "is this person a Product Manager?" about the person, not
+ * about what a page should let them through to, and silently making that
+ * true for every admin and department head would be wrong.
  *
  * Self-limiting by construction: a department with no product managers in it
- * yields no team products, so its head sees no tile. Nobody gains a menu
- * entry that would open onto an empty page.
+ * yields no products, so its head sees no tile, and on an install with no
+ * products at all not even an admin gets one. Nobody gains a menu entry that
+ * would open onto an empty page.
  */
-export async function canUseProductManagerModule(userId: string): Promise<boolean> {
+export async function canUseProductManagerModule(userId: string, isPrivileged = false): Promise<boolean> {
   if (await isProductManager(userId)) return true;
-  return (await listTeamProducts(userId)).length > 0;
+  return (await getProductOversight(userId, isPrivileged)).products.length > 0;
 }
 
 /** Every product this user manages — explicit Product.managerId assignment, falling back to the creator when none was ever set. */

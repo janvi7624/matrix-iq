@@ -49,7 +49,12 @@ export async function POST(request: NextRequest) {
       discountPercent: Number(body.discountPercent) || 0,
       imageUrl: typeof body.imageUrl === 'string' ? body.imageUrl.trim() : '',
       status: body.status === 'inactive' ? 'inactive' : 'active',
-      type: body.type === 'custom' || body.type === 'project_based' ? body.type : 'standard'
+      type: body.type === 'custom' || body.type === 'project_based' ? body.type : 'standard',
+      // Which department the product belongs to. Not validated against this
+      // organization's departments here — the tenant scope on Department
+      // means a foreign id simply resolves to no department on read, and
+      // createProduct drops anything that is not a uuid.
+      departmentId: typeof body.departmentId === 'string' ? body.departmentId : null
     };
     let product = await createProduct(input, session.username);
     // Optional explicit manager at creation time — "+ Add Product" lets the

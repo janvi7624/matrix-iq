@@ -13,11 +13,16 @@ function isoOrEmpty(value: unknown): string {
 
 const creatorInclude = { model: db.User, as: 'creator', attributes: ['id', 'username'] };
 const managerInclude = { model: db.User, as: 'manager', attributes: ['id', 'username', 'name'] };
+// required: false — a product with no department, or one pointing at a
+// department since retired, must still be listed, not silently dropped.
+const departmentInclude = { model: db.Department, as: 'department', attributes: ['id', 'name'], required: false };
+const productIncludes = [creatorInclude, managerInclude, departmentInclude];
 
 function toRecord(row: Model): ProductRecord {
   const plain = row.get({ plain: true }) as Record<string, unknown>;
   const creator = plain.creator as { id?: string; username?: string } | null;
   const manager = plain.manager as { id?: string; username?: string; name?: string } | null;
+  const department = plain.department as { id?: string; name?: string } | null;
   const record: Record<string, unknown> = {
     id: plain.id,
     created_at: isoOrEmpty(plain.createdAt),
@@ -27,6 +32,11 @@ function toRecord(row: Model): ProductRecord {
     // lib/productManagerStore.ts's rollup uses.
     manager_id: manager?.id ?? creator?.id ?? '',
     manager_name: (manager?.name || manager?.username) ?? (creator?.username ?? ''),
+    // The product's own department. Unlike manager_id this does NOT fall back
+    // to anything: empty means genuinely uncategorised, and the Product
+    // Manager screens decide for themselves what to show in that case.
+    department_id: (department?.id as string) ?? (plain.departmentId as string) ?? '',
+    department_name: department?.name ?? '',
     updated_at: isoOrEmpty(plain.updatedAt)
   };
   for (const f of FIELDS) record[f] = plain[f] ?? '';
@@ -64,7 +74,7 @@ export async function listProducts(filters: ProductFilters = {}): Promise<Produc
     const q = `%${filters.q.trim()}%`;
     where[Op.or as never] = [{ name: { [Op.iLike]: q } }, { sku: { [Op.iLike]: q } }, { category: { [Op.iLike]: q } }, { brand: { [Op.iLike]: q } }, { description: { [Op.iLike]: q } }];
   }
-  const rows = await db.Product.findAll({ where: where as never, include: [creatorInclude, managerInclude], order: [['name', 'ASC']] });
+  const rows = await db.Product.findAll({ where: where as never, include: productIncludes, order: [['name', 'ASC']] });
   return rows.map(toRecord);
 }
 
@@ -76,7 +86,7 @@ export async function listActiveProducts(): Promise<ProductRecord[]> {
 
 export async function findProductById(id: string): Promise<ProductRecord | undefined> {
   if (!isUuid(id)) return undefined;
-  const row = await db.Product.findByPk(id, { include: [creatorInclude, managerInclude] });
+  const row = await db.Product.findByPk(id, { include: productIncludes });
   return row ? toRecord(row) : undefined;
 }
 
@@ -96,11 +106,29 @@ export interface ProductInput {
   imageUrl: string;
   status: ProductStatus;
   type: ProductType;
+  /**
+   * The department the product belongs to. Optional so an existing caller
+   * that never sends it keeps working: omitted leaves the stored value
+   * untouched on update, while '' or null clears it.
+   */
+  departmentId?: string | null;
+}
+
+// '' from a cleared <select> means "no department", which has to reach the
+// column as NULL rather than as an empty string a UUID column would reject.
+// Anything that is not a uuid is treated the same way, so a malformed id can
+// never be written.
+function normalizeDepartmentId(value: string | null | undefined): string | null {
+  return value && isUuid(value) ? value : null;
 }
 
 export async function createProduct(input: ProductInput, createdBy: string): Promise<ProductRecord> {
   const creator = await db.User.findOne({ where: { username: createdBy } as never });
-  const row = await db.Product.create({ ...input, createdBy: creator ? creator.get('id') : null } as never);
+  const row = await db.Product.create({
+    ...input,
+    departmentId: normalizeDepartmentId(input.departmentId),
+    createdBy: creator ? creator.get('id') : null
+  } as never);
   return (await findProductById(row.get('id') as string)) as ProductRecord;
 }
 
@@ -108,7 +136,10 @@ export async function updateProduct(id: string, patch: Partial<ProductInput>): P
   if (!isUuid(id)) return null;
   const row = await db.Product.findByPk(id);
   if (!row) return null;
-  await row.update(patch as never);
+  // Only normalise when the caller actually sent the field: a patch that
+  // omits departmentId must leave the existing one alone, not clear it.
+  const next = 'departmentId' in patch ? { ...patch, departmentId: normalizeDepartmentId(patch.departmentId) } : patch;
+  await row.update(next as never);
   return (await findProductById(id)) ?? null;
 }
 
@@ -152,6 +183,9 @@ export async function duplicateProduct(id: string, createdBy: string): Promise<P
     discountPercent: originalPlain.discountPercent,
     imageUrl: originalPlain.imageUrl,
     type: originalPlain.type,
+    // A copy is the same kind of product, so it belongs to the same
+    // department; only its manager is left to the creator, as before.
+    departmentId: originalPlain.departmentId ?? null,
     status: 'inactive',
     createdBy: creator ? creator.get('id') : null
   } as never);
@@ -179,6 +213,11 @@ const CSV_COLUMNS: { key: keyof ProductRecord; header: string }[] = [
   { key: 'sku', header: 'SKU' },
   { key: 'name', header: 'Product Name' },
   { key: 'category', header: 'Category' },
+  // Export only. Import still ignores this column: a department name is
+  // ambiguous across tenants (NANTA and Allbotix both have an "AI"), so
+  // setting it from a spreadsheet would need an org-aware lookup that the
+  // SKU-upsert path does not have. Set it in the Product Master form.
+  { key: 'department_name', header: 'Department' },
   { key: 'brand', header: 'Brand' },
   { key: 'description', header: 'Description' },
   { key: 'unit', header: 'Unit' },

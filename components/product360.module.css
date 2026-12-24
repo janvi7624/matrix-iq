@@ -80,9 +80,14 @@
 .cardTop { display: flex; gap: 10px; align-items: flex-start; }
 .cardImg { width: 44px; height: 44px; border-radius: 10px; background: var(--mx-surface-sunken); display: grid; place-items: center; color: var(--mx-ink-muted); overflow: hidden; flex-shrink: 0; }
 .cardImg img { width: 100%; height: 100%; object-fit: cover; }
-.cardName { font-size: 14px; font-weight: 700; line-height: 1.3; }
-.cardCat { font-size: 12px; color: var(--mx-ink-muted); }
-.cardPrice { margin-left: auto; font-size: 13px; font-weight: 700; white-space: nowrap; }
+/* The middle column of .cardTop. Without min-width:0 a flex item will not
+   shrink below its min-content width, so a long product name or a wide owner
+   row pushed .cardPrice past the card's clipped right edge and the price read
+   "₹15,0…". This column absorbs the squeeze; the price never does. */
+.cardMain { flex: 1; min-width: 0; }
+.cardName { font-size: 14px; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
+.cardCat { font-size: 12px; color: var(--mx-ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cardPrice { flex: none; margin-left: auto; align-self: flex-start; font-size: 13px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .cardStats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .cardStats div { display: flex; flex-direction: column; padding: 6px 8px; border-radius: 8px; background: var(--mx-surface-sunken); }
 .cardStats span { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--mx-ink-muted); }

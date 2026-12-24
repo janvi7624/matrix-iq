@@ -1074,6 +1074,8 @@ export interface ProjectRecord {
   // Product Manager products picked per department (+ an "Other" free text) —
   // see lib/projectDepartmentProducts.ts. {} on projects predating the field.
   department_products: DepartmentProducts;
+  /** Outside team doing the technical work (lib/externalTechnicalTeam.ts). */
+  external_technical_team?: import('./externalTechnicalTeam').ExternalTechContact[];
   timeline: ProjectTimelineEvent[];
   updated_at: string;
   // Project Lead / Mentor — mandatory on every new project (one of the fixed
@@ -1555,6 +1557,14 @@ export interface ProductRecord {
   imageUrl: string;
   status: ProductStatus;
   type: ProductType;
+  /**
+   * The department this product BELONGS to (Product.departmentId), which is
+   * not the same thing as the department of whoever manages it — a product
+   * can be owned by someone outside the department that sells it. Empty when
+   * it has not been categorised yet.
+   */
+  department_id: string;
+  department_name: string;
 }
 
 /**
@@ -1568,14 +1578,19 @@ export interface ProductRecord {
  * Pending/Won/Lost. The extra fields make the distinction impossible to lose
  * by accident: anything holding a TeamProductRecord knows whose it is.
  *
- * Built by lib/productManagerStore.ts's listTeamProducts, which derives the
- * department from the product manager's own User.departmentId — products
- * carry no department column of their own.
+ * Built by lib/productManagerStore.ts's listTeamProducts.
+ *
+ * Note the two different departments in play, which used to be conflated:
+ * `department_name` (inherited from ProductRecord) is the product's own, and
+ * is what the card shows; `oversight_department_name` is the seat the viewer
+ * holds that makes the product visible to them at all. They differ whenever
+ * someone manages a product outside their own department, which is exactly
+ * the case that made AV products appear under AI.
  */
 export interface TeamProductRecord extends ProductRecord {
   /** The department whose manager seat grants the viewer sight of it. */
-  department_id: string;
-  department_name: string;
+  oversight_department_id: string;
+  oversight_department_name: string;
 }
 
 // One pending/action/plan/feedback note on a Product Manager's own timeline
@@ -2082,6 +2097,8 @@ export interface TmsProjectRecord {
   task_derived_progress?: number | null;
   remarks: string;
   attachments: string[];
+  /** Completion & Handover record (lib/tmsProjectCompletion.ts) — null until closed. */
+  completion_details?: import('./tmsProjectCompletion').TmsCompletionDetails | null;
   updated_at: string;
   // Set once, at handoff, by lib/tmsHandoff.ts — '' for a project created
   // natively in TMS rather than from a won Sales deal.

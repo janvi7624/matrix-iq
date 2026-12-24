@@ -88,7 +88,7 @@ export async function GET(request: NextRequest) {
       findUserNameAndDeptByUsername(viewer.username),
       isUserADepartmentManager(viewer.username),
       hasCapability(viewer.role, 'viewAllDepartments'),
-      canUseProductManagerModule(viewer.userId)
+      canUseProductManagerModule(viewer.userId, viewer.isPrivileged)
     ]);
     const canSeeQueue = viewer.isPrivileged || viewer.role === 'engineer' || viewer.role === 'backoffice' || isDeptManager;
     const viewerForModules = { role: viewer.role, username: viewer.username, isPrivileged: viewer.isPrivileged, department: user?.department, isDepartmentManager: isDeptManager, isProductManager: viewerIsProductManager };

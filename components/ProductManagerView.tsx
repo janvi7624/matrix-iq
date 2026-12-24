@@ -34,11 +34,14 @@ interface MyData {
   rollup: ProductManagerRollup | null;
   products: ProductRecord[];
   /**
-   * Products the viewer's DEPARTMENT manages — present only for a department
-   * head, absent (or empty) for an ordinary Product Manager, whose screen is
-   * then exactly what it was before this existed.
+   * Products the viewer oversees but does not own — their department's, or
+   * every product in the organization for a privileged role. Absent (or
+   * empty) for an ordinary Product Manager, whose screen is then exactly what
+   * it was before this existed.
    */
   teamProducts?: TeamProductRecord[];
+  /** Why they are visible: 'department' head, or 'all' as an admin. */
+  teamBasis?: 'none' | 'department' | 'all';
   notes: ProductManagerNoteRecord[];
   managesMatrixIq?: boolean;
 }
@@ -267,9 +270,19 @@ export default function ProductManagerView() {
   // screen is identical to what it was.
   const teamProducts = data?.teamProducts ?? [];
   const hasTeam = teamProducts.length > 0;
-  // The stored preference can outlive the manager seat that justified it, so
-  // the effective scope is always re-derived rather than trusted.
-  const effScope: Scope = hasTeam ? scope : 'mine';
+  // An admin sees every product; a department head sees only their own
+  // people's. The two differ in wording, not in layout, so the whole screen
+  // branches on this one value instead of re-deriving the viewer's role.
+  const seesAll = data?.teamBasis === 'all';
+  // Most admins manage no product themselves, so "Managed by me" would be an
+  // empty grid they have to click past on arrival. When there is nothing of
+  // the viewer's own to compare against there is no comparison to offer: the
+  // scope collapses to the oversight list and the switch is not drawn at all.
+  const ownsNone = products.length === 0;
+  // The stored preference can also outlive the seat that justified it, so the
+  // effective scope is always re-derived rather than trusted.
+  const effScope: Scope = !hasTeam ? 'mine' : ownsNone ? 'team' : scope;
+  const showScopeSwitch = hasTeam && !ownsNone;
   const teamDepartments = Array.from(new Set(teamProducts.map((p) => p.department_name).filter(Boolean))).sort();
   const teamOwners = new Set(teamProducts.map((p) => p.manager_id));
 
@@ -285,9 +298,11 @@ export default function ProductManagerView() {
 
   const scopeProducts: (ProductRecord | TeamProductRecord)[] = effScope === 'team' ? teamProducts : products;
   const visibleProducts = scopeProducts.filter((p) => {
-    if (effScope === 'team' && deptFilter && (p as TeamProductRecord).department_name !== deptFilter) return false;
+    // The product's OWN department, not its manager's — an AV product stays
+    // under AV even when the person who manages it sits in AI.
+    if (effScope === 'team' && deptFilter && p.department_name !== deptFilter) return false;
     const needle = productSearch.trim().toLowerCase();
-    return !needle || [p.name, p.sku, p.category, p.type, (p as TeamProductRecord).department_name, p.manager_name].some((v) => (v || '').toLowerCase().includes(needle));
+    return !needle || [p.name, p.sku, p.category, p.type, p.department_name, p.manager_name].some((v) => (v || '').toLowerCase().includes(needle));
   });
   const visibleNotes = noteFilter === 'all' ? notes : notes.filter((n) => n.type === noteFilter);
 
@@ -401,14 +416,14 @@ export default function ProductManagerView() {
               one position. Placed ABOVE the figures, not beside the filters,
               because flipping it changes every number underneath; a control
               that rewrites the stat row belongs upstream of it. */}
-          {hasTeam && (
+          {showScopeSwitch && (
             <div className={pm.scopeRow}>
               <SegmentedToggle<Scope>
                 value={effScope}
                 onChange={(v) => { setScope(v); setCategoryFilter(''); }}
                 options={[
                   { value: 'mine', label: <>Managed by me<span className={pm.tabCount}>{products.length}</span></> },
-                  { value: 'team', label: <><Users size={14} aria-hidden="true" /> My team&rsquo;s products<span className={pm.tabCount}>{teamProducts.length}</span></> }
+                  { value: 'team', label: <><Users size={14} aria-hidden="true" /> {seesAll ? 'All products' : <>My team&rsquo;s products</>}<span className={pm.tabCount}>{teamProducts.length}</span></> }
                 ]}
               />
             </div>
@@ -423,7 +438,7 @@ export default function ProductManagerView() {
                   worse than none. No breakdown drawer either — that route is
                   scoped to the viewer's own quotations by design. */}
               <StatCardGrid minWidth={140}>
-                <StatTile label="Team products" value={teamProducts.length} tone="brand" />
+                <StatTile label={seesAll ? 'All products' : 'Team products'} value={teamProducts.length} tone="brand" />
                 <StatTile label="Product managers" value={teamOwners.size} tone="info" />
                 <StatTile label="Open value" value={<span title={`₹${money(teamTotals.pending)}`}>₹{money(teamTotals.pending)}</span>} tone="warning" />
                 <StatTile label="Won value" value={<span title={`₹${money(teamTotals.won)}`}>₹{money(teamTotals.won)}</span>} tone="success" />
@@ -432,7 +447,11 @@ export default function ProductManagerView() {
               <p className={pm.scopeNote}>
                 <Users size={14} aria-hidden="true" />
                 <span>
-                  You see these as <strong>head of {teamDepartments.length === 1 ? teamDepartments[0] : `${teamDepartments.length} departments`}</strong> — they belong to the managers named on each card, and none of their value counts towards your own figures. Open any one to see its full history; nothing here is yours to edit.
+                  {seesAll ? (
+                    <>You see <strong>every product in the organization</strong> as an admin — each belongs to the manager named on its card, and none of their value counts towards your own figures. Open any one to see its full history; manage the products themselves in Product Master.</>
+                  ) : (
+                    <>You see these as <strong>head of {teamDepartments.length === 1 ? teamDepartments[0] : `${teamDepartments.length} departments`}</strong> — they belong to the managers named on each card, and none of their value counts towards your own figures. Open any one to see its full history; nothing here is yours to edit.</>
+                  )}
                 </span>
               </p>
             </>
@@ -491,7 +510,7 @@ export default function ProductManagerView() {
             {/* Only worth a control when the viewer heads more than one. */}
             {effScope === 'team' && teamDepartments.length > 1 && (
               <Select value={deptFilter} onChange={(e) => setDeptFilter(e.target.value)} aria-label="Department">
-                <option value="">All my departments</option>
+                <option value="">{seesAll ? 'All departments' : 'All my departments'}</option>
                 {teamDepartments.map((d) => (
                   <option key={d} value={d}>{d}</option>
                 ))}
@@ -506,11 +525,13 @@ export default function ProductManagerView() {
           {visibleProducts.filter((p) => !categoryFilter || p.category === categoryFilter).length === 0 ? (
             <EmptyState
               icon={effScope === 'team' ? Users : Package}
-              title={scopeProducts.length === 0 ? (effScope === 'team' ? 'Nobody in your team manages a product yet' : 'No products yet') : 'No products match'}
+              title={scopeProducts.length === 0 ? (effScope === 'team' ? (seesAll ? 'No products yet' : 'Nobody in your team manages a product yet') : 'No products yet') : 'No products match'}
               message={
                 scopeProducts.length === 0
                   ? effScope === 'team'
-                    ? 'Products appear here once someone in your department is made a product\u2019s manager in Product Master (Admin).'
+                    ? seesAll
+                      ? 'Add the first one in Product Master (Admin).'
+                      : 'Products appear here once someone in your department is made a product\u2019s manager in Product Master (Admin).'
                     : 'Products are added from the Product Master screen (Admin) — whoever creates one becomes its Product Manager.'
                   : 'Try another search.'
               }
@@ -529,7 +550,7 @@ export default function ProductManagerView() {
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           {image ? <img src={image} alt="" /> : <Package size={20} aria-hidden="true" />}
                         </span>
-                        <span>
+                        <span className={p360.cardMain}>
                           <div className={p360.cardName}>{p.name}</div>
                           <div className={p360.cardCat}>{[p.category, p.sku].filter(Boolean).join(' · ') || '—'}</div>
                           {/* Whose it is, on the card itself — the one thing
@@ -541,7 +562,7 @@ export default function ProductManagerView() {
                             <div className={p360.cardOwner}>
                               <Users size={12} aria-hidden="true" />
                               <span>{p.manager_name || 'Unassigned'}</span>
-                              {(p as TeamProductRecord).department_name && <em>{(p as TeamProductRecord).department_name}</em>}
+                              {p.department_name && <em>{p.department_name}</em>}
                             </div>
                           )}
                         </span>
@@ -574,7 +595,7 @@ export default function ProductManagerView() {
                       <button type="button" className={`${p360.card} ${p360.familyCard} ${isOpen ? p360.familyCardOpen : ''}`} aria-expanded={isOpen} onClick={() => toggleFamily(fam.key)}>
                         <div className={p360.cardTop}>
                           <span className={p360.cardImg}><Layers size={20} aria-hidden="true" /></span>
-                          <span>
+                          <span className={p360.cardMain}>
                             <div className={p360.cardName}>{fam.name}</div>
                             <div className={p360.cardCat}>{[fam.items[0].category, `${fam.items.length} packages`].filter(Boolean).join(' · ')}</div>
                           </span>

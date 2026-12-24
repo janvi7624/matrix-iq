@@ -101,16 +101,52 @@ const daysSince = (v: unknown) => {
 };
 const plain = <T>(rows: { get: (o: { plain: true }) => unknown }[]) => rows.map((r) => r.get({ plain: true }) as T);
 
-/** Name used for text matching: drops a leading brand word like "NTRA " and needs ≥ 5 letters. */
+/**
+ * Name used for text matching: lowercased and space-collapsed, or '' when the
+ * name is too short to carry any meaning at all (a single character).
+ *
+ * This used to require 5+ alphanumerics, which silently excluded the entire
+ * robotics catalogue — T8, T11, C40, S100, W3, ATV3 and Go2 X are all model
+ * codes — so a ₹1 Cr "T11 — Delivery Robot" quotation line matched no product
+ * and that product's 360 read ₹0. The floor is now 2, and the protection the
+ * old floor was really providing moved into textMatches: a short needle is
+ * matched on a word boundary, so "t8" no longer hits "nt8" or "part812" the
+ * way a bare substring test would.
+ */
 export function matchName(name: string): string {
   const n = name.trim().toLowerCase().replace(/\s+/g, ' ');
-  return n.replace(/[^a-z0-9]/g, '').length >= 5 ? n : '';
+  return n.replace(/[^a-z0-9]/g, '').length >= 2 ? n : '';
+}
+
+/**
+ * Needles with fewer alphanumerics than this are matched on a word boundary
+ * rather than as a plain substring. Longer names are distinctive enough that a
+ * substring hit is almost certainly the real product.
+ */
+const BOUNDARY_MATCH_BELOW = 5;
+
+// Compiled once per needle. textMatches runs over every line item of every
+// quotation for every product, so building the RegExp per call would be
+// thousands of needless compiles.
+const boundaryCache = new Map<string, RegExp>();
+
+function boundaryRegex(needle: string): RegExp {
+  let re = boundaryCache.get(needle);
+  if (!re) {
+    const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, (ch) => `\\${ch}`);
+    re = new RegExp(`(?:^|[^a-z0-9])${escaped}(?:[^a-z0-9]|$)`);
+    boundaryCache.set(needle, re);
+  }
+  return re;
 }
 
 export function textMatches(haystack: unknown, needles: string[]): boolean {
   if (haystack == null) return false;
   const h = (typeof haystack === 'string' ? haystack : JSON.stringify(haystack)).toLowerCase().replace(/\s+/g, ' ');
-  return needles.some((n) => n && h.includes(n));
+  return needles.some((n) => {
+    if (!n) return false;
+    return n.replace(/[^a-z0-9]/g, '').length < BOUNDARY_MATCH_BELOW ? boundaryRegex(n).test(h) : h.includes(n);
+  });
 }
 
 export async function getProduct360(productId: string): Promise<Product360 | null> {

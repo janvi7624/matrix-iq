@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { hasExternalTeam, parseExternalTeam } from '@/lib/externalTechnicalTeam';
 import { parseDepartmentAmounts, parseProjectDepartments, type ProjectDepartment } from '@/lib/projectDepartmentOptions';
 import { parseDepartmentProducts } from '@/lib/projectDepartmentProducts';
 import { getViewerContext } from '@/lib/viewerContext';
@@ -294,6 +295,11 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       if (!parsedProducts.ok) return NextResponse.json({ error: parsedProducts.error }, { status: 400 });
       patch.department_products = parsedProducts.value;
     }
+    if ('externalTechnicalTeam' in body) {
+      const parsedExternal = parseExternalTeam(body.externalTechnicalTeam);
+      if (!parsedExternal.ok) return NextResponse.json({ error: parsedExternal.error }, { status: 400 });
+      patch.external_technical_team = parsedExternal.value;
+    }
     if (body.coldCallResponded === 'yes' || body.coldCallResponded === 'no' || body.coldCallResponded === '') patch.cold_call_responded = body.coldCallResponded;
     if (typeof body.remarks === 'string') patch.remarks = body.remarks.trim();
     // Required before Won (STATUS_GATES), optional otherwise — same rule as
@@ -383,7 +389,9 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     // request, so requiring an already-assigned person would make it
     // impossible to close a deal on the same day the pick was made. A pick in
     // this same call, or one already awaiting approval, both satisfy it.
-    if (closingAsWon && !existing.assigned_technical_person_id && !requestedTechnicalPersonId) {
+    // An external technical team (lib/externalTechnicalTeam.ts) also counts.
+    const externalOwner = hasExternalTeam(patch.external_technical_team ?? existing.external_technical_team);
+    if (closingAsWon && !existing.assigned_technical_person_id && !requestedTechnicalPersonId && !externalOwner) {
       const pending = await findPendingTechnicalRequests(id);
       if (!pending.length) {
         return NextResponse.json(

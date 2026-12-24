@@ -34,16 +34,24 @@ interface ProductForm {
   hsnSac: string;
   discountPercent: number;
   status: ProductStatus;
+  /** '' = no department. Which department SELLS it, independent of who manages it. */
+  departmentId: string;
 }
 
 const BLANK_FORM: ProductForm = {
   name: '', sku: '', category: '', brand: '', description: '', unit: 'Nos',
-  defaultQty: 1, basePrice: 0, sellingPrice: 0, taxPercent: 0, hsnSac: '', discountPercent: 0, status: 'active'
+  defaultQty: 1, basePrice: 0, sellingPrice: 0, taxPercent: 0, hsnSac: '', discountPercent: 0, status: 'active',
+  departmentId: ''
 };
 
 interface ManagerOption {
   id: string;
   username: string;
+  name: string;
+}
+
+interface DepartmentOption {
+  id: string;
   name: string;
 }
 
@@ -90,6 +98,9 @@ export default function ProductMasterView({ embedded, tabs }: ProductMasterViewP
   const [importSummary, setImportSummary] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [managers, setManagers] = useState<ManagerOption[]>([]);
+  // /api/departments is tenant-scoped, so these are this organization's own
+  // departments — never another tenant's row of the same name.
+  const [departments, setDepartments] = useState<DepartmentOption[]>([]);
   const [managerId, setManagerId] = useState('');
   const [reassigningId, setReassigningId] = useState<string | null>(null);
   const [reassignValue, setReassignValue] = useState('');
@@ -99,6 +110,10 @@ export default function ProductMasterView({ embedded, tabs }: ProductMasterViewP
       .then((r) => (r.ok ? r.json() : []))
       .then(setManagers)
       .catch(() => setManagers([]));
+    fetch('/api/departments')
+      .then((r) => (r.ok ? r.json() : []))
+      .then((d) => setDepartments(Array.isArray(d) ? (d as DepartmentOption[]) : []))
+      .catch(() => setDepartments([]));
   }, []);
 
   // First load only: a reload after an edit keeps the current rows on screen.
@@ -168,7 +183,8 @@ export default function ProductMasterView({ embedded, tabs }: ProductMasterViewP
     setEditState({
       name: p.name, sku: p.sku, category: p.category, brand: p.brand, description: p.description, unit: p.unit,
       defaultQty: p.defaultQty, basePrice: p.basePrice, sellingPrice: p.sellingPrice, taxPercent: p.taxPercent,
-      hsnSac: p.hsnSac, discountPercent: p.discountPercent, status: p.status
+      hsnSac: p.hsnSac, discountPercent: p.discountPercent, status: p.status,
+      departmentId: p.department_id
     });
   }
 
@@ -312,6 +328,16 @@ export default function ProductMasterView({ embedded, tabs }: ProductMasterViewP
                 <input className={calcStyles.formControl} value={form.category} onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))} />
               </div>
               <div className={calcStyles.field}>
+                {/* Which department the product belongs to — not the same as
+                    its Product Manager, who may sit elsewhere. Optional:
+                    "No department" is a legitimate answer. */}
+                <label className={calcStyles.label}>Department</label>
+                <select className={calcStyles.formControl} value={form.departmentId} onChange={(e) => setForm((f) => ({ ...f, departmentId: e.target.value }))}>
+                  <option value="">No department</option>
+                  {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+                </select>
+              </div>
+              <div className={calcStyles.field}>
                 <label className={calcStyles.label}>Brand</label>
                 <input className={calcStyles.formControl} value={form.brand} onChange={(e) => setForm((f) => ({ ...f, brand: e.target.value }))} />
               </div>
@@ -424,7 +450,7 @@ export default function ProductMasterView({ embedded, tabs }: ProductMasterViewP
         )}
 
         {firstLoad ? (
-          <SkeletonTable columns={12} rows={6} />
+          <SkeletonTable columns={13} rows={6} />
         ) : (
         <>
         <div className={historyStyles.tableWrap}>
@@ -435,6 +461,7 @@ export default function ProductMasterView({ embedded, tabs }: ProductMasterViewP
                 <th>Name</th>
                 <th>SKU</th>
                 <th>Category</th>
+                <th>Department</th>
                 <th>Brand</th>
                 <th>Unit</th>
                 <th>Base Price</th>
@@ -456,6 +483,12 @@ export default function ProductMasterView({ embedded, tabs }: ProductMasterViewP
                         <td><input className={calcStyles.formControl} value={editState.name} onChange={(e) => setEditState({ ...editState, name: e.target.value })} /></td>
                         <td><input className={calcStyles.formControl} value={editState.sku} onChange={(e) => setEditState({ ...editState, sku: e.target.value })} /></td>
                         <td><input className={calcStyles.formControl} value={editState.category} onChange={(e) => setEditState({ ...editState, category: e.target.value })} /></td>
+                        <td>
+                          <Select dropdownSize="sm" auto value={editState.departmentId} onChange={(e) => setEditState({ ...editState, departmentId: e.target.value })}>
+                            <option value="">No department</option>
+                            {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+                          </Select>
+                        </td>
                         <td><input className={calcStyles.formControl} value={editState.brand} onChange={(e) => setEditState({ ...editState, brand: e.target.value })} /></td>
                         <td><input className={calcStyles.formControl} value={editState.unit} onChange={(e) => setEditState({ ...editState, unit: e.target.value })} /></td>
                         <td><input className={calcStyles.formControl} type="number" value={editState.basePrice} onChange={(e) => setEditState({ ...editState, basePrice: parseFloat(e.target.value) || 0 })} /></td>
@@ -480,6 +513,7 @@ export default function ProductMasterView({ embedded, tabs }: ProductMasterViewP
                         <td>{p.name}</td>
                         <td className={historyStyles.num}>{p.sku || '-'}</td>
                         <td>{p.category || '-'}</td>
+                        <td>{p.department_name || '-'}</td>
                         <td>{p.brand || '-'}</td>
                         <td>{p.unit}</td>
                         <td className={historyStyles.amount}>{p.basePrice.toFixed(2)}</td>
@@ -558,7 +592,7 @@ export default function ProductMasterView({ embedded, tabs }: ProductMasterViewP
                 );
               })}
               {products.length === 0 && (
-                <tr><td colSpan={10} className={historyStyles.empty}>No products match.</td></tr>
+                <tr><td colSpan={13} className={historyStyles.empty}>No products match.</td></tr>
               )}
             </tbody>
           </table>

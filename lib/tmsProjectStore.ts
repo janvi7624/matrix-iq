@@ -24,6 +24,7 @@ const FIELDS = [
   { name: 'progress_percent', kind: 'number' as const },
   { name: 'remarks' },
   { name: 'attachments', kind: 'json' as const },
+  { name: 'completion_details', kind: 'raw' as const },
   { name: 'sales_project_id', kind: 'nullable' as const },
   { name: 'sales_person_name' },
   { name: 'sales_person_username' }
@@ -83,6 +84,7 @@ function toRecord(row: Model, teamNameMap: Map<string, string>): TmsProjectRecor
     const raw = plain[name];
     if (kind === 'nullable') record[name] = raw ?? '';
     else if (kind === 'number') record[name] = raw === null || raw === undefined ? 0 : Number(raw);
+    else if (kind === 'raw') record[name] = raw ?? null;
     else if (kind === 'json') record[name] = raw ?? (name === 'team_member_ids' ? [] : []);
     else record[name] = raw ?? '';
   }

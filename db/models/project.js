@@ -104,6 +104,8 @@ module.exports = (sequelize, DataTypes) => {
     // Product Manager products this deal is about, per department — see
     // lib/projectDepartmentProducts.ts. {} on projects predating it.
     department_products: { type: DataTypes.JSONB, allowNull: false, defaultValue: {} },
+    // Outside team doing the technical work — lib/externalTechnicalTeam.ts.
+    external_technical_team: { type: DataTypes.JSONB, allowNull: false, defaultValue: [] },
     created_by: { type: DataTypes.UUID },
     // Project Lead / Mentor — see lib/projectLeadOptions.ts. Mandatory going
     // forward (enforced in the API, not here); NULL on older projects.

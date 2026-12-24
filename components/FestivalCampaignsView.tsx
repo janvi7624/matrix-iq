@@ -13,6 +13,10 @@ import EmptyState from './ui/EmptyState';
 import ErrorState from './ui/ErrorState';
 import { RefreshButton } from './ui/ListControls';
 import f from './festivals.module.css';
+import Modal from './ui/Modal';
+import { useConfirm } from './ui/ConfirmDialog';
+
+const SEND_BACK_REASONS = ['Wrong size — needs 1200 × 600 px', 'Logo missing or unclear', 'Greeting text has a mistake', 'Colours / design not on brand', 'File over 1 MB'];
 
 interface Campaign {
   id: string;
@@ -153,15 +157,22 @@ export default function FestivalCampaignsView({ embedded = false }: { embedded?:
   async function approve() {
     if (!open) return;
     const total = data?.recipients.total ?? 0;
-    if (!confirm(`Approve the ${open.festival_name} email?\n\nIt will go to ${total} client email address(es) on ${formatDate(open.festival_date)} morning.`)) return;
+    if (!(await confirmDialog({ title: `Approve the ${open.festival_name} email?`, message: `It will go to ${total} client email address(es) on ${formatDate(open.festival_date)} morning.`, confirmLabel: 'Approve' }))) return;
     await call(`/api/festival-campaigns/${open.id}/approve`, { headline, message }, 'Approved. It will go out on the festival morning.');
   }
 
-  async function sendBack() {
+  function sendBack() {
     if (!open) return;
-    const reason = prompt('What should Marketing change in the banner?');
-    if (!reason || !reason.trim()) return;
-    if (await call(`/api/festival-campaigns/${open.id}/reject`, { reason }, 'Sent back to Marketing.')) setOpenId(null);
+    setSendBackReason('');
+    setSendBackOpen(true);
+  }
+
+  async function submitSendBack() {
+    if (!open || !sendBackReason.trim()) return;
+    if (await call(`/api/festival-campaigns/${open.id}/reject`, { reason: sendBackReason.trim() }, 'Sent back to Marketing.')) {
+      setSendBackOpen(false);
+      setOpenId(null);
+    }
   }
 
   async function testSend() {
@@ -170,9 +181,56 @@ export default function FestivalCampaignsView({ embedded = false }: { embedded?:
   }
 
   async function raiseNow(row: Row) {
-    if (!confirm(`Raise the banner request for ${row.festival_name} to Marketing now?`)) return;
+    if (!(await confirmDialog({ title: 'Raise banner request?', message: `Marketing will get the ${row.festival_name} banner request now.`, confirmLabel: 'Raise request' }))) return;
     await call('/api/festival-campaigns', { festivalId: row.festival_id }, 'Banner request raised to Marketing.');
   }
+
+  const confirmDialog = useConfirm();
+  const [sendBackOpen, setSendBackOpen] = useState(false);
+  const [sendBackReason, setSendBackReason] = useState('');
+
+  const sendBackModal = sendBackOpen && open && (
+    <Modal
+      title="Send back to Marketing"
+      ariaLabel="Send the banner back to Marketing"
+      onClose={() => setSendBackOpen(false)}
+      dismissible={!busy}
+      footer={
+        <>
+          <CommonButton onClick={() => setSendBackOpen(false)} disabled={busy}>Cancel</CommonButton>
+          <CommonButton variant="primary" leadingIcon={<Undo2 />} onClick={submitSendBack} disabled={busy || !sendBackReason.trim()}>
+            {busy ? 'Sending…' : 'Send back'}
+          </CommonButton>
+        </>
+      }
+    >
+      <p className={f.sendBackIntro}>
+        <strong>{open.festival_name}</strong> banner goes back to Marketing to fix. They’ll see your note on the request.
+      </p>
+      <div className={f.sendBackChips}>
+        {SEND_BACK_REASONS.map((r) => (
+          <button
+            key={r}
+            type="button"
+            className={f.sendBackChip}
+            onClick={() => setSendBackReason((v) => (v.includes(r) ? v : v.trim() ? `${v.trim()}\n${r}` : r))}
+          >
+            + {r}
+          </button>
+        ))}
+      </div>
+      <label className={calcStyles.label} htmlFor="fc-sendback">What should Marketing change? *</label>
+      <textarea
+        id="fc-sendback"
+        className={calcStyles.formControl}
+        rows={4}
+        autoFocus
+        placeholder="e.g. Make the greeting text bigger and use the new logo."
+        value={sendBackReason}
+        onChange={(e) => setSendBackReason(e.target.value)}
+      />
+    </Modal>
+  );
 
   const editable = open && ['awaiting_creative', 'pending_approval', 'approved'].includes(open.status);
 
@@ -373,10 +431,11 @@ export default function FestivalCampaignsView({ embedded = false }: { embedded?:
     </>
   );
 
-  if (embedded) return body;
+  if (embedded) return <>{body}{sendBackModal}</>;
   return (
     <AppShell fillPage title="Festival Client Emails" subtitle="Banner from Marketing → approval → sent to every client in Client Master on the festival morning">
       {body}
+      {sendBackModal}
     </AppShell>
   );
 }

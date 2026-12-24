@@ -24,6 +24,9 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     });
     if (body.status === 'active' || body.status === 'inactive') patch.status = body.status;
     if (body.type === 'standard' || body.type === 'custom' || body.type === 'project_based') patch.type = body.type;
+    // Only when the caller actually sent it: '' clears the department,
+    // omitting the key leaves it alone (see updateProduct).
+    if (typeof body.departmentId === 'string' || body.departmentId === null) patch.departmentId = body.departmentId;
 
     const updated = await updateProduct(id, patch);
     return NextResponse.json(updated);

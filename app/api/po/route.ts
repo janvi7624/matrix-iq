@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { hasExternalTeam } from '@/lib/externalTechnicalTeam';
 import { getViewerContext } from '@/lib/viewerContext';
 import { poStore } from '@/lib/poStore';
 import { appendProjectTimeline, closeProjectAsWonOnce, findProjectById } from '@/lib/projectStore';
@@ -85,7 +86,7 @@ export async function POST(request: NextRequest) {
     } else if (isMentorApprovalPending(project)) {
       // Project Lead / Mentor hasn't approved yet — PO is saved, project stays open.
       wonBlockedReason = `PO saved, but this project is waiting for approval from ${project.project_lead_name || 'its Project Lead / Mentor'} — it will not close as won until they approve.`;
-    } else if (project.assigned_technical_person_id || (await findPendingTechnicalRequests(projectId)).length > 0) {
+    } else if (project.assigned_technical_person_id || hasExternalTeam(project.external_technical_team) || (await findPendingTechnicalRequests(projectId)).length > 0) {
       // A deal cannot close as won without a Project Brief, on this path as
       // much as any other.
       //

@@ -108,7 +108,7 @@ export async function GET(request: NextRequest) {
       // lib/partnerWorkspaceAccess.ts.
       resolvePartnerStakeholder(viewer.userId),
       brandingOrNull(),
-      canUseProductManagerModule(viewer.userId)
+      canUseProductManagerModule(viewer.userId, viewer.isPrivileged)
     ]);
     const isDeptManager = Object.values(deptManagers).some((list) => list.some((m) => m.username === viewer.username));
 

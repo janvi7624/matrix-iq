@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { usePersistentFilter } from '@/lib/persistentFilter';
 import Link from '@/components/ui/AppLink';
-import { AlertTriangle, CalendarClock, Check, ChevronRight, ExternalLink, FileText, Layers, Pencil, Plus, ShoppingCart, Trash2, X } from 'lucide-react';
+import { AlertTriangle, CalendarClock, Check, ClipboardCheck, ChevronRight, ExternalLink, FileText, Layers, Pencil, Plus, ShoppingCart, Trash2, X } from 'lucide-react';
 import { DeadlineExtensionReason, DeadlineExtensionStatus, TmsBomRequestRecord, TmsDeadlineExtensionRecord, TmsPriority, TmsProcurementRecord, TmsProjectPhaseRecord, TmsProjectPhaseStatus, TmsProjectRecord, TmsProjectStatus, TmsTaskRecord, UserRole } from '@/lib/types';
 import { TMS_BOM_STATUS_LABEL, TMS_BOM_STATUS_TONE, TMS_PRIORITY_LABEL, TMS_PRIORITY_TONE, TMS_PROJECT_STATUS_LABEL, TMS_PROJECT_STATUS_TONE, TMS_PURCHASE_STATUS_LABEL, TMS_PURCHASE_STATUS_TONE, TMS_ROLE_LABEL, TMS_TASK_STATUS_LABEL, TMS_TASK_STATUS_TONE, tmsProjectProgress, todayIso } from '@/lib/tmsLabels';
 import AppShell from './AppShell';
@@ -38,6 +38,8 @@ import pd from './tmsProjectDetail.module.css';
 import { fetchCached } from '@/lib/fetchCached';
 import { SkeletonDetail, SkeletonList } from './ui/Skeleton';
 import RowActions from './ui/RowActions';
+import { TmsProjectCompletionCard, TmsProjectCompletionModal } from './TmsProjectCompletion';
+import { asCompletionDetails } from '@/lib/tmsProjectCompletion';
 
 const PHASE_LABEL: Record<TmsProjectPhaseStatus, string> = {
   pending: 'Pending',
@@ -186,6 +188,8 @@ export default function TmsProjectDetailView({ projectId, currentUser }: TmsProj
   const [editing, setEditing] = useState(false);
   const [editForm, setEditForm] = useState<{ status: TmsProjectStatus; priority: TmsPriority; progressPercent: number; remarks: string; startDate: string; estimatedCloseDate: string; budget: string } | null>(null);
   const [saving, setSaving] = useState(false);
+  // Close Project → Completion & Handover form (also used to edit the record later).
+  const [completionOpen, setCompletionOpen] = useState(false);
   const [assignableUsers, setAssignableUsers] = useState<PersonPickerOption[]>([]);
 
   // Phase-wise delivery. Loaded separately from the project detail rather
@@ -383,11 +387,13 @@ export default function TmsProjectDetailView({ projectId, currentUser }: TmsProj
     setSaving(true);
     try {
       const budgetNum = Number(editForm.budget);
+      // Completed only through the handover form: save the rest, then open it.
+      const completing = editForm.status === 'completed' && data?.project.status !== 'completed';
       const response = await fetch(`/api/tms/projects/${projectId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          status: editForm.status,
+          ...(completing ? {} : { status: editForm.status }),
           priority: editForm.priority,
           progressPercent: editForm.progressPercent,
           remarks: editForm.remarks,
@@ -399,7 +405,10 @@ export default function TmsProjectDetailView({ projectId, currentUser }: TmsProj
       if (!response.ok) throw new Error(String(response.status));
       setEditing(false);
       await load();
-      toast.success('Project updated.');
+      if (completing) {
+        toast.info('Fill the handover details to mark the project Completed.');
+        setCompletionOpen(true);
+      } else toast.success('Project updated.');
     } catch {
       toast.error('Could not update this project.');
     } finally {
@@ -510,6 +519,7 @@ export default function TmsProjectDetailView({ projectId, currentUser }: TmsProj
     if (due && due >= today && due <= weekOut && !finished) out.push({ key: 'due', label: `Deadline ${formatDate(due)}`, tab: 'overview' });
     return out;
   })();
+  const completion = asCompletionDetails(project.completion_details);
   const deadlineBucket = classifyDeadline(project.deadline, project.status === 'completed');
   const deadlineBand = DEADLINE_BUCKET_BAND[deadlineBucket];
 
@@ -712,8 +722,25 @@ export default function TmsProjectDetailView({ projectId, currentUser }: TmsProj
         <CommonButton variant="secondary" leadingIcon={<CalendarClock />} onClick={() => setShowExtendDeadline(true)}>
           {project.deadline ? 'Extend Deadline' : 'Set Deadline'}
         </CommonButton>
+        {project.status !== 'completed' && project.status !== 'cancelled' && (
+          <CommonButton variant="secondary" leadingIcon={<ClipboardCheck />} onClick={() => setCompletionOpen(true)}>Close Project</CommonButton>
+        )}
         <CommonButton variant="primary" leadingIcon={<Pencil />} onClick={startEdit}>Edit</CommonButton>
       </div>
+
+      {completionOpen && (
+        <TmsProjectCompletionModal
+          projectId={projectId}
+          projectName={project.name}
+          existing={completion}
+          closing={project.status !== 'completed'}
+          onClose={() => setCompletionOpen(false)}
+          onSaved={() => {
+            setCompletionOpen(false);
+            void load();
+          }}
+        />
+      )}
 
       {showExtendDeadline && (
         <TmsDeadlineExtendModal
@@ -805,6 +832,13 @@ export default function TmsProjectDetailView({ projectId, currentUser }: TmsProj
       {tab === 'overview' && (
         <div className={pd.layout}>
           <div className={pd.main}>
+            {completion && <TmsProjectCompletionCard details={completion} canEdit={project.status !== 'cancelled'} onEdit={() => setCompletionOpen(true)} />}
+            {!completion && project.status === 'completed' && (
+              <section className={pd.panel}>
+                <strong>No handover record yet.</strong> This project was completed before handover details were required.{' '}
+                <CommonButton variant="outlined" size="sm" leadingIcon={<ClipboardCheck />} onClick={() => setCompletionOpen(true)}>Add handover details</CommonButton>
+              </section>
+            )}
             <section className={pd.panel}>
               <ProjectWorkflowStepper status={project.status} />
               <div className={pd.progressRow}>

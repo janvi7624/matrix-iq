@@ -55,7 +55,7 @@ export async function GET(request: NextRequest) {
       isDepartmentManager: !scope.seesOrgWide && !!scope.scopedUserIds && scope.scopedUserIds.length > 1,
       username: viewer.username,
       partnerId: viewer.partnerId ?? '',
-      isProductManager: await canUseProductManagerModule(viewer.userId)
+      isProductManager: await canUseProductManagerModule(viewer.userId, viewer.isPrivileged)
     });
 
     const mine = await findMyFeedback(viewer.username);

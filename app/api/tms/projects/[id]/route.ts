@@ -12,6 +12,7 @@ import { sendProjectLifecycleEmail } from '@/lib/email/notifications';
 import { listForProject as listDeadlineExtensions } from '@/lib/tmsDeadlineExtensionStore';
 import { listAuditLog } from '@/lib/auditLogStore';
 import { isValidDateOnly } from '@/lib/tmsTaskStore';
+import { asCompletionDetails, buildCompletionRecord, parseCompletion } from '@/lib/tmsProjectCompletion';
 
 const VALID_STATUS: TmsProjectStatus[] = ['planning', 'not_started', 'in_progress', 'on_hold', 'completed', 'cancelled'];
 const VALID_PRIORITY: TmsPriority[] = ['low', 'medium', 'high'];
@@ -81,6 +82,40 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       return NextResponse.json(updated);
     }
 
+    // Close Project → Completion & Handover form. Saves the record and moves
+    // the project to Completed in one step; on an already-completed project
+    // it edits the record (previous version kept in history).
+    if (body.action === 'complete') {
+      if (existing.status === 'cancelled') return NextResponse.json({ error: 'A cancelled project cannot be completed.' }, { status: 400 });
+      const parsed = parseCompletion(body.completion);
+      if (!parsed.ok) return NextResponse.json({ error: parsed.error, errors: parsed.errors }, { status: 400 });
+      const prior = asCompletionDetails(existing.completion_details);
+      const record = buildCompletionRecord(parsed.value, { username: viewer.username, name: viewer.name || viewer.username }, prior);
+      const closePatch: Partial<TmsProjectRecord> = { completion_details: record, updated_at: new Date().toISOString() };
+      const closing = existing.status !== 'completed';
+      if (closing) {
+        closePatch.status = 'completed';
+        closePatch.progress_percent = 100;
+        if (!existing.actual_close_date) closePatch.actual_close_date = new Date().toISOString().slice(0, 10);
+      }
+      const updated = await tmsProjectStore.update(id, closePatch);
+      if (closing && existing.project_manager_id) {
+        const manager = await findUserById(existing.project_manager_id);
+        if (manager?.email && manager.username !== viewer.username) {
+          void sendProjectLifecycleEmail({
+            name: manager.name,
+            email: manager.email,
+            projectId: id,
+            projectKind: 'tms',
+            event: 'tms_status_changed',
+            projectLabel: existing.name || existing.client_name || 'Project',
+            detail: 'Status: completed (handover details recorded)'
+          });
+        }
+      }
+      return NextResponse.json(updated);
+    }
+
     const patch: Partial<TmsProjectRecord> = { updated_at: new Date().toISOString() };
     if (typeof body.name === 'string' && body.name.trim()) patch.name = body.name.trim();
     if (typeof body.clientName === 'string') patch.client_name = body.clientName.trim();
@@ -102,6 +137,10 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     }
     if (typeof body.budget === 'number') patch.budget = body.budget;
     if (VALID_STATUS.includes(body.status)) {
+      // Completed only through the Completion & Handover form (action 'complete').
+      if (body.status === 'completed' && existing.status !== 'completed' && !asCompletionDetails(existing.completion_details)) {
+        return NextResponse.json({ error: 'Fill the Completion & Handover details to close this project.', needsCompletion: true }, { status: 400 });
+      }
       patch.status = body.status;
       if (body.status === 'completed' && !existing.actual_close_date && typeof body.actualCloseDate !== 'string') {
         patch.actual_close_date = new Date().toISOString().slice(0, 10);
