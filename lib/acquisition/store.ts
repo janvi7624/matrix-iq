@@ -531,17 +531,50 @@ export async function recentActivity(org: string, prospectId: string | null, lim
 /** Pitches waiting for approval, with their prospect — the approval queue. */
 export async function listSubmittedPitches(org: string): Promise<{
   id: string; prospect_id: string; company_name: string; subject: string; body: string; version: number;
-  created_by_id: string; submitted_at: string | null; score_value: number | null; score_band: string | null; city: string; industry: string;
+  created_by_id: string; submitted_at: string | null; score_value: number | null; score_band: string | null; tier: string | null; city: string; industry: string;
 }[]> {
   return select(
     `SELECT pi.id, pi.prospect_id, p.company_name, p.city, p.industry, pi.subject, pi.body, pi.version, pi.created_by_id, pi.submitted_at,
-            (s.payload->>'value')::int AS score_value, s.payload->>'band' AS score_band
+            (s.payload->>'value')::int AS score_value, s.payload->>'band' AS score_band, s.payload->>'tier' AS tier
        FROM acquisition_pitches pi
        JOIN acquisition_prospects p ON p.id = pi.prospect_id AND p.deleted_at IS NULL
        LEFT JOIN acquisition_insights s ON s.prospect_id = p.id AND s.kind = 'score' AND s.is_current
       WHERE pi.organization_id = :org AND pi.status = 'submitted'
       ORDER BY score_value DESC NULLS LAST, pi.submitted_at ASC
       LIMIT 100`,
+    { org }
+  );
+}
+
+/** Recent reviewer reasons for rejected pitches — fed back to the AI so it stops repeating them. */
+export async function recentRejectionNotes(org: string, limit = 8): Promise<string[]> {
+  const rows = await select<{ decision_note: string }>(
+    `SELECT decision_note FROM acquisition_pitches
+      WHERE organization_id = :org AND status = 'rejected' AND btrim(coalesce(decision_note, '')) <> ''
+      ORDER BY decided_at DESC LIMIT ${Math.max(1, Math.min(20, limit))}`,
+    { org }
+  );
+  return rows.map((r) => r.decision_note.trim().slice(0, 300));
+}
+
+/**
+ * Converted prospects due a follow-up: their newest approved pitch is 5+ days
+ * old, the CRM lead has had no call logged since, fewer than 3 pitches went
+ * out, and nothing is already waiting for approval.
+ */
+export async function prospectsDueFollowUp(org: string, limit = 5): Promise<{ id: string; created_by_id: string; sent: number }[]> {
+  return select(
+    `SELECT p.id, p.created_by_id, count(*) FILTER (WHERE pi.status IN ('approved','superseded'))::int AS sent
+       FROM acquisition_prospects p
+       JOIN acquisition_pitches pi ON pi.prospect_id = p.id
+       LEFT JOIN leads l ON l.id = p.converted_lead_id
+      WHERE p.organization_id = :org AND p.deleted_at IS NULL AND p.status = 'converted' AND p.created_by_id IS NOT NULL
+        AND (l.id IS NULL OR l.called_at IS NULL)
+      GROUP BY p.id, p.created_by_id
+     HAVING count(*) FILTER (WHERE pi.status IN ('approved','superseded')) BETWEEN 1 AND 2
+        AND count(*) FILTER (WHERE pi.status IN ('draft','submitted')) = 0
+        AND max(pi.decided_at) FILTER (WHERE pi.status = 'approved') < now() - interval '5 days'
+      LIMIT ${Math.max(1, Math.min(20, limit))}`,
     { org }
   );
 }

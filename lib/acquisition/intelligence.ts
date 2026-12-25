@@ -386,3 +386,50 @@ export function pitchActionAllowed(
       return { ok: false, reason: 'Unknown action.' };
   }
 }
+
+// ---------------- Scoring v2: fit, not just stated need ----------------
+//
+// v1 gave 35 of 100 points to a STATED need, which a company list almost
+// never contains — so nearly every prospect landed "disqualified" and was
+// never pitched. v2 scores how well we FIT them (industry + how strongly our
+// catalogue matches) and treats a stated need as a bonus. And it no longer
+// throws prospects away: anything we have a product for gets pitched, the
+// tone set by its tier.
+
+export type ProspectTier = 'priority' | 'standard' | 'nurture' | 'no_fit';
+
+export const TIER_LABEL: Record<ProspectTier, string> = {
+  priority: 'Priority',
+  standard: 'Good fit',
+  nurture: 'Nurture',
+  no_fit: 'No fit'
+};
+
+const V2_WEIGHTS = { industry_fit: 30, size_fit: 10, stated_need: 15, location_fit: 10, completeness: 5, product_fit: 30 } as const;
+
+/** 0..1 from the strongest matched product (relevance, nudged by confidence). */
+export function productFitOf(candidates: { relevance: number; confidence: string }[]): number {
+  let best = 0;
+  for (const c of candidates) {
+    const boost = c.confidence === 'high' ? 1 : c.confidence === 'medium' ? 0.85 : 0.7;
+    best = Math.max(best, (Math.max(0, Math.min(100, c.relevance)) / 100) * boost);
+  }
+  return best;
+}
+
+export function tierFor(value: number, productFit: number): ProspectTier {
+  if (productFit <= 0) return 'no_fit';
+  if (value >= 55) return 'priority';
+  if (value >= 30) return 'standard';
+  return 'nurture';
+}
+
+/** Re-scores with v2 once the product match is known. `qualified` now means "worth pitching". */
+export function applyProductFit(score: ScoreResult, candidates: { relevance: number; confidence: string }[]): ScoreResult & { tier: ProspectTier; productFit: number; scoringVersion: 2 } {
+  const fit = productFitOf(candidates);
+  let value = Math.round(V2_WEIGHTS.completeness * Math.max(0, Math.min(1, score.completeness))) + Math.round(V2_WEIGHTS.product_fit * fit);
+  for (const c of score.criteria) value += Math.round((V2_WEIGHTS[c.criterion] * c.rating) / 3);
+  value = Math.max(0, Math.min(100, value));
+  const tier = tierFor(value, fit);
+  return { ...score, value, band: bandFor(value), qualified: tier !== 'no_fit', tier, productFit: Math.round(fit * 100) / 100, scoringVersion: 2 };
+}
