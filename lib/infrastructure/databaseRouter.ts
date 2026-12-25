@@ -138,6 +138,17 @@ export async function ensureRoutingSnapshot(): Promise<void> {
   }
 }
 
+// Why the snapshot will not load (a missing table, a bad DATABASE_URL …): said
+// at most once a minute, so a broken control plane is visible in the log
+// instead of only as an endless RoutingNotReadyError.
+let lastSnapshotFailureLog = 0;
+function reportSnapshotFailure(err: unknown): void {
+  const now = Date.now();
+  if (now - lastSnapshotFailureLog < 60_000) return;
+  lastSnapshotFailureLog = now;
+  console.error('[db-router] routing snapshot failed to load:', (err as Error)?.message);
+}
+
 /** The model bundle the current unit of work must use. Synchronous; throws to fail closed. */
 export function resolveBundle(): ModelBundle {
   const enabled = dedicatedDatabasesEnabled();
@@ -156,7 +167,7 @@ export function resolveBundle(): ModelBundle {
       if (s.snapshot && Date.now() - s.loadedAt > SNAPSHOT_TTL_MS) void ensureRoutingSnapshot().catch(() => undefined);
       return sharedBundle();
     case 'not-ready':
-      void ensureRoutingSnapshot().catch(() => undefined);
+      void ensureRoutingSnapshot().catch(reportSnapshotFailure);
       throw new RoutingNotReadyError();
     case 'schema-behind':
       throw new DatabaseUnavailableError(decision.orgId, "This organization's database needs a schema update before it can be used.");
