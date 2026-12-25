@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { triggerAcquisitionSweep } from '@/lib/acquisition/autonomous';
 import { apiErrorResponse } from '@/lib/apiError';
 import { isModuleAccessAllowed } from '@/lib/moduleConfigStore';
 import { acquisitionContext } from '@/lib/acquisition/context';
@@ -56,6 +57,7 @@ export async function POST(request: NextRequest) {
       to: 'new',
       remarks: `${ctx.projectCount} project(s); already supplied: ${ctx.productsSupplied.join(', ') || 'none recorded'}`
     });
+    triggerAcquisitionSweep(org, true);
     return NextResponse.json({ id }, { status: 201 });
   } catch (error) {
     return apiErrorResponse(error);

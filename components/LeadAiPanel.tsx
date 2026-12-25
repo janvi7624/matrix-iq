@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Sparkles, Send, Copy, Check, AlertTriangle, MessageSquare, Mail, Phone, Globe, FileText } from 'lucide-react';
 import CommonButton from './ui/CommonButton';
 import CommonChip from './ui/CommonChip';
@@ -63,7 +63,14 @@ async function readError(response: Response): Promise<string> {
   return (data && (data.detail || data.error)) || `Request failed (${response.status})`;
 }
 
-export default function LeadAiPanel({ leadId, showHeading = true }: { leadId: string; showHeading?: boolean }) {
+/** wa.me needs the number with country code, digits only. 10 digits = India. */
+function whatsappUrl(mobile: string, text: string): string {
+  let digits = (mobile || '').replace(/\D/g, '');
+  if (digits.length === 10) digits = `91${digits}`;
+  return digits ? `https://wa.me/${digits}?text=${encodeURIComponent(text)}` : '';
+}
+
+export default function LeadAiPanel({ leadId, showHeading = true, mobile = '' }: { leadId: string; showHeading?: boolean; mobile?: string }) {
   const [items, setItems] = useState<Interaction[]>([]);
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
   const [channel, setChannel] = useState('whatsapp');
@@ -82,7 +89,10 @@ export default function LeadAiPanel({ leadId, showHeading = true }: { leadId: st
       .then(([list, saved]) => {
         if (!alive) return;
         setItems(Array.isArray(list) ? list : []);
-        setAnalysis(saved && typeof saved === 'object' && 'band' in saved ? (saved as Analysis) : null);
+        const savedAnalysis = saved && typeof saved === 'object' && 'band' in saved ? (saved as Analysis) : null;
+        setAnalysis(savedAnalysis);
+        // Auto-analyze: a conversation with no result yet is analysed on open.
+        if (!savedAnalysis && Array.isArray(list) && list.length) void analyzeRef.current();
       })
       .catch(() => undefined);
     return () => { alive = false; };
@@ -102,6 +112,8 @@ export default function LeadAiPanel({ leadId, showHeading = true }: { leadId: st
       const created = (await response.json()) as Interaction;
       setItems((prev) => [...prev, created]);
       setText('');
+      // Auto-analyze: every new message refreshes the score — no button needed.
+      void analyze();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not save the conversation.');
     } finally {
@@ -116,12 +128,58 @@ export default function LeadAiPanel({ leadId, showHeading = true }: { leadId: st
       const response = await fetch(`/api/ai/leads/${leadId}/analyze`, { method: 'POST' });
       if (!response.ok) throw new Error(await readError(response));
       setAnalysis((await response.json()) as Analysis);
+      setReplyMarked(false);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'The analysis failed.');
     } finally {
       setAnalyzing(false);
     }
   }
+
+  // Screenshot → text (WhatsApp chats are usually screenshots). Runs in the
+  // browser with the same OCR the business-card scanner uses.
+  const [ocrPct, setOcrPct] = useState<number | null>(null);
+  async function readScreenshot(file: File | Blob) {
+    setError('');
+    setOcrPct(0);
+    try {
+      const Tesseract = await import('tesseract.js');
+      const result = await Tesseract.recognize(file, 'eng', {
+        logger: (m: { status: string; progress: number }) => {
+          if (m.status === 'recognizing text') setOcrPct(Math.round(m.progress * 100));
+        }
+      });
+      const found = result.data.text.trim();
+      if (!found) throw new Error('No text found in that image.');
+      setText((prev) => (prev ? `${prev}\n${found}` : found));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not read the screenshot.');
+    } finally {
+      setOcrPct(null);
+    }
+  }
+  function onPasteImage(e: React.ClipboardEvent) {
+    const img = Array.from(e.clipboardData.items).find((i) => i.type.startsWith('image/'))?.getAsFile();
+    if (img) {
+      e.preventDefault();
+      void readScreenshot(img);
+    }
+  }
+
+  // What happened to the draft — feeds "touched" for the manager view.
+  const [replyMarked, setReplyMarked] = useState(false);
+  async function markReply(outcome: 'sent' | 'edited' | 'ignored') {
+    if (replyMarked) return;
+    const r = await fetch(`/api/ai/leads/${leadId}/reply-outcome`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ outcome })
+    }).catch(() => null);
+    if (r?.ok) setReplyMarked(true);
+  }
+
+  const analyzeRef = useRef(analyze);
+  analyzeRef.current = analyze;
 
   async function copyReply() {
     if (!analysis?.suggestedReply) return;
@@ -189,10 +247,21 @@ export default function LeadAiPanel({ leadId, showHeading = true }: { leadId: st
           value={text}
           onChange={(e) => setText(e.target.value)}
           rows={4}
-          placeholder={`Paste the customer's ${channel === 'call' ? 'call notes' : channelLabel(channel)} message here…`}
-          disabled={saving}
+          placeholder={`Paste the customer's ${channel === 'call' ? 'call notes' : channelLabel(channel)} message here… (or paste a screenshot)`}
+          disabled={saving || ocrPct !== null}
+          onPaste={onPasteImage}
         />
         <div className={styles.actions}>
+          <label style={{ fontSize: 13, cursor: 'pointer', alignSelf: 'center' }}>
+            {ocrPct !== null ? `Reading screenshot… ${ocrPct}%` : '📷 Upload screenshot'}
+            <input
+              type="file"
+              accept="image/*"
+              hidden
+              disabled={ocrPct !== null}
+              onChange={(e) => { const f = e.target.files?.[0]; if (f) void readScreenshot(f); e.target.value = ''; }}
+            />
+          </label>
           <CommonButton variant="secondary" leadingIcon={<Send size={15} />} onClick={addConversation} disabled={saving || !text.trim()} loading={saving}>
             {saving ? 'Saving…' : 'Add message'}
           </CommonButton>
@@ -280,6 +349,20 @@ export default function LeadAiPanel({ leadId, showHeading = true }: { leadId: st
                   <CommonButton size="sm" variant="ghost" leadingIcon={copied ? <Check size={13} /> : <Copy size={13} />} onClick={copyReply}>
                     {copied ? 'Copied' : 'Copy'}
                   </CommonButton>
+                  <CommonButton size="sm" variant="ghost" leadingIcon={<Check size={13} />} onClick={() => void markReply('sent')} disabled={replyMarked}>
+                    {replyMarked ? 'Reply sent ✓' : 'Mark reply sent'}
+                  </CommonButton>
+                  {whatsappUrl(mobile, analysis.suggestedReply) && (
+                    <a
+                      href={whatsappUrl(mobile, analysis.suggestedReply)}
+                      onClick={() => void markReply('sent')}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{ fontSize: 13, fontWeight: 600, color: '#16a34a', textDecoration: 'none' }}
+                    >
+                      Send on WhatsApp
+                    </a>
+                  )}
                 </div>
                 <p className={styles.reply}>{analysis.suggestedReply}</p>
                 <p className={styles.note}>Not sent to the customer. Review it, then send it yourself.</p>

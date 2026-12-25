@@ -18,6 +18,7 @@ import { useToast } from '../ui/ToastProvider';
 import { usePersistentFilter } from '@/lib/persistentFilter';
 import { COMPANY_SIZES } from '@/lib/acquisition/prospectInput';
 import { inrCost } from './ProspectDetail';
+import ApprovalQueue from './ApprovalQueue';
 import styles from './acquisition.module.css';
 
 interface Summary {
@@ -165,24 +166,26 @@ export default function AcquisitionWorkspace() {
 
   if (denied) {
     return (
-      <AppShell title="AI Client Acquisition" subtitle="Find, qualify and pitch the right companies — every AI step reviewed by a person.">
+      <AppShell title="AI Client Acquisition" subtitle="Find, qualify and pitch the right companies — AI researches, scores and pitches on its own — you just approve.">
         <EmptyState icon={Lock} title="No access" message="Your role does not include AI Client Acquisition. Ask an administrator if you need it." />
       </AppShell>
     );
   }
 
   return (
-    <AppShell title="AI Client Acquisition" subtitle="Find, qualify and pitch the right companies — every AI step reviewed by a person." headerActions={headerActions}>
+    <AppShell title="AI Client Acquisition" subtitle="Find, qualify and pitch the right companies — AI researches, scores and pitches on its own — you just approve." headerActions={headerActions}>
       <div className={styles.stack}>
         <div className={styles.banner}>
           <Info size={16} style={{ flex: 'none', marginTop: 2 }} />
           <span>
-            Internal workspace. <strong>Nothing is sent from here</strong> — approved pitches are copied and sent by a salesperson. Company-level
+            <strong>Autonomous:</strong> new prospects are researched, scored, matched and pitched by AI automatically. You approve; approval creates the CRM lead and emails the pitch to the contact when one is on file (with an unsubscribe link). Company-level
             data only (no personal contact data). AI results show their provider, cost and the exact evidence they rely on; claims without evidence
             are discarded.
           </span>
         </div>
         {error && <div className={styles.error}>{error}</div>}
+
+        <ApprovalQueue canApprove={Boolean(perms?.approve)} onChange={() => { void loadSummary(); void loadList(); }} />
 
         <div className={styles.tiles}>
           {summary ? tiles.map((t) => <StatTile key={t.label} label={t.label} value={t.value} tone={t.tone} />) : <SkeletonRows rows={1} />}
@@ -474,24 +477,9 @@ function ClientMasterModal({ onClose, onCreated, canRunAi }: { onClose: () => vo
       set(c.clientKey, { state: 'failed', text: (e as Error).message });
       return;
     }
-    if (!canRunAi) {
-      set(c.clientKey, { state: 'done', text: 'Added (you cannot run AI).', id });
-      return;
-    }
-    set(c.clientKey, { state: 'running', text: 'AI is researching, scoring, matching and drafting…', id });
-    try {
-      const r = await api<{ score: { value: number; band: string } | null; products: string[]; pitchId: string | null; note: string }>(
-        `/api/acquisition/prospects/${id}/auto`, { method: 'POST' }
-      );
-      const parts = [
-        r.score ? `Score ${r.score.value} (${r.score.band})` : 'Not scored',
-        r.products.length ? `Products: ${r.products.join(', ')}` : 'No product fit',
-        r.pitchId ? 'Pitch draft ready' : r.note
-      ];
-      set(c.clientKey, { state: 'done', text: parts.filter(Boolean).join(' · '), id });
-    } catch (e) {
-      set(c.clientKey, { state: 'failed', text: `Added, but AI failed: ${(e as Error).message}`, id });
-    }
+    // The server's autonomous sweep researches, scores, matches and submits
+    // the pitch for approval — no per-client AI call from the browser.
+    set(c.clientKey, { state: 'done', text: 'Added — AI is researching and pitching it automatically.', id });
   };
 
   const start = async () => {

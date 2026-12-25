@@ -1759,6 +1759,10 @@ export interface MetaLeadFieldDatum {
 }
 
 export interface LeadRecord {
+  /** Current AI analysis, when the lead has one (Leads list only). */
+  ai_band?: string;
+  ai_score?: number;
+  ai_next_action?: string;
   id: string;
   created_at: string;
   created_by: string;

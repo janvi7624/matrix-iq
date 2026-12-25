@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { triggerAcquisitionSweep } from '@/lib/acquisition/autonomous';
 import { apiErrorResponse } from '@/lib/apiError';
 import { acquisitionContext } from '@/lib/acquisition/context';
 import { isModuleAccessAllowed } from '@/lib/moduleConfigStore';
@@ -20,6 +21,7 @@ export async function GET(request: NextRequest) {
     const [s, activity, ai] = await Promise.all([summary(org), recentActivity(org, null, 15), getAiSettings()]);
     // usdToInrRate: AI costs are recorded in USD per call; the UI shows ₹
     // using the rate from AI Settings (same as the AI run log).
+    triggerAcquisitionSweep(org);
     return NextResponse.json({ summary: s, activity, usdToInrRate: ai.usdToInrRate, permissions: { ...acquisitionPermissions(viewer.role), clientMaster: await isModuleAccessAllowed('client-master', viewer) }, viewer: { userId: viewer.userId, name: viewer.name } });
   } catch (error) {
     return apiErrorResponse(error);
