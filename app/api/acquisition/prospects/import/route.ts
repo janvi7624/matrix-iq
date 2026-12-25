@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { triggerAcquisitionSweep } from '@/lib/acquisition/autonomous';
 import { apiErrorResponse } from '@/lib/apiError';
 import { sequelize } from '@/lib/db';
 import { acquisitionContext } from '@/lib/acquisition/context';
@@ -46,6 +47,7 @@ export async function POST(request: NextRequest) {
       return { batchId, ids, raced };
     });
     for (const id of result.ids) await auditProspect(request, gate.ctx, id, 'Prospect imported (CSV)', { to: 'new', remarks: filename });
+    triggerAcquisitionSweep(org, true);
     return NextResponse.json({ plan, created: result.ids.length, duplicatesAtCommit: result.raced, batchId: result.batchId });
   } catch (error) {
     return apiErrorResponse(error);

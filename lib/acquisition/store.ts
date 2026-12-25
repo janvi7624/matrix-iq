@@ -527,3 +527,21 @@ export async function recentActivity(org: string, prospectId: string | null, lim
     { org, prospectId, limit }
   );
 }
+
+/** Pitches waiting for approval, with their prospect — the approval queue. */
+export async function listSubmittedPitches(org: string): Promise<{
+  id: string; prospect_id: string; company_name: string; subject: string; body: string; version: number;
+  created_by_id: string; submitted_at: string | null; score_value: number | null; score_band: string | null; city: string; industry: string;
+}[]> {
+  return select(
+    `SELECT pi.id, pi.prospect_id, p.company_name, p.city, p.industry, pi.subject, pi.body, pi.version, pi.created_by_id, pi.submitted_at,
+            (s.payload->>'value')::int AS score_value, s.payload->>'band' AS score_band
+       FROM acquisition_pitches pi
+       JOIN acquisition_prospects p ON p.id = pi.prospect_id AND p.deleted_at IS NULL
+       LEFT JOIN acquisition_insights s ON s.prospect_id = p.id AND s.kind = 'score' AND s.is_current
+      WHERE pi.organization_id = :org AND pi.status = 'submitted'
+      ORDER BY score_value DESC NULLS LAST, pi.submitted_at ASC
+      LIMIT 100`,
+    { org }
+  );
+}

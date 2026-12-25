@@ -57,6 +57,8 @@ const PUBLIC_PATHS = new Set([
   '/api/cron/backoffice-monthly-summary',
   '/api/cron/daily-report-monthly-summary',
   '/api/cron/festival-campaigns',
+  '/api/cron/ai-daily-brief',
+  '/api/cron/acquisition-sweep',
   '/api/health'
 ]);
 // Prefix-matched public routes, opened by people who will never have a

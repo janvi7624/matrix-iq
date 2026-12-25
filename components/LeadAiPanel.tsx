@@ -128,11 +128,54 @@ export default function LeadAiPanel({ leadId, showHeading = true, mobile = '' }:
       const response = await fetch(`/api/ai/leads/${leadId}/analyze`, { method: 'POST' });
       if (!response.ok) throw new Error(await readError(response));
       setAnalysis((await response.json()) as Analysis);
+      setReplyMarked(false);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'The analysis failed.');
     } finally {
       setAnalyzing(false);
     }
+  }
+
+  // Screenshot → text (WhatsApp chats are usually screenshots). Runs in the
+  // browser with the same OCR the business-card scanner uses.
+  const [ocrPct, setOcrPct] = useState<number | null>(null);
+  async function readScreenshot(file: File | Blob) {
+    setError('');
+    setOcrPct(0);
+    try {
+      const Tesseract = await import('tesseract.js');
+      const result = await Tesseract.recognize(file, 'eng', {
+        logger: (m: { status: string; progress: number }) => {
+          if (m.status === 'recognizing text') setOcrPct(Math.round(m.progress * 100));
+        }
+      });
+      const found = result.data.text.trim();
+      if (!found) throw new Error('No text found in that image.');
+      setText((prev) => (prev ? `${prev}\n${found}` : found));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not read the screenshot.');
+    } finally {
+      setOcrPct(null);
+    }
+  }
+  function onPasteImage(e: React.ClipboardEvent) {
+    const img = Array.from(e.clipboardData.items).find((i) => i.type.startsWith('image/'))?.getAsFile();
+    if (img) {
+      e.preventDefault();
+      void readScreenshot(img);
+    }
+  }
+
+  // What happened to the draft — feeds "touched" for the manager view.
+  const [replyMarked, setReplyMarked] = useState(false);
+  async function markReply(outcome: 'sent' | 'edited' | 'ignored') {
+    if (replyMarked) return;
+    const r = await fetch(`/api/ai/leads/${leadId}/reply-outcome`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ outcome })
+    }).catch(() => null);
+    if (r?.ok) setReplyMarked(true);
   }
 
   const analyzeRef = useRef(analyze);
@@ -204,10 +247,21 @@ export default function LeadAiPanel({ leadId, showHeading = true, mobile = '' }:
           value={text}
           onChange={(e) => setText(e.target.value)}
           rows={4}
-          placeholder={`Paste the customer's ${channel === 'call' ? 'call notes' : channelLabel(channel)} message here…`}
-          disabled={saving}
+          placeholder={`Paste the customer's ${channel === 'call' ? 'call notes' : channelLabel(channel)} message here… (or paste a screenshot)`}
+          disabled={saving || ocrPct !== null}
+          onPaste={onPasteImage}
         />
         <div className={styles.actions}>
+          <label style={{ fontSize: 13, cursor: 'pointer', alignSelf: 'center' }}>
+            {ocrPct !== null ? `Reading screenshot… ${ocrPct}%` : '📷 Upload screenshot'}
+            <input
+              type="file"
+              accept="image/*"
+              hidden
+              disabled={ocrPct !== null}
+              onChange={(e) => { const f = e.target.files?.[0]; if (f) void readScreenshot(f); e.target.value = ''; }}
+            />
+          </label>
           <CommonButton variant="secondary" leadingIcon={<Send size={15} />} onClick={addConversation} disabled={saving || !text.trim()} loading={saving}>
             {saving ? 'Saving…' : 'Add message'}
           </CommonButton>
@@ -295,9 +349,13 @@ export default function LeadAiPanel({ leadId, showHeading = true, mobile = '' }:
                   <CommonButton size="sm" variant="ghost" leadingIcon={copied ? <Check size={13} /> : <Copy size={13} />} onClick={copyReply}>
                     {copied ? 'Copied' : 'Copy'}
                   </CommonButton>
+                  <CommonButton size="sm" variant="ghost" leadingIcon={<Check size={13} />} onClick={() => void markReply('sent')} disabled={replyMarked}>
+                    {replyMarked ? 'Reply sent ✓' : 'Mark reply sent'}
+                  </CommonButton>
                   {whatsappUrl(mobile, analysis.suggestedReply) && (
                     <a
                       href={whatsappUrl(mobile, analysis.suggestedReply)}
+                      onClick={() => void markReply('sent')}
                       target="_blank"
                       rel="noopener noreferrer"
                       style={{ fontSize: 13, fontWeight: 600, color: '#16a34a', textDecoration: 'none' }}

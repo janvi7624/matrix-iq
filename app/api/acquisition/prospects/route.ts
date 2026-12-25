@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { triggerAcquisitionSweep } from '@/lib/acquisition/autonomous';
 import { apiErrorResponse } from '@/lib/apiError';
 import { acquisitionContext } from '@/lib/acquisition/context';
 import { auditProspect, deny } from '@/lib/acquisition/http';
@@ -38,6 +39,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'This company is already a prospect in your organisation.' }, { status: 409 });
     }
     const id = await insertProspect(org, viewer.userId, v.value, 'manual', null);
+    triggerAcquisitionSweep(org, true);
     if (!id) return NextResponse.json({ error: 'This company is already a prospect in your organisation.' }, { status: 409 });
     await auditProspect(request, gate.ctx, id, 'Prospect created (manual)', { to: 'new', remarks: v.value.companyName });
     return NextResponse.json({ id }, { status: 201 });
