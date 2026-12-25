@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { ChevronDown, ChevronRight, ExternalLink, FileText, FolderKanban, PhoneCall, UserPlus } from 'lucide-react';
+import { ChevronDown, ChevronRight, ExternalLink, FileText, FolderKanban, PhoneCall, UserPlus, Palette } from 'lucide-react';
 import Link from '@/components/ui/AppLink';
 import StatTile from './ui/StatTile';
 import EmptyState from './ui/EmptyState';
@@ -11,7 +11,7 @@ import CommonButton from './ui/CommonButton';
 import type { TeamFollowUpMember } from '@/lib/salesFollowUpSheet';
 import styles from './followUpSheet.module.css';
 
-type Kind = 'deal' | 'callback' | 'lead' | 'quotation';
+type Kind = 'deal' | 'callback' | 'lead' | 'quotation' | 'design';
 type SortKey = 'pending' | 'overdue' | 'name';
 
 interface TeamItem {
@@ -26,8 +26,8 @@ interface TeamItem {
   tone: 'overdue' | 'today' | 'new';
 }
 
-const KIND_LABEL: Record<Kind, string> = { deal: 'Deals', callback: 'Call-backs', lead: 'New leads', quotation: 'Quotations' };
-const KIND_ICON: Record<Kind, typeof FolderKanban> = { deal: FolderKanban, callback: PhoneCall, lead: UserPlus, quotation: FileText };
+const KIND_LABEL: Record<Kind, string> = { deal: 'Deals', callback: 'Call-backs', lead: 'New leads', quotation: 'Quotations', design: 'Designs' };
+const KIND_ICON: Record<Kind, typeof FolderKanban> = { deal: FolderKanban, callback: PhoneCall, lead: UserPlus, quotation: FileText, design: Palette };
 
 function dueLabel(days: number): string {
   return days <= 0 ? 'Due today' : `${days} day${days === 1 ? '' : 's'} overdue`;
@@ -56,6 +56,10 @@ function itemsOf(m: TeamFollowUpMember): TeamItem[] {
     ...s.quotations.map((q): TeamItem => ({
       key: `q${q.id}`, kind: 'quotation', title: q.number, sub: [q.client, `Rs. ${q.total.toLocaleString('en-IN')}`].filter(Boolean).join(' · '),
       href: `/my-quotations?highlight=${encodeURIComponent(q.id)}`, late: q.daysSince, badge: `${q.daysSince} days since ${q.lastFollowUp ? 'last follow-up' : 'sent'}`, tone: 'overdue'
+    })),
+    ...(s.designs || []).map((d): TeamItem => ({
+      key: `i${d.id}`, kind: 'design', title: d.name, sub: d.client,
+      href: `/interior/designs/${d.id}`, late: d.daysSince, badge: d.status === 'changes_requested' ? 'Client asked for changes' : `Shared ${d.daysSince} days ago, no reply`, tone: 'overdue'
     }))
   ];
 }

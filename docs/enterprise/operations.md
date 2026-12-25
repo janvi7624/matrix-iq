@@ -132,6 +132,8 @@ Set the switch back and restart (`CSP_MODE` needs a rebuild). See the exception 
 |---|---|
 | `20261227100000-platform-rate-limits` | **First** set `RATE_LIMIT_STORE=memory` and restart, or every sign-in fails. Drops the counts, so locked accounts and IPs unlock. |
 | `20261229100000-infrastructure-user-directory` | Drops NANTA's user directory. Safe: no user record is in it, and the session check falls back to the signed session's organization. Running it again refills it from `users`; users of organizations on their own database are re-added as they sign in. |
+| `20261230100000-interior-modular-design` | Drops the ten `imd_*` tables. Interior catalogue, designs and share links are lost; take a backup first. Quotations already created from designs are kept. |
+| `20261231100000-imd-furniture-library` | Drops `imd_categories`, `imd_families` and the variant/option columns. Catalogue items, designs, versions and quotations stay; family grouping and chosen options are lost. |
 | `20261228100000-infrastructure-file-moves` | Drops the file-move history. No file is touched: copied files stay in both places. Wait until no move is running. |
 | `20261226100000-platform-totp-replay` | Drops `totp_last_step`. Safe, but authenticator codes become reusable within their window again. |
 | `20261225100000-database-config-vault-refs` | Refuses while any database configuration uses a `vault:` password. Move those to `env:` references first. |

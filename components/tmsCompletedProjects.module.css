@@ -1,0 +1,495 @@
+/* components/TmsCompletedProjectsView.tsx — the Technical side's delivery
+   record. Cards are the default because a completed project is a story
+   (what went out, when, to whom, under what warranty) that a table row
+   cannot hold; the table layout stays for scanning and comparison. */
+
+.statRow {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+/* ---- layout toggle (Cards / Table) ---- */
+
+.layoutToggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--mx-border);
+    border-radius: var(--mx-radius-full, 999px);
+    background: var(--mx-surface-sunken);
+    flex: none;
+}
+
+.layoutBtn,
+.layoutOn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 12px;
+    border: 1px solid transparent;
+    border-radius: var(--mx-radius-full, 999px);
+    background: transparent;
+    color: var(--mx-ink-muted);
+    font-size: 12.5px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background var(--mx-duration-fast, 120ms) var(--mx-ease, ease), color var(--mx-duration-fast, 120ms) var(--mx-ease, ease);
+}
+
+.layoutBtn svg,
+.layoutOn svg {
+    flex: none;
+}
+
+.layoutBtn:hover {
+    color: var(--mx-ink);
+}
+
+.layoutOn {
+    background: var(--mx-surface);
+    border-color: var(--mx-border);
+    color: var(--mx-ink);
+    box-shadow: var(--mx-shadow-xs);
+}
+
+/* ---- card grid ---- */
+
+.grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr));
+    gap: 16px;
+    margin-bottom: 8px;
+}
+
+.card {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+    padding: 16px;
+    border: 1px solid var(--mx-border);
+    border-radius: var(--mx-radius-md, 12px);
+    background: var(--mx-surface);
+    box-shadow: var(--mx-shadow-xs);
+    cursor: pointer;
+    transition: box-shadow var(--mx-duration-base, 180ms) var(--mx-ease, ease), border-color var(--mx-duration-base, 180ms) var(--mx-ease, ease),
+        transform var(--mx-duration-base, 180ms) var(--mx-ease, ease);
+}
+
+.card:hover,
+.card:focus-visible {
+    border-color: var(--mx-border-strong);
+    box-shadow: var(--mx-shadow-sm);
+    transform: translateY(-1px);
+    outline: none;
+}
+
+.card:focus-visible {
+    border-color: var(--mx-brand);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .card {
+        transition: none;
+    }
+
+    .card:hover,
+    .card:focus-visible {
+        transform: none;
+    }
+}
+
+.cardTop {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+}
+
+.cardCodeRow {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
+}
+
+.code {
+    flex: none;
+    padding: 2px 7px;
+    border-radius: var(--mx-radius-xs, 6px);
+    background: var(--mx-surface-sunken);
+    color: var(--mx-ink-muted);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    font-variant-numeric: tabular-nums;
+}
+
+.deliveredPill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex: none;
+    margin-left: auto;
+    padding: 2px 9px;
+    border-radius: var(--mx-radius-full, 999px);
+    background: var(--mx-success-subtle, #ecfdf5);
+    color: var(--mx-success, #047857);
+    font-size: 11px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.deliveredPill svg {
+    flex: none;
+}
+
+.cardName {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 1.3;
+    color: var(--mx-ink);
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.cardClient {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    margin: 0;
+    min-width: 0;
+    font-size: 12.5px;
+    color: var(--mx-ink-muted);
+}
+
+.cardClient svg {
+    flex: none;
+}
+
+.cardClient span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.deptRow {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.deptChip {
+    padding: 2px 9px;
+    border: 1px solid var(--mx-border);
+    border-radius: var(--mx-radius-full, 999px);
+    background: var(--mx-surface-sunken);
+    color: var(--mx-ink);
+    font-size: 11px;
+    font-weight: 600;
+}
+
+/* ---- delivered-on band ---- */
+
+.closedBand {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 12px;
+    border-radius: var(--mx-radius-sm, 8px);
+    background: var(--mx-surface-sunken);
+}
+
+.closedBand > div {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+}
+
+.bandRight {
+    text-align: right;
+    flex: none;
+}
+
+.bandLabel {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--mx-ink-muted);
+}
+
+.bandRight .bandLabel {
+    justify-content: flex-end;
+}
+
+.bandLabel svg {
+    flex: none;
+}
+
+.bandValue {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--mx-ink);
+    font-variant-numeric: tabular-nums;
+}
+
+/* ---- the four completion facts ---- */
+
+.factGrid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 12px;
+}
+
+.fact {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.factLabel {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--mx-ink-muted);
+}
+
+.factLabel svg {
+    flex: none;
+}
+
+.factValue {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--mx-ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.okText {
+    color: var(--mx-success, #047857);
+}
+
+/* ---- products handed over ---- */
+
+.block {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+}
+
+.blockLabel {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--mx-ink-muted);
+}
+
+.blockLabel svg {
+    flex: none;
+}
+
+.chipWrap {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.productChip {
+    max-width: 100%;
+    padding: 3px 9px;
+    border: 1px solid var(--mx-brand-subtle, #fee2e2);
+    border-radius: var(--mx-radius-xs, 6px);
+    background: var(--mx-brand-subtle, #fee2e2);
+    color: var(--mx-ink);
+    font-size: 11.5px;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.moreChip {
+    padding: 3px 9px;
+    border: 1px dashed var(--mx-border-strong);
+    border-radius: var(--mx-radius-xs, 6px);
+    color: var(--mx-ink-muted);
+    font-size: 11.5px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+/* ---- footer ---- */
+
+.cardFoot {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    margin-top: auto;
+    padding-top: 10px;
+    border-top: 1px solid var(--mx-border);
+    min-width: 0;
+}
+
+.footItem {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--mx-ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.footItem svg {
+    flex: none;
+}
+
+.footMeta {
+    font-size: 11.5px;
+    color: var(--mx-ink-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* ---- missing handover record ---- */
+
+/* Deliberately NOT margin-top:auto. Pushing this to the card's foot (where
+   the handover footer sits on a complete card) left a hole in the middle of
+   the card; sitting straight under the delivered-on band reads as the record
+   simply stopping there, and the slack falls at the bottom as whitespace. */
+.noRecord {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    padding: 10px 12px;
+    border: 1px dashed var(--mx-warning, #b45309);
+    border-radius: var(--mx-radius-sm, 8px);
+    background: var(--mx-warning-subtle, #fffbeb);
+    color: var(--mx-warning, #b45309);
+}
+
+.noRecord svg {
+    flex: none;
+    margin-top: 1px;
+}
+
+.noRecord div {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.noRecord b {
+    font-size: 12.5px;
+}
+
+.noRecord span {
+    font-size: 11.5px;
+    color: var(--mx-ink-muted);
+}
+
+/* ---- table layout ---- */
+
+.fitTable.fitTable {
+    table-layout: fixed;
+    width: 100%;
+}
+
+.cProject { width: 26%; }
+.cDept { width: 12%; }
+.cDate { width: 12%; }
+.cProducts { width: 22%; }
+.cInstall { width: 11%; }
+.cWarranty { width: 10%; }
+.cAction { width: 7%; }
+
+.twoLine {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.rowTitle {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    font-weight: 600;
+    color: var(--mx-ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.rowSub {
+    font-size: 11.5px;
+    color: var(--mx-ink-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.clip {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.muted {
+    color: var(--mx-ink-faint, var(--mx-ink-muted));
+}
+
+/* Phone card layout for tables (app/globals.css `mx-rtable`, ≤640px): each
+   row becomes a card of "Label   value" lines. That rule relaxes the CELL
+   (white-space: normal !important) but cannot reach INSIDE it, so the
+   one-line ellipsis these spans carry for the desktop grid survived into the
+   card and chopped every project name at the card's edge ("Ahmedabad M…").
+   On a card there is no column to protect, so let the values wrap in full. */
+@media (max-width: 640px) {
+    .rowTitle,
+    .rowSub,
+    .clip {
+        overflow: visible;
+        text-overflow: clip;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+
+    .rowTitle {
+        flex-wrap: wrap;
+    }
+}

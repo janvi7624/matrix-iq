@@ -304,7 +304,16 @@ export function ProjectQuickCreateProvider({ children }: { children: React.React
     <ProjectQuickCreateContext.Provider value={open}>
       {children}
       {pending && (
-        <div className={notifyStyles.overlay} role="presentation" onClick={() => close(null)}>
+        /* overlayTop, not plain overlay: this dialog is almost always opened
+           FROM another pop-up — the "+ Add New Project" option inside a
+           ProjectSelect that itself sits in a Modal (New interior design, Log
+           Call, New quotation...). Both overlays otherwise carry the same
+           --mx-z-modal (1100), and Modal renders through createPortal into
+           <body>, so it is appended LAST and wins the tie — Add New Project
+           opened behind the dialog that asked for it. --mx-z-confirm (1250)
+           puts it above, the same reason ConfirmDialog and PromptDialog use
+           this class. */
+        <div className={`${notifyStyles.overlay} ${notifyStyles.overlayTop}`} role="presentation" onClick={() => close(null)}>
           <div className={notifyStyles.wideCard} role="dialog" aria-modal="true" aria-label="Add New Project" onClick={(e) => e.stopPropagation()}>
             <div className={notifyStyles.confirmTitle}>Add New Project</div>
             <form onSubmit={handleSubmit}>

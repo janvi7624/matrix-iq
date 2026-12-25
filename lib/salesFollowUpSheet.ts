@@ -5,6 +5,7 @@ import { FOLLOW_UP_DAYS } from './followUp';
 import { LEAD_CLOSED_OUTCOMES, type ProjectStage } from './types';
 import { SALES_DEPARTMENTS } from './technicalRoles';
 import { listDepartmentManagers } from './departmentStore';
+import { listDesignFollowUps, type DesignFollowUp } from './imd/designStore';
 
 // The Sales "Everyday Follow-up Sheet": everything a sales person has to
 // follow up on TODAY, in one checklist — emailed every morning
@@ -73,10 +74,12 @@ export interface FollowUpSheet {
   callbacks: SheetCallback[];
   leads: SheetLead[];
   quotations: SheetQuotation[];
+  /** Interior designs needing action (lib/imd/designStore listDesignFollowUps). Optional: older callers and stored sheets omit it. */
+  designs?: DesignFollowUp[];
 }
 
 export function sheetItemCount(sheet: FollowUpSheet): number {
-  return sheet.deals.length + sheet.callbacks.length + sheet.leads.length + sheet.quotations.length;
+  return sheet.deals.length + sheet.callbacks.length + sheet.leads.length + sheet.quotations.length + (sheet.designs?.length ?? 0);
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -217,7 +220,10 @@ export async function buildFollowUpSheet(user: { id: string; username: string },
     .filter((q) => q.daysSince >= FOLLOW_UP_DAYS)
     .sort((a, b) => b.daysSince - a.daysSince);
 
-  return { date: today, deals, callbacks, leads, quotations };
+  // Never let the interior module break the sheet (e.g. tables not yet migrated).
+  const designs = await listDesignFollowUps(user.id, now).catch(() => [] as DesignFollowUp[]);
+
+  return { date: today, deals, callbacks, leads, quotations, designs };
 }
 
 /** Active members of the Sales departments, with an email address or not. */

@@ -92,6 +92,9 @@ export function renderFollowUpSheetEmail(name: string, sheet: FollowUpSheet): { 
       section('Call-backs due', ['Lead', 'Phone', 'Due'], callbackRows) +
       section('New leads to call', ['Lead', 'Phone', 'Waiting'], leadRows) +
       section('Quotations awaiting a follow-up', ['Quotation', 'Value', 'Waiting'], quotationRows) +
+      section('Interior designs needing action', ['Design', 'Client', 'Status'], (sheet.designs || []).map(
+        (d) => `<tr>${check()}<td style="${TD}"><strong>${escapeHtml(d.name)}</strong>${d.note ? `<div style="${SUB}">Client: ${escapeHtml(d.note)}</div>` : ''}</td><td style="${TD}">${escapeHtml(d.client || '-')}</td><td style="${TD} color:#b91c1c; font-weight:700; white-space:nowrap;">${d.status === 'changes_requested' ? 'Changes requested' : `Shared ${d.daysSince} days, no reply`}</td></tr>`
+      )) +
       `<div style="height:24px;"></div>` +
       renderButton(appUrl('/follow-ups'), 'Fill follow-up feedback', BRAND.accentColor) +
       `<p style="margin:20px 0 0; font-size:12.5px; color:#6b7280; line-height:1.6;">Each line on the sheet takes your feedback and the next follow-up date. You'll get a fresh sheet every morning while follow-ups are due.</p>`
@@ -102,6 +105,7 @@ export function renderFollowUpSheetEmail(name: string, sheet: FollowUpSheet): { 
   if (sheet.callbacks.length) lines.push('CALL-BACKS', ...sheet.callbacks.map((c) => `[ ] ${c.name}${c.company ? ` (${c.company})` : ''} — ${c.phone || '-'} — ${dueText(c.daysOverdue)}`), '');
   if (sheet.leads.length) lines.push('NEW LEADS TO CALL', ...sheet.leads.map((l) => `[ ] ${l.name}${l.company ? ` (${l.company})` : ''} — ${l.phone || '-'} — ${l.daysWaiting === 0 ? 'assigned today' : `${l.daysWaiting} day(s) waiting`}`), '');
   if (sheet.quotations.length) lines.push('QUOTATIONS', ...sheet.quotations.map((q) => `[ ] ${q.number}${q.client ? ` (${q.client})` : ''} — ${inr(q.total)} — ${q.daysSince} days waiting`), '');
+  if (sheet.designs?.length) lines.push('INTERIOR DESIGNS', ...sheet.designs.map((d) => `[ ] ${d.name}${d.client ? ` (${d.client})` : ''} — ${d.status === 'changes_requested' ? 'client asked for changes' : `shared ${d.daysSince} day(s) ago, no reply`}`), '');
   const text = `Good morning ${name || 'there'},\n\nYou have ${total} follow-up(s) for ${prettyDate(sheet.date)}. Please follow up and fill in the feedback on your sheet.\n\n${lines.join('\n')}\nFill follow-up feedback: ${appUrl('/follow-ups')}`;
   return { subject, html, text };
 }

@@ -268,6 +268,17 @@ const SEED_MODULES: Omit<ModuleConfigRecord, 'id'>[] = [
   { key: 'my-quotations', label: 'Existing Quotations', desc: "Every quotation you've created, with status, versions, and follow-ups.", icon: 'clipboard-list', href: '/my-quotations', section: 'Sales', order: 3, enabled: true, isCustom: false, visibleToRoles: SALES_ROLES_WITH_TMS },
   { key: 'quotation-requests', label: 'Partner Quotation Requests', desc: 'Partners asking us to price something — prepare a quotation or decline with a reason.', icon: 'file-text', href: '/quotation-requests', section: 'Partners', order: 3, enabled: true, isCustom: false, visibleToRoles: SALES_ROLES_WITH_TMS },
   { key: 'site-visits', label: 'Site Visit Report', desc: 'Register a visit and keep logging project updates over time.', icon: 'map-pin', href: '/site-visits', section: 'Sales', order: 4, enabled: true, isCustom: false, visibleToRoles: SALES_ROLES_WITH_TMS },
+  // Interior & Modular Design (Phase 1) — its OWN section, not Sales. The two
+  // tiles were first seeded under Sales because designs hang off a Sales
+  // project, but that is a data link, not a home: the catalogue (modules,
+  // boards, laminates, edge bands, price lists) is a standalone master that
+  // has nothing to do with the pipeline, and burying both among 13 Sales
+  // tiles made the module invisible. Same split already made for Partners
+  // and Support (see PARTNERS_RESECTION / SUPPORT_RESECTION_KEY below).
+  // Access is unchanged — designs: anyone in Sales who can see the project;
+  // catalogue: read by all, edited by admins (lib/imd/access.ts enforces it).
+  { key: 'interior-design', label: 'Interior Designs', desc: 'Room-by-room modular designs on Sales projects, priced live into a BOQ, versions and quotation.', icon: 'package', href: '/interior/designs', section: 'Interior', order: 1, enabled: true, isCustom: false, visibleToRoles: SALES_ROLES_WITH_TMS },
+  { key: 'interior-catalogue', label: 'Interior Catalogue', desc: 'Modules, boards, laminates, edge bands and price lists for interior quotes.', icon: 'database', href: '/interior/catalogue', section: 'Interior', order: 2, enabled: true, isCustom: false, visibleToRoles: PRIVILEGED_ROLES },
   // AI Client Acquisition (internal MVP, design Rev 3.6 §24). Roles mirror
   // lib/acquisition/access.ts — the API checks those itself; this only
   // decides who sees the tile. Nothing in this module sends messages.
@@ -495,7 +506,19 @@ const SEED_MODULES: Omit<ModuleConfigRecord, 'id'>[] = [
   // decided by lib/tmsSalesVisibility.ts's resolveVisibilityScope-based
   // scoping, same "role here is just who CAN open the page" shape as
   // 'billing' above.
-  { key: 'my-sold-projects', label: 'My Sold Projects', desc: 'Read-only TMS status for projects you sold — or your team’s, if you manage Sales.', icon: 'layout-dashboard', href: '/tms/my-sold-projects', section: 'TMS', order: 8, enabled: true, isCustom: false, visibleToRoles: SALES_ROLES_WITH_TMS_NO_HR }
+  // SALES-SIDE ROLES ONLY. This tile used to carry SALES_ROLES_WITH_TMS_NO_HR
+  // — i.e. the TMS role keys too — so a technician, team lead or technical
+  // manager saw a "My Sold Projects" tile that, by construction, could only
+  // ever be empty for them: they never sell, so no project is ever tied to
+  // their username. Their equivalent is 'tms-completed-projects' below, which
+  // shows the delivery record rather than a sales attribution.
+  { key: 'my-sold-projects', label: 'My Sold Projects', desc: 'Read-only TMS status for projects you sold — or your team’s, if you manage Sales.', icon: 'layout-dashboard', href: '/tms/my-sold-projects', section: 'TMS', order: 8, enabled: true, isCustom: false, visibleToRoles: ALL_ROLES_NO_HR },
+  // The technical counterpart: every project the team actually delivered,
+  // with the Completion & Handover record captured at closing. 'tms-'-prefixed
+  // (unlike 'my-sold-projects' right above) precisely BECAUSE it wants the
+  // TMS-staff gating — department list and TMS role tiers — that
+  // isModuleAccessAllowed applies to any key starting with 'tms'.
+  { key: 'tms-completed-projects', label: 'Completed Projects', desc: 'Every technical project delivered and handed over — products, installation, warranty, serial numbers and handover contacts.', icon: 'package-check', href: '/tms/completed-projects', section: 'TMS', order: 9, enabled: true, isCustom: false, visibleToRoles: TMS_ALL_ROLES, visibleToDepartments: TMS_DEPARTMENT_LIST }
 ];
 
 // Icon values above changed from free-typed emoji to curated icon keys
@@ -595,6 +618,11 @@ const NEW_SECTION_V2 = 'Sales';
 // moves a row still holding the seeded section.
 const SUPPORT_RESECTION_KEY = 'support-tickets';
 const OLD_SUPPORT_SECTION = 'Operations';
+
+// Interior & Modular Design, lifted out of Sales into its own section.
+const INTERIOR_RESECTION_KEYS = new Set(['interior-design', 'interior-catalogue']);
+const OLD_INTERIOR_SECTION = 'Sales';
+const NEW_INTERIOR_SECTION = 'Interior';
 const NEW_SUPPORT_SECTION = 'Support';
 
 // Audit Log tightened from "any privileged role" to Super Admin only —
@@ -870,6 +898,32 @@ async function requestUserDepartment(): Promise<string | null> {
   return pending;
 }
 
+// "My Sold Projects" is a SALES ATTRIBUTION page: it lists TMS projects tied
+// to a deal the viewer sold (TmsProject.sales_person_username, stamped once
+// at handoff by lib/tmsHandoff.ts). Nobody in a technical department ever
+// appears in that column, so the tile can only ever render an empty table
+// for them — their equivalent is 'tms-completed-projects', the delivery
+// record.
+//
+// visibleToRoles alone cannot express this: 'engineer' is a SHARED role key
+// — it sits in both the sales-side ALL_ROLES and TMS_ROLE_KEYS — so dropping
+// it would also take the tile away from a Sales-side engineer who legitimately
+// sells. visibleToDepartments cannot express it either: that column is an
+// ALLOW-list, and "every department except the four technical ones" would mean
+// enumerating Sales, Marketing, Accounts, Back Office, HR, Admin… and silently
+// excluding every department created after today.
+//
+// So the rule is stated where it actually belongs: by department, against the
+// four technical departments, applied in BOTH listVisibleModules (the nav) and
+// isModuleAccessAllowed (page guard + API), so "can't see the tile" and
+// "can't call the endpoint" cannot drift apart.
+const SALES_ATTRIBUTION_KEY = 'my-sold-projects';
+
+function isTechnicalDepartment(department: string | undefined | null): boolean {
+  const name = (department || '').trim();
+  return !!name && (TMS_DEPARTMENTS as readonly string[]).includes(name);
+}
+
 export function departmentAllowsModule(config: ModuleConfigRecord, department: string | undefined | null, isPrivileged: boolean): boolean {
   if (isPrivileged) return true;
   if (!config.visibleToDepartments?.length) return true;
@@ -956,6 +1010,13 @@ async function ensureSeededAndReconciled(orgId: string): Promise<void> {
     if (key === TASK_PLANNER_KEY && plain.section === OLD_TASK_PLANNER_SECTION) { attrs.section = NEW_TASK_PLANNER_SECTION; attrs.order = NEW_TASK_PLANNER_ORDER; }
     // PO Register was first seeded under Sales; it belongs in Operations.
     if (key === 'po-register' && plain.section === 'Sales') { attrs.section = 'Operations'; attrs.order = 2; }
+    // Interior & Modular Design moved out of Sales into its own section (see
+    // its seed above). Guarded on the old section so an admin who already
+    // filed either tile somewhere else keeps their own placement.
+    if (INTERIOR_RESECTION_KEYS.has(key) && plain.section === OLD_INTERIOR_SECTION) {
+      attrs.section = NEW_INTERIOR_SECTION;
+      attrs.order = key === 'interior-catalogue' ? 2 : 1;
+    }
     // Task Planner is for inter-department work — any employee assigns to any
     // other, so it opened up from the privileged roles to everyone. Guarded on
     // the exact old value so an admin's own visibility choice survives.
@@ -976,6 +1037,21 @@ async function ensureSeededAndReconciled(orgId: string): Promise<void> {
     if (key === 'hr-celebrations' && plain.icon === 'party-popper') attrs.icon = 'cake';
     if (key === 'analytics' && sameRoles((plain.visibleToRoles as UserRole[]) ?? [], ALL_ROLES)) attrs.visibleToRoles = ALL_ROLES_NO_HR;
     if (key === 'my-sold-projects' && sameRoles((plain.visibleToRoles as UserRole[]) ?? [], SALES_ROLES_WITH_TMS)) attrs.visibleToRoles = SALES_ROLES_WITH_TMS_NO_HR;
+    // "My Sold Projects" dropped off the technical nav: the TMS role keys are
+    // removed, so a technician/team lead/technical manager no longer sees a
+    // tile that can only ever be empty for them (they never sell). Their
+    // replacement is 'tms-completed-projects'. Guarded on the exact previous
+    // value, like every reconciliation here, so an admin's own choice stands.
+    // Both previous seeded values are accepted so the row lands on the new
+    // value in ONE pass — the rule right above would otherwise only stage
+    // SALES_ROLES_WITH_TMS_NO_HR into `attrs`, leaving this check reading a
+    // stale `plain` and needing a second request to converge.
+    if (
+      key === 'my-sold-projects' &&
+      (sameRoles((plain.visibleToRoles as UserRole[]) ?? [], SALES_ROLES_WITH_TMS_NO_HR) || sameRoles((plain.visibleToRoles as UserRole[]) ?? [], SALES_ROLES_WITH_TMS))
+    ) {
+      attrs.visibleToRoles = ALL_ROLES_NO_HR;
+    }
     if (Object.keys(attrs).length) await row.update(attrs as never);
   }
 
@@ -1103,6 +1179,9 @@ export async function listVisibleModules(viewer: {
     // managers would simply never have been asked. Partners are excluded by
     // the portal branch above, which runs first.
     if (m.key === FEEDBACK_MODULE_KEY) return isFeedbackWindowOpen();
+    // See SALES_ATTRIBUTION_KEY: a technical department never has sold
+    // projects. Kept in step with isModuleAccessAllowed's identical check.
+    if (m.key === SALES_ATTRIBUTION_KEY && isTechnicalDepartment(viewer.department)) return false;
     return m.visibleToRoles.includes(viewer.role) && departmentAllowsModule(m, viewer.department, viewer.isPrivileged);
   });
   // AI Settings and AI Knowledge are one page for whoever has both (a
@@ -1151,8 +1230,20 @@ export async function isModuleAccessAllowed(
   // the department is looked up from the signed-in user, and only when this
   // module is actually limited — otherwise a person in an allowed department
   // would be refused just because the caller didn't say which one they're in.
+  // SALES_ATTRIBUTION_KEY needs the department even though it carries no
+  // visibleToDepartments list, so its check below gets a real answer instead
+  // of `undefined` from the callers (getViewerContext, the page guards) that
+  // don't carry one.
   const department =
-    viewer.department !== undefined ? viewer.department : config.visibleToDepartments?.length ? await requestUserDepartment() : undefined;
+    viewer.department !== undefined
+      ? viewer.department
+      : config.visibleToDepartments?.length || key === SALES_ATTRIBUTION_KEY
+        ? await requestUserDepartment()
+        : undefined;
+  // Before every role rule and every isPrivileged bypass below — this is not
+  // a permission narrowing but a "this page is structurally empty for you"
+  // one, and it must hold for the nav, the page guard and the API alike.
+  if (key === SALES_ATTRIBUTION_KEY && isTechnicalDepartment(department)) return false;
   // Keys decided by a special rule below (named people, involvement,
   // product ownership…) still honour the department limit.
   if (DEPARTMENT_CHECKED_SPECIAL(key) && !departmentAllowsModule(config, department, viewer.isPrivileged)) return false;

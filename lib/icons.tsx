@@ -33,6 +33,7 @@ import {
   User,
   Users,
   Shield,
+  Sofa,
   TrendingUp,
   Tag,
   DollarSign,
@@ -56,6 +57,7 @@ import {
   KanbanSquare,
   Handshake,
   CheckSquare,
+  PackageCheck,
   Library,
   Truck,
   PartyPopper,
@@ -75,7 +77,10 @@ export const SECTION_ICON: Record<string, LucideIcon> = {
   // (Back Office). See SUPPORT_RESECTION_KEY in lib/moduleConfigStore.ts.
   Support: Wrench,
   // Staff-side partner pages, split out of Sales (PARTNERS_RESECTION in lib/moduleConfigStore.ts).
-  Partners: Handshake
+  Partners: Handshake,
+  // Interior & Modular Design, likewise split out of Sales
+  // (INTERIOR_RESECTION_KEYS in lib/moduleConfigStore.ts).
+  Interior: Sofa
 };
 
 export const DEFAULT_SECTION_ICON: LucideIcon = FolderKanban;
@@ -223,7 +228,11 @@ export const MODULE_ICON_REGISTRY: Record<string, LucideIcon> = {
   // sidebar icon kept disappearing.
   'message-square': MessageSquare,
   // Administration → Trash ('trash' in lib/moduleConfigStore.ts) — same rule.
-  trash: Trash2
+  trash: Trash2,
+  // TMS → Completed Projects ('tms-completed-projects' in
+  // lib/moduleConfigStore.ts) — the delivery/handover record. Same
+  // "must exist here or it renders as its own literal text" rule.
+  'package-check': PackageCheck
 };
 
 export const MODULE_ICON_OPTIONS = Object.keys(MODULE_ICON_REGISTRY);

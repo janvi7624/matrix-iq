@@ -115,7 +115,7 @@ export interface CreateQuotationInput {
   warrantyTerms?: string;
   terms?: unknown;
   /** Project / Tender Proposal — see lib/quotationProposal.ts. */
-  proposalKind?: 'project' | 'tender' | null;
+  proposalKind?: 'project' | 'tender' | 'modular' | null;
   proposal?: ProposalDetails | null;
 }
 
@@ -132,7 +132,7 @@ export interface CreateQuotationInput {
 // Per organization: each org has its own daily counter, keyed
 // (organization_id, sequence_date) — see
 // db/migrations/20261205110000-quotation-sequences-per-org.js.
-async function nextSequenceForDay(dateOnly: string): Promise<number> {
+async function nextSequenceForDay(dateOnly: string, transaction?: Transaction): Promise<number> {
   const orgId = await sqlOrgId('quotation sequence');
   const rows = await sequelize.query<{ last_value: number }>(
     `INSERT INTO quotation_sequences (organization_id, sequence_date, last_value, updated_at)
@@ -140,26 +140,29 @@ async function nextSequenceForDay(dateOnly: string): Promise<number> {
      ON CONFLICT (organization_id, sequence_date)
      DO UPDATE SET last_value = quotation_sequences.last_value + 1, updated_at = NOW()
      RETURNING last_value`,
-    { replacements: { orgId, d: dateOnly }, type: QueryTypes.SELECT }
+    { replacements: { orgId, d: dateOnly }, type: QueryTypes.SELECT, transaction }
   );
   return rows[0].last_value;
 }
 
-async function nextQuotationNumber(prefix: string, now: Date): Promise<string> {
+async function nextQuotationNumber(prefix: string, now: Date, transaction?: Transaction): Promise<string> {
   const year = now.getFullYear();
   const month = now.getMonth() + 1;
   const day = now.getDate();
   const dateOnly = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 
-  const sequence = await nextSequenceForDay(dateOnly);
+  const sequence = await nextSequenceForDay(dateOnly, transaction);
   return formatQuotationNumber(prefix, year, month, day, sequence);
 }
 
-export async function createQuotation(input: CreateQuotationInput): Promise<QuotationRecord> {
+// options.transaction: run the number draw and the insert inside the caller's
+// transaction, so a caller that rolls back (e.g. lost a race) burns no number.
+export async function createQuotation(input: CreateQuotationInput, options: { transaction?: Transaction } = {}): Promise<QuotationRecord> {
+  const { transaction } = options;
   const now = new Date();
   const prefix = input.prefix || computeQuotationPrefix(input.domains || []);
-  const quotationNumber = await nextQuotationNumber(prefix, now);
-  const creator = input.createdBy ? await db.User.findOne({ where: { username: input.createdBy } as never }) : null;
+  const quotationNumber = await nextQuotationNumber(prefix, now, transaction);
+  const creator = input.createdBy ? await db.User.findOne({ where: { username: input.createdBy } as never, transaction }) : null;
 
   const row = await db.Quotation.create({
     quotation_number: quotationNumber,
@@ -196,9 +199,9 @@ export async function createQuotation(input: CreateQuotationInput): Promise<Quot
     original_quotation_id: null,
     revision_number: 0,
     revision_reason: ''
-  } as never);
+  } as never, { transaction });
 
-  return (await findQuotationById(row.get('id') as string)) as QuotationRecord;
+  return (await findQuotationById(row.get('id') as string, transaction)) as QuotationRecord;
 }
 
 // Creates a new, independent QuotationRecord linked back to the ORIGINAL
@@ -295,9 +298,9 @@ export async function reassignQuotationOwner(id: string, newOwnerId: string, opt
   await db.Quotation.update({ created_by: newOwnerId } as never, { where: { id } as never, transaction: options?.transaction });
 }
 
-export async function findQuotationById(id: string): Promise<QuotationRecord | undefined> {
+export async function findQuotationById(id: string, transaction?: Transaction): Promise<QuotationRecord | undefined> {
   if (!isUuid(id)) return undefined;
-  const row = await db.Quotation.findByPk(id, { include: QUOTATION_INCLUDE as never });
+  const row = await db.Quotation.findByPk(id, { include: QUOTATION_INCLUDE as never, transaction });
   return row ? toRecord(row) : undefined;
 }
 

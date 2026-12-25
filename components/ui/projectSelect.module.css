@@ -13,3 +13,45 @@
 @media (prefers-reduced-motion: reduce) {
   .chevron { transition: none; }
 }
+
+/* The option list is portaled to <body> and positioned in VIEWPORT
+   coordinates (see ProjectSelect.tsx's `place`), so it is never clipped by a
+   scrolling modal card the picker happens to sit in. Doubled class so these
+   win over .teamMemberSelectList's own absolute/z-20 rules regardless of the
+   order the two CSS modules end up in the bundle. */
+/* Two-line option: client — company, then the stage/owner/date hint that
+   tells two deals for the SAME client apart. */
+.option.option {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  align-items: flex-start;
+  line-height: 1.35;
+}
+
+.optionName {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.optionHint {
+  display: block;
+  width: 100%;
+  font-size: 11.5px;
+  color: var(--mx-ink-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.panel.panel {
+  position: fixed;
+  z-index: var(--mx-z-dropdown, 1200);
+  max-height: min(320px, calc(100vh - 24px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--mx-border);
+}

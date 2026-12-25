@@ -135,7 +135,7 @@ const SEEDS: Seed[] = [
     category: 'Projects & operations',
     description: 'Phases, BOM approvals, procurement and deadline extensions.',
     dependsOn: [],
-    navKeys: ['tms-projects', 'tms-dashboard', 'tms-tasks', 'tms-bom-requests', 'tms-procurement', 'tms-users', 'tms-tab-access', 'my-sold-projects'],
+    navKeys: ['tms-projects', 'tms-dashboard', 'tms-tasks', 'tms-bom-requests', 'tms-procurement', 'tms-users', 'tms-tab-access', 'my-sold-projects', 'tms-completed-projects'],
     routePrefixes: ['/tms', '/api/tms', '/api/technical-roster']
   },
   {
@@ -226,6 +226,15 @@ const SEEDS: Seed[] = [
     routePrefixes: ['/marketing-requests', '/materials', '/api/marketing-requests', '/api/marketing-roster', '/api/materials', '/api/material-folders', '/api/admin/materials']
   },
   {
+    key: 'interiorDesign',
+    name: 'Interior & modular design',
+    category: 'Sales & CRM',
+    description: 'Interior catalogue, room-by-room designs, live BOQ, versions and client share.',
+    dependsOn: [],
+    navKeys: ['interior-design', 'interior-catalogue'],
+    routePrefixes: ['/interior', '/api/interior']
+  },
+  {
     key: 'festivalCampaigns',
     name: 'Festival campaigns',
     category: 'Marketing',
@@ -293,7 +302,7 @@ export const CORE_ROUTE_PREFIXES: readonly string[] = [
   '/admin', '/hr', '/platform', '/settings',
   '/api/auth', '/api/config', '/api/countries', '/api/dashboard', '/api/departments', '/api/health', '/api/modules', '/api/notifications',
   '/api/profile', '/api/search', '/api/sidebar', '/api/uploads', '/api/user-admin', '/api/users', '/api/announcements', '/api/cron',
-  '/api/public', '/api/platform', '/api/integrations', '/api/feedback', '/api/feedback-forms', '/api/employee-exit', '/api/hr-dashboard',
+  '/api/public', '/share', '/api/platform', '/api/integrations', '/api/feedback', '/api/feedback-forms', '/api/employee-exit', '/api/hr-dashboard',
   '/api/admin', '/api/hr', '/api/settings'
 ];
 
