@@ -63,8 +63,20 @@ function countEmailsSent(orgPromise: Promise<string | null>, recipients: number)
   })();
 }
 
+// APP_ENV=development stops every send: the mail is logged, not delivered.
+// Unset or any other value (production) sends as usual, so a server without
+// APP_ENV keeps mailing.
+export function isEmailSuppressed(): boolean {
+  return (process.env.APP_ENV || '').trim().toLowerCase() === 'development';
+}
+
 export async function sendEmail(input: SendEmailInput): Promise<void> {
   const toAddresses = Array.isArray(input.to) ? input.to : [input.to];
+
+  if (isEmailSuppressed()) {
+    console.info(`[email] APP_ENV=development — not sent: "${input.subject}" to ${toAddresses.join(', ')}`);
+    return;
+  }
 
   if (!isEmailConfigured()) {
     console.warn(
