@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Sparkles, Send, Copy, Check, AlertTriangle, MessageSquare, Mail, Phone, Globe, FileText } from 'lucide-react';
 import CommonButton from './ui/CommonButton';
 import CommonChip from './ui/CommonChip';
@@ -63,7 +63,14 @@ async function readError(response: Response): Promise<string> {
   return (data && (data.detail || data.error)) || `Request failed (${response.status})`;
 }
 
-export default function LeadAiPanel({ leadId, showHeading = true }: { leadId: string; showHeading?: boolean }) {
+/** wa.me needs the number with country code, digits only. 10 digits = India. */
+function whatsappUrl(mobile: string, text: string): string {
+  let digits = (mobile || '').replace(/\D/g, '');
+  if (digits.length === 10) digits = `91${digits}`;
+  return digits ? `https://wa.me/${digits}?text=${encodeURIComponent(text)}` : '';
+}
+
+export default function LeadAiPanel({ leadId, showHeading = true, mobile = '' }: { leadId: string; showHeading?: boolean; mobile?: string }) {
   const [items, setItems] = useState<Interaction[]>([]);
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
   const [channel, setChannel] = useState('whatsapp');
@@ -82,7 +89,10 @@ export default function LeadAiPanel({ leadId, showHeading = true }: { leadId: st
       .then(([list, saved]) => {
         if (!alive) return;
         setItems(Array.isArray(list) ? list : []);
-        setAnalysis(saved && typeof saved === 'object' && 'band' in saved ? (saved as Analysis) : null);
+        const savedAnalysis = saved && typeof saved === 'object' && 'band' in saved ? (saved as Analysis) : null;
+        setAnalysis(savedAnalysis);
+        // Auto-analyze: a conversation with no result yet is analysed on open.
+        if (!savedAnalysis && Array.isArray(list) && list.length) void analyzeRef.current();
       })
       .catch(() => undefined);
     return () => { alive = false; };
@@ -102,6 +112,8 @@ export default function LeadAiPanel({ leadId, showHeading = true }: { leadId: st
       const created = (await response.json()) as Interaction;
       setItems((prev) => [...prev, created]);
       setText('');
+      // Auto-analyze: every new message refreshes the score — no button needed.
+      void analyze();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not save the conversation.');
     } finally {
@@ -122,6 +134,9 @@ export default function LeadAiPanel({ leadId, showHeading = true }: { leadId: st
       setAnalyzing(false);
     }
   }
+
+  const analyzeRef = useRef(analyze);
+  analyzeRef.current = analyze;
 
   async function copyReply() {
     if (!analysis?.suggestedReply) return;
@@ -280,6 +295,16 @@ export default function LeadAiPanel({ leadId, showHeading = true }: { leadId: st
                   <CommonButton size="sm" variant="ghost" leadingIcon={copied ? <Check size={13} /> : <Copy size={13} />} onClick={copyReply}>
                     {copied ? 'Copied' : 'Copy'}
                   </CommonButton>
+                  {whatsappUrl(mobile, analysis.suggestedReply) && (
+                    <a
+                      href={whatsappUrl(mobile, analysis.suggestedReply)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{ fontSize: 13, fontWeight: 600, color: '#16a34a', textDecoration: 'none' }}
+                    >
+                      Send on WhatsApp
+                    </a>
+                  )}
                 </div>
                 <p className={styles.reply}>{analysis.suggestedReply}</p>
                 <p className={styles.note}>Not sent to the customer. Review it, then send it yourself.</p>

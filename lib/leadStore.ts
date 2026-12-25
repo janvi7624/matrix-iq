@@ -269,7 +269,9 @@ export interface LeadListQuery {
   unattendedOnly?: boolean;
   /** User ids, and/or lib/leadFilters.ts's FILTER_UNASSIGNED / FILTER_MINE. */
   assignee?: string | string[];
-  sortBy?: 'newest' | 'oldest' | 'name';
+  sortBy?: 'newest' | 'oldest' | 'name' | 'ai_score';
+  /** AI score bands (hot/warm/cold/unqualified, or 'none' = never analysed). */
+  aiBand?: string[];
   page?: number;
   pageSize?: number;
 }
@@ -307,6 +309,23 @@ const CALL_DERIVED_ATTRIBUTES = ['id', 'call_outcome', 'assigned_to_id', 'projec
  * narrowed candidate set, not the full table, except when one of these two
  * is the ONLY filter in play.
  */
+/** Adds each lead's current AI band/score/next step (empty when never analysed). */
+async function attachAiBands(leads: LeadRecord[]): Promise<LeadRecord[]> {
+  if (!leads.length) return leads;
+  const rows = await db.LeadAiAssessment.findAll({
+    where: { lead_id: { [Op.in]: leads.map((l) => l.id) }, is_current: true } as never,
+    attributes: ['lead_id', 'score_band', 'score_value', 'next_best_action']
+  });
+  const byLead = new Map(rows.map((r) => {
+    const p = r.get({ plain: true }) as { lead_id: string; score_band: string; score_value: number; next_best_action: string };
+    return [p.lead_id, p];
+  }));
+  return leads.map((l) => {
+    const a = byLead.get(l.id);
+    return a ? { ...l, ai_band: a.score_band, ai_score: a.score_value, ai_next_action: a.next_best_action } : l;
+  });
+}
+
 async function listLeadsFiltered(
   viewerUsername: string,
   viewerUserId: string,
@@ -402,9 +421,25 @@ async function listLeadsFiltered(
     }
   }
 
+  const aiBands = toFilterList(query.aiBand);
+  if (aiBands.length) {
+    const real = aiBands.filter((b) => b !== 'none');
+    const analysed = (await db.LeadAiAssessment.findAll({ where: { is_current: true } as never, attributes: ['lead_id', 'score_band'] }))
+      .map((r) => r.get({ plain: true }) as { lead_id: string; score_band: string });
+    const pick = new Set(analysed.filter((r) => real.includes(r.score_band)).map((r) => r.lead_id));
+    const anyOf: Record<string | symbol, unknown>[] = [];
+    if (pick.size) anyOf.push({ id: { [Op.in]: [...pick] } });
+    if (aiBands.includes('none')) anyOf.push({ id: { [Op.notIn]: analysed.length ? analysed.map((r) => r.lead_id) : ['00000000-0000-0000-0000-000000000000'] } });
+    and.push(anyOf.length ? (anyOf.length === 1 ? anyOf[0] : { [Op.or]: anyOf }) : { id: '00000000-0000-0000-0000-000000000000' });
+  }
+
   const where = { [Op.and]: and };
-  const order: [string, string][] =
-    query.sortBy === 'name' ? [['name', 'ASC']] : query.sortBy === 'oldest' ? [['created_at', 'ASC']] : [['created_at', 'DESC']];
+  const aiScoreSql = db.sequelize.literal(
+    '(SELECT a.score_value FROM lead_ai_assessments a WHERE a.lead_id = "Lead"."id" AND a.is_current AND a.deleted_at IS NULL)'
+  );
+  const order: unknown[] =
+    query.sortBy === 'ai_score' ? [[aiScoreSql, 'DESC NULLS LAST'], ['created_at', 'DESC']]
+    : query.sortBy === 'name' ? [['name', 'ASC']] : query.sortBy === 'oldest' ? [['created_at', 'ASC']] : [['created_at', 'DESC']];
   const page = Math.max(1, Math.floor(query.page || 1));
   const pageSize = Math.min(MAX_LEAD_PAGE_SIZE, Math.max(1, Math.floor(query.pageSize || 20)));
 
@@ -421,7 +456,8 @@ async function listLeadsFiltered(
     })
   ]);
 
-  return { leads: rows.map((row) => ({ ...toLeadRecord(row), meta_raw_field_data: [] })), total };
+  const leads = rows.map((row) => ({ ...toLeadRecord(row), meta_raw_field_data: [] }));
+  return { leads: await attachAiBands(leads), total };
 }
 
 export const leadStore = {

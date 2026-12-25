@@ -64,6 +64,7 @@ import CelebrationsSection from './CelebrationsSection';
 import AppreciationWall from './AppreciationWall';
 import MyTargetPanel from './MyTargetPanel';
 import DailyReportAdminBriefWidget from './DailyReportAdminBriefWidget';
+import AiTodayCallsWidget from './AiTodayCallsWidget';
 import { useAutoRefresh, DEFAULT_REFRESH_MS } from '@/lib/useAutoRefresh';
 import styles from './dashboard.module.css';
 import { fetchCached, OPTIONS_TTL_MS } from '@/lib/fetchCached';
@@ -1228,6 +1229,8 @@ export default function Dashboard({ currentUser }: DashboardProps) {
 
       {/* 5. MY TARGET PANEL (When applicable) */}
       <MyTargetPanel data={myTarget} />
+
+      <AiTodayCallsWidget />
 
       {/* 5b. ALL-DEPARTMENTS DAILY REPORT BRIEF (org-wide visibility only) */}
       <DailyReportAdminBriefWidget data={dailyReportBrief} />

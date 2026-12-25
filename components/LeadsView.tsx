@@ -40,6 +40,8 @@ import ProjectLeadField from './ui/ProjectLeadField';
 import OpportunityTypeField from './ui/OpportunityTypeField';
 import ProjectDepartmentField from './ui/ProjectDepartmentField';
 import LeadAiPanel from './LeadAiPanel';
+
+const AI_BAND_COLOR: Record<string, string> = { hot: '#dc2626', warm: '#d97706', cold: '#2563eb', unqualified: '#6b7280' };
 import { ProjectDepartment } from '@/lib/projectDepartmentOptions';
 import { useProjectLeads } from './ui/useProjectLeads';
 import { OpportunityType, nextLeadOnTypeChange } from '@/lib/projectLeadOptions';
@@ -250,6 +252,7 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
   }, [q]);
   // Multi-select: an empty list means "no filter", several values are OR-ed.
   const [priorityFilter, setPriorityFilter] = usePersistentFilter<LeadPriority[]>('leads.list.priority', []);
+  const [aiBandFilter, setAiBandFilter] = usePersistentFilter<string[]>('leads.list.aiBand', []);
   const [interestFilter, setInterestFilter] = usePersistentFilter<DomainKey[]>('leads.list.interest', []);
   const [sourceFilter, setSourceFilter] = usePersistentFilter<LeadSource[]>('leads.list.source', []);
   // Meta Lead Ads attribution. Both only ever narrow Meta leads, so they are
@@ -263,7 +266,7 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
   const [originFilter, setOriginFilter] = usePersistentFilter<string>('leads.list.origin', '');
   const [unattendedOnly, setUnattendedOnly] = usePersistentFilter('leads.list.unattendedOnly', startUnattended);
   const [callFilter, setCallFilter] = usePersistentFilter<CallFilter[]>('leads.list.callOutcome', startToCall ? ['to-call'] : []);
-  const [sortBy, setSortBy] = usePersistentFilter<'newest' | 'oldest' | 'name'>('leads.list.sort', 'newest');
+  const [sortBy, setSortBy] = usePersistentFilter<'newest' | 'oldest' | 'name' | 'ai_score'>('leads.list.sort', 'newest');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = usePersistentFilter<number>('leads.list.pageSize', PAGE_SIZE);
   const [total, setTotal] = useState(0);
@@ -330,6 +333,7 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
     params.set('sort', sortBy);
     if (debouncedQ.trim()) params.set('search', debouncedQ.trim());
     setListParam(params, 'priority', priorityFilter);
+    setListParam(params, 'aiBand', aiBandFilter);
     setListParam(params, 'interest', interestFilter);
     setListParam(params, 'source', sourceFilter);
     if (metaOnly) {
@@ -416,7 +420,7 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
     setPage(1);
     setSelectedIds(new Set());
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [debouncedQ, priorityFilter, interestFilter, sourceFilter, metaFormFilter, metaCampaignFilter, originFilter, callFilter, unattendedOnly, sortBy, assigneeFilter]);
+  }, [debouncedQ, priorityFilter, interestFilter, sourceFilter, metaFormFilter, metaCampaignFilter, originFilter, callFilter, unattendedOnly, sortBy, assigneeFilter, aiBandFilter]);
 
   // The actual fetch — fires on mount, on every filter settling (via the page
   // reset above), on page navigation, and once canAssign resolves (the
@@ -425,7 +429,7 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
   useEffect(() => {
     loadLeads();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, pageSize, debouncedQ, priorityFilter, interestFilter, sourceFilter, metaFormFilter, metaCampaignFilter, originFilter, callFilter, unattendedOnly, sortBy, assigneeFilter, canAssign]);
+  }, [page, pageSize, debouncedQ, priorityFilter, interestFilter, sourceFilter, metaFormFilter, metaCampaignFilter, originFilter, callFilter, unattendedOnly, sortBy, assigneeFilter, aiBandFilter, canAssign]);
 
   // Sends both the per-row change and the bulk action through the one
   // endpoint, so authorisation and audit logging can't diverge between them.
@@ -654,6 +658,7 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
     setAssigneeFilter([]);
     setQ('');
     setPriorityFilter([]);
+    setAiBandFilter([]);
     setInterestFilter([]);
     changeSourceFilter([]);
     clearFilterParam();
@@ -982,6 +987,23 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
             const Icon = LEAD_PRIORITY_META[l.priority].icon;
             return <PriorityBadge tone={l.priority} icon={<Icon size={12} />} label={l.priority.toUpperCase()} />;
           }
+        },
+        {
+          key: 'ai',
+          header: 'AI Score',
+          render: (l: LeadRecord) =>
+            l.ai_band ? (
+              <button
+                type="button"
+                onClick={() => setAiLead(l)}
+                title={l.ai_next_action || 'Open AI analysis'}
+                style={{ border: 0, cursor: 'pointer', borderRadius: 999, padding: '2px 10px', fontSize: 11, fontWeight: 700, color: '#fff', background: AI_BAND_COLOR[l.ai_band] || '#6b7280' }}
+              >
+                {l.ai_band.toUpperCase()} {l.ai_score ?? ''}
+              </button>
+            ) : (
+              <span className={leadStyles.emptyCell}>-</span>
+            )
         }
       ]),
     // Origin/campaign (lead_source) dropped from the list itself — it's
@@ -1354,6 +1376,20 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
             />
             <Dropdown
               multiselect
+              value={aiBandFilter}
+              onChange={(v) => setAiBandFilter(v as string[])}
+              placeholder="All AI scores"
+              label="AI Score"
+              options={[
+                { value: 'hot', label: 'AI: Hot' },
+                { value: 'warm', label: 'AI: Warm' },
+                { value: 'cold', label: 'AI: Cold' },
+                { value: 'unqualified', label: 'AI: Unqualified' },
+                { value: 'none', label: 'Not analysed yet' },
+              ]}
+            />
+            <Dropdown
+              multiselect
               value={interestFilter}
               onChange={(v) => setInterestFilter(v as DomainKey[])}
               placeholder="All interests"
@@ -1375,7 +1411,7 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
             />
             <Dropdown
               value={sortBy}
-              onChange={(v) => setSortBy(v as 'newest' | 'oldest' | 'name')}
+              onChange={(v) => setSortBy(v as 'newest' | 'oldest' | 'name' | 'ai_score')}
               clearable={false}
               label="Sort"
               ariaLabel="Sort leads"
@@ -1383,6 +1419,7 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
                 { value: 'newest', label: 'Newest first' },
                 { value: 'oldest', label: 'Oldest first' },
                 { value: 'name', label: 'Name (A-Z)' },
+                { value: 'ai_score', label: 'AI score (best first)' },
               ]}
             />
             <CommonButton
@@ -1662,7 +1699,7 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
           onClose={() => setAiLead(null)}
           footer={<ModalOkButton onClick={() => setAiLead(null)}>Close</ModalOkButton>}
         >
-          <LeadAiPanel key={aiLead.id} leadId={aiLead.id} showHeading={false} />
+          <LeadAiPanel key={aiLead.id} leadId={aiLead.id} mobile={aiLead.mobile} showHeading={false} />
         </Modal>
       )}
 
