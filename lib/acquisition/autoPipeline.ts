@@ -22,7 +22,8 @@ import {
   sanitizeMatch,
   sanitizePitch,
   sanitizeResearch,
-  sanitizeScore
+  sanitizeScore,
+  applyProductFit
 } from './intelligence';
 
 export interface AutoResult {
@@ -62,8 +63,8 @@ export function autoSystemPrompt(products: CatalogueProduct[]): string {
     '1 research: facts about the prospect ONLY from PROSPECT; each finding has "evidence" copied VERBATIM from PROSPECT. List unknowns. "general_context" = general industry notes, no claims about this company.',
     '2 score: rate 0-3 industry_fit, size_fit, stated_need, location_fit (Indian vendor). Rating >0 needs "evidence" copied VERBATIM from PROSPECT; else 0 with "".',
     `   Our product lines: ${lines || '(none)'}`,
-    '3 match: at most 5 products, ONLY ids from PRODUCTS. Each needs evidence quotes copied VERBATIM, "source" = "prospect" or "product"; at least one from prospect. If they are an existing client, prefer products they do not have yet. Empty list if nothing fits.',
-    '4 pitch: if match is non-empty, a 120-220 word plain-text pitch for a salesperson to review and send manually. Mention ONLY matched products. Existing client: thank them and position the products as an addition. Neutral greeting, no named person, no invented facts, no prices/discounts/dates, one call to action. If match is empty, pitch = null.',
+    '3 match: at most 5 products, ONLY ids from PRODUCTS. Each needs evidence quotes copied VERBATIM, "source" = "prospect" or "product"; at least one from prospect (their industry, city or notes are valid prospect evidence). Match on likely FIT, not only stated need: if companies in their industry commonly use a product, include it with lower relevance/confidence. If they are an existing client, prefer products they do not have yet. Empty list only if truly nothing could be useful to them.',
+    '4 pitch: if match is non-empty, a 120-220 word plain-text pitch for a salesperson to review and send manually. Mention ONLY matched products. Existing client: thank them and position the products as an addition. Neutral greeting, no named person, no invented facts, no prices/discounts/dates, one call to action. TONE: if no need is stated, write a low-pressure introduction (how companies in their industry use the product, offer a short call or a brochure) — never assume they need it. If a need IS stated, be direct about solving it. If match is empty, pitch = null.',
     'Never invent people, figures, projects, customers or news. Reply with compact JSON only:',
     '{"research":{"summary":str,"findings":[{"finding":str,"evidence":str}],"unknowns":[str],"general_context":str},"score":{"criteria":[{"criterion":str,"rating":0-3,"reasoning":str,"evidence":str}]},"match":{"candidates":[{"product_id":str,"relevance":0-100,"confidence":"low"|"medium"|"high","rationale":str,"evidence":[{"source":str,"quote":str}]}]},"pitch":{"subject":str,"body":str}|null}'
   ].join('\n');
@@ -91,8 +92,10 @@ export function sanitizeAuto(prospectText: string, facts: ProspectFacts, product
     const research = sanitizeResearch(prospectText)(r.research);
     if (!research) return null; // no usable research → treat the whole reply as unusable
     const researchText = research.findings.map((f) => f.evidence).join('\n');
-    const score = sanitizeScore([prospectText, researchText], facts)(r.score);
+    const rawScore = sanitizeScore([prospectText, researchText], facts)(r.score);
     const match = products.length ? sanitizeMatch(compact, prospectText, researchText)(r.match) : null;
+    // v2: product fit counts, and anything we can sell to is worth pitching.
+    const score = rawScore ? applyProductFit(rawScore, match?.candidates ?? []) : null;
 
     let pitch: PitchDraft | null = null;
     let pitchSkipped = '';

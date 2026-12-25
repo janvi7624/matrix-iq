@@ -1,18 +1,27 @@
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../db';
 import { logAudit } from '../auditLogStore';
-import { createOrMergeLead, findDuplicateLead } from '../leadStore';
+import { assignLeads, createOrMergeLead, findDuplicateLead } from '../leadStore';
+import { findUserById } from '../userStore';
+import { notifyUsers } from '../notificationStore';
+import { createInteraction } from '../ai/leadConversationStore';
 import { currentOrgId } from '../tenant/context';
 import { runAcquisitionAi } from './aiRunner';
-import { prospectSourceText } from './intelligence';
-import { autoSystemPrompt, compactCatalogue, sanitizeAuto } from './autoPipeline';
-import { dataClassOf, factsOf } from './prospectAi';
-import { clientContacts } from './clientMaster';
+import { prospectSourceText, sanitizePitch } from './intelligence';
+import { autoSystemPrompt, compactCatalogue, mentionsUnmatchedProduct, sanitizeAuto } from './autoPipeline';
+import { dataClassOf, factsOf, matchOf } from './prospectAi';
+import { clientContacts, clientContexts } from './clientMaster';
+import { validateProspect } from './prospectInput';
 import { toLeadInput, validateConvertInput } from './convert';
 import {
   acquireAiLock,
   activeProducts,
   createPitch,
+  insertClientProspect,
+  prospectClientKeys,
+  currentInsights,
+  prospectsDueFollowUp,
+  recentRejectionNotes,
   getProspect,
   listPitches,
   markConverted,
@@ -82,13 +91,16 @@ export async function processProspect(org: string, prospectId: string, actorUser
     const prospectText = prospectSourceText(facts);
     const dataClass = dataClassOf(prospect);
     const products = await activeProducts(org);
+    const feedback = await recentRejectionNotes(org);
 
     const out = await runAcquisitionAi({
       org, userId: actorUserId, purpose: 'acq_auto', dataClass,
       system: autoSystemPrompt(products),
       blocks: [
         { label: 'PROSPECT', content: prospectText, untrusted: true },
-        { label: 'PRODUCTS', content: compactCatalogue(products) || '(no active products)' }
+        { label: 'PRODUCTS', content: compactCatalogue(products) || '(no active products)' },
+        // Learning loop: why reviewers rejected recent pitches — avoid repeating it.
+        ...(feedback.length ? [{ label: 'REVIEWER_FEEDBACK (avoid these mistakes in the pitch)', content: feedback.map((f) => `- ${f}`).join('\n'), untrusted: true }] : [])
       ],
       sanitize: sanitizeAuto(prospectText, facts, products),
       maxTokens: 3500
@@ -117,7 +129,7 @@ export async function processProspect(org: string, prospectId: string, actorUser
 
     // Qualified + a pitch → straight into the approval queue.
     let note = r.pitchSkipped || '';
-    if (!qualified) note = 'Not qualified — no pitch submitted.';
+    if (!qualified) note = 'No product fits — no pitch.';
     else if (r.pitch) {
       const open = (await listPitches(org, prospectId)).some((p) => p.status === 'draft' || p.status === 'submitted');
       if (open) note = 'A pitch is already waiting.';
@@ -139,53 +151,89 @@ export async function processProspect(org: string, prospectId: string, actorUser
 }
 
 /**
- * After a pitch is approved: create the CRM lead by itself when a contact is
- * known (Client Master prospects carry one). Returns the lead id, or a reason
- * it was left for a person.
+ * After a pitch is approved: hand the prospect to the CRM by itself.
+ *  - contact on file (Client Master) → a full lead with that contact
+ *  - no contact → a company lead flagged "find contact", so it is not lost
+ *  - assigned to whoever added the prospect, and they are notified
+ *  - the approved pitch is logged as the first (outbound) message on the
+ *    lead, so the Lead AI starts with context
  */
 export async function autoConvert(org: string, prospectId: string, actor: { userId: string; username: string }): Promise<{ leadId: string | null; note: string }> {
   const prospect = await getProspect(org, prospectId);
   if (!prospect || prospect.converted_at) return { leadId: prospect?.converted_lead_id ?? null, note: 'already converted' };
-  if (!prospect.client_key) return { leadId: null, note: 'No contact on file — add one to hand it to the CRM.' };
-  const contact = (await clientContacts(org, prospect.client_key))[0];
-  if (!contact) return { leadId: null, note: 'No contact on file — add one to hand it to the CRM.' };
-  const v = validateConvertInput({ contactName: contact.name, mobile: contact.mobile, email: contact.email });
-  if (!v.ok) return { leadId: null, note: v.error };
+
+  const contact = prospect.client_key ? (await clientContacts(org, prospect.client_key))[0] : undefined;
+  const v = contact ? validateConvertInput({ contactName: contact.name, mobile: contact.mobile, email: contact.email }) : null;
+  const known = v && v.ok ? v.value : null;
 
   const approved = (await listPitches(org, prospectId)).find((p) => p.status === 'approved') ?? null;
   if (!approved) return { leadId: null, note: 'No approved pitch.' };
   if (!(await acquireAiLock(org, prospectId, 60))) return { leadId: null, note: 'busy' };
   try {
-    const duplicate = await findDuplicateLead(v.value.mobile, v.value.email);
-    if (duplicate) {
-      const [owner] = (await sequelize.query('SELECT organization_id FROM leads WHERE id = :id', { replacements: { id: duplicate.id }, type: QueryTypes.SELECT })) as { organization_id: string }[];
-      if (!owner || owner.organization_id !== org) return { leadId: null, note: 'Contact matches a lead in another organisation.' };
+    if (known) {
+      const duplicate = await findDuplicateLead(known.mobile, known.email);
+      if (duplicate) {
+        const [owner] = (await sequelize.query('SELECT organization_id FROM leads WHERE id = :id', { replacements: { id: duplicate.id }, type: QueryTypes.SELECT })) as { organization_id: string }[];
+        if (!owner || owner.organization_id !== org) return { leadId: null, note: 'Contact matches a lead in another organisation.' };
+      }
     }
-    const result = await createOrMergeLead(toLeadInput(prospect, v.value, { version: approved.version, subject: approved.subject }), actor.username);
-    if (!(await markConverted(org, prospectId, result.record.id, actor.userId))) return { leadId: null, note: 'already converted' };
+    const contactInput = known ?? { contactName: `Contact at ${prospect.company_name}`.slice(0, 120), mobile: '', email: '', designation: '' };
+    const input = toLeadInput(prospect, contactInput, { version: approved.version, subject: approved.subject });
+    if (!known) input.notes = `${input.notes}\nACTION: find the right contact person (no contact on file).`;
+    const result = await createOrMergeLead(input, actor.username);
+    const leadId = result.record.id;
+    if (!(await markConverted(org, prospectId, leadId, actor.userId))) return { leadId: null, note: 'already converted' };
+
+    // Owner = whoever added the prospect (falls back to the approver).
+    const ownerId = (await prospectCreator(org, prospectId)) || actor.userId;
+    const owner = await findUserById(ownerId).catch(() => undefined);
+    if (owner && !result.record.assigned_to_id) await assignLeads([leadId], ownerId, actor.username).catch(() => undefined);
+
+    // The pitch becomes the lead's first message, for the Lead AI.
+    await createInteraction({
+      leadId, channel: 'email', direction: 'outbound', body: `${approved.subject}\n\n${approved.body}`.slice(0, 8000),
+      author: 'AI Client Acquisition', authorUserId: actor.userId, language: '', createdBy: actor.userId
+    }).catch(() => undefined);
+
+    if (owner?.username) {
+      await notifyUsers([owner.username], {
+        title: `New CRM lead: ${prospect.company_name}`,
+        body: known ? 'Pitch approved — the lead is yours. Follow up.' : 'Pitch approved — find the right contact person, then follow up.',
+        type: 'acquisition_lead', entityType: 'lead', entityId: leadId
+      });
+    }
     await audit(prospectId, result.merged ? 'Auto-converted — merged into existing CRM lead' : 'Auto-converted — new CRM lead created', {
-      from: prospect.status, to: 'converted', remarks: `lead ${result.record.id}`
+      from: prospect.status, to: 'converted', remarks: `lead ${leadId}${known ? '' : ' (no contact — flagged)'}; owner ${owner?.username ?? 'unassigned'}`
     });
-    return { leadId: result.record.id, note: '' };
+    return { leadId, note: known ? '' : 'Lead created without a contact — owner asked to find one.' };
   } finally {
     await releaseAiLock(org, prospectId);
   }
 }
 
 /** Picks up to PER_SWEEP untouched prospects and runs the pipeline on each. */
-export async function runAcquisitionSweep(orgOverride?: string): Promise<{ processed: AutoOutcome[] }> {
+export async function runAcquisitionSweep(orgOverride?: string): Promise<{ processed: AutoOutcome[]; crossSellAdded: number; approversReminded: number }> {
   const org = orgOverride || currentOrgId();
-  if (!org) return { processed: [] };
+  if (!org) return { processed: [], crossSellAdded: 0, approversReminded: 0 };
+  const crossSellAdded = await autoCrossSell(org).catch(() => 0);
   const rows = (await sequelize.query(
     `SELECT id, created_by_id FROM acquisition_prospects
-      WHERE organization_id = :org AND deleted_at IS NULL AND NOT is_sample AND status = 'new'
+      WHERE organization_id = :org AND deleted_at IS NULL AND NOT is_sample
+        AND (status = 'new'
+             -- re-check prospects disqualified by the old (v1) scoring
+             OR (status = 'disqualified' AND NOT EXISTS (
+                   SELECT 1 FROM acquisition_insights s
+                    WHERE s.prospect_id = acquisition_prospects.id AND s.kind = 'score' AND s.is_current
+                      AND s.payload->>'scoringVersion' = '2')))
         AND created_by_id IS NOT NULL AND (ai_lock_until IS NULL OR ai_lock_until < now())
-      ORDER BY created_at ASC LIMIT ${PER_SWEEP}`,
+      ORDER BY (status = 'new') DESC, created_at ASC LIMIT ${PER_SWEEP}`,
     { replacements: { org }, type: QueryTypes.SELECT }
   )) as { id: string; created_by_id: string }[];
   const processed: AutoOutcome[] = [];
   for (const r of rows) processed.push(await processProspect(org, r.id, r.created_by_id));
-  return { processed };
+  processed.push(...(await runFollowUps(org)));
+  const approversReminded = await remindApprovers(org).catch(() => 0);
+  return { processed, crossSellAdded, approversReminded };
 }
 
 // Fallback trigger (workspace load / new prospects) for when no cron runs.
@@ -199,3 +247,125 @@ export function triggerAcquisitionSweep(org: string, force = false): void {
 }
 
 export { prospectCreator };
+
+// ---------- Follow-ups: no reply, no call → AI drafts the next touch ----------
+
+const FOLLOW_UP_SYSTEM = [
+  'You write a short B2B FOLLOW-UP email for Nanta Tech. Earlier emails (PREVIOUS) got no reply.',
+  'Rules: 70-130 words, plain text, polite, new angle (a use case, a quick benefit, or offer a 15-minute call/demo), do not repeat the previous text,',
+  'mention ONLY the products named in MATCHED, no invented facts, people, prices, discounts or dates, no guilt-tripping. One clear call to action.',
+  'If this is the final follow-up (FINAL: yes), close politely and leave the door open.',
+  'Reply with JSON only: {"subject": string, "body": string}'
+].join('\n');
+
+/** Drafts and submits follow-up #2/#3 for converted prospects that went quiet. */
+export async function runFollowUps(org: string): Promise<AutoOutcome[]> {
+  const due = await prospectsDueFollowUp(org);
+  const out: AutoOutcome[] = [];
+  for (const d of due) {
+    const prospectId = d.id;
+    const prospect = await getProspect(org, prospectId);
+    if (!prospect) continue;
+    if (!(await acquireAiLock(org, prospectId, LOCK_SECONDS))) { out.push({ prospectId, status: 'skipped', note: 'busy' }); continue; }
+    try {
+      const pitches = (await listPitches(org, prospectId)).filter((p) => p.status === 'approved' || p.status === 'superseded');
+      const match = matchOf((await currentInsights(org, prospectId)).match);
+      const accepted = (match?.candidates ?? []).filter((c) => !match?.review || match.review.decisions[c.productId] !== 'rejected');
+      if (!accepted.length) { out.push({ prospectId, status: 'skipped', note: 'no matched products' }); continue; }
+      const products = await activeProducts(org);
+      const matchedIds = new Set(accepted.map((c) => c.productId));
+      const res = await runAcquisitionAi({
+        org, userId: d.created_by_id, purpose: 'acq_pitch', dataClass: dataClassOf(prospect),
+        system: FOLLOW_UP_SYSTEM,
+        blocks: [
+          { label: 'PROSPECT', content: prospectSourceText(factsOf(prospect)), untrusted: true },
+          { label: 'MATCHED', content: accepted.map((c) => c.productName).join('\n') },
+          { label: 'PREVIOUS', content: pitches.map((p) => `Subject: ${p.subject}\n${p.body}`).join('\n---\n').slice(0, 4000) },
+          { label: 'FINAL', content: d.sent >= 2 ? 'yes' : 'no' }
+        ],
+        sanitize: (raw: unknown) => {
+          const pitch = sanitizePitch(raw);
+          return pitch && !mentionsUnmatchedProduct(pitch, products, matchedIds) ? pitch : null;
+        },
+        maxTokens: 1200
+      });
+      if (!res.ok) { out.push({ prospectId, status: 'failed', note: res.reason }); continue; }
+      const pitchId = await createPitch(org, prospectId, { subject: res.data.subject, body: res.data.body, origin: 'ai', aiRunId: res.runId, userId: d.created_by_id });
+      if (pitchId) await transitionPitch(org, pitchId, 'draft', 'submitted', null);
+      await audit(prospectId, `Follow-up #${d.sent + 1} drafted and submitted`, { remarks: 'No call logged since the last approved pitch.' });
+      out.push({ prospectId, status: 'done', note: `follow-up #${d.sent + 1} submitted` });
+    } catch (error) {
+      out.push({ prospectId, status: 'failed', note: error instanceof Error ? error.message : String(error) });
+    } finally {
+      await releaseAiLock(org, prospectId);
+    }
+  }
+  return out;
+}
+
+// ---------- Auto cross-sell: keep the pipeline fed from Client Master ----------
+
+const CROSS_SELL_PER_DAY = 10;
+
+/**
+ * Adds up to CROSS_SELL_PER_DAY existing clients (not yet prospects) per day.
+ * Owner = the person who most recently added a prospect in this organisation
+ * (someone actively using the module), so the approver is someone else.
+ */
+export async function autoCrossSell(org: string): Promise<number> {
+  const [today] = (await sequelize.query(
+    `SELECT count(*)::int AS n FROM acquisition_prospects
+      WHERE organization_id = :org AND source = 'client_master' AND created_at >= date_trunc('day', now())`,
+    { replacements: { org }, type: QueryTypes.SELECT }
+  )) as { n: number }[];
+  const room = CROSS_SELL_PER_DAY - (today?.n ?? 0);
+  if (room <= 0) return 0;
+
+  const [owner] = (await sequelize.query(
+    `SELECT p.created_by_id FROM acquisition_prospects p JOIN users u ON u.id = p.created_by_id AND u.status = 'active'
+      WHERE p.organization_id = :org AND NOT p.is_sample ORDER BY p.created_at DESC LIMIT 1`,
+    { replacements: { org }, type: QueryTypes.SELECT }
+  )) as { created_by_id: string }[];
+  if (!owner) return 0; // nobody uses the module yet — don't start on our own
+
+  const taken = await prospectClientKeys(org);
+  // Most projects first: the clients we know best are the best cross-sell bets.
+  const candidates = (await clientContexts(org)).filter((c) => !taken.has(c.clientKey)).sort((a, b) => b.projectCount - a.projectCount);
+  let added = 0;
+  for (const ctx of candidates) {
+    if (added >= room) break;
+    const v = validateProspect({ companyName: ctx.displayName.slice(0, 200), city: ctx.city.slice(0, 120), country: '' });
+    if (!v.ok || !v.value) continue;
+    const id = await insertClientProspect(org, owner.created_by_id, v.value, ctx.clientKey, ctx as unknown as Record<string, unknown>);
+    if (!id) continue;
+    added++;
+    await audit(id, `Auto cross-sell: added from Client Master — ${ctx.displayName}`, { to: 'new', remarks: `${ctx.projectCount} project(s)` });
+  }
+  return added;
+}
+
+// ---------- Approver nudge: nothing waits in the queue for days ----------
+
+/** Once a day, tells approvers when pitches have waited 24h+. The notification row is the dedup marker. */
+export async function remindApprovers(org: string): Promise<number> {
+  const [w] = (await sequelize.query(
+    `SELECT count(*)::int AS n FROM acquisition_pitches
+      WHERE organization_id = :org AND status = 'submitted' AND submitted_at < now() - interval '24 hours'`,
+    { replacements: { org }, type: QueryTypes.SELECT }
+  )) as { n: number }[];
+  if (!w?.n) return 0;
+  const approvers = (await sequelize.query(
+    `SELECT u.id, u.username FROM users u
+      WHERE u.organization_id = :org AND u.status = 'active' AND u.role IN ('superadmin','admin','manager')
+        AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n."userId" = u.id AND n.type = 'acquisition_approval_reminder'
+                          AND n."createdAt" >= date_trunc('day', now()))`,
+    { replacements: { org }, type: QueryTypes.SELECT }
+  )) as { id: string; username: string }[];
+  if (!approvers.length) return 0;
+  await notifyUsers(approvers.map((a) => a.username), {
+    title: `${w.n} AI pitch${w.n === 1 ? '' : 'es'} waiting 24h+ for approval`,
+    body: 'Open AI Client Acquisition → Approval queue. One click each, or Approve all.',
+    type: 'acquisition_approval_reminder', entityType: 'acquisition', entityId: ''
+  });
+  return approvers.length;
+}

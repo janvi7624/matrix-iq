@@ -9,6 +9,8 @@ import { useToast } from '../ui/ToastProvider';
 // The one human step left: approve AI pitches. One click each, or all at once.
 // Approval creates the CRM lead by itself when a contact is known.
 
+const TIER: Record<string, string> = { priority: 'Priority', standard: 'Good fit', nurture: 'Nurture (soft intro)' };
+
 interface Item {
   id: string;
   prospect_id: string;
@@ -19,6 +21,8 @@ interface Item {
   body: string;
   score_value: number | null;
   score_band: string | null;
+  tier: string | null;
+  version: number;
   mine: boolean;
 }
 
@@ -87,10 +91,11 @@ export default function ApprovalQueue({ canApprove, onChange }: { canApprove: bo
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
               {it.score_value !== null && (
                 <span style={{ fontSize: 11, fontWeight: 700, borderRadius: 999, padding: '2px 10px', background: 'rgba(22,163,74,0.12)', color: '#15803d' }}>
-                  {it.score_value} {it.score_band || ''}
+                  {it.score_value} · {TIER[it.tier || ''] || it.score_band || ''}
                 </span>
               )}
               <a href={`/acquisition/${it.prospect_id}`} style={{ fontWeight: 600 }}>{it.company_name}</a>
+              {it.version > 1 && <span style={{ fontSize: 11, fontWeight: 700, color: '#7c3aed' }}>FOLLOW-UP</span>}
               <span style={{ fontSize: 12, opacity: 0.7 }}>{[it.industry, it.city].filter(Boolean).join(' · ')}</span>
               <span style={{ flex: 1 }} />
               <CommonButton variant="link" size="sm" onClick={() => setOpen(open === it.id ? null : it.id)}>

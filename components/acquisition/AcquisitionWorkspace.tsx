@@ -19,6 +19,7 @@ import { usePersistentFilter } from '@/lib/persistentFilter';
 import { COMPANY_SIZES } from '@/lib/acquisition/prospectInput';
 import { inrCost } from './ProspectDetail';
 import ApprovalQueue from './ApprovalQueue';
+import ResultsPanel from './ResultsPanel';
 import styles from './acquisition.module.css';
 
 interface Summary {
@@ -55,7 +56,7 @@ export const STATUS_LABEL: Record<string, string> = {
   new: 'New',
   researched: 'Researched',
   qualified: 'Qualified',
-  disqualified: 'Disqualified',
+  disqualified: 'No fit',
   matched: 'Matched',
   pitch_approved: 'Pitch approved',
   converted: 'Converted'
@@ -187,6 +188,8 @@ export default function AcquisitionWorkspace() {
 
         <ApprovalQueue canApprove={Boolean(perms?.approve)} onChange={() => { void loadSummary(); void loadList(); }} />
 
+        <ResultsPanel inrRate={inrRate} refreshKey={summary?.total} />
+
         <div className={styles.tiles}>
           {summary ? tiles.map((t) => <StatTile key={t.label} label={t.label} value={t.value} tone={t.tone} />) : <SkeletonRows rows={1} />}
         </div>
@@ -204,7 +207,7 @@ export default function AcquisitionWorkspace() {
                 </span>
               ))}
               <span className={styles.muted} style={{ marginLeft: 12 }}>
-                Disqualified: {summary?.byStatus.disqualified ?? 0}
+                No fit: {summary?.byStatus.disqualified ?? 0}
                 {summary ? ` · AI this month: ${summary.aiRunsMonth} runs, ${inrCost(summary.aiCostUsdMonth, inrRate)}` : ''}
               </span>
             </div>
