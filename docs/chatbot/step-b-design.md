@@ -138,6 +138,23 @@ Changes from §3:
 - **Still [A], for later batches:** `tmsProjectStore.listForViewer`, money-field gating on the Projects screen, fields returned by `backoffice/employees`.
 - **Deploy order:** run the migration before the new code. Otherwise organisations with their own database are refused.
 
+### 0.13 As built: reply rules and widget (supersedes older text)
+
+**Reply (POST /api/chat/user)**
+- Events: `start` (conversationId), `text`, `tool_status`, `records`, `error`, `done`. Record cards come from tool results, never from model text, and access is re-checked when a chat is reopened.
+- One reply per user at a time (409 `busy`), 60 s deadline, 120 s run lock. Limits per user: 30 per hour, 200 per day, both configurable (429 `hourly_limit` / `daily_limit`).
+- Each answer stores the scope it was given under. After a role, department or module change, older answers and their references are not sent to the model again.
+- The final round sends `tool_choice: none`. History is capped at 20 messages and 24,000 characters. Dates are IST.
+
+**GET /api/chat/status** → `{available, name, modules}`. `available` is false, with no reason given, when user mode is off, no approved provider exists, or the session has no chat viewer. The stub counts as a provider outside production only.
+
+**Widget** (`components/chat`, state in `lib/chat/client/chatStore.ts`)
+- In AppShell; renders nothing unless `available`. State survives page changes, is never written to browser storage, and is cleared on every sign-out path, which also stops the stream.
+- Answers: react-markdown, `skipHtml`, no images. Links work only for pages of this app; any other link is shown as its text.
+- Suggested questions come only from `modules`.
+- The status is read once per page load: switching chat on needs a refresh to appear. Switching it off refuses the next message straight away.
+- The 👍/👎 buttons of §9 are not built.
+
 ## 1. Architecture
 
 ```
