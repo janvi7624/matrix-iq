@@ -288,6 +288,11 @@ export async function saveItem(id: string | null, body: Record<string, unknown>,
   const org = await sqlOrgId('imd item save');
   const v = validateItemInput(body);
   const cols = Object.keys(v);
+  // The foreign key alone would accept another organization's family.
+  if (v.family_id) {
+    const [fam] = await select<{ id: string }>(`SELECT id FROM imd_families WHERE organization_id = :org AND id = :familyId AND deleted_at IS NULL`, { org, familyId: v.family_id });
+    if (!fam) throw new ImdNotFoundError('Family not found.');
+  }
   try {
     let rows: Record<string, unknown>[];
     if (id) {

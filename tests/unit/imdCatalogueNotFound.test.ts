@@ -11,15 +11,19 @@ const ITEM_A = '11111111-1111-4111-8111-111111111111';
 const CAT_A = '22222222-2222-4222-8222-222222222222';
 const FAM_A = '33333333-3333-4333-8333-333333333333';
 const CAT_B = '44444444-4444-4444-8444-444444444444';
+const FAM_B = '55555555-5555-4555-8555-555555555555';
+const ITEM_B = '66666666-6666-4666-8666-666666666666';
 const UNKNOWN = '99999999-9999-4999-8999-999999999999';
 
-const h = vi.hoisted(() => ({ org: '', canManage: true, writes: [] as string[], logAudit: vi.fn() }));
+const h = vi.hoisted(() => ({ org: '', canManage: true, writes: [] as string[], logAudit: vi.fn(), savedFamily: undefined as unknown }));
 
 const ROWS = [
   { table: 'imd_catalog_items', id: ITEM_A, org: ORG_A },
   { table: 'imd_categories', id: CAT_A, org: ORG_A },
   { table: 'imd_families', id: FAM_A, org: ORG_A },
-  { table: 'imd_categories', id: CAT_B, org: ORG_B }
+  { table: 'imd_categories', id: CAT_B, org: ORG_B },
+  { table: 'imd_families', id: FAM_B, org: ORG_B },
+  { table: 'imd_catalog_items', id: ITEM_B, org: ORG_B }
 ];
 
 vi.mock('@/lib/db', () => ({
@@ -29,12 +33,16 @@ vi.mock('@/lib/db', () => ({
       const [, verb, table] = /^\s*(SELECT|UPDATE|INSERT INTO)[\s\S]*?(imd_\w+)/.exec(sql) || [];
       if (verb === 'INSERT INTO') {
         h.writes.push(table);
+        h.savedFamily = r.family_id;
         return [{ id: 'new' }];
       }
       const scoped = /organization_id = :org/.test(sql);
-      const id = /id = :categoryId AND/.test(sql) ? r.categoryId : r.id;
+      const id = /id = :categoryId AND/.test(sql) ? r.categoryId : /id = :familyId AND/.test(sql) ? r.familyId : r.id;
       const hits = ROWS.filter((x) => x.table === table && x.id === id && (!scoped || x.org === r.org));
-      if (verb === 'UPDATE') hits.forEach(() => h.writes.push(table));
+      if (verb === 'UPDATE' && hits.length) {
+        h.writes.push(table);
+        h.savedFamily = r.family_id;
+      }
       return hits.map((x) => ({ id: x.id }));
     }
   }
@@ -56,6 +64,7 @@ beforeEach(() => {
   h.org = ORG_B;
   h.canManage = true;
   h.writes.length = 0;
+  h.savedFamily = undefined;
   h.logAudit.mockClear();
 });
 
@@ -83,5 +92,30 @@ describe('interior catalogue: saving against another organization’s record', (
     expect((await save(family(null, ''))).status).toBe(400);
     h.canManage = false;
     expect((await save(item(ITEM_A))).status).toBe(403);
+  });
+});
+
+describe('interior catalogue: an item’s family must belong to the item’s organization', () => {
+  const withFamily = (id: string | null, family_id: string | null) => {
+    const { data } = item(ITEM_B);
+    return { kind: 'item', id, data: { ...data, family_id } };
+  };
+
+  describe.each([['create', null], ['update', ITEM_B]])('%s', (_op, id) => {
+    it('foreign and nonexistent families: identical 404, nothing written', async () => {
+      const foreign = await save(withFamily(id, FAM_A));
+      expect(foreign).toEqual({ status: 404, body: { error: 'Family not found.' } });
+      expect(await save(withFamily(id, UNKNOWN))).toEqual(foreign);
+      expect(h.writes).toEqual([]);
+      expect(h.logAudit).not.toHaveBeenCalled();
+    });
+
+    it('own family and no family are saved', async () => {
+      expect((await save(withFamily(id, FAM_B))).status).toBe(200);
+      expect(h.savedFamily).toBe(FAM_B);
+      expect((await save(withFamily(id, null))).status).toBe(200);
+      expect(h.savedFamily).toBeNull();
+      expect(h.writes).toEqual(['imd_catalog_items', 'imd_catalog_items']);
+    });
   });
 });
