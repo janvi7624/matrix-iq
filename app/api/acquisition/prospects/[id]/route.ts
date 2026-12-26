@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { apiErrorResponse } from '@/lib/apiError';
-import { isUuid } from '@/lib/db';
+import { db, isUuid } from '@/lib/db';
 import { acquisitionContext } from '@/lib/acquisition/context';
 import { isModuleAccessAllowed } from '@/lib/moduleConfigStore';
 import { acquisitionPermissions } from '@/lib/acquisition/access';
@@ -32,13 +32,18 @@ export async function GET(request: NextRequest, { params }: Params) {
       getAiSettings(),
       listContacts(org, id)
     ]);
+    // People who unsubscribed from any of our mail must not be pitched by hand either.
+    const emails = (contacts ?? []).map((c) => c.email).filter(Boolean);
+    const optedOut = emails.length
+      ? new Set(((await db.EmailUnsubscribe.findAll({ attributes: ['email'], where: { email: emails } as never, raw: true })) as unknown as { email: string }[]).map((r) => r.email))
+      : new Set<string>();
     return NextResponse.json({
       prospect,
       insights,
       pitches,
       activity,
       // null: the contacts migration has not been run here yet — the page hides the section.
-      contacts,
+      contacts: contacts && contacts.map((c) => ({ ...c, unsubscribed: optedOut.has(c.email) })),
       products: products.map((p) => ({ id: p.id, name: p.name, category: p.category })),
       permissions: { ...acquisitionPermissions(viewer.role), clientMaster: await isModuleAccessAllowed('client-master', viewer) },
       viewer: { userId: viewer.userId },

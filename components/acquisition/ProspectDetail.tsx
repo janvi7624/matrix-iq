@@ -206,7 +206,8 @@ export default function ProspectDetail({ id }: { id: string }) {
           </AiSection>
         </div>
 
-        {d.contacts && <ContactsSection prospectId={id} contacts={d.contacts} canEdit={perm.edit} converted={converted} reload={load} />}
+        {d.contacts && <ContactsSection prospectId={id} contacts={d.contacts} canEdit={perm.edit} converted={converted} reload={load}
+          pitch={p.source === 'client_master' ? null : approvedPitch ?? null} />}
 
         <AiSection icon={Microscope} title="1 · Research" description="Built only from the information recorded above — no web lookup. Every finding quotes its evidence."
           aside={perm.run_ai && !converted ? <CommonButton size="sm" variant={research ? 'ghost' : 'primary'} leadingIcon={<Sparkles size={14} />} loading={running === 'research'} disabled={!!running} onClick={() => runAi('research')}>{research ? 'Re-run' : 'Run research'}</CommonButton> : undefined}>

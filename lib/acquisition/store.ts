@@ -293,6 +293,28 @@ export async function updateContact(org: string, prospectId: string, contactId: 
   }
 }
 
+/** Audit action written before each paid email check; the daily limit counts these. */
+export const EMAIL_CHECK_ACTION = 'Contact email check';
+
+export async function emailChecksToday(org: string): Promise<number> {
+  const [row] = await select<{ n: string }>(
+    `SELECT count(*) AS n FROM audit_logs a JOIN acquisition_prospects p ON p.id = a.entity_id AND p.organization_id = :org
+      WHERE a.entity_type = 'acquisition_prospect' AND a.action = :action AND a.at > now() - interval '24 hours'`,
+    { org, action: EMAIL_CHECK_ACTION }
+  );
+  return Number(row?.n ?? 0);
+}
+
+/** False when the contact is gone or its address changed while it was being checked. */
+export async function setEmailStatus(org: string, prospectId: string, contactId: string, email: string, status: EmailStatus): Promise<boolean> {
+  const rows = await select<{ id: string }>(
+    `UPDATE acquisition_contacts SET email_status = :status, updated_at = now()
+      WHERE organization_id = :org AND prospect_id = :prospectId AND id = :contactId AND email = :email AND deleted_at IS NULL RETURNING id`,
+    { org, prospectId, contactId, email, status }
+  );
+  return rows.length > 0;
+}
+
 /**
  * Removes contacts by ERASING them: the personal data is blanked in the same
  * statement, leaving an empty tombstone. Not recoverable, on purpose (DPDP).

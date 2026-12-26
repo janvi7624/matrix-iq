@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Contact, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Contact, Mail, MailCheck, Pencil, Plus, Trash2 } from 'lucide-react';
 import { AiSection } from '../ai/AiUi';
 import CommonButton from '../ui/CommonButton';
 import { useConfirm } from '../ui/ConfirmDialog';
@@ -9,6 +9,7 @@ import Input from '../ui/Input';
 import Modal from '../ui/Modal';
 import { useToast } from '../ui/ToastProvider';
 import { MAX_CONTACTS_PER_PROSPECT, type ContactSource, type EmailStatus } from '@/lib/acquisition/contactInput';
+import { pitchMailto } from '@/lib/acquisition/pitchMailto';
 import styles from './acquisition.module.css';
 
 export interface SavedContact {
@@ -19,6 +20,7 @@ export interface SavedContact {
   email_status: EmailStatus;
   phone: string;
   source: ContactSource;
+  unsubscribed: boolean;
 }
 
 const STATUS: Record<EmailStatus, { label: string; chip: string }> = {
@@ -29,20 +31,52 @@ const STATUS: Record<EmailStatus, { label: string; chip: string }> = {
   invalid: { label: 'Email invalid', chip: 'chip_rejected' }
 };
 
-async function send(url: string, method: string, body?: unknown): Promise<void> {
+async function send(url: string, method: string, body?: unknown): Promise<Record<string, unknown>> {
   const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
-  if (res.ok) return;
   const data = await res.json().catch(() => null);
+  if (res.ok) return data ?? {};
   throw new Error(data?.error || `Request failed (${res.status})`);
 }
 
-export default function ContactsSection({ prospectId, contacts, canEdit, converted, reload }: {
+export default function ContactsSection({ prospectId, contacts, canEdit, converted, reload, pitch }: {
   prospectId: string; contacts: SavedContact[]; canEdit: boolean; converted: boolean; reload: () => Promise<void>;
+  /** The approved pitch, when a salesperson is the one who sends it (new companies, not existing clients). */
+  pitch: { subject: string; body: string } | null;
 }) {
   const toast = useToast();
   const confirm = useConfirm();
   const [editing, setEditing] = useState<SavedContact | 'new' | null>(null);
+  const [checking, setChecking] = useState('');
   const base = `/api/acquisition/prospects/${prospectId}/contacts`;
+
+  const check = async (c: SavedContact) => {
+    setChecking(c.id);
+    try {
+      const { status } = await send(`${base}/${c.id}/check-email`, 'POST');
+      if (status === 'verified') toast.success('This address looks good.');
+      else if (status === 'risky') toast.info('This address might not accept mail.');
+      else toast.error('This address does not look like it works.');
+      await reload();
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setChecking('');
+    }
+  };
+
+  const openInEmail = async (c: SavedContact) => {
+    if (!pitch) return;
+    const { href, complete } = pitchMailto(c.email, pitch.subject, pitch.body);
+    if (!complete) {
+      try {
+        await navigator.clipboard.writeText(pitch.body);
+        toast.success('The pitch is copied. Paste it into the email that opens.');
+      } catch {
+        toast.error('The pitch is too long to fill in, and could not be copied. Use “Copy approved pitch” below.');
+      }
+    }
+    window.location.assign(href);
+  };
 
   const remove = async (c: SavedContact) => {
     const ok = await confirm({
@@ -77,9 +111,16 @@ export default function ContactsSection({ prospectId, contacts, canEdit, convert
               {c.email && <a href={`mailto:${c.email}`}>{c.email}</a>}
               {c.phone && <a href={`tel:${c.phone}`}>{c.phone}</a>}
               {c.email && <span className={`${styles.chip} ${styles[STATUS[c.email_status].chip]}`}>{STATUS[c.email_status].label}</span>}
+              {c.unsubscribed && <span className={`${styles.chip} ${styles.chip_rejected}`}>Unsubscribed</span>}
             </div>
             {canEdit && (
               <div className={styles.actions}>
+                {pitch && c.email && c.email_status !== 'invalid' && !c.unsubscribed && (
+                  <CommonButton size="sm" variant="secondary" leadingIcon={<Mail size={14} />} onClick={() => openInEmail(c)} title="Opens the approved pitch in your own mail app. You press send." aria-label={`Open the pitch to ${c.name} in email`}>Open in email</CommonButton>
+                )}
+                {c.email && c.email_status === 'unchecked' && !c.unsubscribed && (
+                  <CommonButton size="sm" variant="ghost" leadingIcon={<MailCheck size={14} />} loading={checking === c.id} disabled={!!checking} onClick={() => check(c)} title="Asks Amazon SES whether the address accepts mail. Nothing is sent to it." aria-label={`Check the email of ${c.name}`}>Check email</CommonButton>
+                )}
                 {!converted && <CommonButton size="sm" variant="ghost" leadingIcon={<Pencil size={14} />} onClick={() => setEditing(c)} aria-label={`Edit ${c.name}`}>Edit</CommonButton>}
                 <CommonButton size="sm" variant="ghost" leadingIcon={<Trash2 size={14} />} onClick={() => remove(c)} aria-label={`Remove ${c.name}`}>Remove</CommonButton>
               </div>

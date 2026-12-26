@@ -240,9 +240,16 @@ describe('MVP-NOSEND: acquisition code has no outbound messaging path', () => {
     const ALLOWED_SENDER = /[\\/]lib[\\/]acquisition[\\/]pitchEmail\.ts$/;
     // autonomous.ts may post an IN-APP notification to the lead owner (notificationStore), never mail.
     const IN_APP_ONLY = /[\\/]lib[\\/]acquisition[\\/]autonomous\.ts$/;
+    // emailCheck.ts asks SES whether an address exists. It may use that one command and no other (next test).
+    const LOOKUP_ONLY = /[\\/]lib[\\/]acquisition[\\/]emailCheck\.ts$/;
     const mailOnly = /(emailService|nodemailer|client-ses|@aws-sdk|sendEmail|whatsapp|twilio|linkedin|pushNotification)/i;
-    const offenders = files.filter((f) => !ALLOWED_SENDER.test(f) && (IN_APP_ONLY.test(f) ? mailOnly : banned).test(readFileSync(f, 'utf8').split('\n').filter((l) => /\bimport\b|require\(/.test(l)).join('\n')));
+    const offenders = files.filter((f) => !ALLOWED_SENDER.test(f) && !LOOKUP_ONLY.test(f) && (IN_APP_ONLY.test(f) ? mailOnly : banned).test(readFileSync(f, 'utf8').split('\n').filter((l) => /\bimport\b|require\(/.test(l)).join('\n')));
     expect(offenders).toEqual([]);
+  });
+  it('the address checker can look up but not send', () => {
+    const src = readFileSync(join(process.cwd(), 'lib/acquisition/emailCheck.ts'), 'utf8');
+    expect(src.match(/^import .*@aws-sdk.*$/gm)).toEqual(["import { GetEmailAddressInsightsCommand, SESv2Client, type MailboxValidation } from '@aws-sdk/client-sesv2';"]);
+    expect(src).not.toMatch(/emailService|nodemailer|require\(|import\(|Send\w*Command|sendEmail/i);
   });
 });
 
