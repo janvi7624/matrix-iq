@@ -26,7 +26,7 @@ function publicView(v: NonNullable<Awaited<ReturnType<typeof openShareLink>>>) {
     client: v.company || v.client_name,
     version_no: v.version_no,
     version_label: v.version_label,
-    lines: v.boq.lines.map((l) => ({ room: l.room, name: l.name, size: l.size, qty: l.qty, unit: l.unit, unit_price: l.unit_price, discount: l.discount, taxable: l.taxable, gst_percent: l.gst_percent, gst: l.gst, amount: l.amount })),
+    lines: v.boq.lines.map((l) => ({ room: l.room, name: l.name, spec: l.spec || '', size: l.size, qty: l.qty, unit: l.unit, unit_price: l.unit_price, discount: l.discount, taxable: l.taxable, gst_percent: l.gst_percent, gst: l.gst, amount: l.amount })),
     totals: v.boq.totals,
     allow_response: v.allow_response,
     expires_at: v.expires_at,

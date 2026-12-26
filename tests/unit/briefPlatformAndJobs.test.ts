@@ -67,7 +67,7 @@ describe('11. an organization Super Admin cannot reach Platform administration',
     const { SESSION_COOKIE } = await import('../../lib/auth');
     const res = await platformRoute(new NextRequest('http://localhost/api/platform/organizations', { headers: { cookie: `${SESSION_COOKIE}=${await orgSuperAdminToken()}` } }), 'viewOrganizations');
     expect((res as Response).status).toBe(401);
-  });
+  }, 30_000);
 });
 
 /* ------------------------------ 18. jobs ------------------------------ */

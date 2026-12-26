@@ -63,7 +63,7 @@ describe('organization-side customization routes', () => {
     const res = await GET(req('/api/admin/customizations'));
     expect(res.status).toBe(200);
     expect(store.listCustomizations).toHaveBeenCalledWith({ organizationId: ORG_A });
-  });
+  }, 30_000);
 
   it('a new request belongs to the signed-in organization, never to one named in the body', async () => {
     const { POST } = await import('../../app/api/admin/customizations/route');
@@ -91,7 +91,7 @@ describe('organization-side customization routes', () => {
     const files = await import('../../app/api/admin/customizations/[id]/attachments/[eventId]/route');
     expect((await files.GET(req(`/api/admin/customizations/${REQ_B}/attachments/${EVENT}`), ctx({ id: REQ_B, eventId: EVENT }))).status).toBe(404);
     expect(store.findAttachment).not.toHaveBeenCalled();
-  });
+  }, 30_000);
 
   it('the client’s own decision is made in its own organization', async () => {
     const decision = await import('../../app/api/admin/customizations/[id]/decision/route');

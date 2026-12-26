@@ -18,6 +18,7 @@ import {
   activeProducts,
   createPitch,
   insertClientProspect,
+  listContacts,
   prospectClientKeys,
   currentInsights,
   prospectsDueFollowUp,
@@ -40,7 +41,7 @@ import {
 //   → a DISQUALIFIED prospect stops there (nothing to approve)
 // The one human step left is approving the pitch (one click, or "approve
 // all"). Approval then hands the prospect to the CRM by itself whenever a
-// contact is known (Client Master prospects). Nothing is ever emailed to the
+// contact is known (Client Master, or saved on the prospect). Nothing is ever emailed to the
 // prospect automatically — the CRM lead and the approved text are the output.
 
 export const AUTO_ACTOR = 'MatrixIQ (automatic)';
@@ -152,7 +153,9 @@ export async function processProspect(org: string, prospectId: string, actorUser
 
 /**
  * After a pitch is approved: hand the prospect to the CRM by itself.
- *  - contact on file (Client Master) → a full lead with that contact
+ *  - contact on file → a full lead with that contact. Client Master comes
+ *    first because that is who the approved pitch is emailed to (pitchEmail.ts);
+ *    otherwise the first contact saved on the prospect
  *  - no contact → a company lead flagged "find contact", so it is not lost
  *  - assigned to whoever added the prospect, and they are notified
  *  - the approved pitch is logged as the first (outbound) message on the
@@ -162,9 +165,14 @@ export async function autoConvert(org: string, prospectId: string, actor: { user
   const prospect = await getProspect(org, prospectId);
   if (!prospect || prospect.converted_at) return { leadId: prospect?.converted_lead_id ?? null, note: 'already converted' };
 
-  const contact = prospect.client_key ? (await clientContacts(org, prospect.client_key))[0] : undefined;
-  const v = contact ? validateConvertInput({ contactName: contact.name, mobile: contact.mobile, email: contact.email }) : null;
-  const known = v && v.ok ? v.value : null;
+  const fromClient = prospect.client_key ? (await clientContacts(org, prospect.client_key)).slice(0, 1) : [];
+  const saved = (await listContacts(org, prospectId)) ?? [];
+  const known = [
+    ...fromClient.map((c) => ({ contactName: c.name, mobile: c.mobile, email: c.email })),
+    ...saved.map((c) => ({ contactName: c.name, mobile: c.phone, email: c.email, designation: c.designation }))
+  ]
+    .map(validateConvertInput)
+    .flatMap((v) => (v.ok ? [v.value] : []))[0] ?? null;
 
   const approved = (await listPitches(org, prospectId)).find((p) => p.status === 'approved') ?? null;
   if (!approved) return { leadId: null, note: 'No approved pitch.' };

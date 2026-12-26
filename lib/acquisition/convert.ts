@@ -10,9 +10,9 @@ import type { CreateOrMergeLeadInput } from '../leadStore';
 //     could not hold.
 //   - on a duplicate it MERGES (fills blanks, appends notes) and never
 //     rewrites the lead's origin.
-// The contact person is entered by the salesperson at conversion and goes
-// straight into the CRM lead, as every other lead capture does. Nothing about
-// the person is stored in the acquisition tables (D-51).
+// The contact is one saved on the prospect (acquisition_contacts), one from
+// Client Master, or typed in at conversion. It goes into the CRM lead, as every
+// other lead capture does; converting never writes back to acquisition_contacts.
 
 export interface ConvertInput {
   contactName: string;

@@ -56,6 +56,7 @@ const CONTROL_PLANE = /^lib\/(platform|tenant|infrastructure\/migration)\//;
 const WRAPPERS: { file: string; fns: string[]; reason?: string }[] = [
   { file: 'lib/assetStore.ts', fns: ['select', 'exec'] },
   { file: 'lib/acquisition/store.ts', fns: ['select', 'exec'] },
+  { file: 'app/api/acquisition/results/route.ts', fns: ['one'] },
   { file: 'lib/projectCloseRequestStore.ts', fns: ['select'] },
   { file: 'lib/imd/catalogStore.ts', fns: ['select', 'q'] },
   { file: 'lib/imd/designStore.ts', fns: ['select'] },

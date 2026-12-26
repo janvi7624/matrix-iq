@@ -2,9 +2,11 @@ import { QueryTypes, type Transaction } from 'sequelize';
 import { sequelize } from '../db';
 import type { NormalisedProspect, ProspectStatus } from './prospectInput';
 import type { CatalogueProduct, PitchStatus } from './intelligence';
+import { MAX_CONTACTS_PER_PROSPECT, type ContactInput, type ContactSource, type EmailStatus } from './contactInput';
 
 // AI Client Acquisition — database access (tables from migration
-// 20261211190000-create-acquisition-mvp.js).
+// 20261211190000-create-acquisition-mvp.js; contacts from
+// 20270101100000-acquisition-contacts.js).
 //
 // ISOLATION RULE: every statement in this file filters or stamps
 // organization_id from the `org` argument, explicitly. It does not rely on
@@ -32,7 +34,7 @@ export interface ProspectRow {
   country: string;
   company_size: string;
   notes: string;
-  source: 'manual' | 'csv' | 'sample' | 'client_master';
+  source: 'manual' | 'csv' | 'sample' | 'client_master' | 'discovery';
   is_sample: boolean;
   client_key: string | null;
   client_context: Record<string, unknown> | null;
@@ -124,7 +126,7 @@ export async function insertProspect(
   org: string,
   userId: string,
   p: NormalisedProspect,
-  source: 'manual' | 'csv',
+  source: 'manual' | 'csv' | 'discovery',
   batchId: string | null,
   transaction?: Transaction
 ): Promise<string | null> {
@@ -201,6 +203,132 @@ export async function setProspectStatus(org: string, id: string, status: Prospec
     { org, id, status },
     transaction
   );
+}
+
+// ---------- Contacts (personal data — never sent to the AI, never put in audit remarks) ----------
+
+export interface ContactRow {
+  id: string;
+  name: string;
+  designation: string;
+  email: string;
+  email_status: EmailStatus;
+  phone: string;
+  source: ContactSource;
+  created_at: string;
+}
+
+/** True when the contacts migration has not been run on this database yet. */
+export function isContactsTableMissing(error: unknown): boolean {
+  const e = error as { parent?: { code?: string }; original?: { code?: string } } | null;
+  return (e?.parent?.code ?? e?.original?.code) === '42P01';
+}
+
+function isUniqueViolation(error: unknown): boolean {
+  const e = error as { name?: string; parent?: { code?: string } } | null;
+  return e?.name === 'SequelizeUniqueConstraintError' || e?.parent?.code === '23505';
+}
+
+/** null = the contacts table does not exist here yet; the rest of the module keeps working without it. */
+export async function listContacts(org: string, prospectId: string): Promise<ContactRow[] | null> {
+  try {
+    return await select<ContactRow>(
+      `SELECT id, name, designation, email, email_status, phone, source, created_at
+         FROM acquisition_contacts
+        WHERE organization_id = :org AND prospect_id = :prospectId AND deleted_at IS NULL
+        ORDER BY slot`,
+      { org, prospectId }
+    );
+  } catch (error) {
+    if (isContactsTableMissing(error)) return null;
+    throw error;
+  }
+}
+
+export type AddContactResult = { ok: true; id: string } | { ok: false; reason: 'not_found' | 'full' | 'duplicate' };
+
+export async function addContact(
+  org: string,
+  userId: string,
+  prospectId: string,
+  c: ContactInput,
+  source: ContactSource,
+  transaction?: Transaction
+): Promise<AddContactResult> {
+  const run = async (t: Transaction): Promise<AddContactResult> => {
+    // Locking the prospect serialises slot numbering; the unique index backs it up.
+    if (!(await getProspect(org, prospectId, t, true))) return { ok: false, reason: 'not_found' };
+    const taken = (await select<{ slot: number }>(
+      'SELECT slot FROM acquisition_contacts WHERE organization_id = :org AND prospect_id = :prospectId AND deleted_at IS NULL',
+      { org, prospectId },
+      t
+    )).map((r) => Number(r.slot));
+    const slot = Array.from({ length: MAX_CONTACTS_PER_PROSPECT }, (_, i) => i + 1).find((n) => !taken.includes(n));
+    if (!slot) return { ok: false, reason: 'full' };
+    const rows = await select<{ id: string }>(
+      `INSERT INTO acquisition_contacts (organization_id, prospect_id, slot, name, designation, email, phone, source, created_by_id)
+       VALUES (:org, :prospectId, :slot, :name, :designation, :email, :phone, :source, :userId)
+       ON CONFLICT DO NOTHING RETURNING id`,
+      { org, prospectId, slot, userId, source, ...c },
+      t
+    );
+    return rows[0] ? { ok: true, id: rows[0].id } : { ok: false, reason: 'duplicate' };
+  };
+  return transaction ? run(transaction) : sequelize.transaction(run);
+}
+
+/** A changed address goes back to 'unchecked': the old verdict was about another mailbox. */
+export async function updateContact(org: string, prospectId: string, contactId: string, c: ContactInput): Promise<'ok' | 'not_found' | 'duplicate'> {
+  try {
+    const rows = await select<{ id: string }>(
+      `UPDATE acquisition_contacts SET name = :name, designation = :designation, phone = :phone, email = :email,
+              email_status = CASE WHEN email = :email THEN email_status ELSE 'unchecked' END, updated_at = now()
+        WHERE organization_id = :org AND prospect_id = :prospectId AND id = :contactId AND deleted_at IS NULL RETURNING id`,
+      { org, prospectId, contactId, ...c }
+    );
+    return rows.length ? 'ok' : 'not_found';
+  } catch (error) {
+    if (isUniqueViolation(error)) return 'duplicate';
+    throw error;
+  }
+}
+
+/** Audit action written before each paid email check; the daily limit counts these. */
+export const EMAIL_CHECK_ACTION = 'Contact email check';
+
+export async function emailChecksToday(org: string): Promise<number> {
+  const [row] = await select<{ n: string }>(
+    `SELECT count(*) AS n FROM audit_logs a JOIN acquisition_prospects p ON p.id = a.entity_id AND p.organization_id = :org
+      WHERE a.entity_type = 'acquisition_prospect' AND a.action = :action AND a.at > now() - interval '24 hours'`,
+    { org, action: EMAIL_CHECK_ACTION }
+  );
+  return Number(row?.n ?? 0);
+}
+
+/** False when the contact is gone or its address changed while it was being checked. */
+export async function setEmailStatus(org: string, prospectId: string, contactId: string, email: string, status: EmailStatus): Promise<boolean> {
+  const rows = await select<{ id: string }>(
+    `UPDATE acquisition_contacts SET email_status = :status, updated_at = now()
+      WHERE organization_id = :org AND prospect_id = :prospectId AND id = :contactId AND email = :email AND deleted_at IS NULL RETURNING id`,
+    { org, prospectId, contactId, email, status }
+  );
+  return rows.length > 0;
+}
+
+/**
+ * Removes contacts by ERASING them: the personal data is blanked in the same
+ * statement, leaving an empty tombstone. Not recoverable, on purpose (DPDP).
+ * With no contactId, erases every contact of the prospect.
+ */
+export async function eraseContacts(org: string, prospectId: string, contactId: string | null = null): Promise<number> {
+  const rows = await select<{ id: string }>(
+    `UPDATE acquisition_contacts SET name = '', designation = '', email = '', phone = '', email_status = 'unchecked',
+            deleted_at = now(), updated_at = now()
+      WHERE organization_id = :org AND prospect_id = :prospectId AND deleted_at IS NULL
+        AND (CAST(:contactId AS uuid) IS NULL OR id = CAST(:contactId AS uuid)) RETURNING id`,
+    { org, prospectId, contactId }
+  );
+  return rows.length;
 }
 
 // ---------- AI lock (one run per prospect at a time) ----------

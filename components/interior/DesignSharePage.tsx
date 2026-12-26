@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import styles from './share.module.css';
 
-type Line = { room: string; name: string; size: string; qty: number; unit: string; unit_price: number; discount: number; taxable: number; gst_percent: number; gst: number; amount: number };
+type Line = { room: string; name: string; spec?: string; size: string; qty: number; unit: string; unit_price: number; discount: number; taxable: number; gst_percent: number; gst: number; amount: number };
 type View = {
   design_name: string; client: string; version_no: number; version_label: string; lines: Line[];
   totals: { gross: number; discount: number; taxable: number; gst: number; gst_by_rate: Record<string, number>; grand_total: number };
@@ -64,7 +64,7 @@ export default function DesignSharePage({ token }: { token: string }) {
               <tbody>
                 {view.lines.filter((l) => l.room === room).map((l, i) => (
                   <tr key={i}>
-                    <td>{l.name}{l.discount > 0 && <div className={styles.muted}>Discount {inr(l.discount)}</div>}</td>
+                    <td>{l.name}{l.spec && <div className={styles.muted}>{l.spec}</div>}{l.discount > 0 && <div className={styles.muted}>Discount {inr(l.discount)}</div>}</td>
                     <td className={styles.muted}>{l.size}</td>
                     <td className={styles.num}>{l.qty} {l.unit}</td>
                     <td className={styles.num}>{inr(l.unit_price)}</td>

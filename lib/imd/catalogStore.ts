@@ -8,6 +8,8 @@ import type { OptionGroup, PricingCatalogItem, PricingMaterial, RateOverrides } 
 // ISOLATION RULE: organization_id always comes from sqlOrgId(), never the body.
 
 export class ImdError extends Error {}
+/** Missing, or another organization's: both answer 404 with the same message. */
+export class ImdNotFoundError extends ImdError {}
 
 export const ITEM_TYPES = ['cabinet', 'wardrobe', 'panel', 'hardware', 'material', 'appliance', 'accessory', 'service', 'other'] as const;
 export const MATERIAL_KINDS = ['board', 'laminate', 'finish', 'edge_band', 'glass', 'other'] as const;
@@ -286,6 +288,11 @@ export async function saveItem(id: string | null, body: Record<string, unknown>,
   const org = await sqlOrgId('imd item save');
   const v = validateItemInput(body);
   const cols = Object.keys(v);
+  // The foreign key alone would accept another organization's family.
+  if (v.family_id) {
+    const [fam] = await select<{ id: string }>(`SELECT id FROM imd_families WHERE organization_id = :org AND id = :familyId AND deleted_at IS NULL`, { org, familyId: v.family_id });
+    if (!fam) throw new ImdNotFoundError('Family not found.');
+  }
   try {
     let rows: Record<string, unknown>[];
     if (id) {
@@ -301,7 +308,7 @@ export async function saveItem(id: string | null, body: Record<string, unknown>,
         { ...v, org, userId }
       );
     }
-    if (!rows[0]) throw new ImdError('Item not found.');
+    if (!rows[0]) throw new ImdNotFoundError('Item not found.');
     return toItem(rows[0]);
   } catch (e) {
     if (e instanceof ImdError) throw e;
@@ -529,7 +536,7 @@ export async function saveFamily(id: string | null, body: Record<string, unknown
   const categoryId = productRef(body.category_id);
   if (!categoryId) throw new ImdError('Pick the category.');
   const [cat] = await select<{ id: string }>(`SELECT id FROM imd_categories WHERE organization_id = :org AND id = :categoryId AND deleted_at IS NULL`, { org, categoryId });
-  if (!cat) throw new ImdError('Category not found.');
+  if (!cat) throw new ImdNotFoundError('Category not found.');
   const v = {
     name,
     categoryId,
@@ -550,7 +557,7 @@ export async function saveFamily(id: string | null, body: Record<string, unknown
            VALUES (:org, :categoryId, :name, :description, :image, :sort, :status, :userId, :userId) RETURNING id`,
           { org, userId, ...v }
         );
-    if (!rows[0]) throw new ImdError('Family not found.');
+    if (!rows[0]) throw new ImdNotFoundError('Family not found.');
     return rows[0].id;
   } catch (e) {
     duplicate(e, 'That category already has a family with this name.');

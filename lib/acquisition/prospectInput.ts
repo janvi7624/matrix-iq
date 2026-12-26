@@ -1,10 +1,13 @@
 // Company-level prospect input: normalisation, validation, duplicate keys and
 // CSV parsing. Pure — no database, unit-tested.
 //
-// D-51: company-level only. Columns that look like personal contact data are
-// REJECTED, not silently dropped, so nobody believes they were imported.
+// The company record holds no personal data (D-51). Contact people live in
+// acquisition_contacts and enter only through ./contactInput.ts. Personal
+// columns in a CSV are REJECTED, not silently dropped, unless the person
+// importing explicitly chose to import contacts.
 
 import { parseCsv } from '../csv';
+import { validateContact, type ContactInput } from './contactInput';
 
 export const PROSPECT_STATUSES = ['new', 'researched', 'qualified', 'disqualified', 'matched', 'pitch_approved', 'converted'] as const;
 export type ProspectStatus = (typeof PROSPECT_STATUSES)[number];
@@ -92,10 +95,10 @@ export function validateProspect(input: Partial<Record<keyof ProspectInput, unkn
   }
   const domain = websiteDomain(value.website);
   if (value.website && !domain) errors.push('Website is not a valid address.');
-  // D-51: no personal contact data in this module.
+  // Personal data belongs in Contacts, where it can be erased — not in free text.
   for (const k of ['companyName', 'industry', 'city', 'country', 'notes'] as (keyof ProspectInput)[]) {
-    if (EMAIL_RE.test(value[k])) errors.push(`${k} contains an email address — personal contact data is not stored here (company-level only).`);
-    else if (PHONE_RE.test(value[k])) errors.push(`${k} contains a phone number — personal contact data is not stored here (company-level only).`);
+    if (EMAIL_RE.test(value[k])) errors.push(`${k} contains an email address — add the person under Contacts instead.`);
+    else if (PHONE_RE.test(value[k])) errors.push(`${k} contains a phone number — add the person under Contacts instead.`);
   }
   const key = companyKey(value.companyName);
   if (value.companyName && !key) errors.push('Company name has no letters or digits.');
@@ -129,8 +132,26 @@ const HEADER_ALIASES: Record<string, keyof ProspectInput> = {
   description: 'notes'
 };
 
-/** Headers that would bring personal data in. The whole file is refused (D-51). */
+/** Headers that would bring personal data in. The whole file is refused unless contacts were asked for. */
 const PERSONAL_HEADERS = ['email', 'e-mail', 'mail', 'phone', 'mobile', 'whatsapp', 'contact', 'contact name', 'contact person', 'first name', 'last name', 'linkedin', 'designation'];
+
+type ContactColumn = keyof ContactInput | 'firstName' | 'lastName';
+
+/** Personal headers contact mode understands. The rest of PERSONAL_HEADERS (linkedin) has nowhere to go and is still refused. */
+const CONTACT_ALIASES: Record<string, ContactColumn> = {
+  contact: 'name',
+  'contact name': 'name',
+  'contact person': 'name',
+  'first name': 'firstName',
+  'last name': 'lastName',
+  designation: 'designation',
+  email: 'email',
+  'e-mail': 'email',
+  mail: 'email',
+  phone: 'phone',
+  mobile: 'phone',
+  whatsapp: 'phone'
+};
 
 export const MAX_IMPORT_ROWS = 1000;
 
@@ -141,12 +162,14 @@ export interface ImportRowResult {
   status: ImportRowStatus;
   reasons: string[];
   value?: NormalisedProspect;
+  /** Contact mode only: the person on this row. */
+  contact?: ContactInput;
 }
 
 export interface ImportPlan {
   fileErrors: string[];
   rows: ImportRowResult[];
-  summary: { total: number; valid: number; duplicateInFile: number; duplicateExisting: number; invalid: number };
+  summary: { total: number; valid: number; duplicateInFile: number; duplicateExisting: number; invalid: number; contacts: number };
 }
 
 export interface ExistingKeys {
@@ -154,22 +177,23 @@ export interface ExistingKeys {
   domains: ReadonlySet<string>;
 }
 
-export function planImport(csvText: string, existing: ExistingKeys): ImportPlan {
+export function planImport(csvText: string, existing: ExistingKeys, options: { contacts?: boolean } = {}): ImportPlan {
   const fileErrors: string[] = [];
   const table = parseCsv(csvText || '').filter((r) => r.some((c) => c.trim() !== ''));
-  const empty = { total: 0, valid: 0, duplicateInFile: 0, duplicateExisting: 0, invalid: 0 };
+  const empty = { total: 0, valid: 0, duplicateInFile: 0, duplicateExisting: 0, invalid: 0, contacts: 0 };
   if (table.length < 2) return { fileErrors: ['The file needs a header row and at least one company.'], rows: [], summary: empty };
 
   const header = table[0].map((h) => h.trim().toLowerCase());
-  const personal = header.filter((h) => PERSONAL_HEADERS.includes(h));
+  const personal = header.filter((h) => PERSONAL_HEADERS.includes(h) && !(options.contacts && CONTACT_ALIASES[h]));
   if (personal.length) {
     return {
-      fileErrors: [`Columns ${personal.map((p) => `"${p}"`).join(', ')} hold personal contact data. This module is company-level only (legal decision D-51 pending) — remove them and re-upload.`],
+      fileErrors: [`Columns ${personal.map((p) => `"${p}"`).join(', ')} hold personal contact data. ${options.contacts ? 'Contacts can have a name, designation, email and phone only — remove the other columns and re-upload.' : 'Turn on “Import contact people”, or remove them and re-upload.'}`],
       rows: [],
       summary: empty
     };
   }
   const mapping = header.map((h) => HEADER_ALIASES[h]);
+  const contactMapping = header.map((h) => (options.contacts ? CONTACT_ALIASES[h] : undefined));
   if (!mapping.includes('companyName')) fileErrors.push('No company column found (expected a header such as "Company").');
   const dataRows = table.slice(1);
   if (dataRows.length > MAX_IMPORT_ROWS) fileErrors.push(`At most ${MAX_IMPORT_ROWS} rows per import (this file has ${dataRows.length}).`);
@@ -182,19 +206,33 @@ export function planImport(csvText: string, existing: ExistingKeys): ImportPlan 
     mapping.forEach((field, col) => {
       if (field && !input[field]) input[field] = (cells[col] ?? '').trim();
     });
+    const person: Partial<Record<ContactColumn, string>> = {};
+    contactMapping.forEach((field, col) => {
+      if (field && !person[field]) person[field] = (cells[col] ?? '').trim();
+    });
     const line = i + 2;
     const v = validateProspect(input);
-    if (!v.ok || !v.value) return { line, status: 'invalid', reasons: v.errors };
+    // A row with no contact cells is a company on its own, which is fine. A
+    // half-filled or malformed contact makes the row invalid rather than
+    // importing the company and quietly losing the person.
+    const hasContact = Object.values(person).some(Boolean);
+    const c = hasContact
+      ? validateContact({ ...person, name: person.name || [person.firstName, person.lastName].filter(Boolean).join(' ') })
+      : null;
+    const contactErrors = c && !c.ok ? c.errors : [];
+    if (!v.ok || !v.value || contactErrors.length) return { line, status: 'invalid', reasons: [...v.errors, ...contactErrors] };
     const p = v.value;
+    const contact = c && c.ok ? c.value : undefined;
+    const contactSkipped = contact ? ['Its contact is not imported — add it on the prospect.'] : [];
     if (existing.companyKeys.has(p.companyKey) || (p.websiteDomain && existing.domains.has(p.websiteDomain))) {
-      return { line, status: 'duplicate_existing', reasons: ['Already a prospect in this organisation.'], value: p };
+      return { line, status: 'duplicate_existing', reasons: ['Already a prospect in this organisation.', ...contactSkipped], value: p };
     }
     if (seenKeys.has(p.companyKey) || (p.websiteDomain && seenDomains.has(p.websiteDomain))) {
-      return { line, status: 'duplicate_in_file', reasons: ['Appears earlier in this file.'], value: p };
+      return { line, status: 'duplicate_in_file', reasons: ['Appears earlier in this file.', ...contactSkipped], value: p };
     }
     seenKeys.add(p.companyKey);
     if (p.websiteDomain) seenDomains.add(p.websiteDomain);
-    return { line, status: 'valid', reasons: [], value: p };
+    return { line, status: 'valid', reasons: [], value: p, ...(contact ? { contact } : {}) };
   });
   const count = (s: ImportRowStatus) => rows.filter((r) => r.status === s).length;
   return {
@@ -205,7 +243,8 @@ export function planImport(csvText: string, existing: ExistingKeys): ImportPlan 
       valid: count('valid'),
       duplicateInFile: count('duplicate_in_file'),
       duplicateExisting: count('duplicate_existing'),
-      invalid: count('invalid')
+      invalid: count('invalid'),
+      contacts: rows.filter((r) => r.status === 'valid' && r.contact).length
     }
   };
 }
