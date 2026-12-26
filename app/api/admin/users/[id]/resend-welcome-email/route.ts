@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getSessionFromRequest } from '@/lib/auth';
 import { findUserById, updateUser } from '@/lib/userStore';
 import { generateTempPassword } from '@/lib/passwords';
 import { apiErrorResponse } from '@/lib/apiError';
+import { requireAdminAreaViewer } from '@/lib/adminRouteViewer';
 
 // Base auth + admin/superadmin gating happens in proxy.ts (matcher:
 // /api/admin/:path*). There's no way to recover a user's original temp
@@ -11,14 +11,14 @@ import { apiErrorResponse } from '@/lib/apiError';
 // uses (updateUser + passwordChangeInitiatedBy: 'admin'), just with the
 // password generated here instead of typed by the admin.
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const session = await getSessionFromRequest(request);
-  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const viewer = await requireAdminAreaViewer(request);
+  if (viewer instanceof NextResponse) return viewer;
 
   const { id } = await params;
   try {
     const existing = await findUserById(id);
     if (!existing) return NextResponse.json({ error: 'User not found' }, { status: 404 });
-    if (existing.role === 'superadmin' && session.role !== 'superadmin') {
+    if (existing.role === 'superadmin' && viewer.role !== 'superadmin') {
       return NextResponse.json({ error: 'Only a superadmin can resend credentials to a superadmin account' }, { status: 403 });
     }
     if (!existing.email) {

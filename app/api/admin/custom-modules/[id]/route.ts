@@ -2,8 +2,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import { deleteCustomModule, findCustomModuleById, updateCustomModule } from '@/lib/customModuleStore';
 import { parseFields } from '@/lib/customModuleFields';
 import { apiErrorResponse } from '@/lib/apiError';
+import { requireAdminAreaViewer } from '@/lib/adminRouteViewer';
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const viewer = await requireAdminAreaViewer(request);
+  if (viewer instanceof NextResponse) return viewer;
   try {
     const { id } = await params;
     const module_ = await findCustomModuleById(id);
@@ -15,6 +18,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 }
 
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const viewer = await requireAdminAreaViewer(request);
+  if (viewer instanceof NextResponse) return viewer;
   const { id } = await params;
   const body = await request.json().catch(() => null);
   if (!body) return NextResponse.json({ error: 'Invalid request body' }, { status: 400 });
@@ -38,6 +43,8 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
 }
 
 export async function DELETE(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const viewer = await requireAdminAreaViewer(request, { superadminOnly: true });
+  if (viewer instanceof NextResponse) return viewer;
   try {
     const { id } = await params;
     const deleted = await deleteCustomModule(id);

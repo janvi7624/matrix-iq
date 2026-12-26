@@ -1,17 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getSessionFromRequest } from '@/lib/auth';
 import { countSuperAdmins, deleteUser, findUserById, updateUser } from '@/lib/userStore';
 import { listActiveRoles } from '@/lib/roleStore';
 import { UserRole, UserStatus } from '@/lib/types';
 import { apiErrorResponse } from '@/lib/apiError';
 import { resolveUserAdminAuthority, canActOnRole } from '@/lib/userAdminScope';
 import { canViewRole } from '@/lib/permissions';
+import { requireAdminAreaViewer } from '@/lib/adminRouteViewer';
 
 // Base auth + admin/superadmin gating happens in proxy.ts (matcher: /api/admin/:path*),
 // including a blanket "DELETE under /api/admin requires superadmin" rule.
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const session = await getSessionFromRequest(request);
-  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const viewer = await requireAdminAreaViewer(request, { departmentHead: true });
+  if (viewer instanceof NextResponse) return viewer;
 
   const { id } = await params;
   const body = await request.json().catch(() => null);
@@ -24,13 +24,13 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     // "not found" here, not a 403, so a non-superadmin can't even confirm
     // this id belongs to a superadmin account (see lib/permissions.ts's
     // canViewRole).
-    if (!canViewRole(session.role, existing.role)) {
+    if (!canViewRole(viewer.role, existing.role)) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 });
     }
 
     // Department-only below admin (lib/userAdminScope.ts): the departments
     // this person manages, never a personal direct report elsewhere.
-    const authority = await resolveUserAdminAuthority(session);
+    const authority = await resolveUserAdminAuthority(viewer);
     if (!authority.seesOrgWide && !authority.scopedUserIds!.includes(id)) {
       return NextResponse.json({ error: 'Forbidden — outside your department' }, { status: 403 });
     }
@@ -41,7 +41,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     const status: UserStatus | undefined = VALID_STATUSES.includes(body.status) ? body.status : undefined;
 
     if (!authority.adminTier) {
-      if (existing.id === session.sub) {
+      if (existing.id === viewer.userId) {
         return NextResponse.json({ error: 'Ask an Admin to change your own account' }, { status: 403 });
       }
       // Peers and seniors (Admin / Manager / any admin-panel role) are an
@@ -60,7 +60,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
 
     // An "admin" (non-superadmin) must not be able to grant superadmin to
     // anyone — existing.role === 'superadmin' is already handled above.
-    if (session.role !== 'superadmin' && role === 'superadmin') {
+    if (viewer.role !== 'superadmin' && role === 'superadmin') {
       return NextResponse.json({ error: 'Only a superadmin can grant the superadmin role' }, { status: 403 });
     }
 
@@ -98,6 +98,8 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
 }
 
 export async function DELETE(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const viewer = await requireAdminAreaViewer(request, { superadminOnly: true });
+  if (viewer instanceof NextResponse) return viewer;
   try {
     const { id } = await params;
     const existing = await findUserById(id);
