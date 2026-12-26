@@ -112,6 +112,49 @@ describe.skipIf(Boolean(refused))('chat SQL against a real database', () => {
     }
   }, 60_000);
 
+  it('cleanup, through the cron route: every organization, even a suspended one; keeps what is not due', async () => {
+    const { POST } = await import('../../app/api/cron/chat-cleanup/route');
+    const { NextRequest } = await import('next/server');
+    const call = (secret: string) => POST(new NextRequest('http://localhost/api/cron/chat-cleanup', { method: 'POST', headers: { authorization: `Bearer ${secret}` } }));
+    vi.stubEnv('CHAT_CLEANUP_CRON_SECRET', 'qa-secret');
+    const [other] = await rows(`INSERT INTO organizations (name, slug, status) VALUES ('QA_TEST_suspended', 'qa-test-susp-' || floor(extract(epoch from clock_timestamp()) * 1000)::bigint, 'suspended') RETURNING id`);
+    const orgs = [orgId, other.id as string];
+    try {
+      for (const o of orgs) {
+        const [gone] = await rows(`INSERT INTO chat_conversations (organization_id, mode, user_id, title, expires_at) VALUES (:o, 'user', :userId, 'QA_TEST_gone', now()) RETURNING id`, { o, userId });
+        await rows(`INSERT INTO chat_messages (organization_id, conversation_id, role, content) VALUES (:o, :id, 'user', 'x')`, { o, id: gone.id });
+        await rows(`UPDATE chat_conversations SET expires_at = now() - interval '1 minute' WHERE id = :id`, { id: gone.id });
+        await rows(`INSERT INTO chat_conversations (organization_id, mode, user_id, title, expires_at) VALUES (:o, 'user', :userId, 'QA_TEST_kept', now() + interval '1 hour')`, { o, userId });
+        for (const t of ['chat_usage_daily', 'chat_cost_reservations']) await rows(`DELETE FROM ${t} WHERE organization_id = :o AND day = :day`, { o, day: DAY });
+        await rows(`INSERT INTO chat_usage_daily (organization_id, day, mode, spent_usd, reserved_usd) VALUES (:o, :day, 'user', 1, 0.75)`, { o, day: DAY });
+        await rows(
+          `INSERT INTO chat_cost_reservations (organization_id, day, mode, amount_usd, created_at, settled_at) VALUES
+             (:o, :day, 'user', 0.5, now() - interval '6 minutes', NULL), (:o, :day, 'user', 0.25, now(), NULL),
+             (:o, :day, 'user', 0.1, now() - interval '9 days', now() - interval '8 days'), (:o, :day, 'user', 0.1, now() - interval '9 days', now() - interval '6 days')`,
+          { o, day: DAY }
+        );
+      }
+      expect((await call('wrong')).status).toBe(401);
+      expect((await rows(`SELECT 1 FROM chat_conversations WHERE title = 'QA_TEST_gone' AND organization_id IN (:orgs)`, { orgs })).length).toBe(2);
+      for (let run = 0; run < 2; run++) {
+        const res = await call('qa-secret');
+        expect(res.status).toBe(200);
+        const body = (await res.json()) as { organizations: { orgId: string; result: unknown }[] };
+        for (const o of orgs) expect(body.organizations.find((r) => r.orgId === o)?.result).toEqual(run ? { expiredChats: 0, settledReservations: 0, deletedReservations: 0 } : { expiredChats: 1, settledReservations: 1, deletedReservations: 1 });
+      }
+      for (const o of orgs) {
+        expect(await rows(`SELECT title FROM chat_conversations WHERE organization_id = :o AND title LIKE 'QA\\_TEST\\_%'`, { o })).toEqual([{ title: 'QA_TEST_kept' }]);
+        expect(await rows(`SELECT count(*)::int n FROM chat_messages WHERE organization_id = :o`, { o })).toEqual([{ n: 0 }]);
+        expect(await rows(`SELECT spent_usd::float s, reserved_usd::float r FROM chat_usage_daily WHERE organization_id = :o AND day = :day`, { o, day: DAY })).toEqual([{ s: 1.5, r: 0.25 }]);
+        expect(await rows(`SELECT count(*)::int n FROM chat_cost_reservations WHERE organization_id = :o AND day = :day`, { o, day: DAY })).toEqual([{ n: 3 }]);
+      }
+    } finally {
+      vi.unstubAllEnvs();
+      for (const t of ['chat_cost_reservations', 'chat_usage_daily', 'chat_conversations']) await rows(`DELETE FROM ${t} WHERE organization_id IN (:orgs)`, { orgs });
+      await rows('DELETE FROM organizations WHERE id = :id', { id: other.id });
+    }
+  }, 60_000);
+
   it('run lock: one holder; an expired run cannot release a newer one; expiry slides on a new message', async () => {
     await m.runAsOrg(orgId, async () => {
       const conv = await m.db.ChatConversation.create({ mode: 'user', user_id: userId, title: 'QA_TEST_lock', expires_at: new Date(Date.now() + 1000) } as never);
