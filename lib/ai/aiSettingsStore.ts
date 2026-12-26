@@ -1,3 +1,4 @@
+import { normalizeChatSettings } from './chatSettings';
 import { db } from '../db';
 import { AI_SETTINGS_DEFAULTS, AIPricing, AIProviderName, AiSettings, isAIProviderName } from './types';
 import { configOrgId } from '../tenant/configOrg';
@@ -87,6 +88,7 @@ export function normalizeAiSettings(stored: unknown): AiSettings {
     internalChatApprovedProviders: Array.isArray(s.internalChatApprovedProviders)
       ? asProviderList(s.internalChatApprovedProviders)
       : d.internalChatApprovedProviders,
+    chat: normalizeChatSettings(s.chat),
     evalPaidProvidersEnabled: asBool(s.evalPaidProvidersEnabled, d.evalPaidProvidersEnabled),
     usdToInrRate: asPositiveNumber(s.usdToInrRate, d.usdToInrRate)
   };

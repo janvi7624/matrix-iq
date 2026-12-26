@@ -300,7 +300,7 @@ export const CORE_NAV_KEYS: readonly string[] = [
 export const CORE_ROUTE_PREFIXES: readonly string[] = [
   '/', '/login', '/change-password', '/profile', '/features', '/pricing', '/request-demo', '/feedback', '/feedback-forms', '/employee-exit',
   '/admin', '/hr', '/platform', '/settings',
-  '/api/auth', '/api/config', '/api/countries', '/api/dashboard', '/api/departments', '/api/health', '/api/modules', '/api/notifications',
+  '/api/auth', '/api/chat', '/api/config', '/api/countries', '/api/dashboard', '/api/departments', '/api/health', '/api/modules', '/api/notifications',
   '/api/profile', '/api/search', '/api/sidebar', '/api/uploads', '/api/user-admin', '/api/users', '/api/announcements', '/api/cron',
   '/api/public', '/share', '/api/platform', '/api/integrations', '/api/feedback', '/api/feedback-forms', '/api/employee-exit', '/api/hr-dashboard',
   '/api/admin', '/api/hr', '/api/settings'

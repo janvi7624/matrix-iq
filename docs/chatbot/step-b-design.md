@@ -16,7 +16,7 @@ Tags: **[V]** = I read the code myself (file:line cited). **[A]** = assumption /
    We reuse that pattern, so **no new user account is created** (stricter than "inactive user": nothing exists that could log in). What follows from it:
    - **Visibility:** a NULL `created_by`/`assigned_to_id` lead is seen only by `seesAllLeads` viewers (marketing role, Sales/Marketing lead-department managers, `lib/leadStore.ts:118-121`; `lib/permissions.ts:122-127`) and org-wide viewers [V]. It shows as "Unassigned — Take it", same as Meta leads.
    - **Lead department:** `resolveLeadDepartmentId` uses interests first, then assignee, then creator (`lib/ai/leadDepartment.ts:85-92`) [V]. With no owner and no interests it returns null, so lead AI is off for it until someone takes it (unless `ai.allDepartments`).
-   - **Notifications:** **there is no generic new-lead notification today.** `/api/leads` POST sends none (grep [V]), and Meta notifies only the configured owner. To meet "triggers the existing new-lead notification", the closest existing mechanism is `notifyUsers` (`lib/notificationStore`). Proposal: notify the managers of the lead-manager departments (`LEAD_MANAGER_DEPARTMENTS` via `listDepartmentManagers`, `lib/departmentStore.ts:216`) with type `website_chatbot_lead`. **This is new behaviour, so it needs your OK (§12 new item 1).**
+   - **Notifications:** **there is no generic new-lead notification today.** `/api/leads` POST sends none (grep [V]), and Meta notifies only the configured owner. To meet "triggers the existing new-lead notification", the closest existing mechanism is `notifyUsers` (`lib/notificationStore`). **Decided:** see 0.12.
    - **User lists:** no user row is created, so no user list changes.
 3. **Notes:** included, masked (phones/emails become `[phone]`/`[email]`, `lib/ai/chat/redact.ts`), then clipped to 500 chars and wrapped as `{"data": …}`.
 4. **`list_tms_projects`:** moves to the next batch.
@@ -64,10 +64,11 @@ Screen module keys per tool (exact keys to confirm against `listVisibleModules` 
 - **Duplicate check and insert run in one transaction**, with `pg_advisory_xact_lock(hashtext(org || ':' || normalisedMobile))` (and the same for the normalised email), taken in sorted order to avoid deadlock. If a duplicate is found inside the lock, a note of at most 500 chars is appended and nothing else changes. A test sends two simultaneous submissions and expects one lead and one note.
 - **Contact form limits:**
   - per signed session: 3/hour
-  - global: 60/hour
+  - per normalised mobile/email: 3/day (visitor sees the same response when hit)
+  - overall: 30/hour and 100/day
   - a honeypot field plus a minimum fill time
   - the session comes from the signed `mx_chat_sid` cookie only; any session value in the body is ignored
-- **Notification:** see 0.1 item 2 (needs your OK).
+- **Notification:** decided, see 0.12.
 - **Production gate:** public **AI** chat cannot be enabled while `TRUSTED_IP_HEADER` is unset. The admin toggle refuses, and the route re-checks on every request. FAQ and contact form stay available.
 
 ### 0.6 E. Cost cap (commit 2 pure layer; DB ledger in migration)
@@ -83,7 +84,7 @@ Screen module keys per tool (exact keys to confirm against `listVisibleModules` 
 - **`GET /api/chat/conversations/:id`:** returns the owner's messages. Every `conversationId` is checked against `user_id = viewer.userId` (user mode) or `public_session_hash = sha256(signed sid)` (public mode). A mismatch returns 404.
 - **References:** `chat_messages.tool_refs = [{type,id}]`. "Open the second one" resolves the reference, then re-runs that type's permission check.
 - **Role or scope change:** `scope_fingerprint = sha256(roleKey | isPrivileged | departmentId | sorted managed dept ids | viewAll)`. On a mismatch, earlier **assistant** turns are not sent to the model, only the user turns, and the fingerprint is updated.
-- **CSRF:** all chat POST/DELETE routes follow the existing convention (to read in commit 4: `proxy.ts` origin check / `lib/csrf*`). [A]
+- **CSRF:** the app's only existing protection is the SameSite=Lax session cookie (`lib/auth.ts:34`) [V]. Chat POST/DELETE routes add a same-origin check (`lib/chat/sameOrigin.ts`).
 
 ### 0.8 G. Data
 - **Money fields:** project value and closing % are returned only if that role's Projects screen shows them. Commit 5 reads the screen's own field gating (`components/ProjectsView.tsx` / the API's field filtering) and reuses it. [A] Quotation amounts aren't in the first modules.
@@ -116,6 +117,19 @@ Changes from §3:
   - **everyone else:** none
 
 ---
+
+### 0.12 Decisions after revision 2 (supersede older text)
+- **Notifications:** a new chatbot lead notifies the managers of the lead-handling departments. A duplicate notifies the assigned owner, or those managers if there is none. The notification contains no phone, email or message text.
+- **Contact limits:** 3/hour per session; 30/hour and 100/day overall; 3/day per normalised mobile/email, with the same visitor response.
+- **Tenant tables:** `20261205100000` is restored and old migrations are never edited. Tables added later are listed in `db/tenantTablesLater.js`, which the tenant tests also read.
+- **Freshness:** roles, departments and module access are cached for 5 minutes per instance. Chat drops those caches on each message, so a permission change applies to the next message on that instance.
+- **Module checks:** `isModuleAccessAllowed` reads the department from the cookie when it is undefined (`lib/moduleConfigStore.ts`). Chat always passes it from the database.
+- **Deliberate differences from the screens (chat is narrower):**
+  - Task tools list open tasks only.
+  - `get_my_pending_tasks` requires the `my-tasks` module for general tasks; `GET /api/my-tasks` does not.
+- **Cost ledger:** the write guard's lock set is loaded before the transaction opens. Otherwise the first burst after a start deadlocks the connection pool (found by `tests/unit/chatDb.db.test.ts`).
+- **Still [A], for later batches:** `tmsProjectStore.listForViewer`, money-field gating on the Projects screen, the Follow-ups module key, fields returned by `backoffice/employees`.
+- **Deploy order:** run the migration before the new code. Otherwise organisations with their own database are refused.
 
 ## 1. Architecture
 
@@ -536,5 +550,4 @@ The daily caps (§6) bound the worst case either way.
 Then: Targets → Attendance (own) → Daily reports → Billing → Clients (masked) → Knowledge → Holidays → Profile/modules, one module per commit.
 
 ## 12b. Open decisions (Revision 2)
-1. **Chatbot-lead notification:** no generic new-lead notification exists. Should a new website-chatbot lead notify the managers of the lead-manager departments through `notifyUsers` (new behaviour)? Or should it stay unnotified like an unowned Meta lead?
-2. **Old migration edited:** commit 3 appends the chat tables to `TENANT_TABLES` in `20261205100000-create-organizations-and-tenant-columns.js`. That list is what the tenant classification test reads; up() checks `tableExists`, so a fresh DB is unaffected. OK, or should the list move to its own module?
+None. Both are decided in 0.12.

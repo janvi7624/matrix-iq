@@ -1,3 +1,4 @@
+import { CHAT_SETTINGS_DEFAULTS, type ChatSettings } from './chatSettings';
 // The AI provider abstraction — one interface, three adapters.
 //
 // Generalized from lib/aiFeedbackSuggestions.ts, which already had the right
@@ -161,6 +162,8 @@ export interface AiSettings {
   publicChatApprovedProviders: AIProviderName[];
   /** Providers cleared for chatbot USER mode (real records). Empty by default. Groq is refused in code regardless. */
   internalChatApprovedProviders: AIProviderName[];
+  /** Chatbot switches (lib/ai/chatSettings.ts). All off by default. */
+  chat: ChatSettings;
   /**
    * Whether the scheduled eval may spend money. False keeps /api/cron/ai-eval
    * on Groq's free tier regardless of what else is configured.
@@ -207,6 +210,7 @@ export const AI_SETTINGS_DEFAULTS: AiSettings = {
   realLeadDataApprovedProviders: [],
   publicChatApprovedProviders: [],
   internalChatApprovedProviders: [],
+  chat: CHAT_SETTINGS_DEFAULTS,
   evalPaidProvidersEnabled: false
 };
 
