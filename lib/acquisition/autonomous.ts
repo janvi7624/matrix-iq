@@ -11,11 +11,15 @@ import { prospectSourceText, sanitizePitch } from './intelligence';
 import { autoSystemPrompt, compactCatalogue, mentionsUnmatchedProduct, sanitizeAuto } from './autoPipeline';
 import { dataClassOf, factsOf, matchOf } from './prospectAi';
 import { clientContacts, clientContexts } from './clientMaster';
-import { validateProspect } from './prospectInput';
+import { validateProspect, withoutContactDetails } from './prospectInput';
 import { toLeadInput, validateConvertInput } from './convert';
-import { followUpsHeld, type ReplyOutcome } from './reply';
+import { acceptedProducts } from './intelligence';
+import type { ReplyOutcome } from './reply';
 import {
+  PIPELINE_FAILED_ACTION,
+  PIPELINE_RETRY_HOURS,
   acquireAiLock,
+  aiRunsToday,
   activeProducts,
   createPitch,
   insertClientProspect,
@@ -50,6 +54,10 @@ import {
 export const AUTO_ACTOR = 'MatrixIQ (automatic)';
 const LOCK_SECONDS = 150;
 const PER_SWEEP = 5;
+// Follow-ups that need no AI call (no products to mention) do not use up a slot.
+const FOLLOW_UPS_READ = 50;
+// Stops the automatic runs, never a person's click: a big CSV import is spread over days.
+export const DAILY_AUTO_RUNS = 200;
 
 async function audit(prospectId: string, action: string, detail: { from?: string; to?: string; remarks?: string } = {}) {
   await logAudit({
@@ -93,6 +101,10 @@ export async function processProspect(org: string, prospectId: string, actorUser
   if (!(await acquireAiLock(org, prospectId, LOCK_SECONDS))) return { prospectId, status: 'skipped', note: 'busy' };
 
   try {
+    // The sweep's list may be old by now: another sweep can have done this one.
+    const now = await getProspect(org, prospectId);
+    const rescore = now?.status === 'disqualified' && (await currentInsights(org, prospectId)).score?.payload.scoringVersion !== 2;
+    if (now?.status !== 'new' && !rescore) return { prospectId, status: 'skipped', note: 'already processed' };
     const facts = factsOf(prospect);
     const prospectText = prospectSourceText(facts);
     const dataClass = dataClassOf(prospect);
@@ -114,7 +126,7 @@ export async function processProspect(org: string, prospectId: string, actorUser
     // Not audited: nothing happened to the prospect, and the next sweep retries it.
     if (!out.ok && out.rateLimited) return { prospectId, status: 'skipped', note: out.reason, rateLimited: true };
     if (!out.ok) {
-      await audit(prospectId, 'Automatic pipeline could not run', { remarks: out.reason });
+      await audit(prospectId, PIPELINE_FAILED_ACTION, { remarks: out.reason });
       return { prospectId, status: 'failed', note: out.reason };
     }
     const r = out.data;
@@ -152,6 +164,7 @@ export async function processProspect(org: string, prospectId: string, actorUser
     });
     return { prospectId, status: 'done', note };
   } catch (error) {
+    await audit(prospectId, PIPELINE_FAILED_ACTION, { remarks: 'Internal error.' });
     return { prospectId, status: 'failed', note: error instanceof Error ? error.message : String(error) };
   } finally {
     await releaseAiLock(org, prospectId);
@@ -168,9 +181,15 @@ export async function processProspect(org: string, prospectId: string, actorUser
  *  - the approved pitch is logged as the first (outbound) message on the
  *    lead, so the Lead AI starts with context
  */
-export async function autoConvert(org: string, prospectId: string, actor: { userId: string; username: string }): Promise<{ leadId: string | null; note: string }> {
+export async function autoConvert(org: string, prospectId: string, actor: { userId: string; username: string }): Promise<{ leadId: string | null; note: string; followUp?: boolean }> {
   const prospect = await getProspect(org, prospectId);
-  if (!prospect || prospect.converted_at) return { leadId: prospect?.converted_lead_id ?? null, note: 'already converted' };
+  if (!prospect) return { leadId: null, note: 'Prospect not found.' };
+  if (prospect.converted_at) {
+    // A follow-up: nothing to convert, but the lead's conversation should show it.
+    const pitch = (await listPitches(org, prospectId)).find((p) => p.status === 'approved');
+    if (pitch && prospect.converted_lead_id) await logPitchOnLead(prospect.converted_lead_id, pitch, actor.userId);
+    return { leadId: null, note: '', followUp: true };
+  }
 
   const fromClient = prospect.client_key ? (await clientContacts(org, prospect.client_key)).slice(0, 1) : [];
   const saved = (await listContacts(org, prospectId)) ?? [];
@@ -201,29 +220,53 @@ export async function autoConvert(org: string, prospectId: string, actor: { user
 
     // Owner = whoever added the prospect (falls back to the approver).
     const ownerId = (await prospectCreator(org, prospectId)) || actor.userId;
-    const owner = await findUserById(ownerId).catch(() => undefined);
-    if (owner && !result.record.assigned_to_id) await assignLeads([leadId], ownerId, actor.username).catch(() => undefined);
+    const wanted = await findUserById(ownerId).catch(() => undefined);
+    // assignLeads refuses anyone outside the sales team; a merged lead keeps the owner it has.
+    let owner = result.record.assigned_to;
+    if (!owner && wanted && (await assignLeads([leadId], ownerId, actor.username).catch(() => null))?.assigned) owner = wanted.username;
 
     // The pitch becomes the lead's first message, for the Lead AI.
-    await createInteraction({
-      leadId, channel: 'email', direction: 'outbound', body: `${approved.subject}\n\n${approved.body}`.slice(0, 8000),
-      author: 'AI Client Acquisition', authorUserId: actor.userId, language: '', createdBy: actor.userId
-    }).catch(() => undefined);
+    await logPitchOnLead(leadId, approved, actor.userId);
 
-    if (owner?.username) {
-      await notifyUsers([owner.username], {
-        title: `New CRM lead: ${prospect.company_name}`,
-        body: known ? 'Pitch approved — the lead is yours. Follow up.' : 'Pitch approved — find the right contact person, then follow up.',
+    const tell = owner ? [owner] : [wanted?.username ?? '', actor.username];
+    if (tell.some(Boolean)) {
+      await notifyUsers(tell, {
+        title: `${result.merged ? 'Pitch approved for your lead' : 'New CRM lead'}: ${prospect.company_name}`,
+        body: !owner ? 'Pitch approved, but this lead has no owner yet. Assign it to a salesperson.'
+          : known ? 'Pitch approved — the lead is yours. Follow up.' : 'Pitch approved — find the right contact person, then follow up.',
         type: 'acquisition_lead', entityType: 'lead', entityId: leadId
       });
     }
     await audit(prospectId, result.merged ? 'Auto-converted — merged into existing CRM lead' : 'Auto-converted — new CRM lead created', {
-      from: prospect.status, to: 'converted', remarks: `lead ${leadId}${known ? '' : ' (no contact — flagged)'}; owner ${owner?.username ?? 'unassigned'}`
+      from: prospect.status, to: 'converted', remarks: `lead ${leadId}${known ? '' : ' (no contact — flagged)'}; owner ${owner || 'unassigned'}`
     });
-    return { leadId, note: known ? '' : 'Lead created without a contact — owner asked to find one.' };
+    return { leadId, note: [!known && 'Lead created without a contact — find one.', !owner && 'The lead has no owner yet — assign it to a salesperson.'].filter(Boolean).join(' ') };
   } finally {
     await releaseAiLock(org, prospectId);
   }
+}
+
+/** The approved text on the CRM lead's conversation, for the Lead AI. */
+async function logPitchOnLead(leadId: string, pitch: { subject: string; body: string }, userId: string): Promise<void> {
+  await createInteraction({
+    leadId, channel: 'email', direction: 'outbound', body: `${pitch.subject}\n\n${pitch.body}`.slice(0, 8000),
+    author: 'AI Client Acquisition', authorUserId: userId, language: '', createdBy: userId
+  }).catch(() => undefined);
+}
+
+/** A follow-up was approved and MatrixIQ did not email it: somebody has to send it. */
+export async function askOwnerToSend(org: string, prospectId: string): Promise<void> {
+  const prospect = await getProspect(org, prospectId);
+  if (!prospect) return;
+  const lead = prospect.converted_lead_id ? await findLeadById(prospect.converted_lead_id) : undefined;
+  const creatorId = await prospectCreator(org, prospectId);
+  const to = lead?.assigned_to || (creatorId ? (await findUserById(creatorId).catch(() => undefined))?.username : '');
+  if (!to) return;
+  await notifyUsers([to], {
+    title: `Follow-up ready to send: ${prospect.company_name}`,
+    body: 'The follow-up was approved. MatrixIQ did not email it — open the prospect and send it yourself.',
+    type: 'acquisition_lead', entityType: 'acquisition_prospect', entityId: prospectId
+  });
 }
 
 export type LogReplyResult = { ok: true; withdrawn: number; alerted: boolean } | { ok: false; status: 403 | 404 | 409; error: string };
@@ -273,6 +316,7 @@ export async function logReply(
 export async function runAcquisitionSweep(orgOverride?: string): Promise<{ processed: AutoOutcome[]; crossSellAdded: number; approversReminded: number }> {
   const org = orgOverride || currentOrgId();
   if (!org) return { processed: [], crossSellAdded: 0, approversReminded: 0 };
+  if ((await aiRunsToday(org)) >= DAILY_AUTO_RUNS) return { processed: [], crossSellAdded: 0, approversReminded: await remindApprovers(org).catch(() => 0) };
   const crossSellAdded = await autoCrossSell(org).catch(() => 0);
   const rows = (await sequelize.query(
     `SELECT id, created_by_id FROM acquisition_prospects
@@ -283,9 +327,11 @@ export async function runAcquisitionSweep(orgOverride?: string): Promise<{ proce
                    SELECT 1 FROM acquisition_insights s
                     WHERE s.prospect_id = acquisition_prospects.id AND s.kind = 'score' AND s.is_current
                       AND s.payload->>'scoringVersion' = '2')))
+        AND NOT EXISTS (SELECT 1 FROM audit_logs f WHERE f.entity_type = 'acquisition_prospect' AND f.entity_id = acquisition_prospects.id
+                          AND f.action = :failedAction AND f.at > now() - make_interval(hours => :retryHours))
         AND created_by_id IS NOT NULL AND (ai_lock_until IS NULL OR ai_lock_until < now())
       ORDER BY (status = 'new') DESC, created_at ASC LIMIT ${PER_SWEEP}`,
-    { replacements: { org }, type: QueryTypes.SELECT }
+    { replacements: { org, failedAction: PIPELINE_FAILED_ACTION, retryHours: PIPELINE_RETRY_HOURS }, type: QueryTypes.SELECT }
   )) as { id: string; created_by_id: string }[];
   const processed: AutoOutcome[] = [];
   for (const r of rows) {
@@ -322,29 +368,38 @@ const FOLLOW_UP_SYSTEM = [
 
 /** Drafts and submits follow-up #2/#3 for converted prospects that went quiet. */
 export async function runFollowUps(org: string): Promise<AutoOutcome[]> {
-  const due = await prospectsDueFollowUp(org);
+  const due = await prospectsDueFollowUp(org, FOLLOW_UPS_READ);
+  const feedback = due.length ? await recentRejectionNotes(org) : [];
   const out: AutoOutcome[] = [];
+  let calls = 0;
   for (const d of due) {
+    if (calls >= PER_SWEEP) break;
     const prospectId = d.id;
     const prospect = await getProspect(org, prospectId);
     if (!prospect) continue;
     if (!(await acquireAiLock(org, prospectId, LOCK_SECONDS))) { out.push({ prospectId, status: 'skipped', note: 'busy' }); continue; }
+    // Asked again under the lock and after the AI call: another sweep may have
+    // drafted it, or a reply been logged, since the list was read.
+    const stillDue = async () => (await prospectsDueFollowUp(org, 1, prospectId)).length > 0;
     try {
+      if (!(await stillDue())) { out.push({ prospectId, status: 'skipped', note: 'no longer due' }); continue; }
       const pitches = (await listPitches(org, prospectId)).filter((p) => p.status === 'approved' || p.status === 'superseded');
       const match = matchOf((await currentInsights(org, prospectId)).match);
-      const accepted = (match?.candidates ?? []).filter((c) => !match?.review || match.review.decisions[c.productId] !== 'rejected');
+      const accepted = !match ? [] : match.review ? acceptedProducts(match.candidates, match.review) : match.candidates;
       if (!accepted.length) { out.push({ prospectId, status: 'skipped', note: 'no matched products' }); continue; }
       const reply = await latestReply(org, prospectId);
       const products = await activeProducts(org);
       const matchedIds = new Set(accepted.map((c) => c.productId));
+      calls++;
       const res = await runAcquisitionAi({
         org, userId: d.created_by_id, purpose: 'acq_pitch', dataClass: dataClassOf(prospect),
         system: FOLLOW_UP_SYSTEM,
         blocks: [
           { label: 'PROSPECT', content: prospectSourceText(factsOf(prospect)), untrusted: true },
           { label: 'MATCHED', content: accepted.map((c) => c.productName).join('\n') },
-          { label: 'PREVIOUS', content: pitches.map((p) => `Subject: ${p.subject}\n${p.body}`).join('\n---\n').slice(0, 4000) },
+          { label: 'PREVIOUS', content: withoutContactDetails(pitches.map((p) => `Subject: ${p.subject}\n${p.body}`).join('\n---\n')).slice(0, 4000), untrusted: true },
           ...(reply ? [{ label: 'REPLY', content: 'A while ago they answered that the timing was not right.' }] : []),
+          ...(feedback.length ? [{ label: 'REVIEWER_FEEDBACK (avoid these mistakes)', content: feedback.map((f) => `- ${f}`).join('\n'), untrusted: true }] : []),
           { label: 'FINAL', content: d.sent >= 2 ? 'yes' : 'no' }
         ],
         sanitize: (raw: unknown) => {
@@ -354,9 +409,12 @@ export async function runFollowUps(org: string): Promise<AutoOutcome[]> {
         maxTokens: 1200
       });
       if (!res.ok && res.rateLimited) { out.push({ prospectId, status: 'skipped', note: res.reason, rateLimited: true }); break; }
-      if (!res.ok) { out.push({ prospectId, status: 'failed', note: res.reason }); continue; }
-      // A reply may have been logged while the AI was writing.
-      if (followUpsHeld(await latestReply(org, prospectId))) { out.push({ prospectId, status: 'skipped', note: 'they replied' }); continue; }
+      if (!res.ok) {
+        await audit(prospectId, PIPELINE_FAILED_ACTION, { remarks: `Follow-up: ${res.reason}` });
+        out.push({ prospectId, status: 'failed', note: res.reason });
+        continue;
+      }
+      if (!(await stillDue())) { out.push({ prospectId, status: 'skipped', note: 'no longer due' }); continue; }
       const pitchId = await createPitch(org, prospectId, { subject: res.data.subject, body: res.data.body, origin: 'ai', aiRunId: res.runId, userId: d.created_by_id });
       if (pitchId) await transitionPitch(org, pitchId, 'draft', 'submitted', null);
       await audit(prospectId, `Follow-up #${d.sent + 1} drafted and submitted`, { remarks: 'No call logged since the last approved pitch.' });
@@ -395,7 +453,7 @@ export async function autoCrossSell(org: string): Promise<number> {
   )) as { created_by_id: string }[];
   if (!owner) return 0; // nobody uses the module yet — don't start on our own
 
-  const taken = await prospectClientKeys(org);
+  const taken = await prospectClientKeys(org, true);
   // Most projects first: the clients we know best are the best cross-sell bets.
   const candidates = (await clientContexts(org)).filter((c) => !taken.has(c.clientKey)).sort((a, b) => b.projectCount - a.projectCount);
   let added = 0;

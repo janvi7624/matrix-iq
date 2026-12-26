@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const st = vi.hoisted(() => ({ role: 'user', send: vi.fn(), store: { getProspect: vi.fn(), listContacts: vi.fn(), emailChecksToday: vi.fn(), setEmailStatus: vi.fn() }, audit: vi.fn() }));
+const st = vi.hoisted(() => ({ role: 'user', send: vi.fn(), store: { getProspect: vi.fn(), listContacts: vi.fn(), takeEmailCheck: vi.fn(), setEmailStatus: vi.fn() }, audit: vi.fn() }));
 vi.mock('@aws-sdk/client-sesv2', () => ({
   SESv2Client: class { send = st.send; },
   GetEmailAddressInsightsCommand: class { constructor(readonly input: unknown) {} }
@@ -9,7 +9,7 @@ vi.mock('../../lib/db', () => ({ db: {}, sequelize: {}, isUuid: (s: string) => /
 vi.mock('../../lib/viewerContext', () => ({ getViewerContext: async () => ({ userId: 'u1', username: 'qa_test', role: st.role }) }));
 vi.mock('../../lib/tenant/requestOrg', () => ({ requestOrgId: async () => 'org-a' }));
 vi.mock('../../lib/auditLogStore', () => ({ logAudit: st.audit }));
-vi.mock('../../lib/acquisition/store', () => ({ ...st.store, EMAIL_CHECK_ACTION: 'Contact email check' }));
+vi.mock('../../lib/acquisition/store', () => st.store);
 
 import { POST } from '../../app/api/acquisition/prospects/[id]/contacts/[contactId]/check-email/route';
 import { DAILY_CHECK_LIMIT, statusFromInsights } from '../../lib/acquisition/emailCheck';
@@ -33,7 +33,7 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
   st.store.getProspect.mockResolvedValue({ id: P, status: 'converted' });
   st.store.listContacts.mockResolvedValue([contact]);
-  st.store.emailChecksToday.mockResolvedValue(0);
+  st.store.takeEmailCheck.mockResolvedValue(true);
   st.store.setEmailStatus.mockResolvedValue(true);
   st.send.mockResolvedValue({ MailboxValidation: v('HIGH') });
 });
@@ -60,17 +60,18 @@ describe('reading SES verdicts', () => {
 });
 
 describe('check-email route', () => {
-  it('records the check without the address, then saves the result against that address', async () => {
+  it('takes a slot without the address, then saves the result against that address', async () => {
     expect(await run()).toEqual([200, { status: 'verified' }]);
     expect(st.store.setEmailStatus).toHaveBeenCalledWith('org-a', P, C, contact.email, 'verified');
-    expect(JSON.stringify(st.audit.mock.calls)).not.toContain('qa_test@');
-    expect(st.audit.mock.invocationCallOrder[0]).toBeLessThan(st.send.mock.invocationCallOrder[0]);
+    expect(JSON.stringify(st.store.takeEmailCheck.mock.calls)).not.toContain('qa_test@');
+    expect(st.store.takeEmailCheck).toHaveBeenCalledWith('org-a', P, DAILY_CHECK_LIMIT, expect.objectContaining({ userId: 'u1' }));
+    expect(st.store.takeEmailCheck.mock.invocationCallOrder[0]).toBeLessThan(st.send.mock.invocationCallOrder[0]);
   });
   it('pays for nothing when refused, over the limit, or already checked', async () => {
     st.role = 'engineer';
     expect((await run())[0]).toBe(403);
     st.role = 'user';
-    st.store.emailChecksToday.mockResolvedValue(DAILY_CHECK_LIMIT);
+    st.store.takeEmailCheck.mockResolvedValue(false);
     expect((await run())[0]).toBe(429);
     st.store.listContacts.mockResolvedValue([{ ...contact, email_status: 'risky' }]);
     expect(await run()).toEqual([200, { status: 'risky' }]);

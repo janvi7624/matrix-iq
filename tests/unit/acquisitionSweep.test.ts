@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const st = vi.hoisted(() => ({ query: vi.fn(), complete: vi.fn(), notify: vi.fn(), audit: vi.fn(), runUpdate: vi.fn(), waiting: 0 }));
+const st = vi.hoisted(() => ({ query: vi.fn(), complete: vi.fn(), notify: vi.fn(), audit: vi.fn(), runUpdate: vi.fn(), waiting: 0, runs: 0, status: 'new' }));
 vi.mock('../../lib/db', () => ({
   db: { AiRun: { create: async () => ({ get: () => 'run' }), update: st.runUpdate } },
   sequelize: { query: st.query, transaction: (fn: (t: unknown) => unknown) => fn('TX') },
@@ -25,13 +25,14 @@ const fail = (errorMessage: string) => ({ ok: false, status: 'provider_error', e
 
 beforeEach(() => {
   vi.resetAllMocks();
-  st.waiting = 0;
+  Object.assign(st, { waiting: 0, runs: 0, status: 'new' });
   st.query.mockImplementation(async (sql: string) => {
     if (/ORDER BY \(status = 'new'\) DESC/.test(sql)) return ['a', 'b', 'c'].map((id) => ({ id, created_by_id: 'u1' }));
     if (/ai_lock_until = now/.test(sql)) return [{ id: 'x' }];
+    if (/FROM ai_runs WHERE/.test(sql)) return [{ n: String(st.runs) }];
     if (/array_agg/.test(sql)) return [{ n: st.waiting, oldest: st.waiting ? P : null }];
     if (/FROM users u\s+WHERE/.test(sql)) return [{ id: 'm', username: 'qa_manager' }];
-    if (/FROM acquisition_prospects p LEFT JOIN users/.test(sql)) return [{ id: 'x', status: 'new', company_name: 'QA_TEST Co', website: '', industry: '', city: '', country: '', company_size: '', notes: '', source: 'manual' }];
+    if (/FROM acquisition_prospects p LEFT JOIN users/.test(sql)) return [{ id: 'x', status: st.status, company_name: 'QA_TEST Co', website: '', industry: '', city: '', country: '', company_size: '', notes: '', source: 'manual' }];
     return [];
   });
 });
@@ -53,6 +54,20 @@ describe('automatic sweep', () => {
     const { processed } = await runAcquisitionSweep('org-a');
     expect(processed.map((p) => p.status)).toEqual(['failed', 'failed', 'failed']);
     expect(st.audit).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('sweep limits', () => {
+  it('makes no AI call once the day\'s automatic runs are used up', async () => {
+    st.runs = 200;
+    expect((await runAcquisitionSweep('org-a')).processed).toEqual([]);
+    expect(st.complete).not.toHaveBeenCalled();
+  });
+  it('skips a prospect another sweep finished meanwhile', async () => {
+    st.status = 'matched';
+    const { processed } = await runAcquisitionSweep('org-a');
+    expect(processed.map((p) => p.note)).toEqual(Array(3).fill('already processed'));
+    expect(st.complete).not.toHaveBeenCalled();
   });
 });
 

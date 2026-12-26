@@ -68,6 +68,15 @@ export function websiteDomain(website: string): string {
 const EMAIL_RE = /[^\s@]+@[^\s@]+\.[^\s@]+/;
 const PHONE_RE = /(\+?\d[\d\s-]{8,}\d)/;
 
+/** Free text that goes into AI prompts must not carry a person's contact details. */
+export function hasContactDetail(text: string): boolean {
+  return EMAIL_RE.test(text) || PHONE_RE.test(text);
+}
+
+export function withoutContactDetails(text: string): string {
+  return text.replace(new RegExp(EMAIL_RE, 'g'), '[email]').replace(new RegExp(PHONE_RE, 'g'), '[phone]');
+}
+
 export interface ValidationResult {
   ok: boolean;
   errors: string[];

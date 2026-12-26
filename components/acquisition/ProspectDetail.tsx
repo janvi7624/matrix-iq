@@ -410,7 +410,10 @@ function PitchSection({ d, reload }: { d: Detail; reload: () => Promise<void> })
   const act = async (pitchId: string, action: string, extra: Record<string, string> = {}) => {
     setBusy(`${pitchId}:${action}`);
     try {
-      await call(`/api/acquisition/pitches/${pitchId}`, { method: 'POST', body: JSON.stringify({ action, ...extra }) });
+      const r = await call<{ emailed?: boolean; convertNote?: string; emailNote?: string }>(`/api/acquisition/pitches/${pitchId}`, { method: 'POST', body: JSON.stringify({ action, ...extra }) });
+      if (r.emailed) toast.success('Approved and emailed to the client.');
+      const notes = [r.convertNote, r.emailNote].filter((n) => n && !r.emailed);
+      if (notes.length) toast.info(notes.join(' '));
       setEditId('');
       await reload();
     } catch (e) {
@@ -431,10 +434,11 @@ function PitchSection({ d, reload }: { d: Detail; reload: () => Promise<void> })
       setBusy('');
     }
   };
+  const emailed = (x: Pitch) => d.activity.some((a) => a.action === 'Approved pitch emailed' && a.remarks.includes(x.id));
   const copy = async (x: Pitch) => {
     try {
       await navigator.clipboard.writeText(`${x.subject}\n\n${x.body}`);
-      toast.success('Copied. Send it yourself from your own mailbox.');
+      toast.success(emailed(x) ? 'Copied. MatrixIQ already emailed this one.' : 'Copied. Send it yourself from your own mailbox.');
     } catch {
       toast.error('Copy failed — select the text and copy it manually.');
     }
@@ -474,7 +478,7 @@ function PitchSection({ d, reload }: { d: Detail; reload: () => Promise<void> })
                 <div className={styles.pitchText}><strong>{x.subject}</strong>{'\n\n'}{x.body}</div>
               )}
               {x.decision_note && <span className={styles.muted}>Decision note: {x.decision_note}</span>}
-              {editId !== x.id && !converted && (
+              {editId !== x.id && ['draft', 'submitted'].includes(x.status) && (
                 <div className={styles.actions}>
                   {x.status === 'draft' && perm.edit && <CommonButton size="sm" variant="ghost" leadingIcon={<Pencil size={14} />} onClick={() => { setEditId(x.id); setSubject(x.subject); setBody(x.body); }}>Edit</CommonButton>}
                   {x.status === 'draft' && perm.edit && <CommonButton size="sm" variant="secondary" loading={busy === `${x.id}:submit`} onClick={() => act(x.id, 'submit')}>Submit for approval</CommonButton>}
@@ -492,7 +496,7 @@ function PitchSection({ d, reload }: { d: Detail; reload: () => Promise<void> })
               {x.status === 'approved' && (
                 <div className={styles.actions}>
                   <CommonButton size="sm" variant="primary" leadingIcon={<ClipboardCopy size={14} />} onClick={() => copy(x)}>Copy approved pitch</CommonButton>
-                  <span className={styles.muted}>Nothing is sent by MatrixIQ.</span>
+                  <span className={styles.muted}>{emailed(x) ? 'MatrixIQ already emailed this to the client.' : 'Not emailed by MatrixIQ. Send it yourself.'}</span>
                 </div>
               )}
             </div>

@@ -42,7 +42,7 @@ beforeEach(() => {
     if (/SET status = 'draft'/.test(sql)) return st.withdrawn;
     if (/SELECT created_by_id FROM/.test(sql)) return [{ created_by_id: st.creator }];
     if (/AS outcome/.test(sql)) return st.reply ? [st.reply] : [];
-    if (/HAVING/.test(sql)) return [{ id: P, created_by_id: 'u1', sent: 1 }];
+    if (/HAVING/.test(sql)) return st.reply ? [] : [{ id: P, created_by_id: 'u1', sent: 1 }];
     if (/FROM acquisition_insights i/.test(sql)) return [{ kind: 'match', payload: { candidates: [{ productId: 'x', productName: 'Panel' }] }, review: null }];
     if (/ai_lock_until = now/.test(sql)) return [{ id: P }];
     if (/FROM acquisition_prospects p LEFT JOIN users/.test(sql)) return st.prospect ? [st.prospect] : [];
@@ -134,7 +134,7 @@ describe('follow-ups after a reply', () => {
       st.reply = { outcome: 'not_interested', at: new Date().toISOString(), by: 'qa_test' };
       return { ok: true, runId: 'r', data: { subject: 'S', body: 'B' } };
     });
-    expect(await runFollowUps('org-a')).toEqual([{ prospectId: P, status: 'skipped', note: 'they replied' }]);
+    expect(await runFollowUps('org-a')).toEqual([{ prospectId: P, status: 'skipped', note: 'no longer due' }]);
     expect(st.query.mock.calls.some(([sql]) => /INSERT INTO acquisition_pitches/.test(sql))).toBe(false);
   });
 });

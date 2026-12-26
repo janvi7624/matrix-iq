@@ -58,7 +58,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         blocks: [
           { label: 'PROSPECT', content: prospectSourceText(factsOf(prospect)), untrusted: true },
           { label: 'RESEARCH', content: researchBlock(researchOf(insights.research)), untrusted: true },
-          { label: 'APPROVED PRODUCTS', content: productsText }
+          { label: 'APPROVED PRODUCTS', content: productsText, untrusted: true }
         ],
         sanitize: sanitizePitch, maxTokens: 2000
       });

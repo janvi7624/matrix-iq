@@ -3,8 +3,9 @@ import { apiErrorResponse } from '@/lib/apiError';
 import { isUuid } from '@/lib/db';
 import { acquisitionContext } from '@/lib/acquisition/context';
 import { checkEmailAddress, DAILY_CHECK_LIMIT, EmailCheckError } from '@/lib/acquisition/emailCheck';
-import { auditProspect, deny } from '@/lib/acquisition/http';
-import { EMAIL_CHECK_ACTION, emailChecksToday, getProspect, listContacts, setEmailStatus } from '@/lib/acquisition/store';
+import { deny } from '@/lib/acquisition/http';
+import { getProspect, listContacts, setEmailStatus, takeEmailCheck } from '@/lib/acquisition/store';
+import { getClientIp } from '@/lib/requestIp';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -26,10 +27,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     if (!contact) return deny(404, 'Not found');
     if (!contact.email) return deny(400, 'This contact has no email.');
     if (contact.email_status !== 'unchecked') return NextResponse.json({ status: contact.email_status });
-    if ((await emailChecksToday(org)) >= DAILY_CHECK_LIMIT) return deny(429, `Your organisation has used its ${DAILY_CHECK_LIMIT} email checks for the last 24 hours.`);
-    // Written before the call, so the limit counts every check that was paid
-    // for. No address in it: audit rows are permanent.
-    await auditProspect(request, gate.ctx, id, EMAIL_CHECK_ACTION);
+    // Taken before the call, so the limit counts every check that was paid for.
+    // No address in it: audit rows are permanent.
+    const { userId, username, role } = gate.ctx.viewer;
+    if (!(await takeEmailCheck(org, id, DAILY_CHECK_LIMIT, { userId, username, role, ip: getClientIp(request) }))) return deny(429, `Your organisation has used its ${DAILY_CHECK_LIMIT} email checks for the last 24 hours.`);
     const status = await checkEmailAddress(contact.email);
     if (!(await setEmailStatus(org, id, contactId, contact.email, status))) return deny(409, 'The contact changed during the check. Check it again.');
     return NextResponse.json({ status });
