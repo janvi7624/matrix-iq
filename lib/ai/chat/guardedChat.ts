@@ -1,14 +1,18 @@
 import type { AIProviderName } from '../types';
 import { providerAllowedForDataClass, type ApprovalSettings } from '../providerPolicy';
 import { stubProviderAllowed } from './stubProvider';
-import type { ChatProvider, ChatProviderName, ChatRequest, ChatRouteDataClass, ChatStreamEvent } from './types';
+import { estimatePromptTokens, reservationUsd, settledUsd, type CostLedger, type PricingLookup } from './cost';
+import type { ChatErrorCode, ChatProvider, ChatProviderName, ChatRequest, ChatRouteDataClass, ChatStreamEvent, ChatUsage } from './types';
 
 // The only door a chat route uses to reach a provider.
 //
-// The candidate list (primary + fallbacks) is FILTERED BY POLICY BEFORE THE
-// FIRST CALL. Fallback then walks only the filtered list, so a provider that
-// is not approved for this data class is never in the array a fallback can
-// reach — there is no code path that "tries the next one" into it.
+// 1. POLICY: the candidate list (primary + fallbacks) is filtered BEFORE the
+//    first call. Fallback walks only the filtered list, so an unapproved
+//    provider is never in the array a fallback can reach.
+// 2. COST, per attempt (fallback included): pricing check → reservation
+//    against the daily cap → call → settlement. No pricing, or no room under
+//    the cap, means that provider is never called. Unknown usage settles at
+//    the full reservation.
 
 export interface CandidateVerdict {
   allowed: ChatProvider[];
@@ -45,14 +49,32 @@ export function filterChatCandidates(
   return { allowed, refused };
 }
 
+export interface ChatCostControl {
+  pricing: PricingLookup;
+  ledger: CostLedger;
+  /** `${IST day}:${mode}` — the organisation comes from the server-side tenant context. */
+  ledgerKey: string;
+  capUsd: number;
+}
+
+export interface AttemptRecord {
+  provider: ChatProviderName;
+  reservedUsd: number;
+  settledUsd: number;
+  usage: ChatUsage | null;
+  outcome: 'ok' | ChatErrorCode;
+}
+
 export interface GuardedChatOutcome {
   /** Provider that produced the stream, or null if every candidate was refused/failed. */
   provider: ChatProviderName | null;
+  /** One entry per provider actually called (for ai_runs: names, tokens, cost, fixed codes only). */
+  attempts: AttemptRecord[];
 }
 
 /**
- * Streams from the first allowed provider. Falls back to the next ALLOWED
- * provider only if the current one fails before emitting any text or tool
+ * Streams from the first allowed, priced provider that fits under the cap.
+ * Falls back only if the current one fails before emitting any text or tool
  * call (a half-streamed answer is never stitched to another provider's).
  */
 export async function* guardedChatStream(
@@ -60,7 +82,8 @@ export async function* guardedChatStream(
   providers: ChatProvider[],
   req: ChatRequest,
   settings: ApprovalSettings,
-  outcome: GuardedChatOutcome = { provider: null },
+  cost: ChatCostControl,
+  outcome: GuardedChatOutcome = { provider: null, attempts: [] },
   env: Record<string, string | undefined> = process.env
 ): AsyncIterable<ChatStreamEvent> {
   const { allowed } = filterChatCandidates(dataClass, providers, settings, env);
@@ -68,28 +91,54 @@ export async function* guardedChatStream(
     yield { type: 'error', code: 'refused' };
     return;
   }
-  let lastError: ChatStreamEvent = { type: 'error', code: 'provider_error' };
+  const promptEstimate = estimatePromptTokens(req.messages, req.tools);
+  let lastError: ChatErrorCode = 'no_pricing';
   for (const provider of allowed) {
     // Re-check at call time (defence in depth against a mutated array).
     if (!chatProviderAllowed(provider.name, dataClass, settings, env).allowed) continue;
-    let emitted = false;
-    let failed = false;
-    for await (const ev of provider.stream(req)) {
-      if (ev.type === 'error') {
-        lastError = ev;
-        failed = true;
-        if (emitted || ev.code === 'aborted') {
-          yield ev;
-          return;
-        }
-        break;
-      }
-      emitted = emitted || ev.type === 'text' || ev.type === 'tool_call';
-      outcome.provider = provider.name;
-      yield ev;
+    if (req.signal?.aborted) {
+      yield { type: 'error', code: 'aborted' };
+      return;
     }
-    if (!failed) return;
+
+    const reserveUsd = reservationUsd(provider.name, cost.pricing, promptEstimate, req.maxOutputTokens);
+    if (reserveUsd === null) {
+      lastError = 'no_pricing'; // never cost 0: try the next allowed provider, this one is not called
+      continue;
+    }
+    const reservationId = await cost.ledger.reserve(cost.ledgerKey, reserveUsd, cost.capUsd);
+    if (!reservationId) {
+      // The cap is shared by every provider: no room means nobody is called.
+      outcome.provider = null;
+      yield { type: 'error', code: 'cap_reached' };
+      return;
+    }
+
+    let emitted = false;
+    let usage: ChatUsage | null = null;
+    let failure: ChatErrorCode | null = null;
+    try {
+      for await (const ev of provider.stream(req)) {
+        if (ev.type === 'error') {
+          failure = ev.code;
+          if (emitted || ev.code === 'aborted') yield ev;
+          break;
+        }
+        if (ev.type === 'done') usage = ev.usage;
+        emitted = emitted || ev.type === 'text' || ev.type === 'tool_call';
+        outcome.provider = provider.name;
+        yield ev;
+      }
+    } finally {
+      // Runs on normal end, failure, AND early exit by the consumer.
+      const actual = settledUsd(provider.name, cost.pricing, usage, reserveUsd);
+      await cost.ledger.settle(reservationId, actual);
+      outcome.attempts.push({ provider: provider.name, reservedUsd: reserveUsd, settledUsd: actual, usage, outcome: failure ?? 'ok' });
+    }
+    if (!failure) return;
+    lastError = failure;
+    if (emitted || failure === 'aborted') return;
   }
   outcome.provider = null;
-  yield lastError;
+  yield { type: 'error', code: lastError };
 }

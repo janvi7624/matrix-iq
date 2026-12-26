@@ -28,11 +28,27 @@ function statusCode(status: number): ChatErrorCode {
   return 'provider_error';
 }
 
-function withTimeout(req: ChatRequest): { signal: AbortSignal; clear: () => void } {
+/**
+ * One AbortController per attempt, aborted by: the timeout, the caller's
+ * signal (browser disconnect) — including one that is ALREADY aborted — and
+ * the generator's own finally, so a consumer that stops iterating early
+ * aborts the upstream request too.
+ */
+function withTimeout(req: ChatRequest): { signal: AbortSignal; clear: () => void; callerAborted: () => boolean } {
   const ctrl = new AbortController();
+  const onAbort = () => ctrl.abort();
+  if (req.signal?.aborted) ctrl.abort();
+  else req.signal?.addEventListener('abort', onAbort, { once: true });
   const timer = setTimeout(() => ctrl.abort(), req.timeoutMs);
-  req.signal?.addEventListener('abort', () => ctrl.abort(), { once: true });
-  return { signal: ctrl.signal, clear: () => clearTimeout(timer) };
+  return {
+    signal: ctrl.signal,
+    callerAborted: () => !!req.signal?.aborted,
+    clear: () => {
+      clearTimeout(timer);
+      req.signal?.removeEventListener('abort', onAbort);
+      ctrl.abort(); // no-op if the stream already completed; cancels it on early exit
+    }
+  };
 }
 
 // ---------- OpenAI-compatible (OpenAI; Groq for fixtures only) ----------
@@ -70,6 +86,10 @@ export function createOpenAiCompatibleChatProvider(
       }
       const t = withTimeout(req);
       try {
+        if (t.signal.aborted) {
+          yield { type: 'error', code: t.callerAborted() ? 'aborted' : 'timeout' };
+          return;
+        }
         const res = await doFetch(URLS[name], {
           method: 'POST',
           headers: { 'content-type': 'application/json', Authorization: `Bearer ${key}` },
@@ -118,13 +138,27 @@ export function createOpenAiCompatibleChatProvider(
           if (choice.finish_reason) finish = choice.finish_reason;
         }
         if (t.signal.aborted) {
-          yield { type: 'error', code: req.signal?.aborted ? 'aborted' : 'timeout' };
+          yield { type: 'error', code: t.callerAborted() ? 'aborted' : 'timeout' };
+          return;
+        }
+        // No finish_reason = the stream was cut off: incomplete, never 'end'.
+        if (!finish) {
+          yield { type: 'error', code: 'bad_response' };
+          return;
+        }
+        if (finish === 'content_filter') {
+          yield { type: 'error', code: 'model_refusal' };
+          return;
+        }
+        // Output limit hit (possibly mid tool call): report 'length' and do NOT emit the tool calls.
+        if (finish === 'length') {
+          yield { type: 'done', usage, stopReason: 'length' };
           return;
         }
         for (const call of calls.values()) yield { type: 'tool_call', call };
-        yield { type: 'done', usage, stopReason: calls.size ? 'tool_calls' : finish === 'length' ? 'length' : 'end' };
+        yield { type: 'done', usage, stopReason: calls.size ? 'tool_calls' : 'end' };
       } catch {
-        yield { type: 'error', code: t.signal.aborted ? (req.signal?.aborted ? 'aborted' : 'timeout') : 'provider_error' };
+        yield { type: 'error', code: t.signal.aborted ? (t.callerAborted() ? 'aborted' : 'timeout') : 'provider_error' };
       } finally {
         t.clear();
       }
@@ -146,7 +180,10 @@ function toAnthropic(messages: ChatMessage[]): { system: string; messages: unkno
     if (m.role === 'system') continue;
     if (m.role === 'user') push('user', { type: 'text', text: m.content });
     else if (m.role === 'tool') push('user', { type: 'tool_result', tool_use_id: m.toolCallId, content: m.content });
-    else {
+    else if (m.anthropicContent?.length) {
+      // Verbatim replay (thinking + signatures first, then text/tool_use), as the API requires.
+      for (const block of m.anthropicContent) push('assistant', block);
+    } else {
       if (m.content) push('assistant', { type: 'text', text: m.content });
       for (const c of m.toolCalls ?? []) {
         let input: unknown = {};
@@ -177,6 +214,10 @@ export function createAnthropicChatProvider(model: string, deps: { fetch?: ChatF
       }
       const t = withTimeout(req);
       try {
+        if (t.signal.aborted) {
+          yield { type: 'error', code: t.callerAborted() ? 'aborted' : 'timeout' };
+          return;
+        }
         const { system, messages } = toAnthropic(req.messages);
         const res = await doFetch(URLS.anthropic, {
           method: 'POST',
@@ -195,7 +236,10 @@ export function createAnthropicChatProvider(model: string, deps: { fetch?: ChatF
           yield { type: 'error', code: statusCode(res.status) };
           return;
         }
-        const blocks = new Map<number, ChatToolCall>();
+        // Every content block in arrival order, so the assistant turn can be
+        // replayed unchanged (thinking blocks keep their signatures).
+        const blocks = new Map<number, Record<string, unknown>>();
+        const toolJson = new Map<number, string>();
         let promptTokens = 0;
         let completionTokens = 0;
         let sawUsage = false;
@@ -205,8 +249,8 @@ export function createAnthropicChatProvider(model: string, deps: { fetch?: ChatF
             type?: string;
             index?: number;
             message?: { usage?: { input_tokens?: number; output_tokens?: number } };
-            content_block?: { type?: string; id?: string; name?: string };
-            delta?: { type?: string; text?: string; partial_json?: string; stop_reason?: string };
+            content_block?: Record<string, unknown> & { type?: string };
+            delta?: { type?: string; text?: string; thinking?: string; signature?: string; partial_json?: string; stop_reason?: string };
             usage?: { output_tokens?: number };
           };
           try {
@@ -215,17 +259,28 @@ export function createAnthropicChatProvider(model: string, deps: { fetch?: ChatF
             yield { type: 'error', code: 'bad_response' };
             return;
           }
+          const idx = ev.index ?? 0;
           if (ev.type === 'message_start' && ev.message?.usage) {
             sawUsage = true;
             promptTokens = ev.message.usage.input_tokens ?? 0;
             completionTokens = ev.message.usage.output_tokens ?? 0;
-          } else if (ev.type === 'content_block_start' && ev.content_block?.type === 'tool_use') {
-            blocks.set(ev.index ?? 0, { id: ev.content_block.id ?? '', name: ev.content_block.name ?? '', arguments: '' });
+          } else if (ev.type === 'content_block_start' && ev.content_block) {
+            // redacted_thinking arrives whole here; thinking/text/tool_use fill in via deltas.
+            blocks.set(idx, { ...ev.content_block });
+            if (ev.content_block.type === 'tool_use') toolJson.set(idx, '');
           } else if (ev.type === 'content_block_delta') {
-            if (ev.delta?.type === 'text_delta' && ev.delta.text) yield { type: 'text', delta: ev.delta.text };
-            if (ev.delta?.type === 'input_json_delta') {
-              const b = blocks.get(ev.index ?? 0);
-              if (b) b.arguments += ev.delta.partial_json ?? '';
+            const b = blocks.get(idx);
+            const d = ev.delta;
+            if (!b || !d) continue;
+            if (d.type === 'text_delta' && d.text) {
+              b.text = String(b.text ?? '') + d.text;
+              yield { type: 'text', delta: d.text };
+            } else if (d.type === 'thinking_delta') {
+              b.thinking = String(b.thinking ?? '') + (d.thinking ?? ''); // never yielded: not shown
+            } else if (d.type === 'signature_delta') {
+              b.signature = String(b.signature ?? '') + (d.signature ?? '');
+            } else if (d.type === 'input_json_delta') {
+              toolJson.set(idx, (toolJson.get(idx) ?? '') + (d.partial_json ?? ''));
             }
           } else if (ev.type === 'message_delta') {
             if (ev.delta?.stop_reason) stop = ev.delta.stop_reason;
@@ -239,17 +294,47 @@ export function createAnthropicChatProvider(model: string, deps: { fetch?: ChatF
           }
         }
         if (t.signal.aborted) {
-          yield { type: 'error', code: req.signal?.aborted ? 'aborted' : 'timeout' };
+          yield { type: 'error', code: t.callerAborted() ? 'aborted' : 'timeout' };
           return;
         }
-        for (const call of blocks.values()) yield { type: 'tool_call', call };
+        const usage = sawUsage ? { promptTokens, completionTokens } : null;
+        if (stop === 'refusal') {
+          yield { type: 'error', code: 'model_refusal' };
+          return;
+        }
+        // Output/context limit (possibly mid tool call): 'length', and the tool calls are NOT emitted.
+        if (stop === 'max_tokens' || stop === 'model_context_window_exceeded') {
+          yield { type: 'done', usage, stopReason: 'length' };
+          return;
+        }
+        // No stop reason (cut off), pause_turn, schema_enforcement_failed, anything unknown: incomplete.
+        if (stop !== 'end_turn' && stop !== 'stop_sequence' && stop !== 'tool_use') {
+          yield { type: 'error', code: 'bad_response' };
+          return;
+        }
+        const ordered = [...blocks.entries()].sort((a, b) => a[0] - b[0]);
+        const calls: ChatToolCall[] = [];
+        for (const [i, b] of ordered) {
+          if (b.type !== 'tool_use') continue;
+          const raw = toolJson.get(i) || '{}';
+          try {
+            b.input = JSON.parse(raw);
+          } catch {
+            yield { type: 'error', code: 'bad_response' };
+            return;
+          }
+          calls.push({ id: String(b.id ?? ''), name: String(b.name ?? ''), arguments: raw });
+        }
+        const isToolTurn = stop === 'tool_use' && calls.length > 0;
+        if (isToolTurn) for (const call of calls) yield { type: 'tool_call', call };
         yield {
           type: 'done',
-          usage: sawUsage ? { promptTokens, completionTokens } : null,
-          stopReason: blocks.size ? 'tool_calls' : stop === 'max_tokens' ? 'length' : 'end'
+          usage,
+          stopReason: isToolTurn ? 'tool_calls' : 'end',
+          ...(isToolTurn ? { anthropicContent: ordered.map(([, b]) => b) } : {})
         };
       } catch {
-        yield { type: 'error', code: t.signal.aborted ? (req.signal?.aborted ? 'aborted' : 'timeout') : 'provider_error' };
+        yield { type: 'error', code: t.signal.aborted ? (t.callerAborted() ? 'aborted' : 'timeout') : 'provider_error' };
       } finally {
         t.clear();
       }

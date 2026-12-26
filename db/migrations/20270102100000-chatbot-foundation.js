@@ -20,8 +20,9 @@
 //     re-check access on use) and tools_used holds names + counts.
 //   - No raw prompt column anywhere.
 //
-// Retention (enforced by the cleanup cron, not here): public conversations
-// 30 days, user conversations 90 days — expires_at is set on insert.
+// Retention: public conversations 30 days, user conversations 90 days after
+// the LAST message (trigger below slides expires_at); the cleanup cron
+// hard-deletes expired conversations and settled reservations older than 7 days.
 //
 // Isolation: every table carries organization_id; chat tables reference each
 // other with COMPOSITE (organization_id, id) foreign keys so a row of one
@@ -47,8 +48,11 @@ module.exports = {
           -- valid. If the user's role/scope changes, older assistant turns are
           -- not replayed to the model (design §1.4 / change F).
           scope_fingerprint char(64) NOT NULL DEFAULT '',
-          -- One running response per conversation: set when a stream starts,
-          -- cleared when it ends; a stale value (crash) expires on its own.
+          -- One running response per conversation. A run takes the lock by
+          -- setting both columns (only if free or expired) and may clear it
+          -- only WHERE active_run_id = its own id, so an expired run can never
+          -- release a newer run's lock.
+          active_run_id uuid,
           active_run_until timestamptz,
           created_at timestamptz NOT NULL DEFAULT now(),
           last_message_at timestamptz NOT NULL DEFAULT now(),
@@ -67,7 +71,9 @@ module.exports = {
           organization_id uuid NOT NULL,
           conversation_id uuid NOT NULL,
           role varchar(10) NOT NULL CHECK (role IN ('user','assistant')),
-          content text NOT NULL DEFAULT '' CHECK (length(content) <= 4000),
+          -- User text <= 2000, assistant answer <= 12000 characters. The app
+          -- clips before saving and marks a clipped answer incomplete.
+          content text NOT NULL DEFAULT '',
           -- [{name, count, total}] — names and counts only, never results.
           tools_used jsonb NOT NULL DEFAULT '[]'::jsonb,
           -- [{type, id}] record references for "open the second one"; access re-checked on use.
@@ -76,9 +82,26 @@ module.exports = {
           ai_run_id uuid REFERENCES ai_runs (id) ON DELETE SET NULL,
           created_at timestamptz NOT NULL DEFAULT now(),
           UNIQUE (organization_id, id),
+          CHECK ((role = 'user' AND length(content) <= 2000) OR (role = 'assistant' AND length(content) <= 12000)),
           FOREIGN KEY (organization_id, conversation_id) REFERENCES chat_conversations (organization_id, id) ON DELETE CASCADE
         )`);
       await q('CREATE INDEX IF NOT EXISTS chat_messages_conversation_idx ON chat_messages (conversation_id, created_at)');
+
+      // Retention slides with activity: every new message moves the
+      // conversation's expiry to now() + 30 days (public) / 90 days (user).
+      await q(`
+        CREATE OR REPLACE FUNCTION chat_messages_touch_conversation() RETURNS trigger AS $
+        BEGIN
+          UPDATE chat_conversations
+             SET last_message_at = now(),
+                 expires_at = now() + CASE WHEN mode = 'public' THEN interval '30 days' ELSE interval '90 days' END
+           WHERE organization_id = NEW.organization_id AND id = NEW.conversation_id;
+          RETURN NEW;
+        END $ LANGUAGE plpgsql`);
+      await q('DROP TRIGGER IF EXISTS chat_messages_touch_conversation_trg ON chat_messages');
+      await q(`CREATE TRIGGER chat_messages_touch_conversation_trg
+        AFTER INSERT ON chat_messages
+        FOR EACH ROW EXECUTE FUNCTION chat_messages_touch_conversation()`);
 
       await q(`
         CREATE TABLE IF NOT EXISTS chat_feedback (
@@ -119,6 +142,7 @@ module.exports = {
           settled_at timestamptz
         )`);
       await q('CREATE INDEX IF NOT EXISTS chat_cost_reservations_open_idx ON chat_cost_reservations (created_at) WHERE settled_at IS NULL');
+      await q('CREATE INDEX IF NOT EXISTS chat_cost_reservations_settled_idx ON chat_cost_reservations (settled_at) WHERE settled_at IS NOT NULL');
 
       // Public knowledge (decision 3). department_id stays NOT NULL.
       await q("ALTER TABLE knowledge_entries ADD COLUMN IF NOT EXISTS visibility varchar(10) NOT NULL DEFAULT 'internal'");
@@ -137,9 +161,9 @@ module.exports = {
         BEGIN
           IF OLD.public_approved_at IS NOT NULL
              AND NEW.public_approved_at IS NOT DISTINCT FROM OLD.public_approved_at
-             AND (NEW.title, NEW.body, NEW.kind, NEW.status, NEW.version, NEW.visibility, NEW.department_id, NEW.effective_from, NEW.review_by, NEW.attributes, NEW.deleted_at)
+             AND (NEW.title, NEW.body, NEW.kind, NEW.status, NEW.version, NEW.visibility, NEW.department_id, NEW.effective_from, NEW.review_by, NEW.attributes, NEW.attachment_id, NEW.owner_id, NEW.deleted_at)
                  IS DISTINCT FROM
-                 (OLD.title, OLD.body, OLD.kind, OLD.status, OLD.version, OLD.visibility, OLD.department_id, OLD.effective_from, OLD.review_by, OLD.attributes, OLD.deleted_at)
+                 (OLD.title, OLD.body, OLD.kind, OLD.status, OLD.version, OLD.visibility, OLD.department_id, OLD.effective_from, OLD.review_by, OLD.attributes, OLD.attachment_id, OLD.owner_id, OLD.deleted_at)
           THEN
             NEW.public_approved_at := NULL;
             NEW.public_approved_by_id := NULL;
@@ -165,6 +189,8 @@ module.exports = {
       await q('DROP TABLE IF EXISTS chat_cost_reservations');
       await q('DROP TABLE IF EXISTS chat_usage_daily');
       await q('DROP TABLE IF EXISTS chat_feedback');
+      await q('DROP TRIGGER IF EXISTS chat_messages_touch_conversation_trg ON chat_messages');
+      await q('DROP FUNCTION IF EXISTS chat_messages_touch_conversation()');
       await q('DROP TABLE IF EXISTS chat_messages');
       await q('DROP TABLE IF EXISTS chat_conversations');
     });

@@ -12,6 +12,10 @@ const migration = require('../../db/migrations/20261205100000-create-organizatio
   GLOBAL_TABLES: string[];
   TENANT_TABLES: string[];
 };
+// Tables added after that migration (old migrations are never edited).
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { LATER_TENANT_TABLES } = require('../../db/tenantTablesLater.js') as { LATER_TENANT_TABLES: string[] };
+const ALL_TENANT_TABLES = [...migration.TENANT_TABLES, ...LATER_TENANT_TABLES];
 
 const modelsDir = join(__dirname, '../../db/models');
 const modelTables = readdirSync(modelsDir)
@@ -21,14 +25,14 @@ const modelTables = readdirSync(modelsDir)
 
 describe('tenant table classification', () => {
   it('classifies every model table as tenant or global', () => {
-    const known = new Set([...migration.TENANT_TABLES, ...migration.GLOBAL_TABLES]);
+    const known = new Set([...ALL_TENANT_TABLES, ...migration.GLOBAL_TABLES]);
     expect(modelTables.filter((t) => !known.has(t))).toEqual([]);
     expect(modelTables.length).toBeGreaterThan(100);
   });
 
   it('never lists a table as both', () => {
-    expect(migration.TENANT_TABLES.filter((t) => migration.GLOBAL_TABLES.includes(t))).toEqual([]);
-    expect(new Set(migration.TENANT_TABLES).size).toBe(migration.TENANT_TABLES.length);
+    expect(ALL_TENANT_TABLES.filter((t) => migration.GLOBAL_TABLES.includes(t))).toEqual([]);
+    expect(new Set(ALL_TENANT_TABLES).size).toBe(ALL_TENANT_TABLES.length);
   });
 
   it('agrees with the app-side constants', () => {

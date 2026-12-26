@@ -24,7 +24,19 @@ export interface ChatToolCall {
 export type ChatMessage =
   | { role: 'system'; content: string }
   | { role: 'user'; content: string }
-  | { role: 'assistant'; content: string; toolCalls?: ChatToolCall[] }
+  | {
+      role: 'assistant';
+      content: string;
+      toolCalls?: ChatToolCall[];
+      /**
+       * Anthropic only: the assistant turn's content blocks exactly as received
+       * (thinking / redacted_thinking with signatures, text, tool_use), in
+       * order. Sent back UNCHANGED with the tool results, as the API requires
+       * (platform.claude.com/docs/en/build-with-claude/thinking/reference/tool-use).
+       * IN MEMORY FOR THE CURRENT TURN ONLY: never stored, logged or shown.
+       */
+      anthropicContent?: unknown[];
+    }
   | { role: 'tool'; toolCallId: string; name: string; content: string };
 
 export interface ChatToolSpec {
@@ -42,7 +54,7 @@ export interface ChatUsage {
 export type ChatStreamEvent =
   | { type: 'text'; delta: string }
   | { type: 'tool_call'; call: ChatToolCall }
-  | { type: 'done'; usage: ChatUsage | null; stopReason: 'end' | 'tool_calls' | 'length' }
+  | { type: 'done'; usage: ChatUsage | null; stopReason: 'end' | 'tool_calls' | 'length'; anthropicContent?: unknown[] }
   | { type: 'error'; code: ChatErrorCode };
 
 /**
@@ -50,7 +62,17 @@ export type ChatStreamEvent =
  * data back, so it is never surfaced, logged or stored (ai_runs.error_message
  * gets one of these strings, nothing else).
  */
-export type ChatErrorCode = 'refused' | 'no_key' | 'timeout' | 'provider_error' | 'rate_limited' | 'bad_response' | 'aborted';
+export type ChatErrorCode =
+  | 'refused' // policy: no approved provider
+  | 'no_pricing' // no pricing configured for any allowed provider: never treated as cost 0
+  | 'cap_reached' // daily cost cap has no room for this call
+  | 'model_refusal' // the model itself refused (Anthropic stop_reason 'refusal')
+  | 'no_key'
+  | 'timeout'
+  | 'provider_error'
+  | 'rate_limited'
+  | 'bad_response' // malformed or INCOMPLETE stream (no finish/stop reason)
+  | 'aborted';
 
 export interface ChatRequest {
   messages: ChatMessage[];

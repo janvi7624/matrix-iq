@@ -14,10 +14,11 @@ module.exports = (sequelize, DataTypes) => {
     prompt_version: { type: DataTypes.STRING(20), allowNull: false, defaultValue: '' },
     // Role/scope fingerprint; on mismatch, older assistant turns are not replayed to the model.
     scope_fingerprint: { type: DataTypes.CHAR(64), allowNull: false, defaultValue: '' },
-    // One running response per conversation.
+    // One running response per conversation; only the holder of active_run_id may clear it.
+    active_run_id: { type: DataTypes.UUID },
     active_run_until: { type: DataTypes.DATE },
     last_message_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
-    // 30 days public, 90 days user — set on insert; the cleanup cron hard-deletes past it.
+    // 30 days public / 90 days user after the last message (DB trigger slides it).
     expires_at: { type: DataTypes.DATE, allowNull: false }
   }, {
     tableName: 'chat_conversations',
