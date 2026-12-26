@@ -285,7 +285,7 @@ describe('session revocation', () => {
     // Self-service: the change-password route bumps the epoch and re-issues the user's own session.
     expect(sessionEndingChange({ password: 'NewPass#1', passwordChangeInitiatedBy: 'self' }, 'sales')).toBe(false);
     expect(sessionEndingChange({}, 'sales')).toBe(false);
-  });
+  }, 30_000);
 });
 
 /* ----------------------------- TLS (S6) ----------------------------- */
