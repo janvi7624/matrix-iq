@@ -146,4 +146,30 @@ describe.skipIf(Boolean(refused))('chat SQL against a real database', () => {
       }
     });
   }, 60_000);
+
+  it('task tools and saved record cards run as real SQL', async () => {
+    const { getMyPendingTasks, listTeamTasks, listTmsTasks } = await import('../../lib/chat/user/tools/tasks');
+    const { resolveRecords } = await import('../../lib/chat/user/records');
+    vi.spyOn(await import('../../lib/moduleConfigStore'), 'isModuleAccessAllowed').mockResolvedValue(true);
+    await m.runAsOrg(orgId, async () => {
+      const [dept] = await rows(`INSERT INTO departments (id, name, organization_id, "createdAt", "updatedAt") VALUES (gen_random_uuid(), 'QA_TEST_' || :orgId, :orgId, now(), now()) RETURNING id`, { orgId });
+      const of = async (sql: string) => (await rows(sql, { orgId, userId, dept: dept.id }))[0].id as string;
+      const project = await of(`INSERT INTO tms_projects (id, name, department_id, organization_id, created_at, updated_at) VALUES (gen_random_uuid(), 'QA_TEST_p', :dept, :orgId, now(), now()) RETURNING id`);
+      try {
+        const team = await of(`INSERT INTO general_tasks (id, source_module, title, department_id, assignee_id, deadline, organization_id, created_at, updated_at) VALUES (gen_random_uuid(), 'team', 'QA_TEST_team', :dept, :userId, '2026-12-26', :orgId, now(), now()) RETURNING id`);
+        const tms = await of(`INSERT INTO tms_tasks (id, project_id, name, assignee_id, department_id, organization_id, created_at, updated_at) VALUES (gen_random_uuid(), '${project}', 'QA_TEST_tms', :userId, :dept, :orgId, now(), now()) RETURNING id`);
+        const viewer = { userId, username: `qa_test_${orgId}`, name: 'QA', roleKey: 'QA_TEST_role', isPrivileged: false, viewAllDepartments: false, departmentId: '', departmentName: 'AV', orgId };
+        const ctx = { viewer, today: '2026-12-26', asOf: 'now' };
+        const mine = await getMyPendingTasks.run(ctx, { limit: 5 });
+        expect(mine.data.incomplete).toBe(false);
+        expect(mine.refs.map((r) => [r.id, r.title])).toEqual([[team, 'QA_TEST_team'], [tms, 'QA_TEST_tms']]);
+        expect((await listTeamTasks.run(ctx, { limit: 5 })).refs.map((r) => r.id)).toEqual([team]);
+        await listTmsTasks.run(ctx, { limit: 5 });
+        const cards = await resolveRecords(viewer, [...mine.refs, { type: 'sales_project', id: team }, { type: 'lead', id: team }]);
+        expect([...cards.values()]).toEqual(mine.refs);
+      } finally {
+        for (const t of ['tms_tasks', 'general_tasks', 'tms_projects', 'departments']) await rows(`DELETE FROM ${t} WHERE organization_id = :orgId`, { orgId });
+      }
+    });
+  }, 60_000);
 });

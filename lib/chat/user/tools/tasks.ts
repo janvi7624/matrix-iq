@@ -50,7 +50,7 @@ function tmsItem(row: Record<string, unknown>) {
   const project = row.project as { name?: string } | null;
   return {
     id: row.id as string,
-    title: prepareFreeText(String(row.title ?? ''), 200),
+    title: prepareFreeText(String(row.name ?? ''), 200),
     status: row.status,
     priority: row.priority,
     deadline: row.due_date ?? null,
@@ -62,7 +62,7 @@ function tmsItem(row: Record<string, unknown>) {
 }
 
 const GENERAL_ATTRS = ['id', 'title', 'status', 'priority', 'deadline', 'source_module'];
-const TMS_ATTRS = ['id', 'title', 'status', 'priority', 'due_date'];
+const TMS_ATTRS = ['id', 'name', 'status', 'priority', 'due_date'];
 const generalIncludes = () => [{ model: db.User, as: 'assignee', attributes: ['name'] }];
 const tmsIncludes = () => [
   { model: db.User, as: 'assignee', paranoid: false, attributes: ['name'] },

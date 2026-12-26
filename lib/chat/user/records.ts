@@ -42,8 +42,8 @@ const LOADERS: Record<ToolItemRef['type'], (v: ChatViewer, ids: string[]) => Pro
     const viewer = asTmsViewer(v);
     if (await requireTmsAction(viewer, 'tms-tasks', 'view')) any.push(((await tmsTaskVisibilityWhere(viewer)) ?? { id: { [Op.in]: ids } }) as Where);
     if (!any.length) return [];
-    const rows = await db.TmsTask.findAll({ where: both({ [Op.or]: any }, ids), attributes: ['id', 'title'] });
-    return plain(rows).map((r) => recordCard('tms_task', r.id, r.title));
+    const rows = await db.TmsTask.findAll({ where: both({ [Op.or]: any }, ids), attributes: ['id', 'name'] });
+    return plain(rows).map((r) => recordCard('tms_task', r.id, r.name));
   },
   async sales_project(v, ids) {
     const any: Where[] = [];

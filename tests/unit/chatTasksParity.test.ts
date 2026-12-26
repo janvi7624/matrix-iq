@@ -216,7 +216,7 @@ describe('intentional difference D2 and failure handling', () => {
       { get: () => ({ id: 'a1', title: 'A', status: 'pending', source_module: 'admin' }) },
       { get: () => ({ id: 'h1', title: 'H', status: 'pending', source_module: 'hr' }) }
     ]);
-    fn(db.TmsTask.findAll).mockResolvedValueOnce([{ get: () => ({ id: 'm1', title: 'M', status: 'to_do', project: { name: 'P' } }) }]);
+    fn(db.TmsTask.findAll).mockResolvedValueOnce([{ get: () => ({ id: 'm1', name: 'M', status: 'to_do', project: { name: 'P' } }) }]);
     const out = await getMyPendingTasks.run(ctx(), { limit: 10 });
     const g = (out.data.generalTasks as { items: { source: string; href: string }[] }).items;
     expect(g.map((x) => x.source)).toEqual(['Admin task', 'HR task']);

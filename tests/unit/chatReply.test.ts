@@ -334,7 +334,7 @@ describe('11. task text is masked', () => {
   it('titles and TMS project names', async () => {
     s.modules = ['my-tasks', 'tms-tasks'];
     fn(db.GeneralTask.findAll).mockResolvedValueOnce([{ get: () => ({ id: 'g', title: 'Call 9876543210', source_module: 'hr' }) }]);
-    fn(db.TmsTask.findAll).mockResolvedValueOnce([{ get: () => ({ id: 't', title: 'Mail a@b.in', project: { name: 'Site 98765 43210' } }) }]);
+    fn(db.TmsTask.findAll).mockResolvedValueOnce([{ get: () => ({ id: 't', name: 'Mail a@b.in', project: { name: 'Site 98765 43210' } }) }]);
     const out = await getMyPendingTasks.run({ viewer: { userId: UID, username: 'me', departmentName: '' } as never, today: '2026-12-26', asOf: '' }, { limit: 5 });
     expect(JSON.stringify([out.data, out.refs])).not.toMatch(/98765|a@b/);
     expect(out.refs.map((r) => r.title)).toEqual(['Call [phone]', 'Mail [email]']);
