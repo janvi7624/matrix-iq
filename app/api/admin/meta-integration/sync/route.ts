@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getSessionFromRequest } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { Op } from 'sequelize';
 import { ingestMetaLead } from '@/lib/metaLeadIngest';
@@ -7,6 +6,7 @@ import { touchSuccessfulSync } from '@/lib/metaIntegrationConfigStore';
 import { logAudit } from '@/lib/auditLogStore';
 import { getClientIp } from '@/lib/requestIp';
 import { apiErrorResponse } from '@/lib/apiError';
+import { requireAdminAreaViewer } from '@/lib/adminRouteViewer';
 
 function isMetaAdmin(role: string): boolean {
   return role === 'superadmin' || role === 'admin';
@@ -19,11 +19,12 @@ function isMetaAdmin(role: string): boolean {
 // with the same meta_lead_id idempotency guarantee (a lead that already
 // succeeded on a later attempt is simply skipped, never duplicated).
 export async function POST(request: NextRequest) {
-  const session = await getSessionFromRequest(request);
-  if (!session || !isMetaAdmin(session.role)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  const viewer = await requireAdminAreaViewer(request);
+  if (viewer instanceof NextResponse) return viewer;
+  if (!isMetaAdmin(viewer.role)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
   try {
-    await logAudit({ by: session.username, role: session.role, entityType: 'meta_integration', entityId: '', action: 'Manual sync started', previousStatus: '', newStatus: '', ip: getClientIp(request) });
+    await logAudit({ by: viewer.username, role: viewer.role, entityType: 'meta_integration', entityId: '', action: 'Manual sync started', previousStatus: '', newStatus: '', ip: getClientIp(request) });
 
     const pending = await db.MetaWebhookEvent.findAll({ where: { status: { [Op.in]: ['pending', 'failed'] } } as never, order: [['created_at', 'ASC']] });
     let processed = 0;
@@ -42,8 +43,8 @@ export async function POST(request: NextRequest) {
 
     await touchSuccessfulSync();
     await logAudit({
-      by: session.username,
-      role: session.role,
+      by: viewer.username,
+      role: viewer.role,
       entityType: 'meta_integration',
       entityId: '',
       action: failed > 0 ? 'Manual sync completed with errors' : 'Manual sync completed',
@@ -55,7 +56,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ total: pending.length, processed, skipped, failed });
   } catch (error) {
-    await logAudit({ by: session.username, role: session.role, entityType: 'meta_integration', entityId: '', action: 'Sync failed', previousStatus: '', newStatus: '', ip: getClientIp(request) }).catch(() => {});
+    await logAudit({ by: viewer.username, role: viewer.role, entityType: 'meta_integration', entityId: '', action: 'Sync failed', previousStatus: '', newStatus: '', ip: getClientIp(request) }).catch(() => {});
     return apiErrorResponse(error);
   }
 }
