@@ -4,8 +4,11 @@ import { listDepartments } from '@/lib/departmentStore';
 import { listRoles } from '@/lib/roleStore';
 import { UserRole } from '@/lib/types';
 import { apiErrorResponse } from '@/lib/apiError';
+import { requireAdminAreaViewer } from '@/lib/adminRouteViewer';
 
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const viewer = await requireAdminAreaViewer(request);
+  if (viewer instanceof NextResponse) return viewer;
   const { id } = await params;
   const body = await request.json().catch(() => null);
   if (!body) return NextResponse.json({ error: 'Invalid request body' }, { status: 400 });

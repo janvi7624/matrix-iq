@@ -1,16 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getSessionFromRequest } from '@/lib/auth';
 import { buildUserCredentialsXlsxBuffer, CredentialsRow } from '@/lib/userImportXlsx';
 import { apiErrorResponse } from '@/lib/apiError';
 import { safeCurrentOrgBranding } from '@/lib/safeOrgBranding';
+import { requireAdminAreaViewer } from '@/lib/adminRouteViewer';
 
 // Formats the xlsx from data the client already has (the /commit response
 // it's already rendering on screen) — never reads a password from the
 // database, since only the hash is ever stored there. Admin/superadmin only.
 export async function POST(request: NextRequest) {
-  const session = await getSessionFromRequest(request);
-  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  if (session.role !== 'admin' && session.role !== 'superadmin') {
+  const viewer = await requireAdminAreaViewer(request);
+  if (viewer instanceof NextResponse) return viewer;
+  if (viewer.role !== 'admin' && viewer.role !== 'superadmin') {
     return NextResponse.json({ error: 'Forbidden — Admin or Super Admin only' }, { status: 403 });
   }
 

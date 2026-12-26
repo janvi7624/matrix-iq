@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getSessionFromRequest } from '@/lib/auth';
 import { getMetaIntegrationConfig, updateMetaIntegrationConfig } from '@/lib/metaIntegrationConfigStore';
 import { metaCredentialStatus } from '@/lib/metaConfig';
 import { apiErrorResponse } from '@/lib/apiError';
 import { requestOrgId } from '@/lib/tenant/requestOrg';
+import { requireAdminAreaViewer } from '@/lib/adminRouteViewer';
 
 // Base auth + admin/superadmin/manager gating happens in proxy.ts (matcher:
 // /api/admin/:path*), but Meta credentials/routing config must be even
@@ -16,8 +16,9 @@ function isMetaAdmin(role: string): boolean {
 }
 
 export async function GET(request: NextRequest) {
-  const session = await getSessionFromRequest(request);
-  if (!session || !isMetaAdmin(session.role)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  const viewer = await requireAdminAreaViewer(request);
+  if (viewer instanceof NextResponse) return viewer;
+  if (!isMetaAdmin(viewer.role)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
   try {
     const config = await getMetaIntegrationConfig();
@@ -28,8 +29,9 @@ export async function GET(request: NextRequest) {
 }
 
 export async function PATCH(request: NextRequest) {
-  const session = await getSessionFromRequest(request);
-  if (!session || !isMetaAdmin(session.role)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  const viewer = await requireAdminAreaViewer(request);
+  if (viewer instanceof NextResponse) return viewer;
+  if (!isMetaAdmin(viewer.role)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
   const body = await request.json().catch(() => null);
   if (!body) return NextResponse.json({ error: 'Invalid request body' }, { status: 400 });
@@ -43,7 +45,7 @@ export async function PATCH(request: NextRequest) {
         roundRobinPool: body.roundRobinPool,
         campaignRoutingMap: body.campaignRoutingMap
       },
-      session.username
+      viewer.username
     );
     return NextResponse.json({ config: updated, credentials: metaCredentialStatus(await requestOrgId()) });
   } catch (error) {

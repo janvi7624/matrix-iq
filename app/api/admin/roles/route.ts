@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getSessionFromRequest } from '@/lib/auth';
 import { createRole, listRoles } from '@/lib/roleStore';
 import { canViewRole } from '@/lib/permissions';
 import { RolePermissions } from '@/lib/types';
 import { apiErrorResponse } from '@/lib/apiError';
+import { requireAdminAreaViewer } from '@/lib/adminRouteViewer';
 
 function parsePermissions(body: unknown): RolePermissions | undefined {
   if (!body || typeof body !== 'object') return undefined;
@@ -39,9 +39,10 @@ function parsePermissions(body: unknown): RolePermissions | undefined {
 // which source their role list from this one endpoint.
 export async function GET(request: NextRequest) {
   try {
-    const session = await getSessionFromRequest(request);
+    const viewer = await requireAdminAreaViewer(request, { departmentHead: true });
+    if (viewer instanceof NextResponse) return viewer;
     const roles = await listRoles();
-    const visible = roles.filter((r) => canViewRole(session?.role || '', r.key));
+    const visible = roles.filter((r) => canViewRole(viewer.role, r.key));
     return NextResponse.json(visible);
   } catch (error) {
     return apiErrorResponse(error);
@@ -49,8 +50,8 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const session = await getSessionFromRequest(request);
-  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const viewer = await requireAdminAreaViewer(request);
+  if (viewer instanceof NextResponse) return viewer;
 
   const body = await request.json().catch(() => null);
   const label = typeof body?.label === 'string' ? body.label.trim() : '';
@@ -64,7 +65,7 @@ export async function POST(request: NextRequest) {
         isPrivileged: !!body?.isPrivileged,
         permissions: parsePermissions(body?.permissions)
       },
-      session.username
+      viewer.username
     );
     return NextResponse.json(role, { status: 201 });
   } catch (error) {

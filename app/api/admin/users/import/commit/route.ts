@@ -1,17 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { readUploadFormData, UploadTooLargeError } from '@/lib/uploadRequest';
-import { getSessionFromRequest } from '@/lib/auth';
 import { parseEmployeeXlsxBuffer, processEmployeeImport } from '@/lib/userImportStore';
 import { apiErrorResponse } from '@/lib/apiError';
+import { requireAdminAreaViewer } from '@/lib/adminRouteViewer';
 
 // Admin/superadmin only. Actually creates accounts + departments (unlike
 // /preview) and writes one audit log entry for the whole batch. The
 // temporary passwords in this response are the ONLY place they ever appear
 // in plaintext — never persisted, never re-fetchable after this request.
 export async function POST(request: NextRequest) {
-  const session = await getSessionFromRequest(request);
-  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  if (session.role !== 'admin' && session.role !== 'superadmin') {
+  const viewer = await requireAdminAreaViewer(request);
+  if (viewer instanceof NextResponse) return viewer;
+  if (viewer.role !== 'admin' && viewer.role !== 'superadmin') {
     return NextResponse.json({ error: 'Forbidden — Admin or Super Admin only' }, { status: 403 });
   }
 
@@ -29,8 +29,8 @@ export async function POST(request: NextRequest) {
 
     const result = await processEmployeeImport(rawRows, {
       dryRun: false,
-      importedBy: session.username,
-      importedByRole: session.role,
+      importedBy: viewer.username,
+      importedByRole: viewer.role,
       fileName: file.name
     });
     return NextResponse.json(result);

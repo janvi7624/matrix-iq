@@ -1,14 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getSessionFromRequest } from '@/lib/auth';
 import { buildProjectDetailReminderReport, sendProjectDetailReminders } from '@/lib/projectDetailReminders';
 import { apiErrorResponse } from '@/lib/apiError';
+import { requireAdminAreaViewer } from '@/lib/adminRouteViewer';
 
 // Who still has blank mandatory project details, and the one action that tells
 // them. Base auth + the isPrivileged gate happen in proxy.ts (ADMIN_ONLY_
 // PREFIXES covers /api/admin), so GET needs nothing further.
 export async function GET(request: NextRequest) {
-  const session = await getSessionFromRequest(request);
-  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const viewer = await requireAdminAreaViewer(request);
+  if (viewer instanceof NextResponse) return viewer;
 
   try {
     return NextResponse.json(await buildProjectDetailReminderReport());
@@ -21,9 +21,9 @@ export async function GET(request: NextRequest) {
 // mails real staff, and a department manager reaching /admin is not the same
 // authority as deciding the whole sales and technical roster gets a nag today.
 export async function POST(request: NextRequest) {
-  const session = await getSessionFromRequest(request);
-  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  if (session.role !== 'admin' && session.role !== 'superadmin') {
+  const viewer = await requireAdminAreaViewer(request);
+  if (viewer instanceof NextResponse) return viewer;
+  if (viewer.role !== 'admin' && viewer.role !== 'superadmin') {
     return NextResponse.json({ error: 'Forbidden — only an admin can send reminders' }, { status: 403 });
   }
 

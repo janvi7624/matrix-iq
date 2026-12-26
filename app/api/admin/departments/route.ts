@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getSessionFromRequest } from '@/lib/auth';
 import { createDepartment, listDepartments } from '@/lib/departmentStore';
 import { apiErrorResponse } from '@/lib/apiError';
+import { requireAdminAreaViewer } from '@/lib/adminRouteViewer';
 
 // Base auth + admin-area gating happens in proxy.ts (matcher: /api/admin/:path*).
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const viewer = await requireAdminAreaViewer(request);
+  if (viewer instanceof NextResponse) return viewer;
   try {
     const departments = await listDepartments();
     return NextResponse.json(departments);
@@ -14,8 +16,8 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
-  const session = await getSessionFromRequest(request);
-  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const viewer = await requireAdminAreaViewer(request);
+  if (viewer instanceof NextResponse) return viewer;
 
   const body = await request.json().catch(() => null);
   const name = typeof body?.name === 'string' ? body.name.trim() : '';
@@ -26,7 +28,7 @@ export async function POST(request: NextRequest) {
     if (existing.some((d) => d.name.toLowerCase() === name.toLowerCase())) {
       return NextResponse.json({ error: 'A department with this name already exists' }, { status: 409 });
     }
-    const department = await createDepartment({ name, description: typeof body?.description === 'string' ? body.description.trim() : '' }, session.username);
+    const department = await createDepartment({ name, description: typeof body?.description === 'string' ? body.description.trim() : '' }, viewer.username);
     return NextResponse.json(department, { status: 201 });
   } catch (error) {
     return apiErrorResponse(error);
