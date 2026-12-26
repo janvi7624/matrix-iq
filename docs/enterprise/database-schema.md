@@ -36,6 +36,7 @@ The last migration is the **expected schema version** (`EXPECTED_SCHEMA_VERSION`
 | `20261231100000-platform-quote-requests.js` | `platform_quote_requests`: “Request a quotation” from the public pricing page, in no organization (Platform → Plans → Quotation requests), linked to the quotation made from it | Drops the table: every quotation request is lost. Export them first. |
 | `20270101100000-acquisition-contacts.js` | AI Client Acquisition: `acquisition_contacts` (organization_id; at most two live contacts per prospect; a removed contact is blanked, not hidden) | Drops the table. **Loses** every saved contact. Prospects, pitches and CRM leads stay. |
 | `20270102100000-acquisition-discovery.js` | AI Client Acquisition: `acquisition_discovery_searches` (organization_id; stored map searches: cache, daily limit); `acquisition_prospects.source` may be `discovery` | Drops the table. Refuses to run while any prospect came from discovery. |
+| `20270103100000-acquisition-self-approval.js` | AI Client Acquisition: drops the `acquisition_pitches` CHECK that the decider differ from the author, so the prospect's sales person may approve their own pitch | Re-adds the CHECK. Fails if any pitch was decided by its own author by then. |
 
 Read [operations.md § Rollback](operations.md#rollback) before running any `down()` in an environment with real data.
 

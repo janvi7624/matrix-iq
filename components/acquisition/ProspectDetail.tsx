@@ -445,7 +445,7 @@ function PitchSection({ d, reload }: { d: Detail; reload: () => Promise<void> })
   };
 
   return (
-    <AiSection icon={FileText} title="4 · Pitch and approval" description="Drafts are edited, submitted, and approved by a DIFFERENT person. Only an approved pitch can be copied for sending."
+    <AiSection icon={FileText} title="4 · Pitch and approval" description="Drafts are edited, submitted, then approved by the sales person who owns the prospect or a manager. Only an approved pitch can be copied for sending."
       aside={!converted && (perm.run_ai || perm.edit) ? (
         <div className={styles.actions}>
           {perm.run_ai && <CommonButton size="sm" variant="primary" leadingIcon={<Sparkles size={14} />} disabled={!reviewed || !!busy} loading={busy === 'new:ai'} onClick={() => create('ai')}>Generate pitch</CommonButton>}
@@ -483,13 +483,12 @@ function PitchSection({ d, reload }: { d: Detail; reload: () => Promise<void> })
                   {x.status === 'draft' && perm.edit && <CommonButton size="sm" variant="ghost" leadingIcon={<Pencil size={14} />} onClick={() => { setEditId(x.id); setSubject(x.subject); setBody(x.body); }}>Edit</CommonButton>}
                   {x.status === 'draft' && perm.edit && <CommonButton size="sm" variant="secondary" loading={busy === `${x.id}:submit`} onClick={() => act(x.id, 'submit')}>Submit for approval</CommonButton>}
                   {x.status === 'submitted' && mine && <CommonButton size="sm" variant="ghost" loading={busy === `${x.id}:withdraw`} onClick={() => act(x.id, 'withdraw')}>Withdraw</CommonButton>}
-                  {x.status === 'submitted' && perm.approve && !mine && (
+                  {x.status === 'submitted' && (perm.approve || mine) && (
                     <>
                       <CommonButton size="sm" variant="success" loading={busy === `${x.id}:approve`} onClick={() => act(x.id, 'approve', { note: '' })}>Approve</CommonButton>
                       <CommonButton size="sm" variant="destructive" loading={busy === `${x.id}:reject`} onClick={async () => { const note = await promptText({ title: 'Reject', message: 'Reason for rejection', confirmLabel: 'Reject' }); if (note) void act(x.id, 'reject', { note }); }}>Reject</CommonButton>
                     </>
                   )}
-                  {x.status === 'submitted' && mine && <span className={styles.muted}>Waiting for another approver — authors cannot approve their own pitch.</span>}
                   {x.status === 'submitted' && !mine && !perm.approve && <span className={styles.muted}>Waiting for a manager to approve.</span>}
                 </div>
               )}
