@@ -1,4 +1,4 @@
-import { Op } from 'sequelize';
+import { Op, type Transaction } from 'sequelize';
 import { db } from '../db';
 import type { KnowledgePackEntry, RetrievalMode } from './analyzeLead';
 
@@ -53,7 +53,7 @@ export interface CreateInteractionInput {
   createdBy?: string | null;
 }
 
-export async function createInteraction(input: CreateInteractionInput): Promise<InteractionRecord> {
+export async function createInteraction(input: CreateInteractionInput, transaction?: Transaction): Promise<InteractionRecord> {
   const row = await db.LeadInteraction.create({
     lead_id: input.leadId,
     channel: input.channel,
@@ -64,7 +64,7 @@ export async function createInteraction(input: CreateInteractionInput): Promise<
     occurred_at: input.occurredAt ?? new Date(),
     language: input.language ?? '',
     created_by: input.createdBy ?? null
-  } as never);
+  } as never, { transaction });
   return toInteraction(row);
 }
 

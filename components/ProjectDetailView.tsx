@@ -1404,6 +1404,7 @@ export default function ProjectDetailView({ projectId, currentUser }: ProjectDet
         <div className={sp.topBar}>
           <PageBackButton fallbackRoute="/projects" />
           <span className={sp.grow} />
+          <CommonButton variant="secondary" leadingIcon={<Package />} href={`/interior/designs?project=${project.id}`}>Interior Designs</CommonButton>
           <CommonButton variant="secondary" leadingIcon={<Download />} onClick={handleExportPdf}>Export Timeline PDF</CommonButton>
           <CommonButton variant="secondary" leadingIcon={<Printer />} onClick={() => window.print()}>Print</CommonButton>
         </div>

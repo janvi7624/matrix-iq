@@ -242,6 +242,18 @@ export const MODULE_SOP: Record<string, ModuleSop> = {
     steps: [
       'Open My Sold Projects to follow the projects the user sold through technical execution, without access to the whole of TMS.',
       'Check status and raise a question against the project rather than chasing by phone.'
+    ],
+    rules: ['Sales-side only. The technical team has Completed Projects instead — the delivery record, not a sales attribution.']
+  },
+  'tms-completed-projects': {
+    steps: [
+      'Open Completed Projects for every technical project that has been delivered and handed over.',
+      'Each card carries what was recorded at closing: the products handed over, the installation date, the warranty and its tenure, the serial numbers, the uploaded reports and the person who signed for the handover.',
+      'Open a project from here to reach its full record; nothing on this page is editable.'
+    ],
+    rules: [
+      'Reach matches Technical Projects — a team lead sees the department, a technical manager sees the whole technical estate.',
+      'A project tagged "Handover record missing" was closed without the Completion & Handover form. Fill it in on the project page so the delivery record is complete.'
     ]
   },
 

@@ -213,15 +213,29 @@ export default function CalendarPicker() {
     };
   }, [open]);
 
-  // Position under the input; flip above / clamp to the viewport.
+  // Position under the input; flip above, then CLAMP into the viewport.
+  //
+  // The height is measured from the rendered panel rather than assumed:
+  // PANEL_H is only a first-paint estimate, and the real panel is routinely
+  // taller — the quick-pick chips wrap to two rows, and a month that spans
+  // six weeks adds another row. Using the constant, a calendar opened near
+  // the top of a short window satisfied neither branch below (no room under
+  // it, no room above it) and was simply left to run off the bottom of the
+  // screen, with the last week unreachable.
   const place = useCallback(() => {
     if (!target) return;
     if (!target.isConnected) return close();
     const r = target.getBoundingClientRect();
     const vw = window.innerWidth;
     const vh = window.innerHeight;
-    let top = r.bottom + 6;
-    if (top + PANEL_H > vh - 8 && r.top - PANEL_H - 6 > 8) top = r.top - PANEL_H - 6;
+    const h = panelRef.current?.offsetHeight || PANEL_H;
+    const below = r.bottom + 6;
+    const above = r.top - h - 6;
+    // Prefer below; flip above only when that genuinely fits; otherwise sit
+    // as low as the viewport allows. Math.max(8, …) wins the final say, so a
+    // panel taller than the window starts at the top edge and scrolls
+    // internally (max-height on .panel) instead of overflowing off-screen.
+    const top = below + h <= vh - 8 ? below : above > 8 ? above : Math.max(8, Math.min(below, vh - h - 8));
     const left = Math.max(8, Math.min(r.left, vw - PANEL_W - 8));
     setPos({ top, left });
   }, [target, close]);
@@ -235,7 +249,11 @@ export default function CalendarPicker() {
       window.removeEventListener('scroll', place, true);
       window.removeEventListener('resize', place);
     };
-  }, [target, place]);
+    // view/mode are dependencies because both change the panel's HEIGHT — a
+    // six-week month is a whole row taller than a five-week one, and the
+    // month grid is shorter than the day grid — and place() measures that
+    // height to decide whether the calendar still fits below the input.
+  }, [target, place, view.y, view.m, mode]);
 
   // Typing a date straight into the field moves the calendar to it.
   useEffect(() => {
@@ -274,7 +292,11 @@ export default function CalendarPicker() {
     };
   }, [target, close]);
 
-  if (!target || !pos) return null;
+  // Rendered as soon as there is a target, not once `pos` exists: the layout
+  // effect above measures panelRef to place the panel, so the panel has to be
+  // in the DOM before it runs. Parked off-screen for the single frame before
+  // that happens — same arrangement as components/ui/Dropdown.tsx.
+  if (!target) return null;
 
   const min = target.min || '';
   const max = target.max || '';
@@ -336,7 +358,7 @@ export default function CalendarPicker() {
     <div
       ref={panelRef}
       className={styles.panel}
-      style={{ top: pos.top, left: pos.left }}
+      style={pos ? { top: pos.top, left: pos.left } : { top: -9999, left: -9999 }}
       role="dialog"
       aria-label="Choose a date"
       // Keep focus in the input while clicking around the calendar, so the

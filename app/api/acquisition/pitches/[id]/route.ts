@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { autoConvert } from '@/lib/acquisition/autonomous';
+import { emailApprovedPitch } from '@/lib/acquisition/pitchEmail';
 import { apiErrorResponse } from '@/lib/apiError';
 import { isUuid } from '@/lib/db';
 import { acquisitionContext } from '@/lib/acquisition/context';
@@ -56,7 +58,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const decider = action === 'approve' || action === 'reject' ? { userId: viewer.userId, note } : null;
     if (!(await transitionPitch(org, id, from, to, decider))) return deny(409, 'The pitch changed in the meantime — reload.');
     await auditProspect(request, gate.ctx, pitch.prospect_id, `Pitch v${pitch.version} ${to === 'draft' ? 'withdrawn' : to}`, { from, to, remarks: note });
-    return NextResponse.json({ ok: true, status: to });
+    // Approval hands the prospect to the CRM by itself when a contact is known.
+    const converted = to === 'approved' ? await autoConvert(org, pitch.prospect_id, { userId: viewer.userId, username: viewer.username }) : null;
+    // …and emails the approved text to the contact (guarded; dry run unless enabled).
+    const emailed = to === 'approved' ? await emailApprovedPitch(org, pitch.prospect_id, viewer.username) : null;
+    return NextResponse.json({ ok: true, status: to, leadId: converted?.leadId ?? null, convertNote: converted?.note ?? '', emailed: emailed?.sent ?? false, emailNote: emailed?.note ?? '' });
   } catch (error) {
     return apiErrorResponse(error);
   }

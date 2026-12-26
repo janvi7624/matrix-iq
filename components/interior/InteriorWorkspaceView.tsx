@@ -1,0 +1,517 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import Link from '../ui/AppLink';
+import { Copy, Plus, Save, Trash2, History, FileText, Share2, Link2Off } from 'lucide-react';
+import type { ShareLink } from '@/lib/imd/shareStore';
+import { useOrgBranding } from '@/lib/shellDataStore';
+import { FileDown } from 'lucide-react';
+import AppShell from '../AppShell';
+import CommonButton from '../ui/CommonButton';
+import SearchInput from '../ui/SearchInput';
+import ErrorState from '../ui/ErrorState';
+import { SkeletonDetail } from '../ui/Skeleton';
+import Modal, { ModalCancelButton, ModalOkButton } from '../ui/Modal';
+import { useToast } from '../ui/ToastProvider';
+import type { ImdCatalogItem, ImdCategory, ImdFamily, ImdMaterial, ImdPriceList } from '@/lib/imd/catalogStore';
+import type { DesignRecord, DesignRoom, DesignRoomItem, DesignVersion } from '@/lib/imd/designStore';
+import { priceDesign, type MaterialRole, type PricingRoomItem } from '@/lib/imd/pricing';
+import { STATUS_TONE } from './InteriorDesignsView';
+import styles from './imd.module.css';
+
+const inr = (n: number) => `₹${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const ROOM_TYPES = ['Kitchen', 'Master Bedroom', 'Bedroom', 'Kids Room', 'Living Room', 'Dining', 'Pooja', 'Study', 'Bathroom', 'Utility', 'Office', 'Other'];
+const ROLES: { role: MaterialRole; label: string; kinds: string[] }[] = [
+  { role: 'carcass', label: 'Carcass board', kinds: ['board'] },
+  { role: 'shutter', label: 'Shutter board', kinds: ['board', 'glass'] },
+  { role: 'finish', label: 'Shutter finish', kinds: ['laminate', 'finish'] },
+  { role: 'back', label: 'Back panel', kinds: ['board'] },
+  { role: 'edge_band', label: 'Edge band', kinds: ['edge_band'] }
+];
+let seq = 0;
+const tmpId = () => `new-${Date.now()}-${seq++}`;
+
+type Catalogue = { items: ImdCatalogItem[]; materials: ImdMaterial[]; priceLists: ImdPriceList[]; categories?: ImdCategory[]; families?: ImdFamily[] };
+
+function overridesFor(lists: ImdPriceList[], id: string | null) {
+  const list = lists.find((l) => l.id === id) ?? lists.find((l) => l.is_default);
+  const out = { items: {} as Record<string, number>, materials: {} as Record<string, number> };
+  for (const r of list?.rates || []) (r.target_kind === 'item' ? out.items : out.materials)[r.target_id] = r.rate;
+  return out;
+}
+
+export default function InteriorWorkspaceView({ designId }: { designId: string }) {
+  const toast = useToast();
+  const branding = useOrgBranding();
+  const [design, setDesign] = useState<DesignRecord | null>(null);
+  const [versions, setVersions] = useState<DesignVersion[]>([]);
+  const [cat, setCat] = useState<Catalogue | null>(null);
+  const [error, setError] = useState('');
+  const [dirty, setDirty] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [picker, setPicker] = useState<string | null>(null); // room id
+  const [pickQuery, setPickQuery] = useState('');
+  const [pickCategory, setPickCategory] = useState('');
+  const [pickFamily, setPickFamily] = useState('');
+  const [versionOpen, setVersionOpen] = useState(false);
+  const [versionLabel, setVersionLabel] = useState('');
+  const [links, setLinks] = useState<ShareLink[]>([]);
+  const [shareFor, setShareFor] = useState<DesignVersion | null>(null);
+  const [shareDays, setShareDays] = useState(14);
+  const [shareAllow, setShareAllow] = useState(true);
+  const [shareUrl, setShareUrl] = useState('');
+
+  const load = useCallback(async () => {
+    try {
+      setError('');
+      const [d, c] = await Promise.all([fetch(`/api/interior/designs/${designId}`), fetch('/api/interior/catalogue')]);
+      const dj = await d.json();
+      const cj = await c.json();
+      if (!d.ok) throw new Error(dj.error || 'Could not load the design');
+      if (!c.ok) throw new Error(cj.error || 'Could not load the catalogue');
+      setDesign(dj.design);
+      setVersions(dj.versions);
+      const lr = await fetch(`/api/interior/designs/${designId}/share`);
+      if (lr.ok) setLinks((await lr.json()).links);
+      setCat(cj);
+      setDirty(false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not load');
+    }
+  }, [designId]);
+  useEffect(() => void load(), [load]);
+
+  useEffect(() => {
+    if (!dirty) return;
+    const h = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('beforeunload', h);
+    return () => window.removeEventListener('beforeunload', h);
+  }, [dirty]);
+
+  const itemById = useMemo(() => new Map((cat?.items || []).map((i) => [i.id, i])), [cat]);
+  const locked = design?.status === 'approved' || design?.status === 'cancelled';
+
+  const boq = useMemo(() => {
+    if (!design || !cat) return null;
+    const rows: PricingRoomItem[] = design.rooms.flatMap((r) =>
+      r.items.map((i) => ({ ...i, room: r.name, catalogItem: i.catalog_item_id ? itemById.get(i.catalog_item_id) ?? null : null }))
+    );
+    return priceDesign(rows, cat.materials, design.settings, overridesFor(cat.priceLists, design.price_list_id));
+  }, [design, cat, itemById]);
+  const lineById = useMemo(() => new Map((boq?.lines || []).map((l) => [l.id, l])), [boq]);
+
+  const mutate = (fn: (d: DesignRecord) => DesignRecord) => {
+    setDesign((d) => (d ? fn(d) : d));
+    setDirty(true);
+  };
+  const updRoom = (roomId: string, patch: Partial<DesignRoom>) => mutate((d) => ({ ...d, rooms: d.rooms.map((r) => (r.id === roomId ? { ...r, ...patch } : r)) }));
+  const updItem = (roomId: string, itemId: string, patch: Partial<DesignRoomItem>) =>
+    mutate((d) => ({ ...d, rooms: d.rooms.map((r) => (r.id === roomId ? { ...r, items: r.items.map((i) => (i.id === itemId ? { ...i, ...patch } : i)) } : r)) }));
+
+  function addRoom() {
+    mutate((d) => ({ ...d, rooms: [...d.rooms, { id: tmpId(), name: ROOM_TYPES[0], room_type: 'kitchen', length_mm: null, width_mm: null, height_mm: null, notes: '', items: [] }] }));
+  }
+
+  function addItem(roomId: string, c: ImdCatalogItem) {
+    const defaults: Record<string, string | null> = {};
+    for (const r of ROLES) {
+      const m = cat!.materials.find((x) => r.kinds.includes(x.kind));
+      if (c.pricing_method === 'panel' && m && r.role !== 'back' && r.role !== 'finish') defaults[r.role] = m.id;
+    }
+    if (c.pricing_method === 'panel' && c.construction?.back) defaults.back = defaults.carcass ?? null;
+    const item: DesignRoomItem = {
+      id: tmpId(), catalog_item_id: c.id, name: c.name, width_mm: c.width_mm ?? null, height_mm: c.height_mm ?? null, depth_mm: c.depth_mm ?? null,
+      qty: 1, materials: defaults, rate_override: null, discount_percent: 0, gst_percent: null, notes: '',
+      options: Object.fromEntries((c.option_groups || []).filter((g) => g.required && g.choices[0]).map((g) => [g.key, g.choices[0].key]))
+    };
+    mutate((d) => ({ ...d, rooms: d.rooms.map((r) => (r.id === roomId ? { ...r, items: [...r.items, item] } : r)) }));
+    setPicker(null);
+    setPickQuery('');
+  }
+
+  async function save(): Promise<boolean> {
+    if (!design) return false;
+    setSaving(true);
+    try {
+      const res = await fetch(`/api/interior/designs/${designId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: design.name, notes: design.notes, settings: design.settings, price_list_id: design.price_list_id, rooms: design.rooms })
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Could not save');
+      setDesign(json.design);
+      setDirty(false);
+      toast.success('Design saved');
+      return true;
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not save');
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function saveVersion() {
+    if (dirty && !(await save())) return;
+    setSaving(true);
+    try {
+      const res = await fetch(`/api/interior/designs/${designId}/versions`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ label: versionLabel }) });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Could not save the version');
+      toast.success(`${json.version.label} saved — ${inr(json.version.totals.grand_total)}`);
+      setVersionOpen(false);
+      setVersionLabel('');
+      await load();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not save the version');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function createQuotation(v: DesignVersion) {
+    setSaving(true);
+    try {
+      const res = await fetch(`/api/interior/designs/${designId}/quotation`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ versionId: v.id }) });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Could not create the quotation');
+      toast.success(`Quotation ${json.quotation.quotation_number} created`);
+      await load();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not create the quotation');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function downloadPdf(v: DesignVersion) {
+    if (!design) return;
+    try {
+      const res = await fetch(`/api/interior/designs/${designId}/versions?versionId=${v.id}`);
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Could not load the version');
+      const { downloadPresentationPdf } = await import('@/lib/imd/presentationPdf');
+      await downloadPresentationPdf({
+        designName: design.name, clientName: design.client_name, projectName: design.project_name,
+        versionNo: v.version_no, versionLabel: v.label, preparedBy: v.created_by_name || design.created_by_name,
+        boq: json.version.boq, branding
+      });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not create the PDF');
+    }
+  }
+
+  async function createShare() {
+    if (!shareFor) return;
+    setSaving(true);
+    try {
+      const res = await fetch(`/api/interior/designs/${designId}/share`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ versionId: shareFor.id, days: shareDays, allowResponse: shareAllow }) });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Could not create the link');
+      setShareUrl(json.url);
+      await load();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not create the link');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function revoke(linkId: string) {
+    const res = await fetch(`/api/interior/designs/${designId}/share?linkId=${linkId}`, { method: 'DELETE' });
+    if (res.ok) { toast.success('Link withdrawn'); await load(); } else toast.error('Could not withdraw the link');
+  }
+
+  if (error) return <AppShell title="Interior Design" subtitle=""><ErrorState message={error} onRetry={load} /></AppShell>;
+  if (!design || !cat || !boq) return <AppShell title="Interior Design" subtitle=""><SkeletonDetail /></AppShell>;
+
+  const s = design.settings;
+  const setS = (k: keyof typeof s, v: string) => mutate((d) => ({ ...d, settings: { ...d.settings, [k]: v === '' ? 0 : Number(v) } }));
+  const pq = pickQuery.trim().toLowerCase();
+  const families = cat.families || [];
+  const famById = new Map(families.map((x) => [x.id, x]));
+  const pickList = cat.items.filter((i) => {
+    const fam = i.family_id ? famById.get(i.family_id) : undefined;
+    if (pickFamily && i.family_id !== pickFamily) return false;
+    if (pickCategory && fam?.category_id !== pickCategory && (cat.categories || []).find((c) => c.id === pickCategory)?.name.toLowerCase() !== i.category.toLowerCase()) return false;
+    return !pq || `${i.code} ${i.name} ${i.category} ${i.item_type} ${i.variant_label} ${fam?.name ?? ''}`.toLowerCase().includes(pq);
+  });
+
+  return (
+    <AppShell
+      title={design.name}
+      subtitle={`${design.project_name || design.client_name} · ${design.current_version ? `v${design.current_version}` : 'no version yet'}`}
+      headerActions={[
+        { key: 'save', label: saving ? 'Saving…' : 'Save', icon: <Save size={16} />, onClick: () => void save(), disabled: saving || !dirty || locked, variant: 'outlined' },
+        { key: 'version', label: 'Save version', icon: <History size={16} />, onClick: () => setVersionOpen(true), disabled: saving || locked, variant: 'primary' }
+      ]}
+    >
+      <div className={styles.toolbar}>
+        <span className={`${styles.badge} ${STATUS_TONE[design.status] ? styles[STATUS_TONE[design.status]] : ''}`}>{design.status.replace('_', ' ')}</span>
+        <Link href={`/projects/${design.project_id}`} className={styles.muted}>Open project →</Link>
+        {dirty && <span className={styles.dirty}>Unsaved changes</span>}
+        <div className={styles.grow} />
+        {!locked && <CommonButton variant="outlined" leadingIcon={<Plus size={16} />} onClick={addRoom}>Add room</CommonButton>}
+      </div>
+
+      <div className={styles.workspace}>
+        <div className={styles.rooms}>
+          {design.rooms.length === 0 && (
+            <div className={styles.card}>
+              <p>No rooms yet. Add a room, then add modules from the catalogue.</p>
+              {cat.items.length === 0 && <p className={styles.warn}>The interior catalogue is empty. <Link href="/interior/catalogue">Add items first</Link>.</p>}
+            </div>
+          )}
+          {design.rooms.map((room) => {
+            const roomTotal = room.items.reduce((sum, i) => sum + (lineById.get(i.id)?.amount || 0), 0);
+            return (
+              <section key={room.id} className={styles.card} aria-label={room.name}>
+                <div className={styles.roomHead}>
+                  <input aria-label="Room name" list="imd-room-types" value={room.name} disabled={locked} onChange={(e) => updRoom(room.id, { name: e.target.value })} />
+                  <span className={styles.lineAmount}>{inr(roomTotal)}</span>
+                  {!locked && (
+                    <>
+                      <button type="button" className={styles.iconBtn} aria-label={`Duplicate ${room.name}`}
+                        onClick={() => mutate((d) => ({ ...d, rooms: [...d.rooms, { ...room, id: tmpId(), name: `${room.name} (copy)`, items: room.items.map((i) => ({ ...i, id: tmpId() })) }] }))}>
+                        <Copy size={15} />
+                      </button>
+                      <button type="button" className={styles.iconBtn} aria-label={`Remove ${room.name}`} onClick={() => mutate((d) => ({ ...d, rooms: d.rooms.filter((r) => r.id !== room.id) }))}><Trash2 size={15} /></button>
+                    </>
+                  )}
+                </div>
+                {room.items.map((it) => {
+                  const c = it.catalog_item_id ? itemById.get(it.catalog_item_id) : undefined;
+                  const line = lineById.get(it.id);
+                  const num = (k: 'width_mm' | 'height_mm' | 'depth_mm' | 'qty' | 'discount_percent', label: string) => (
+                    <label className={styles.field}>
+                      {label}
+                      <input type="number" min={0} disabled={locked} value={it[k] ?? ''} onChange={(e) => updItem(room.id, it.id, { [k]: e.target.value === '' ? (k === 'qty' ? 1 : null) : k.endsWith('_mm') ? Math.round(Number(e.target.value)) : Number(e.target.value) })} />
+                    </label>
+                  );
+                  return (
+                    <div key={it.id} className={styles.itemRow}>
+                      <div className={styles.itemTop}>
+                        <span className={styles.itemName}>{it.name}{c && <span className={styles.muted}> · {c.code}</span>}</span>
+                        <span className={styles.lineAmount}>{line ? inr(line.amount) : '—'}</span>
+                        {!locked && <button type="button" className={styles.iconBtn} aria-label={`Remove ${it.name}`} onClick={() => mutate((d) => ({ ...d, rooms: d.rooms.map((r) => (r.id === room.id ? { ...r, items: r.items.filter((i) => i.id !== it.id) } : r)) }))}><Trash2 size={15} /></button>}
+                      </div>
+                      <div className={styles.itemFields}>
+                        {num('width_mm', 'Width mm')}
+                        {num('height_mm', 'Height mm')}
+                        {num('depth_mm', 'Depth mm')}
+                        {num('qty', 'Qty')}
+                        {c?.pricing_method === 'panel' &&
+                          ROLES.filter((r) => r.role !== 'back' || c.construction?.back).filter((r) => r.role !== 'finish' || (c.construction?.shutters || c.construction?.drawers)).map((r) => (
+                            <label key={r.role} className={styles.field}>
+                              {r.label}
+                              <select disabled={locked} value={it.materials[r.role] || ''} onChange={(e) => updItem(room.id, it.id, { materials: { ...it.materials, [r.role]: e.target.value || null } })}>
+                                <option value="">{r.role === 'finish' ? 'None' : '— pick —'}</option>
+                                {cat.materials.filter((m) => r.kinds.includes(m.kind)).map((m) => <option key={m.id} value={m.id}>{m.name}{m.thickness_mm ? ` ${m.thickness_mm}mm` : ''}</option>)}
+                              </select>
+                            </label>
+                          ))}
+                        {num('discount_percent', 'Disc %')}
+                        <label className={styles.field}>
+                          GST %
+                          <input type="number" min={0} max={100} disabled={locked} placeholder={String(c?.gst_percent ?? 18)} value={it.gst_percent ?? ''} onChange={(e) => updItem(room.id, it.id, { gst_percent: e.target.value === '' ? null : Number(e.target.value) })} />
+                        </label>
+                        {(c?.option_groups || []).map((g) => (
+                          <label key={g.key} className={styles.field}>
+                            {g.label}{g.required ? ' *' : ''}
+                            <select disabled={locked} value={it.options?.[g.key] || ''} onChange={(e) => { const next = { ...(it.options || {}) }; if (e.target.value) next[g.key] = e.target.value; else delete next[g.key]; updItem(room.id, it.id, { options: next }); }}>
+                              {!g.required && <option value="">None</option>}
+                              {g.choices.map((ch) => <option key={ch.key} value={ch.key}>{ch.label}{ch.price_delta ? ` (${ch.price_delta > 0 ? '+' : ''}₹${ch.price_delta}${ch.per === 'sqft' ? '/sq ft' : ch.per === 'rmt' ? '/rmt' : ''})` : ''}</option>)}
+                            </select>
+                          </label>
+                        ))}
+                        <label className={styles.field}>
+                          Rate override ₹
+                          <input type="number" min={0} disabled={locked} placeholder={line ? String(line.unit_base) : ''} value={it.rate_override ?? ''} onChange={(e) => updItem(room.id, it.id, { rate_override: e.target.value === '' ? null : Number(e.target.value) })} />
+                        </label>
+                      </div>
+                      {line?.warnings.map((w) => <div key={w} className={styles.warn}>⚠ {w}</div>)}
+                    </div>
+                  );
+                })}
+                {!locked && <CommonButton size="sm" variant="ghost" leadingIcon={<Plus size={14} />} onClick={() => setPicker(room.id)}>Add item</CommonButton>}
+              </section>
+            );
+          })}
+          <datalist id="imd-room-types">{ROOM_TYPES.map((r) => <option key={r} value={r} />)}</datalist>
+
+          {boq.lines.length > 0 && (
+            <section className={styles.card} aria-label="Bill of quantities">
+              <div className={styles.sectionTitle} style={{ marginTop: 0 }}>Bill of quantities</div>
+              <div className={styles.tableWrap}>
+                <table className={styles.table}>
+                  <thead><tr><th>Room</th><th>Item</th><th>Size</th><th className={styles.num}>Qty</th><th className={styles.num}>Unit price</th><th className={styles.num}>Discount</th><th className={styles.num}>Taxable</th><th className={styles.num}>GST</th><th className={styles.num}>Amount</th></tr></thead>
+                  <tbody>
+                    {boq.lines.map((l) => (
+                      <tr key={l.id}>
+                        <td>{l.room}</td><td>{l.name}{l.spec && <div className={styles.muted}>{l.spec}</div>}</td><td className={styles.muted}>{l.size}</td>
+                        <td className={styles.num}>{l.qty}</td><td className={styles.num}>{inr(l.unit_price)}</td><td className={styles.num}>{l.discount ? inr(l.discount) : '—'}</td>
+                        <td className={styles.num}>{inr(l.taxable)}</td><td className={styles.num}>{l.gst_percent}% · {inr(l.gst)}</td><td className={styles.num}><strong>{inr(l.amount)}</strong></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {boq.materials.length > 0 && (
+                <>
+                  <div className={styles.sectionTitle}>Materials required (incl. wastage)</div>
+                  <div className={styles.tableWrap}>
+                    <table className={styles.table}>
+                      <thead><tr><th>Material</th><th className={styles.num}>Quantity</th><th className={styles.num}>Cost</th></tr></thead>
+                      <tbody>
+                        {boq.materials.map((m) => <tr key={`${m.material_id}${m.unit}`}><td>{m.name}</td><td className={styles.num}>{m.quantity} {m.unit === 'sqft' ? 'sq ft' : 'rmt'}</td><td className={styles.num}>{inr(m.amount)}</td></tr>)}
+                        {boq.hardware.map((h) => <tr key={h.name}><td>{h.name}</td><td className={styles.num}>{h.qty} nos</td><td className={styles.num}>{inr(h.amount)}</td></tr>)}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+            </section>
+          )}
+        </div>
+
+        <aside className={styles.side}>
+          <div className={styles.card}>
+            <div className={styles.sectionTitle} style={{ marginTop: 0 }}>Totals</div>
+            <div className={styles.totalRow}><span>Gross</span><span>{inr(boq.totals.gross)}</span></div>
+            <div className={styles.totalRow}><span>Discount</span><span>− {inr(boq.totals.discount)}</span></div>
+            <div className={styles.totalRow}><span>Taxable</span><span>{inr(boq.totals.taxable)}</span></div>
+            {Object.entries(boq.totals.gst_by_rate).map(([rate, amt]) => <div key={rate} className={styles.totalRow}><span>GST {rate}%</span><span>{inr(amt)}</span></div>)}
+            <div className={`${styles.totalRow} ${styles.grand}`}><span>Grand total</span><span>{inr(boq.totals.grand_total)}</span></div>
+            <div className={styles.muted}>{boq.totals.item_count} items · prices recomputed on the server when you save</div>
+            {boq.warnings.length > 0 && <div className={styles.warn} style={{ marginTop: 8 }}>{boq.warnings.length} warning{boq.warnings.length > 1 ? 's' : ''} — see the items above</div>}
+          </div>
+          <div className={styles.card}>
+            <div className={styles.sectionTitle} style={{ marginTop: 0 }}>Pricing settings</div>
+            <div className={styles.grid2}>
+              {([['wastagePercent', 'Wastage %'], ['marginPercent', 'Margin %'], ['discountPercent', 'Design discount %'], ['installationPercent', 'Installation %'], ['installationGstPercent', 'Installation GST %']] as const).map(([k, label]) => (
+                <label key={k} className={styles.field}>{label}<input type="number" min={0} disabled={locked} value={s[k] ?? 0} onChange={(e) => setS(k, e.target.value)} /></label>
+              ))}
+              <label className={styles.field}>
+                Price list
+                <select disabled={locked} value={design.price_list_id || ''} onChange={(e) => mutate((d) => ({ ...d, price_list_id: e.target.value || null }))}>
+                  <option value="">Default{cat.priceLists.find((p) => p.is_default) ? ` (${cat.priceLists.find((p) => p.is_default)!.name})` : ' (catalogue rates)'}</option>
+                  {cat.priceLists.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </select>
+              </label>
+            </div>
+          </div>
+          <div className={styles.card}>
+            <div className={styles.sectionTitle} style={{ marginTop: 0 }}>Versions</div>
+            {versions.length === 0 ? <p className={styles.muted}>No versions yet. Save a version to freeze the BOQ for the quotation and client share.</p> : (
+              versions.map((v) => (
+                <div key={v.id} className={styles.totalRow}>
+                  <span><strong>v{v.version_no}</strong> {v.label !== `Version ${v.version_no}` ? v.label : ''}<div className={styles.muted}>{v.created_by_name} · {new Date(v.created_at).toLocaleString('en-IN')}</div></span>
+                  <span style={{ textAlign: 'right' }}>
+                    {inr(v.totals.grand_total)}
+                    <div style={{ display: 'flex', gap: 4, justifyContent: 'flex-end', marginTop: 4 }}>
+                      {v.quotation_id ? (
+                        <CommonButton size="sm" variant="ghost" href="/my-quotations" leadingIcon={<FileText size={14} />}>Quoted</CommonButton>
+                      ) : (
+                        <CommonButton size="sm" variant="outlined" disabled={saving || design.status === 'cancelled'} leadingIcon={<FileText size={14} />} onClick={() => void createQuotation(v)}>Quotation</CommonButton>
+                      )}
+                      <CommonButton size="sm" variant="outlined" leadingIcon={<FileDown size={14} />} onClick={() => void downloadPdf(v)}>PDF</CommonButton>
+                      <CommonButton size="sm" variant="outlined" disabled={design.status === 'cancelled'} leadingIcon={<Share2 size={14} />} onClick={() => { setShareFor(v); setShareUrl(''); }}>Share</CommonButton>
+                    </div>
+                  </span>
+                </div>
+              ))
+            )}
+          </div>
+          {links.length > 0 && (
+            <div className={styles.card}>
+              <div className={styles.sectionTitle} style={{ marginTop: 0 }}>Client links</div>
+              {links.map((l) => {
+                const live = !l.revoked_at && new Date(l.expires_at) > new Date();
+                return (
+                  <div key={l.id} className={styles.totalRow}>
+                    <span>
+                      <strong>v{l.version_no}</strong>{' '}
+                      {l.response ? (
+                        <span className={`${styles.badge} ${l.response === 'approved' ? styles.badgeGreen : styles.badgeAmber}`}>{l.response.replace('_', ' ')}</span>
+                      ) : (
+                        <span className={styles.badge}>{l.revoked_at ? 'withdrawn' : live ? 'awaiting' : 'expired'}</span>
+                      )}
+                      <div className={styles.muted}>{l.view_count} view{l.view_count === 1 ? '' : 's'} · expires {new Date(l.expires_at).toLocaleDateString('en-IN')}</div>
+                      {l.response && <div className={styles.muted}>{l.responder_name}{l.response_note ? `: ${l.response_note}` : ''}</div>}
+                    </span>
+                    {live && !l.response && <button type="button" className={styles.iconBtn} aria-label="Withdraw link" title="Withdraw link" onClick={() => void revoke(l.id)}><Link2Off size={15} /></button>}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </aside>
+      </div>
+
+      {picker && (
+        <Modal title="Add item from catalogue" ariaLabel="Add item" size="wide" onClose={() => setPicker(null)}>
+          <div className={styles.toolbar} style={{ marginBottom: 6 }}>
+            <SearchInput value={pickQuery} onChange={setPickQuery} placeholder="Search items" autoFocus />
+            {(cat.categories || []).length > 0 && (
+              <select aria-label="Category" value={pickCategory} onChange={(e) => { setPickCategory(e.target.value); setPickFamily(''); }}>
+                <option value="">All categories</option>
+                {(cat.categories || []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            )}
+            {families.length > 0 && (
+              <select aria-label="Family" value={pickFamily} onChange={(e) => setPickFamily(e.target.value)}>
+                <option value="">All families</option>
+                {families.filter((x) => !pickCategory || x.category_id === pickCategory).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+              </select>
+            )}
+          </div>
+          <div className={styles.picker} style={{ marginTop: 10 }}>
+            {pickList.length === 0 && <p className={styles.muted}>No matching active items.</p>}
+            {pickList.map((i) => (
+              <button key={i.id} type="button" className={styles.pickItem} onClick={() => addItem(picker, i)}>
+                <span><strong>{i.name}</strong>{i.variant_label && <> · {i.variant_label}</>} <span className={styles.muted}>{i.code} · {(i.family_id && famById.get(i.family_id)?.name) || i.category || i.item_type}</span>
+                  <div className={styles.muted}>{[i.width_mm, i.height_mm, i.depth_mm].map((v) => v ?? '–').join(' × ')} mm</div></span>
+                <span className={styles.muted}>{i.pricing_method === 'fixed' ? `₹${i.rate} / ${i.unit}` : i.pricing_method === 'panel' ? 'Panel build-up' : 'Raw materials'}</span>
+              </button>
+            ))}
+          </div>
+        </Modal>
+      )}
+
+      {shareFor && (
+        <Modal
+          title={`Share v${shareFor.version_no} with the client`}
+          ariaLabel="Share with client"
+          onClose={() => setShareFor(null)}
+          footer={shareUrl ? <ModalOkButton onClick={() => setShareFor(null)}>Done</ModalOkButton> : <><ModalCancelButton onClick={() => setShareFor(null)}>Cancel</ModalCancelButton><ModalOkButton onClick={createShare} disabled={saving}>{saving ? 'Creating…' : 'Create link'}</ModalOkButton></>}
+        >
+          {shareUrl ? (
+            <>
+              <p className={styles.muted}>Copy this link now — for security it is not shown again. Anyone with it can view this version until it expires.</p>
+              <label className={styles.field}>Client link<input readOnly value={shareUrl} onFocus={(e) => e.target.select()} /></label>
+              <CommonButton size="sm" variant="outlined" leadingIcon={<Copy size={14} />} onClick={() => { void navigator.clipboard.writeText(shareUrl); toast.success('Link copied'); }}>Copy link</CommonButton>
+            </>
+          ) : (
+            <div className={styles.grid2}>
+              <label className={styles.field}>Expires after (days)<input type="number" min={1} max={90} value={shareDays} onChange={(e) => setShareDays(Number(e.target.value) || 14)} /></label>
+              <label className={styles.check}><input type="checkbox" checked={shareAllow} onChange={(e) => setShareAllow(e.target.checked)} /> Let the client approve or request changes</label>
+            </div>
+          )}
+        </Modal>
+      )}
+
+      {versionOpen && (
+        <Modal
+          title="Save version"
+          ariaLabel="Save version"
+          onClose={() => setVersionOpen(false)}
+          footer={<><ModalCancelButton onClick={() => setVersionOpen(false)}>Cancel</ModalCancelButton><ModalOkButton onClick={saveVersion} disabled={saving}>{saving ? 'Saving…' : `Save v${design.current_version + 1}`}</ModalOkButton></>}
+        >
+          <p className={styles.muted}>Freezes the design and its BOQ ({inr(boq.totals.grand_total)}). Unsaved changes are saved first.</p>
+          <label className={styles.field}>Label (optional)<input value={versionLabel} onChange={(e) => setVersionLabel(e.target.value)} placeholder={`Version ${design.current_version + 1}`} /></label>
+        </Modal>
+      )}
+    </AppShell>
+  );
+}

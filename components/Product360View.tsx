@@ -10,6 +10,7 @@ import { SkeletonStatCards, SkeletonTable } from './ui/Skeleton';
 import ErrorState from './ui/ErrorState';
 import EmptyState from './ui/EmptyState';
 import PageBackButton from './ui/PageBackButton';
+import ProductInteriorPanel from './interior/ProductInteriorPanel';
 import SegmentedToggle from './ui/SegmentedToggle';
 import StatusBadge, { type StatusTone } from './ui/StatusBadge';
 import type { P360Row, Product360 } from '@/lib/product360';
@@ -297,6 +298,7 @@ export default function Product360View({ productId }: { productId: string }) {
         </>
       )}
 
+      {tab === 'sales' && <ProductInteriorPanel productId={productId} />}
       {tab === 'sales' && (
         <TabBody count={counts.sales} empty="No quotation, project, lead or demo uses this product yet.">
           {data.quotes.length > 0 && (

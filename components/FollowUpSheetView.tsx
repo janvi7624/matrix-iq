@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { ArrowRight, CheckCircle2, Clock, ExternalLink, FileText, FolderKanban, PhoneCall, ThumbsDown, ThumbsUp, UserPlus, Users, XCircle } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Clock, ExternalLink, FileText, FolderKanban, Palette, PhoneCall, ThumbsDown, ThumbsUp, UserPlus, Users, XCircle } from 'lucide-react';
 import Link from '@/components/ui/AppLink';
 import AppShell from './AppShell';
 import FollowUpTeamView from './FollowUpTeamView';
@@ -219,7 +219,7 @@ export default function FollowUpSheetView({ currentUserName, canViewTeam = false
     }
   }
 
-  const total = sheet ? sheet.deals.length + sheet.callbacks.length + sheet.leads.length + sheet.quotations.length : 0;
+  const total = sheet ? sheet.deals.length + sheet.callbacks.length + sheet.leads.length + sheet.quotations.length + (sheet.designs?.length ?? 0) : 0;
   const doneCount = Object.values(rows).filter((r) => r.done).length;
 
   // Every row carries the same two affordances, whatever kind it is:
@@ -491,6 +491,25 @@ export default function FollowUpSheetView({ currentUserName, canViewTeam = false
               <section className={styles.section}>
                 <h2 className={styles.sectionTitle}><FileText size={16} /> Quotations awaiting a follow-up <span>({sheet.quotations.length})</span></h2>
                 <ul className={styles.list}>{sheet.quotations.map(quotationItem)}</ul>
+              </section>
+            )}
+            {!!sheet.designs?.length && (
+              <section className={styles.section}>
+                <h2 className={styles.sectionTitle}><Palette size={16} /> Interior designs needing action <span>({sheet.designs.length})</span></h2>
+                <ul className={styles.list}>
+                  {sheet.designs.map((d) => (
+                    <li key={d.id} className={styles.item}>
+                      <div className={styles.itemHead}>
+                        <div>
+                          <Link href={`/interior/designs/${d.id}`} className={styles.itemTitle}>{d.name} <ExternalLink size={12} /></Link>
+                          <div className={styles.itemSub}>{d.client}</div>
+                          {d.note && <div className={styles.itemSub}>Client: {d.note}</div>}
+                        </div>
+                        <span className={styles.badgeOverdue}>{d.status === 'changes_requested' ? 'Client asked for changes' : `Shared ${d.daysSince} days ago, no reply`}</span>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
               </section>
             )}
           </>

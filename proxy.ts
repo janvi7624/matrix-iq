@@ -57,16 +57,21 @@ const PUBLIC_PATHS = new Set([
   '/api/cron/backoffice-monthly-summary',
   '/api/cron/daily-report-monthly-summary',
   '/api/cron/festival-campaigns',
+  '/api/cron/ai-daily-brief',
+  '/api/cron/acquisition-sweep',
   '/api/health'
 ]);
 // Prefix-matched public routes, opened by people who will never have a
 // MatrixIQ session — clients reading a festival greeting email:
 //   /api/public/festival-banner/<campaignId>  serves only an APPROVED
 //     campaign's banner, looked up by id (never by file path);
-//   /api/public/unsubscribe  verifies an HMAC of the address itself.
+//   /api/public/unsubscribe  verifies an HMAC of the address itself;
+//   /api/public/design-share/<token> and its page /share/design/<token>
+//     resolve only a live (unexpired, unrevoked) interior share link by the
+//     SHA-256 of a 32-byte random token, inside the address's organization.
 // Each route does its own check; nothing else may be placed under this prefix
 // without one.
-const PUBLIC_PREFIXES = ['/api/public/'];
+const PUBLIC_PREFIXES = ['/api/public/', '/share/design/'];
 // Reachable without a session, but still run through the normal gates for a
 // signed-in user (so '/' keeps the mustChangePassword / partner redirects).
 const LOGGED_OUT_PUBLIC_PATHS = new Set(['/', '/pricing', '/request-demo', '/sitemap.xml', '/robots.txt', '/llms.txt', '/opengraph-image', '/twitter-image']);

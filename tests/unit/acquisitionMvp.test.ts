@@ -80,7 +80,7 @@ describe('CSV import plan', () => {
     const plan = planImport(csv, { companyKeys: new Set(), domains: new Set(['gamma.example']) });
     expect(plan.fileErrors).toEqual([]);
     expect(plan.rows.map((r) => r.status)).toEqual(['valid', 'duplicate_in_file', 'invalid', 'duplicate_existing', 'duplicate_in_file']);
-    expect(plan.summary).toEqual({ total: 5, valid: 1, duplicateInFile: 2, duplicateExisting: 1, invalid: 1 });
+    expect(plan.summary).toEqual({ total: 5, valid: 1, duplicateInFile: 2, duplicateExisting: 1, invalid: 1, contacts: 0 });
   });
   it('refuses files with personal-data columns', () => {
     const plan = planImport('Company,Email\nQA_TEST_ A,a@example.com', NONE);
@@ -235,8 +235,21 @@ describe('MVP-NOSEND: acquisition code has no outbound messaging path', () => {
   });
   it('imports no mail, messaging or notification transport', () => {
     const banned = /(emailService|nodemailer|client-ses|@aws-sdk|sendEmail|whatsapp|twilio|linkedin|notificationStore|pushNotification)/i;
-    const offenders = files.filter((f) => banned.test(readFileSync(f, 'utf8').split('\n').filter((l) => /\bimport\b|require\(/.test(l)).join('\n')));
+    // The ONE allowed sender: lib/acquisition/pitchEmail.ts — approved pitches only, off unless
+    // ACQUISITION_EMAIL_ENABLED=true, unsubscribe-checked, once per pitch+address.
+    const ALLOWED_SENDER = /[\\/]lib[\\/]acquisition[\\/]pitchEmail\.ts$/;
+    // autonomous.ts may post an IN-APP notification to the lead owner (notificationStore), never mail.
+    const IN_APP_ONLY = /[\\/]lib[\\/]acquisition[\\/]autonomous\.ts$/;
+    // emailCheck.ts asks SES whether an address exists. It may use that one command and no other (next test).
+    const LOOKUP_ONLY = /[\\/]lib[\\/]acquisition[\\/]emailCheck\.ts$/;
+    const mailOnly = /(emailService|nodemailer|client-ses|@aws-sdk|sendEmail|whatsapp|twilio|linkedin|pushNotification)/i;
+    const offenders = files.filter((f) => !ALLOWED_SENDER.test(f) && !LOOKUP_ONLY.test(f) && (IN_APP_ONLY.test(f) ? mailOnly : banned).test(readFileSync(f, 'utf8').split('\n').filter((l) => /\bimport\b|require\(/.test(l)).join('\n')));
     expect(offenders).toEqual([]);
+  });
+  it('the address checker can look up but not send', () => {
+    const src = readFileSync(join(process.cwd(), 'lib/acquisition/emailCheck.ts'), 'utf8');
+    expect(src.match(/^import .*@aws-sdk.*$/gm)).toEqual(["import { GetEmailAddressInsightsCommand, SESv2Client, type MailboxValidation } from '@aws-sdk/client-sesv2';"]);
+    expect(src).not.toMatch(/emailService|nodemailer|require\(|import\(|Send\w*Command|sendEmail/i);
   });
 });
 

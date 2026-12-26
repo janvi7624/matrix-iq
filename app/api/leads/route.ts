@@ -40,6 +40,7 @@ export async function GET(request: NextRequest) {
       origin: params.get('origin') || undefined,
       callOutcome: getListParam(params, 'callOutcome'),
       unattendedOnly: params.get('unattended') === '1',
+      aiBand: getListParam(params, 'aiBand'),
       assignee: getListParam(params, 'assignee'),
       sortBy: (params.get('sort') as LeadListQuery['sortBy']) || undefined,
       page: Number(params.get('page')) || 1,

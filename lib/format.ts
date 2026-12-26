@@ -48,6 +48,11 @@ export function formatNumberPdf(value: number | string | undefined): string {
   return Number(value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
+// The PDF fonts have no rupee sign: one ₹ garbles the whole line of text.
+export function rupeeTextPdf(text: string): string {
+  return String(text ?? '').replace(/₹\s*/g, 'Rs. ');
+}
+
 export function slugify(text: string): string {
   return String(text).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
 }
