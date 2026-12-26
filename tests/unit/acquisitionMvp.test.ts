@@ -178,9 +178,13 @@ describe('pitch approval separation', () => {
   const author = { userId: 'a', canApprove: true, canEdit: true };
   const other = { userId: 'b', canApprove: true, canEdit: true };
   const salesRep = { userId: 'c', canApprove: false, canEdit: true };
-  it('the author can never approve or reject their own pitch', () => {
-    expect(pitchActionAllowed('approve', { status: 'submitted', createdById: 'a' }, author).ok).toBe(false);
-    expect(pitchActionAllowed('reject', { status: 'submitted', createdById: 'a' }, author).ok).toBe(false);
+  it('the author (the prospect owner) may approve or reject their own pitch', () => {
+    expect(pitchActionAllowed('approve', { status: 'submitted', createdById: 'a' }, author).ok).toBe(true);
+    expect(pitchActionAllowed('reject', { status: 'submitted', createdById: 'a' }, author).ok).toBe(true);
+  });
+  it('a sales rep without approval rights may approve their OWN pitch only', () => {
+    expect(pitchActionAllowed('approve', { status: 'submitted', createdById: 'c' }, salesRep).ok).toBe(true);
+    expect(pitchActionAllowed('approve', { status: 'draft', createdById: 'c' }, salesRep).ok).toBe(false);
   });
   it('another approver can, but only a submitted pitch', () => {
     expect(pitchActionAllowed('approve', { status: 'submitted', createdById: 'a' }, other).ok).toBe(true);
