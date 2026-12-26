@@ -11,7 +11,7 @@ vi.mock('../../lib/auditLogStore', () => ({ logAudit: vi.fn(async (a: never) => 
 vi.mock('../../lib/tenant/configOrg', () => ({ configOrgId: async () => 'org' }));
 vi.mock('../../lib/tenant/scoping', () => ({ sqlOrgId: async () => 'org' }));
 vi.mock('../../lib/db', () => ({
-  sequelize: { query: vi.fn(async () => [{ day: '2026-12-26', messages: 4, refusals: 1, spent_usd: '0.250000' }]) },
+  sequelize: { transaction: (fn: (t: object) => unknown) => fn({ LOCK: { UPDATE: 'UPDATE' } }), query: vi.fn(async () => [{ day: '2026-12-26', messages: 4, refusals: 1, spent_usd: '0.250000' }]) },
   db: {
     AppConfig: {
       findOne: async () => ({

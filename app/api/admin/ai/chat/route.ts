@@ -4,7 +4,7 @@ import { apiErrorResponse } from '@/lib/apiError';
 import { getClientIp } from '@/lib/requestIp';
 import { logAudit } from '@/lib/auditLogStore';
 import { canAdministerAi } from '@/lib/ai/aiAccess';
-import { getAiSettings, updateAiSettings } from '@/lib/ai/aiSettingsStore';
+import { changeAiSettings, getAiSettings } from '@/lib/ai/aiSettingsStore';
 import type { AiSettings } from '@/lib/ai/types';
 import { ChatSwitchPatch, chatReadiness, chatSwitches, chatUsageSince, describeChatChanges, mergeChatSwitches } from '@/lib/chat/adminChatSettings';
 import { istToday } from '@/lib/chat/user/tools/types';
@@ -46,8 +46,7 @@ export async function PATCH(request: NextRequest) {
   if (!patch.success) return NextResponse.json({ error: 'Invalid chatbot setting' }, { status: 400 });
 
   try {
-    const before = await getAiSettings();
-    const after = await updateAiSettings({ chat: mergeChatSwitches(before.chat, patch.data) });
+    const { before, after } = await changeAiSettings((ai) => ({ chat: mergeChatSwitches(ai.chat, patch.data) }));
     const changes = describeChatChanges(before.chat, after.chat);
     if (changes.length) {
       await logAudit({
