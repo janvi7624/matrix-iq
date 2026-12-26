@@ -92,8 +92,10 @@ async function readAll(): Promise<TmsTaskRecord[]> {
 // A manager-tier viewer with no department on file falls through to their own
 // tasks only — deliberately not "everything", since an unset department is
 // missing information, not permission.
-async function list(viewer: TmsViewer): Promise<TmsTaskRecord[]> {
-  if (isTmsAdminTier(viewer)) return readAll();
+// The WHERE list() applies, exported for callers that need a true COUNT or a
+// LIMITed page (the chatbot). null = admin tier, no filter (list() reads all).
+export async function tmsTaskVisibilityWhere(viewer: TmsViewer): Promise<Record<string | symbol, unknown> | null> {
+  if (isTmsAdminTier(viewer)) return null;
 
   const ownId = viewer.userId || '00000000-0000-0000-0000-000000000000';
   const scopes: Record<string, unknown>[] = [{ assignee_id: ownId }, { created_by: ownId }];
@@ -101,9 +103,15 @@ async function list(viewer: TmsViewer): Promise<TmsTaskRecord[]> {
     const teamDepartmentIds = await tmsTeamDepartmentIds(viewer);
     if (teamDepartmentIds.length) scopes.push({ department_id: teamDepartmentIds });
   }
+  return { [Op.or]: scopes };
+}
+
+async function list(viewer: TmsViewer): Promise<TmsTaskRecord[]> {
+  const where = await tmsTaskVisibilityWhere(viewer);
+  if (!where) return readAll();
 
   const rows = await db.TmsTask.findAll({
-    where: { [Op.or]: scopes } as never,
+    where: where as never,
     include: ALL_INCLUDES,
     order: [['due_date', 'ASC']]
   });

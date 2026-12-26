@@ -132,7 +132,7 @@ async function seesAllLeads(viewerUsername: string): Promise<boolean> {
  * counting leads its owner is not allowed to open would be a permission leak
  * expressed as a number.
  */
-async function leadVisibilityWhere(viewerUsername: string): Promise<Record<string | symbol, unknown>> {
+export async function leadVisibilityWhere(viewerUsername: string): Promise<Record<string | symbol, unknown>> {
   const scope = await resolveVisibilityScope(viewerUsername);
   const where: Record<string | symbol, unknown> = {};
   if (scope.scopedUserIds && !(await seesAllLeads(viewerUsername))) {

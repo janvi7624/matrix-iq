@@ -73,7 +73,12 @@ function toRecord(row: Model): GeneralTaskRecord {
 // resolver every other non-TMS module already uses (lib/departmentScope.ts)
 // — deliberately NOT a bespoke tiering like TMS's, since a GeneralTask can
 // belong to ANY department, not a fixed set of 4.
-async function list(viewer: ViewerContext, filters: { sourceModule?: GeneralTaskSourceModule } = {}): Promise<GeneralTaskRecord[]> {
+// The WHERE list() runs, exported so a caller that needs a true COUNT or a
+// LIMITed page (the chatbot) applies exactly this rule instead of a copy.
+export async function generalTaskVisibilityWhere(
+  viewer: Pick<ViewerContext, 'username'>,
+  filters: { sourceModule?: GeneralTaskSourceModule } = {}
+): Promise<Record<string | symbol, unknown>> {
   const scope = await resolveVisibilityScope(viewer.username);
   const where: Record<string | symbol, unknown> = {};
   if (filters.sourceModule) where.source_module = filters.sourceModule;
@@ -91,6 +96,11 @@ async function list(viewer: ViewerContext, filters: { sourceModule?: GeneralTask
     }
     where[Op.or as unknown as string] = or;
   }
+  return where;
+}
+
+async function list(viewer: ViewerContext, filters: { sourceModule?: GeneralTaskSourceModule } = {}): Promise<GeneralTaskRecord[]> {
+  const where = await generalTaskVisibilityWhere(viewer, filters);
   const rows = await db.GeneralTask.findAll({ where: where as never, include: ALL_INCLUDES, order: [['deadline', 'ASC']] });
   return rows.map(toRecord);
 }
