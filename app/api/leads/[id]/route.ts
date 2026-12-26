@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getViewerContext } from '@/lib/viewerContext';
-import { leadStore, canWorkLead, findLeadById } from '@/lib/leadStore';
+import { leadStore, canViewLead, canWorkLead, findLeadById } from '@/lib/leadStore';
 import { logAudit } from '@/lib/auditLogStore';
 import { getClientIp } from '@/lib/requestIp';
 import { apiErrorResponse } from '@/lib/apiError';
@@ -11,6 +11,23 @@ import { DomainKey, LeadPriority, LeadRecord, LeadSource } from '@/lib/types';
 const VALID_DOMAINS: DomainKey[] = ['av', 'robotics', 'ai', 'si', 'visitiq'];
 const VALID_PRIORITIES: LeadPriority[] = ['hot', 'warm', 'cool', ''];
 const VALID_SOURCES: LeadSource[] = ['manual', 'business_card', 'csv_import', 'meta_lead_ads'];
+
+// One lead, for a /leads?focus=<id> link. Visible to exactly the people whose
+// Leads list contains it; for anyone else it does not exist.
+export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const viewer = await getViewerContext(request);
+  if (!viewer) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
+  const { id } = await params;
+  try {
+    const lead = (await canViewLead(viewer.username, id)) ? await findLeadById(id) : undefined;
+    if (!lead) return NextResponse.json({ error: 'Lead not found' }, { status: 404 });
+    // Raw Meta form answers are left out here too, as in the list.
+    return NextResponse.json({ ...lead, meta_raw_field_data: [] });
+  } catch (error) {
+    return apiErrorResponse(error);
+  }
+}
 
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const viewer = await getViewerContext(request);

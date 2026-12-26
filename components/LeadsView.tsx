@@ -284,6 +284,29 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
   // Captured By) plus the actions that used to clutter every row
   // regardless of state (View Project / To Project / Delete) now live here.
   const [viewLead, setViewLead] = useState<LeadRecord | null>(null);
+  // /leads?focus=<id> (global search, assistant record cards) opens that lead,
+  // whatever page or filter the list is on.
+  const focusId = searchParams.get('focus');
+  useEffect(() => {
+    if (!focusId) return;
+    let stale = false;
+    fetch(`/api/leads/${encodeURIComponent(focusId)}`)
+      .then(async (res) => {
+        if (stale) return;
+        if (res.ok) setViewLead(await res.json());
+        else toast.error(res.status === 404 ? 'That lead does not exist or you do not have access to it.' : 'Could not open that lead. Please try again.');
+      })
+      .catch(() => { if (!stale) toast.error('Could not open that lead. Please try again.'); });
+    return () => { stale = true; };
+  }, [focusId, toast]);
+  function closeViewLead() {
+    setViewLead(null);
+    // Drop the focus so the same link opens the lead again, and a refresh does not.
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has('focus')) return;
+    url.searchParams.delete('focus');
+    window.history.replaceState(null, '', url);
+  }
   // The row's "AI Analyse" action — the lead's AI Assistant in its own popup.
   const [aiLead, setAiLead] = useState<LeadRecord | null>(null);
   const [showMoreFilters, setShowMoreFilters] = usePersistentFilter('leads.list.moreFiltersOpen', false);
@@ -1615,7 +1638,7 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
           title={viewLead.name || viewLead.company || 'Lead Details'}
           ariaLabel="Lead Details"
           size="wide"
-          onClose={() => setViewLead(null)}
+          onClose={closeViewLead}
           footer={
             <>
               {/* Styled the same as the "To Project" button right below it
@@ -1628,9 +1651,9 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
               ) : viewLead.call_outcome === 'suitable' ? (
                 <ToolbarButton onClick={() => handleConvertToProject(viewLead.id)}>To Project</ToolbarButton>
               ) : null}
-              <CommonButton variant="secondary" leadingIcon={<Sparkles size={15} />} onClick={() => { setAiLead(viewLead); setViewLead(null); }}>AI Analyse</CommonButton>
-              {isPrivileged && <DeleteButton onClick={() => { setViewLead(null); handleDelete(viewLead); }}>Delete</DeleteButton>}
-              <ModalOkButton onClick={() => setViewLead(null)}>Close</ModalOkButton>
+              <CommonButton variant="secondary" leadingIcon={<Sparkles size={15} />} onClick={() => { setAiLead(viewLead); closeViewLead(); }}>AI Analyse</CommonButton>
+              {isPrivileged && <DeleteButton onClick={() => { closeViewLead(); handleDelete(viewLead); }}>Delete</DeleteButton>}
+              <ModalOkButton onClick={closeViewLead}>Close</ModalOkButton>
             </>
           }
         >
