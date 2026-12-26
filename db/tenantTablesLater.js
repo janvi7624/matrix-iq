@@ -11,9 +11,9 @@
 // unclassified.
 
 const LATER_TENANT_TABLES = [
-  // 20270102100000-chatbot-foundation.js (Sequelize models)
+  // 20270104100000-chatbot-foundation.js (Sequelize models)
   'chat_conversations', 'chat_messages', 'chat_feedback',
-  // 20270102100000-chatbot-foundation.js (raw SQL, no model)
+  // 20270104100000-chatbot-foundation.js (raw SQL, no model)
   'chat_usage_daily', 'chat_cost_reservations'
 ];
 

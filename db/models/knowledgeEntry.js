@@ -34,7 +34,7 @@ module.exports = (sequelize, DataTypes) => {
     embedding_model: { type: DataTypes.STRING(60) },
     embedding_dim: { type: DataTypes.INTEGER },
     created_by: { type: DataTypes.UUID },
-    // Chatbot public mode (migration 20270102100000). 'internal' | 'public'.
+    // Chatbot public mode (migration 20270104100000). 'internal' | 'public'.
     // Public chat reads only status='approved' AND visibility='public' AND
     // public_approved_at IS NOT NULL, inside effective_from..review_by. A DB
     // trigger clears public_approved_at on ANY edit, so an edited entry
