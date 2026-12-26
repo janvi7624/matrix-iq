@@ -2,8 +2,8 @@
 
 // AI Client Acquisition — company discovery (phase 1b).
 //
-// NOT EXECUTED. Awaiting explicit approval (project rule: migrations need user
-// approval; db:migrate is a production deploy on this project).
+// Applied to the shared database on 2026-12-26 with the owner's approval. A
+// dedicated database still needs npm run db:migrate:org -- <orgId>.
 //
 //   - acquisition_discovery_searches: one row per search sent to the map
 //     service. It is the cache (the same search is not sent twice in 30 days),

@@ -12,6 +12,8 @@ export const DISCOVERY_CATEGORIES = {
   mall: { label: 'Shopping malls', industry: 'Retail' },
   government: { label: 'Government offices', industry: 'Government' }
 } as const;
+/** Most companies one person can add in one go: each starts a paid AI run. */
+export const MAX_ADD = 25;
 export type DiscoveryCategory = keyof typeof DISCOVERY_CATEGORIES;
 
 export interface DiscoveryQuery {

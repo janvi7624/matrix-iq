@@ -3,7 +3,7 @@ import { sequelize } from '../../db';
 import { companyKey, validateProspect, websiteDomain, type NormalisedProspect } from '../prospectInput';
 import { existingKeys, insertProspect } from '../store';
 import { overpassProvider } from './overpass';
-import { DISCOVERY_CATEGORIES, DiscoveryError, type DiscoveredCompany, type DiscoveryProvider, type DiscoveryQuery, type DiscoveryResult } from './types';
+import { DISCOVERY_CATEGORIES, DiscoveryError, MAX_ADD, type DiscoveredCompany, type DiscoveryProvider, type DiscoveryQuery, type DiscoveryResult } from './types';
 
 // Company discovery: cache, daily limit, and turning chosen results into
 // prospects. Every statement filters or stamps organization_id explicitly (the
@@ -14,7 +14,6 @@ import { DISCOVERY_CATEGORIES, DiscoveryError, type DiscoveredCompany, type Disc
 
 export const DAILY_SEARCH_LIMIT = 20;
 export const CACHE_DAYS = 30;
-export const MAX_ADD = 25;
 
 export interface FoundCompany extends DiscoveredCompany {
   alreadyProspect: boolean;

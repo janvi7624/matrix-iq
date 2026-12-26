@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { CommonHeaderAction } from '../ui/CommonHeader';
-import { Activity, Building2, Info, Lock, Plus, Search, Target, Upload, Users } from 'lucide-react';
+import { Activity, Building2, Info, Lock, MapPin, Plus, Search, Target, Upload, Users } from 'lucide-react';
 import AppShell from '../AppShell';
 import { AiSection } from '../ai/AiUi';
 import StatTile from '../ui/StatTile';
@@ -18,6 +18,7 @@ import { useToast } from '../ui/ToastProvider';
 import { usePersistentFilter } from '@/lib/persistentFilter';
 import { COMPANY_SIZES } from '@/lib/acquisition/prospectInput';
 import { inrCost } from './ProspectDetail';
+import DiscoverModal from './DiscoverModal';
 import ApprovalQueue from './ApprovalQueue';
 import ResultsPanel from './ResultsPanel';
 import styles from './acquisition.module.css';
@@ -104,6 +105,7 @@ export default function AcquisitionWorkspace() {
   const [showNew, setShowNew] = useState(false);
   const [showImport, setShowImport] = useState(false);
   const [showClients, setShowClients] = useState(false);
+  const [showDiscover, setShowDiscover] = useState(false);
   const [denied, setDenied] = useState(false);
 
   const loadSummary = useCallback(async () => {
@@ -160,6 +162,7 @@ export default function AcquisitionWorkspace() {
   const headerActions: CommonHeaderAction[] = perms?.edit
     ? [
         ...(perms.clientMaster ? [{ key: 'clients', label: 'From Client Master', icon: <Users size={16} />, onClick: () => setShowClients(true) }] : []),
+        { key: 'discover', label: 'Find companies', icon: <MapPin size={16} />, onClick: () => setShowDiscover(true) },
         { key: 'import', label: 'Import CSV', icon: <Upload size={16} />, onClick: () => setShowImport(true) },
         { key: 'new', label: 'New prospect', icon: <Plus size={16} />, onClick: () => setShowNew(true), variant: 'primary' as const }
       ]
@@ -248,7 +251,7 @@ export default function AcquisitionWorkspace() {
           {!prospects ? (
             <div className={styles.body}><SkeletonRows rows={5} /></div>
           ) : prospects.length === 0 ? (
-            <EmptyState icon={Search} title="No prospects yet" message="Add a company, import a CSV, or pitch an existing client from Client Master." />
+            <EmptyState icon={Search} title="No prospects yet" message="Find companies on the map, add one yourself, import a CSV, or pitch an existing client from Client Master." />
           ) : (
             <div style={{ overflowX: 'auto' }}>
               <table className={styles.table}>
@@ -279,6 +282,7 @@ export default function AcquisitionWorkspace() {
 
       {showNew && <NewProspectModal onClose={() => setShowNew(false)} onCreated={(id) => router.push(`/acquisition/${id}`)} />}
       {showClients && <ClientMasterModal onClose={() => setShowClients(false)} onCreated={refresh} canRunAi={!!perms?.run_ai} />}
+      {showDiscover && <DiscoverModal onClose={() => setShowDiscover(false)} onAdded={refresh} />}
       {showImport && <ImportModal onClose={() => setShowImport(false)} onDone={() => { setShowImport(false); refresh(); }} />}
     </AppShell>
   );

@@ -13,8 +13,8 @@ vi.mock('../../lib/db', () => ({
 }));
 
 import { buildCompanyQuery, buildPlaceQuery, MAX_RESULTS, overpassProvider, parseCompanies, parsePlace } from '../../lib/acquisition/discovery/overpass';
-import { addDiscovered, DAILY_SEARCH_LIMIT, MAX_ADD, searchCompanies } from '../../lib/acquisition/discovery/service';
-import { DISCOVERY_CATEGORIES, DiscoveryError, parseDiscoveryQuery, type DiscoveryCategory, type DiscoveryProvider } from '../../lib/acquisition/discovery/types';
+import { addDiscovered, DAILY_SEARCH_LIMIT, searchCompanies } from '../../lib/acquisition/discovery/service';
+import { DISCOVERY_CATEGORIES, DiscoveryError, MAX_ADD, parseDiscoveryQuery, type DiscoveryCategory, type DiscoveryProvider } from '../../lib/acquisition/discovery/types';
 
 const Q = { city: 'Surat', category: 'hotel' as const };
 const SURAT = { type: 'node', id: 1, lat: 21.17, lon: 72.83, tags: { place: 'city', name: 'Surat', population: '4,467,797' } };
