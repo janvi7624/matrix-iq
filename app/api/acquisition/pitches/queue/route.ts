@@ -7,8 +7,8 @@ import { listSubmittedPitches } from '@/lib/acquisition/store';
 export const dynamic = 'force-dynamic';
 
 // GET /api/acquisition/pitches/queue — every pitch waiting for approval, best
-// score first. `mine` marks the ones the viewer created (they cannot approve
-// those — the database requires a different approver).
+// score first. `mine` marks the ones the viewer created — they may approve
+// those themselves (lib/acquisition/intelligence.ts pitchActionAllowed).
 export async function GET(request: NextRequest) {
   const gate = await acquisitionContext(request, 'view');
   if (!gate.ok) return deny(gate.status, gate.error);
