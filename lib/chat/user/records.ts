@@ -9,7 +9,7 @@ import { requireTmsAction } from '../../tmsAccess';
 import { FOLLOW_UP_SHEET_MODULE_KEY } from '../../salesFollowUpSheet';
 import { asTmsViewer, asViewerContext, type ChatViewer } from './chatViewer';
 import { mayUseModule } from './tools/moduleGate';
-import { leadTitle, recordCard, recordKey, type ChatRecord, type ToolItemRef } from './tools/types';
+import { leadTitle, projectTitle, recordCard, recordKey, type ChatRecord, type ToolItemRef } from './tools/types';
 
 // Saved references → cards, for GET /api/chat/conversations/:id. Only {type,
 // id} is stored, so access AND the title are read again now: a record the
@@ -52,7 +52,7 @@ const LOADERS: Record<ToolItemRef['type'], (v: ChatViewer, ids: string[]) => Pro
     if (await mayUseModule(v, 'projects')) any.push(await projectOwnerWhere(v.username));
     if (!any.length) return [];
     const rows = await db.Project.findAll({ where: both({ [Op.or]: any }, ids), attributes: ['id', 'project_name', 'company', 'client_name'] });
-    return plain(rows).map((r) => recordCard('sales_project', r.id, r.project_name || r.company || r.client_name || 'Untitled deal'));
+    return plain(rows).map((r) => recordCard('sales_project', r.id, projectTitle(r)));
   }
 };
 

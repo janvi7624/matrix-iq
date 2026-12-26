@@ -155,6 +155,14 @@ Changes from §3:
 - The status is read once per page load: switching chat on needs a refresh to appear. Switching it off refuses the next message straight away.
 - The 👍/👎 buttons of §9 are not built.
 
+**Sales project tools (built)**, `tests/unit/chatProjectsParity.test.ts`
+- `search_sales_projects`, `get_sales_project`; module key `projects`, behind the `projects` switch in chat settings (off by default). `sales_project` page context is now accepted, after the same check.
+- List: `projectStore.listFiltered`, the Project Dashboard's own query. Won and lost projects are hidden unless a status or a closing date range is asked for, as on the screen.
+- One project: `canAccessProject`. This is wider than the list (TMS managers, people on a demo of the project), as on the detail screen.
+- Approximate value and closing % are returned: both screens show them to everyone who can open the project.
+- Never returned: contacts, address, contact persons, usernames, quotation and PO amounts, department split, lost reason, notes, timeline, and the related records the detail API loads with privileged access.
+- Narrower than the screens (D5): a pending hand-over or technical request opens the detail screen, not the chat. Reopened chats show a project card only if the project is in the user's own list, or is their own deal through the Follow-up Sheet.
+
 ## 1. Architecture
 
 ```

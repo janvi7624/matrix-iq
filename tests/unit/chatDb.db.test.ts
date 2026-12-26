@@ -172,4 +172,37 @@ describe.skipIf(Boolean(refused))('chat SQL against a real database', () => {
       }
     });
   }, 60_000);
+
+  it('sales project tools run as real SQL: own, assigned and hidden projects', async () => {
+    const { searchSalesProjects, getSalesProject } = await import('../../lib/chat/user/tools/projects');
+    const { resolveRecords } = await import('../../lib/chat/user/records');
+    vi.spyOn(await import('../../lib/moduleConfigStore'), 'isModuleAccessAllowed').mockResolvedValue(true);
+    await m.runAsOrg(orgId, async () => {
+      const mk = async (name: string, status: string, owner: string | null, closing: string) =>
+        (await m.db.Project.create({ project_name: name, client_name: 'QA_TEST_client', status, stage: 'quotation', approx_price: 1250000, created_by: owner, expected_closing_date: closing } as never)).get('id') as string;
+      const ids: string[] = [];
+      try {
+        const open = await mk('QA_TEST_open', 'active', userId, '2027-01-15');
+        const won = await mk('QA_TEST_won', 'won', userId, '2026-12-20');
+        const hidden = await mk('QA_TEST_hidden', 'active', null, '2027-01-15');
+        const assigned = await mk('QA_TEST_assigned', 'active', null, '2027-02-15');
+        ids.push(open, won, hidden, assigned);
+        await rows(`UPDATE projects SET assigned_technical_person_id = :userId WHERE id = :assigned`, { userId, assigned });
+        await rows(`INSERT INTO project_timeline_events (id, project_id, at, "by", stage, label, remarks, organization_id, created_at, updated_at) VALUES (gen_random_uuid(), :open, now(), 'x', 'quotation', 'Remark added', 'Ring 9876543210', :orgId, now(), now())`, { open, orgId });
+        const viewer = { userId, username: `qa_test_${orgId}`, name: 'QA', roleKey: 'QA_TEST_role', isPrivileged: false, viewAllDepartments: false, departmentId: '', departmentName: 'Sales', orgId };
+        const ctx = { viewer, today: '2026-12-26', asOf: 'now' };
+        const found = async (input: object) => (await searchSalesProjects.run(ctx, { limit: 10, ...input } as never)).refs.map((r) => r.id).sort();
+        expect(await found({})).toEqual([open, assigned].sort());
+        expect(await found({ status: 'won' })).toEqual([won]);
+        expect(await found({ closingFrom: '2026-12-01', closingTo: '2027-01-31' })).toEqual([open, won].sort());
+        expect(await found({ text: 'qa_test_open', stage: 'quotation' })).toEqual([open]);
+        expect((await getSalesProject.run(ctx, { projectId: open })).data.project).toMatchObject({ approxValueInr: 1250000, expectedClosingDate: '2027-01-15', lastRemark: { text: 'Ring [phone]' } });
+        expect((await getSalesProject.run(ctx, { projectId: hidden })).data.notFound).toBe(true);
+        const cards = await resolveRecords(viewer, [open, hidden].map((id) => ({ type: 'sales_project' as const, id })));
+        expect([...cards.values()].map((r) => r.id)).toEqual([open]);
+      } finally {
+        if (ids.length) for (const [t, k] of [['project_timeline_events', 'project_id'], ['projects', 'id']]) await rows(`DELETE FROM ${t} WHERE ${k} IN (:ids)`, { ids });
+      }
+    });
+  }, 60_000);
 });

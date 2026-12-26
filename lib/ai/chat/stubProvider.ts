@@ -7,7 +7,7 @@ import type { ChatProvider, ChatRequest, ChatStreamEvent } from './types';
 //
 // Test commands (the whole user message):
 //   /tool <name> {json args}   call that tool, if it is offered
-//   /open <n>                  get_lead on the n-th record of the previous answer
+//   /open <n>                  get_lead / get_sales_project on the n-th record of the previous answer
 //   /slow <seconds>            stream one word per 100 ms for that long
 //   /say <text>                echo the text
 //   /error                     fail like a provider would
@@ -21,6 +21,7 @@ export function stubProviderAllowed(env: Record<string, string | undefined> = pr
 const KEYWORDS: [RegExp, string][] = [
   [/team.*follow|follow.*team/i, 'get_team_follow_ups'],
   [/follow|ફોલો|फॉलो/i, 'get_my_follow_ups'],
+  [/sales project|sales deal|પ્રોજેક્ટ|प्रोजेक्ट/i, 'search_sales_projects'],
   [/how many.*lead|lead.*(count|stat)/i, 'lead_stats'],
   [/lead|લીડ|लीड/i, 'search_leads'],
   [/team.*task/i, 'list_team_tasks'],
@@ -37,8 +38,9 @@ function plan(text: string, req: ChatRequest): { name: string; args: string } | 
   if (command === 'error') return { error: true };
   if (command === 'open') {
     const list = req.messages.flatMap((m) => (m.role === 'system' ? (/previous answer[^[]*(\[.*\])$/.exec(m.content)?.[1] ?? []) : []))[0];
-    const id = list ? (JSON.parse(list) as { position: number; id: string }[]).find((r) => r.position === Number(rest))?.id : undefined;
-    return id ? { name: 'get_lead', args: JSON.stringify({ leadId: id }) } : { say: '[stub] No such record in the previous answer.' };
+    const ref = list ? (JSON.parse(list) as { position: number; type: string; id: string }[]).find((r) => r.position === Number(rest)) : undefined;
+    if (ref?.type === 'sales_project') return { name: 'get_sales_project', args: JSON.stringify({ projectId: ref.id }) };
+    return ref ? { name: 'get_lead', args: JSON.stringify({ leadId: ref.id }) } : { say: '[stub] No such record in the previous answer.' };
   }
   if (command === 'tool') {
     const [, name = '', args = ''] = /^(\S+)\s*([\s\S]*)$/.exec(rest) ?? [];

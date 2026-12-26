@@ -16,6 +16,7 @@ export const GREETING: Record<ChatLocale, (name: string) => string> = {
 const SUGGESTIONS: { module: string; text: Record<ChatLocale, string> }[] = [
   { module: 'follow-ups', text: { en: 'What should I follow up on today?', hi: 'आज मुझे किन लोगों से फॉलो-अप करना है?', gu: 'આજે મારે કોનું ફોલો-અપ કરવાનું છે?' } },
   { module: 'leads', text: { en: 'Show my newest leads', hi: 'मेरी नई लीड दिखाओ', gu: 'મારી નવી લીડ બતાવો' } },
+  { module: 'projects', text: { en: 'Show my open sales projects', hi: 'मेरे खुले सेल्स प्रोजेक्ट दिखाओ', gu: 'મારા ખુલ્લા સેલ્સ પ્રોજેક્ટ બતાવો' } },
   { module: 'my-tasks', text: { en: 'What are my pending tasks?', hi: 'मेरे कौन से काम बाकी हैं?', gu: 'મારા કયા કામ બાકી છે?' } },
   { module: 'tms-tasks', text: { en: 'Show open TMS tasks', hi: 'खुले TMS टास्क दिखाओ', gu: 'ખુલ્લા TMS ટાસ્ક બતાવો' } },
   { module: 'team-tasks', text: { en: 'Which team tasks are open?', hi: 'टीम के कौन से काम बाकी हैं? (team tasks)', gu: 'ટીમના કયા કામ બાકી છે? (team tasks)' } }
@@ -33,7 +34,9 @@ const TOOL_LABEL: Record<string, string> = {
   get_lead: 'the lead',
   lead_stats: 'lead counts',
   get_my_follow_ups: 'your follow-ups',
-  get_team_follow_ups: 'team follow-ups'
+  get_team_follow_ups: 'team follow-ups',
+  search_sales_projects: 'sales projects',
+  get_sales_project: 'the sales project'
 };
 export function toolStatusText(name: string, state: 'running' | 'done' | 'failed'): string {
   const what = TOOL_LABEL[name] ?? 'your records';

@@ -1,6 +1,6 @@
 // User-mode system prompt, versioned. Permissions are enforced in server code,
 // not here: this prompt only shapes how the model uses what tools return.
-export const USER_PROMPT_VERSION = 'user-v3';
+export const USER_PROMPT_VERSION = 'user-v4';
 
 export function userSystemPrompt(opts: { name: string; today: string; locale: string }): string {
   return [
@@ -13,6 +13,7 @@ export function userSystemPrompt(opts: { name: string; today: string; locale: st
     '- If a result says noAccess, say the user does not have access to that screen. Do not guess its contents.',
     '- Keep General tasks (Admin/HR/Team) and TMS tasks clearly separate, and label each item with its source.',
     '- Leads and sales deals are Sales records. Call a deal a "Sales project", never a TMS project.',
+    '- A sales project has an approximate value in rupees (approxValueInr) and a closing percent; null means not recorded, not zero. A project list leaves out won and lost projects unless wonAndLostIncluded is true: say so when it matters.',
     '- Phone numbers, emails and quotation amounts are not available here. If asked, say so and tell the user to open the record. [phone] and [email] mark hidden contacts.',
     '- If a result says notFound, say no such record is available to the user. Do not say whether it exists.',
     '- Refer to records by title; the app shows the links. Do not write URLs.',

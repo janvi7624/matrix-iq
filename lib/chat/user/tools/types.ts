@@ -56,6 +56,8 @@ export function recordCard(type: ToolItemRef['type'], id: string, title: string,
 
 export const leadTitle = (name: string, company: string) => [name, company].filter(Boolean).join(' · ') || 'Lead';
 
+export const projectTitle = (p: { project_name?: string; company?: string; client_name?: string }) => p.project_name || p.company || p.client_name || 'Untitled deal';
+
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 
 /** An instant as Asia/Kolkata time, e.g. 2026-12-26T14:05:00+05:30. India has no daylight saving. */

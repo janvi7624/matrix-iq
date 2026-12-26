@@ -1,12 +1,12 @@
 import { generalTaskStore, canAccessGeneralTaskRow } from '../../generalTaskStore';
 import { tmsTaskStore, canAccessTask } from '../../tmsTaskStore';
 import { canViewLead } from '../../leadStore';
+import { canAccessProject, findProjectById } from '../../projectStore';
 import { mayUseModule } from './tools/moduleGate';
 import { asTmsViewer, asViewerContext, type ChatViewer } from './chatViewer';
 
 // Optional {type, id} page context. Shown to the model ONLY after the same
 // access check the record's own screen uses; otherwise silently dropped.
-// sales_project contexts are dropped until that module ships.
 export async function checkPageContext(viewer: ChatViewer, page: { type: string; id: string }): Promise<{ type: string; id: string } | null> {
   try {
     if (page.type === 'general_task') {
@@ -19,6 +19,11 @@ export async function checkPageContext(viewer: ChatViewer, page: { type: string;
     }
     if (page.type === 'lead') {
       return (await mayUseModule(viewer, 'leads')) && (await canViewLead(viewer.username, page.id)) ? page : null;
+    }
+    if (page.type === 'sales_project') {
+      if (!(await mayUseModule(viewer, 'projects'))) return null;
+      const project = await findProjectById(page.id);
+      return project && (await canAccessProject(viewer.username, project)) ? page : null;
     }
   } catch {
     return null;
