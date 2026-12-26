@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getSessionFromRequest } from '@/lib/auth';
 import { searchAuditLog } from '@/lib/auditLogStore';
 import { getListParam } from '@/lib/listParam';
 import { canViewAuditLog } from '@/lib/permissions';
 import { apiErrorResponse } from '@/lib/apiError';
 import { AuditLogEntry } from '@/lib/types';
+import { requireAdminAreaViewer } from '@/lib/adminRouteViewer';
 
 // Base auth + admin/manager/superadmin gating happens in proxy.ts (matcher:
 // /api/admin/:path*) — but Audit Log is tightened past that blanket gate,
@@ -12,8 +12,9 @@ import { AuditLogEntry } from '@/lib/types';
 // app/admin/audit-log/page.tsx via lib/permissions.ts so the page and its
 // data source can't drift apart.
 export async function GET(request: NextRequest) {
-  const session = await getSessionFromRequest(request);
-  if (!session || !canViewAuditLog(session.role)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  const viewer = await requireAdminAreaViewer(request);
+  if (viewer instanceof NextResponse) return viewer;
+  if (!canViewAuditLog(viewer.role)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
   try {
     const params = request.nextUrl.searchParams;

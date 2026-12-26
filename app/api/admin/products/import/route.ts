@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { readUploadFormData, UploadTooLargeError } from '@/lib/uploadRequest';
-import { getSessionFromRequest } from '@/lib/auth';
 import { importProductRows, importProductsFromCsv } from '@/lib/productStore';
 import { apiErrorResponse } from '@/lib/apiError';
+import { requireAdminAreaViewer } from '@/lib/adminRouteViewer';
 
 async function parseXlsxRows(buffer: ArrayBuffer): Promise<Record<string, string>[]> {
   const ExcelJS = (await import('exceljs')).default;
@@ -28,8 +28,8 @@ async function parseXlsxRows(buffer: ArrayBuffer): Promise<Record<string, string
 }
 
 export async function POST(request: NextRequest) {
-  const session = await getSessionFromRequest(request);
-  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const viewer = await requireAdminAreaViewer(request);
+  if (viewer instanceof NextResponse) return viewer;
 
   try {
     const formData = await readUploadFormData(request);
@@ -40,8 +40,8 @@ export async function POST(request: NextRequest) {
 
     const isXlsx = file.name.toLowerCase().endsWith('.xlsx');
     const result = isXlsx
-      ? await importProductRows(await parseXlsxRows(await file.arrayBuffer()), session.username)
-      : await importProductsFromCsv(await file.text(), session.username);
+      ? await importProductRows(await parseXlsxRows(await file.arrayBuffer()), viewer.username)
+      : await importProductsFromCsv(await file.text(), viewer.username);
 
     return NextResponse.json(result);
   } catch (error) {

@@ -1,13 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getSessionFromRequest } from '@/lib/auth';
 import { assignProductManager, createProduct, listProducts, ProductInput } from '@/lib/productStore';
 import { isUuid } from '@/lib/db';
 import { apiErrorResponse } from '@/lib/apiError';
 import { getListParam } from '@/lib/listParam';
 import { ProductStatus } from '@/lib/types';
+import { requireAdminAreaViewer } from '@/lib/adminRouteViewer';
 
 // Base auth + admin/superadmin/manager gating happens in proxy.ts (matcher: /api/admin/:path*).
 export async function GET(request: NextRequest) {
+  const viewer = await requireAdminAreaViewer(request);
+  if (viewer instanceof NextResponse) return viewer;
   try {
     const params = request.nextUrl.searchParams;
     const products = await listProducts({
@@ -25,8 +27,8 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const session = await getSessionFromRequest(request);
-  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const viewer = await requireAdminAreaViewer(request);
+  if (viewer instanceof NextResponse) return viewer;
 
   const body = await request.json().catch(() => null);
   if (!body || typeof body.name !== 'string' || !body.name.trim()) {
@@ -56,7 +58,7 @@ export async function POST(request: NextRequest) {
       // createProduct drops anything that is not a uuid.
       departmentId: typeof body.departmentId === 'string' ? body.departmentId : null
     };
-    let product = await createProduct(input, session.username);
+    let product = await createProduct(input, viewer.username);
     // Optional explicit manager at creation time — "+ Add Product" lets the
     // creator hand it straight to a different Product Manager instead of
     // defaulting to themselves.

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { getSessionFromRequest } from './auth';
 import { getViewerContext, ViewerContext } from './viewerContext';
 
 /**
@@ -7,10 +8,15 @@ import { getViewerContext, ViewerContext } from './viewerContext';
  * or logged-out user until it expires; getViewerContext checks the live user
  * row (status, sessionEpoch). The role rules mirror proxy.ts exactly:
  * privileged roles reach /api/admin, and DELETE is superadmin-only.
+ *
+ * departmentHead: also let a department head in, on the handlers
+ * isDepartmentHeadUserArea (lib/adminAreaAccess.ts) opens to them. Read from
+ * the same token claim proxy.ts uses; the user row is still checked live, and
+ * the routes confine heads to their own departments (lib/userAdminScope.ts).
  */
 export async function requireAdminAreaViewer(
   request: NextRequest,
-  options: { superadminOnly?: boolean } = {}
+  options: { superadminOnly?: boolean; departmentHead?: boolean } = {}
 ): Promise<ViewerContext | NextResponse> {
   const viewer = await getViewerContext(request);
   if (!viewer) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -18,6 +24,7 @@ export async function requireAdminAreaViewer(
     if (viewer.role !== 'superadmin') return NextResponse.json({ error: 'Forbidden — superadmin only' }, { status: 403 });
     return viewer;
   }
-  if (!viewer.isPrivileged) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-  return viewer;
+  if (viewer.isPrivileged) return viewer;
+  if (options.departmentHead && (await getSessionFromRequest(request))?.departmentHead) return viewer;
+  return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 }
