@@ -554,7 +554,7 @@ Assumptions:
 - 1.5 model calls per message, because of tool rounds.
 - 50 internal users × 10 messages/day; public traffic 200 messages/day.
 
-That is ≈ 1,100 calls/day ≈ 2.8M input + 0.33M output tokens/day. Actual cost depends on the approved provider's price list in `ai.pricing` (the app reads prices from config and never hard-codes them). I haven't looked up current rates. Once a provider is chosen I'll compute it from the config.
+That is ≈ 1,100 calls/day ≈ 2.8M input + 0.33M output tokens/day. Actual cost depends on the approved provider's price list in `ai.chat.prices`, per provider and model (the app reads prices from config and never hard-codes them). I haven't looked up current rates. Once a provider is chosen I'll compute it from the config.
 
 The daily caps (§6) bound the worst case either way.
 
@@ -588,11 +588,24 @@ None. Both are decided in 0.12.
 - The AI is offered only tools whose screen is open to this user (`opensWith` + `openChatModules`). Each tool still checks access again when it runs.
 - Any other topic gets one fixed reply (`lib/chat/user/scope.ts`): what chat can help with, and "if you have access to it, open that screen". It is the same for "not in chat yet", "not open to you" and "does not exist", so it reveals nothing.
 - Nothing open: the server sends that reply itself and calls no provider.
-- The wording for off-topic questions comes from the prompt (user-v5), so it must be re-tested with the real provider once one is approved. Data access does not depend on it.
+- The wording for off-topic questions comes from the prompt (user-v6), so it must be re-tested with the real provider once one is approved. Data access does not depend on it.
 
 ## 15. Chat provider setup
 
-- AI Settings > Chat provider; API `/api/admin/ai/chat-providers`. Admin may view, only a superadmin may change (live role). Prices sent to `/api/admin/ai/settings` follow the same rule.
+- AI Settings > Chat provider; API `/api/admin/ai/chat-providers`. Admin may view, only a superadmin may change (live role). `/api/admin/ai/settings` cannot change any chat setting.
 - Anthropic and OpenAI only. Groq is refused by the API, and by `providerPolicy.ts` whatever is stored.
 - Approving needs `confirmed` for that same use. The notice text is in `lib/chat/providerDisclosure.ts`: update it when a tool returns a new kind of field.
 - The change and its audit entry are one transaction. Keys are reported only as found or missing.
+- Prices are chat's own (`ai.chat.prices`), one per provider **and model**. A model without a price is not called. Lead analysis keeps `ai.pricing`.
+- Maximum answer length (`ai.chat.maxOutputTokens`, 100–8000 tokens) is set there too, superadmin only. A cut-off answer says so, live and in the saved chat.
+
+## 16. Reply rules
+
+- **Language:** that of the latest message (`lib/chat/user/language.ts`), including Hindi and Gujarati typed in English letters; the reply uses the language's own script. Unclear: the AI decides, and the language button is the default. The refusal follows the same rule.
+- **Small talk:** plain greetings, thanks and "what can you do?" get a fixed reply with the open topics, with no AI call. Other wordings go to the AI with the same instruction. Unclear requests get one short question.
+- **Saved answers:** an answer is hidden when a tool it used is no longer open to the user, or is switched off for chat. An AI answer that used no tool counts as using the previous answer's tools. Only the user's own question stays. The hidden text is never sent to the browser.
+- **Rounds:** text from separate AI rounds is separated by a blank line, in the stream and in the saved answer.
+
+## 17. Cleanup job
+
+`/api/cron/chat-cleanup`, hourly, for every organization whatever its status. See `docs/enterprise/api.md`.

@@ -8,7 +8,7 @@ import { normalizeAiSettings } from '../../lib/ai/aiSettingsStore';
 import { filterChatCandidates, guardedChatStream } from '../../lib/ai/chat/guardedChat';
 import { createStubChatProvider, stubProviderAllowed } from '../../lib/ai/chat/stubProvider';
 import { createAnthropicChatProvider, createOpenAiCompatibleChatProvider, type ChatFetch } from '../../lib/ai/chat/adapters';
-import { InMemoryCostLedger, pricingFor, reservationUsd, settledUsd } from '../../lib/ai/chat/cost';
+import { type PricingLookup, InMemoryCostLedger, pricingFor, reservationUsd, settledUsd } from '../../lib/ai/chat/cost';
 import { maskContacts, prepareFreeText, wrapToolResult } from '../../lib/ai/chat/redact';
 import { parseToolArgs, toolSpecFromZod } from '../../lib/ai/chat/toolSpec';
 import type { ChatProvider, ChatProviderName, ChatRequest, ChatStreamEvent } from '../../lib/ai/chat/types';
@@ -18,8 +18,8 @@ vi.mock('../../lib/tenant/configOrg', () => ({ configOrgId: vi.fn() }));
 
 const DEV_ENV = { NODE_ENV: 'test', CHAT_STUB_PROVIDER: 'true' };
 const PROD_ENV = { NODE_ENV: 'production', CHAT_STUB_PROVIDER: 'true' };
-const PRICING = { anthropic: { inputPerMTok: 3, outputPerMTok: 15 }, openai: { inputPerMTok: 2, outputPerMTok: 8 } };
-function mkCost(over: Partial<{ pricing: Record<string, { inputPerMTok: number; outputPerMTok: number }>; capUsd: number; ledger: InMemoryCostLedger }> = {}) {
+const PRICING = { anthropic: { m: { inputPerMTok: 3, outputPerMTok: 15 } }, openai: { m: { inputPerMTok: 2, outputPerMTok: 8 } } };
+function mkCost(over: Partial<{ pricing: PricingLookup; capUsd: number; ledger: InMemoryCostLedger }> = {}) {
   return { pricing: over.pricing ?? PRICING, ledger: over.ledger ?? new InMemoryCostLedger(), ledgerKey: '2026-12-26:user', capUsd: over.capUsd ?? 100 };
 }
 const req: ChatRequest = { messages: [{ role: 'user', content: 'hi' }], tools: [], maxOutputTokens: 100, timeoutMs: 5000 };
@@ -275,17 +275,23 @@ describe('streaming adapters (fake fetch, no network)', () => {
 });
 
 describe('cost', () => {
-  const pricing = { openai: { inputPerMTok: 2, outputPerMTok: 8 } };
+  const pricing = { openai: { m: { inputPerMTok: 2, outputPerMTok: 8 } } };
+
+  it('a price belongs to one provider and one model', () => {
+    expect(pricingFor('openai', 'other', pricing)).toBeNull();
+    expect(pricingFor('anthropic', 'm', pricing)).toBeNull();
+    expect(pricingFor('openai', 'constructor', pricing)).toBeNull();
+  });
 
   it('missing or zero pricing refuses (null), never 0', () => {
-    expect(reservationUsd('anthropic', pricing, 1000, 500)).toBeNull();
-    expect(pricingFor('openai', { openai: { inputPerMTok: 0, outputPerMTok: 8 } })).toBeNull();
-    expect(reservationUsd('openai', pricing, 1_000_000, 0)).toBe(2);
+    expect(reservationUsd('anthropic', 'm', pricing, 1000, 500)).toBeNull();
+    expect(pricingFor('openai', 'm', { openai: { m: { inputPerMTok: 0, outputPerMTok: 8 } } })).toBeNull();
+    expect(reservationUsd('openai', 'm', pricing, 1_000_000, 0)).toBe(2);
   });
 
   it('unknown usage settles at the reservation, not 0', () => {
-    expect(settledUsd('openai', pricing, null, 0.5)).toBe(0.5);
-    expect(settledUsd('openai', pricing, { promptTokens: 1_000_000, completionTokens: 1_000_000 }, 0.5)).toBe(10);
+    expect(settledUsd('openai', 'm', pricing, null, 0.5)).toBe(0.5);
+    expect(settledUsd('openai', 'm', pricing, { promptTokens: 1_000_000, completionTokens: 1_000_000 }, 0.5)).toBe(10);
   });
 
   it('parallel reservations cannot pass the cap together', async () => {

@@ -6,7 +6,7 @@ import { logAuditOrThrow } from '@/lib/auditLogStore';
 import { canAdministerAi } from '@/lib/ai/aiAccess';
 import { changeAiSettings, getAiSettings } from '@/lib/ai/aiSettingsStore';
 import type { AiSettings } from '@/lib/ai/types';
-import { applyChatProviderPatch, ChatProviderPatch, chatProviderRows, describeChatProviderChanges } from '@/lib/chat/adminChatProviders';
+import { applyChatProviderPatch, ChatProviderPatch, chatProviderRows, describeChatProviderChanges, priceWithoutModel } from '@/lib/chat/adminChatProviders';
 
 // /api/admin/ai/chat-providers — which AI provider may receive chat data.
 // Admin and superadmin may look; only a superadmin may change anything. The
@@ -14,7 +14,7 @@ import { applyChatProviderPatch, ChatProviderPatch, chatProviderRows, describeCh
 
 export const dynamic = 'force-dynamic';
 
-const view = (ai: AiSettings, role: string) => ({ providers: chatProviderRows(ai), canEdit: role === 'superadmin' });
+const view = (ai: AiSettings, role: string) => ({ providers: chatProviderRows(ai), maxOutputTokens: ai.chat.maxOutputTokens, canEdit: role === 'superadmin' });
 
 export async function GET(request: NextRequest) {
   const viewer = await getViewerContext(request);
@@ -35,6 +35,7 @@ export async function PATCH(request: NextRequest) {
   if (!patch.success) return NextResponse.json({ error: 'Invalid chat provider setting' }, { status: 400 });
 
   try {
+    if (priceWithoutModel(await getAiSettings(), patch.data)) return NextResponse.json({ error: 'Set a model before its price' }, { status: 400 });
     const { after } = await changeAiSettings(
       (ai) => applyChatProviderPatch(ai, patch.data),
       async (before, saved, transaction) => {

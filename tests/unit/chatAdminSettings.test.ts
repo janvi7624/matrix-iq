@@ -38,7 +38,8 @@ const CHAT = {
   publicDailyCapUsd: 2,
   userDailyCapUsd: 3,
   userMessagesPerHour: 10,
-  userMessagesPerDay: 50
+  userMessagesPerDay: 50,
+  prices: { anthropic: { 'm-1': { inputPerMTok: 1, outputPerMTok: 2 } } }
 };
 const patch = (body: unknown) => PATCH(new NextRequest('http://localhost/api/admin/ai/chat', { method: 'PATCH', body: JSON.stringify(body) }));
 const get = () => GET(new NextRequest('http://localhost/api/admin/ai/chat'));
@@ -112,7 +113,8 @@ describe('GET', () => {
 
 describe('chatReadiness', () => {
   const ai = (chat: object, rest: object = {}) => normalizeAiSettings({ chat: { ...CHAT, ...chat }, ...rest });
-  const approved = { internalChatApprovedProviders: ['anthropic'], pricing: { anthropic: { inputPerMTok: 1, outputPerMTok: 2 } } };
+  const PRICE = { inputPerMTok: 1, outputPerMTok: 2 };
+  const approved = { internalChatApprovedProviders: ['anthropic'] };
   const dev = { NODE_ENV: 'development', CHAT_STUB_PROVIDER: 'true' };
 
   it('no approved provider: the button is hidden', () => {
@@ -123,30 +125,34 @@ describe('chatReadiness', () => {
     expect(chatReadiness(ai({}), { ...dev, NODE_ENV: 'production' }).buttonShown).toBe(false);
   });
   it('approved provider: names what is still missing', () => {
-    expect(chatReadiness(ai({ userDailyCapUsd: 0, models: {} }, { ...approved, pricing: {} }), {}).problems).toEqual(['no_model', 'no_key', 'no_pricing', 'no_budget']);
+    expect(chatReadiness(ai({ userDailyCapUsd: 0, models: {}, prices: {} }, approved), {}).problems).toEqual(['no_model', 'no_key', 'no_pricing', 'no_budget']);
     expect(chatReadiness(ai({}, approved), { ANTHROPIC_API_KEY: 'test' })).toEqual({ buttonShown: true, testOnly: false, problems: [] });
   });
   it('one provider must have everything: two half-ready providers are not usable', () => {
-    const half = ai({ models: { anthropic: 'm', openai: 'n' } }, { internalChatApprovedProviders: ['anthropic', 'openai'], pricing: { openai: { inputPerMTok: 1, outputPerMTok: 2 } } });
+    const half = ai({ models: { anthropic: 'm', openai: 'n' }, prices: { openai: { n: PRICE } } }, { internalChatApprovedProviders: ['anthropic', 'openai'] });
     // Anthropic has the key, OpenAI has the price.
     expect(chatReadiness(half, { ANTHROPIC_API_KEY: 'test' })).toEqual({ buttonShown: false, testOnly: false, problems: ['no_pricing'] });
   });
   it('a ready provider that is not approved does not count, and neither does a public-chat approval', () => {
-    const ready = { pricing: approved.pricing, publicChatApprovedProviders: ['anthropic'], realLeadDataApprovedProviders: ['anthropic'] };
+    const ready = { publicChatApprovedProviders: ['anthropic'], realLeadDataApprovedProviders: ['anthropic'] };
     expect(chatReadiness(ai({}, ready), { ANTHROPIC_API_KEY: 'test' }).problems).toEqual(['no_provider']);
   });
   it.each(['no_model', 'no_key', 'no_pricing', 'no_budget'])('missing only %s: hidden', (gap) => {
-    const s = ai({ ...(gap === 'no_model' && { models: {} }), ...(gap === 'no_budget' && { userDailyCapUsd: 0 }) }, { ...approved, ...(gap === 'no_pricing' && { pricing: {} }) });
-    expect(chatReadiness(s, gap === 'no_key' ? {} : { ANTHROPIC_API_KEY: 'test' })).toEqual({ buttonShown: false, testOnly: false, problems: [gap] });
+    const s = ai({ ...(gap === 'no_model' && { models: {} }), ...(gap === 'no_pricing' && { prices: {} }), ...(gap === 'no_budget' && { userDailyCapUsd: 0 }) }, approved);
+    expect(chatReadiness(s, gap === 'no_key' ? {} : { ANTHROPIC_API_KEY: 'test' })).toEqual({ buttonShown: false, testOnly: false, problems: gap === 'no_model' ? ['no_model', 'no_pricing'] : [gap] }); // a price belongs to a model
   });
   it('no module on: hidden, even with a usable provider', () => {
     expect(chatReadiness(ai({ modules: {} }, approved), { ANTHROPIC_API_KEY: 'test' })).toMatchObject({ buttonShown: false, problems: ['no_module'] });
   });
   it('unusable providers are never handed to the reply; the rest keep the try order', () => {
-    const both = ai({ providerOrder: ['openai', 'anthropic'], models: { anthropic: 'm', openai: 'n' } }, { internalChatApprovedProviders: ['anthropic', 'openai'], pricing: { anthropic: { inputPerMTok: 1, outputPerMTok: 2 }, openai: { inputPerMTok: 1, outputPerMTok: 2 } } });
+    const both = ai({ providerOrder: ['openai', 'anthropic'], models: { anthropic: 'm', openai: 'n' }, prices: { anthropic: { m: PRICE }, openai: { n: PRICE } } }, { internalChatApprovedProviders: ['anthropic', 'openai'] });
     const names = (env: object) => userChatGate(both, env as never).providers.map((p) => p.name);
     expect(names({ ANTHROPIC_API_KEY: 'a', OPENAI_API_KEY: 'b' })).toEqual(['openai', 'anthropic']);
     expect(names({ ANTHROPIC_API_KEY: 'a' })).toEqual(['anthropic']);
+  });
+  it('no price for THIS model is no price; a lead analysis price does not count', () => {
+    const priced = { ...approved, pricing: { anthropic: PRICE } };
+    expect(chatReadiness(ai({ models: { anthropic: 'm-2' } }, priced), { ANTHROPIC_API_KEY: 'test' }).problems).toEqual(['no_pricing']);
   });
   it('off, with no module', () => {
     expect(chatReadiness(ai({ userEnabled: false, modules: {} }), dev)).toMatchObject({ buttonShown: false, problems: ['off', 'no_module'] });

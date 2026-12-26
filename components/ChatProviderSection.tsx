@@ -10,10 +10,12 @@ import { useConfirm } from './ui/ConfirmDialog';
 import { useToast } from './ui/ToastProvider';
 import { AiNotice, AiPill, AiRow, AiSection, AiSwitch, aiStyles } from './ai/AiUi';
 import type { ChatProviderPatch, ChatProviderRow } from '@/lib/chat/adminChatProviders';
+import { ANSWER_TOKENS_MAX, ANSWER_TOKENS_MIN } from '@/lib/ai/chatSettings';
 import { approvalNotice, CHAT_PROVIDER_LABEL, type ChatProviderKey, type ChatUse } from '@/lib/chat/providerDisclosure';
 
 interface Data {
   providers: ChatProviderRow[];
+  maxOutputTokens: number;
   canEdit: boolean;
 }
 type Draft = { model: string; input: string; output: string };
@@ -27,6 +29,7 @@ export default function ChatProviderSection() {
   const [data, setData] = useState<Data | null>(null);
   const [failed, setFailed] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [length, setLength] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Partial<Record<ChatProviderKey, Draft>>>({});
 
   useEffect(() => {
@@ -68,7 +71,16 @@ export default function ChatProviderSection() {
     if (!input.trim() !== !output.trim()) return toast.error('Enter both prices, or leave both empty.');
     const price = input.trim() ? { inputPerMTok: Number(input), outputPerMTok: Number(output) } : null;
     if (price && !(price.inputPerMTok > 0 && price.outputPerMTok > 0)) return toast.error('Prices must be above 0.');
+    if (price && !draft.model.trim()) return toast.error('Enter the model before its price.');
     if (await save({ provider, model: draft.model.trim(), price })) setDrafts((d) => ({ ...d, [provider]: undefined }));
+  }
+
+  async function saveLength() {
+    if (length === null || !data) return;
+    const value = Number(length);
+    if (!Number.isInteger(value) || value < ANSWER_TOKENS_MIN || value > ANSWER_TOKENS_MAX) toast.error(`Maximum answer length must be a whole number from ${ANSWER_TOKENS_MIN} to ${ANSWER_TOKENS_MAX}.`);
+    else if (value !== data.maxOutputTokens) await save({ maxOutputTokens: value });
+    setLength(null);
   }
 
   const locked = saving || !data?.canEdit;
@@ -94,6 +106,20 @@ export default function ChatProviderSection() {
               ))}
             </Select>
           </AiRow>
+          <AiRow label="Maximum answer length" help="In tokens. 1,000 tokens is about 750 English words; Hindi and Gujarati use more. Longer answers can cost more.">
+            <Input
+              type="number"
+              aria-label="Maximum answer length"
+              min={ANSWER_TOKENS_MIN}
+              max={ANSWER_TOKENS_MAX}
+              step={1}
+              value={length ?? String(data.maxOutputTokens)}
+              disabled={locked}
+              onChange={(e) => setLength(e.target.value)}
+              onBlur={saveLength}
+              onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+            />
+          </AiRow>
           {data.providers.map((row) => {
             const label = CHAT_PROVIDER_LABEL[row.name];
             const draft = drafts[row.name] ?? toDraft(row);
@@ -113,9 +139,9 @@ export default function ChatProviderSection() {
                   <AiSwitch label={`${label} approved for public chat`} checked={row.publicApproved} disabled={locked} onChange={(v) => approve(row.name, 'public', v)} />
                 </AiRow>
                 <AiRow label="Model" help={`The exact model ID from ${label}.`}>
-                  <Input type="text" aria-label={`${label} model`} maxLength={80} placeholder="Not set" value={draft.model} disabled={locked} onChange={(e) => edit({ model: e.target.value })} />
+                  <Input type="text" aria-label={`${label} model`} maxLength={80} placeholder="Not set" value={draft.model} disabled={locked} onChange={(e) => edit({ model: e.target.value, input: '', output: '' })} />
                 </AiRow>
-                <AiRow label="Price per 1M tokens (USD)" help={`Copy it from ${label}'s price page. Lead analysis costs use the same price.`}>
+                <AiRow label="Price per 1M tokens (USD)" help={`Copy it from ${label}'s price page for this model. Used for chat only; lead analysis has its own price.`}>
                   <div style={{ display: 'flex', gap: 8, width: '100%' }}>
                     <Input type="number" min={0} step="any" aria-label={`${label} input price`} placeholder="Input" value={draft.input} disabled={locked} onChange={(e) => edit({ input: e.target.value })} />
                     <Input type="number" min={0} step="any" aria-label={`${label} output price`} placeholder="Output" value={draft.output} disabled={locked} onChange={(e) => edit({ output: e.target.value })} />

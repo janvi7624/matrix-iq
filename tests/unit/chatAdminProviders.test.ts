@@ -47,7 +47,7 @@ beforeEach(() => {
 
 it('nothing is approved or filled in by default', () => {
   const d = AI_SETTINGS_DEFAULTS;
-  expect([d.internalChatApprovedProviders, d.publicChatApprovedProviders, d.pricing, d.chat.models, d.chat.providerOrder]).toEqual([[], [], {}, {}, []]);
+  expect([d.internalChatApprovedProviders, d.publicChatApprovedProviders, d.pricing, d.chat.prices, d.chat.models, d.chat.providerOrder]).toEqual([[], [], {}, {}, {}, []]);
 });
 
 describe('who', () => {
@@ -59,9 +59,22 @@ describe('who', () => {
     expect((await patch({ provider: 'openai', staffApproved: true, confirmed: 'staff' })).status).toBe(change);
     expect(saved().internalChatApprovedProviders).toEqual(change === 200 ? ['openai'] : []);
   });
-  it('an admin cannot set prices, or slip an approval in, through the general settings API', async () => {
+  it.each(['admin', 'superadmin'])('%s: the general settings API changes no chat provider setting', async (role) => {
+    const before = saved();
+    state.role = role;
+    const P = { inputPerMTok: 1, outputPerMTok: 1 };
+    const chat = { userEnabled: false, publicEnabled: true, modules: { leads: true }, models: { openai: 'x' }, prices: { openai: { x: P } }, providerOrder: ['openai'], maxOutputTokens: 8000, userDailyCapUsd: 99 };
+    expect((await send(PATCH_SETTINGS, { retentionDays: 30, chat, prices: chat.prices, models: chat.models, providerOrder: ['openai'], internalChatApprovedProviders: ['openai'], publicChatApprovedProviders: ['openai'] })).status).toBe(200);
+    expect(saved()).toEqual({ ...before, retentionDays: 30 });
+  });
+  it('lead analysis prices: an admin sets them as before, and they are not chat prices', async () => {
     state.role = 'admin';
-    expect((await send(PATCH_SETTINGS, { pricing: { anthropic: { inputPerMTok: 1, outputPerMTok: 1 } } })).status).toBe(403);
+    const P = { inputPerMTok: 1, outputPerMTok: 1 };
+    expect((await send(PATCH_SETTINGS, { pricing: { anthropic: P } })).status).toBe(200);
+    expect(saved()).toMatchObject({ pricing: { anthropic: P }, chat: { prices: {} } });
+  });
+  it('an admin cannot slip an approval in through the general settings API', async () => {
+    state.role = 'admin';
     expect((await send(PATCH_SETTINGS, { retentionDays: 30, internalChatApprovedProviders: ['openai'], publicChatApprovedProviders: ['openai'], chat: { models: { openai: 'x' }, providerOrder: ['openai'] } })).status).toBe(200);
     expect(saved()).toMatchObject({ retentionDays: 30, pricing: {}, internalChatApprovedProviders: [], publicChatApprovedProviders: [], chat: { models: {}, providerOrder: [] } });
   });
@@ -103,14 +116,42 @@ describe('PATCH', () => {
     await patch({ order: ['openai', 'anthropic'] });
     await patch({ provider: 'openai', staffApproved: true, confirmed: 'staff' });
     await patch({ provider: 'openai', staffApproved: true, confirmed: 'staff' }); // no change, no entry
-    expect(saved()).toMatchObject({ retentionDays: 45, pricing: { openai: { inputPerMTok: 1.5, outputPerMTok: 6 } }, chat: { userEnabled: true, userDailyCapUsd: 3, models: { openai: 'm-1' }, providerOrder: ['openai', 'anthropic'] } });
+    expect(saved()).toMatchObject({ retentionDays: 45, pricing: {}, chat: { prices: { openai: { 'm-1': { inputPerMTok: 1.5, outputPerMTok: 6 } } }, userEnabled: true, userDailyCapUsd: 3, models: { openai: 'm-1' }, providerOrder: ['openai', 'anthropic'] } });
     expect(state.audit).toEqual([
       'OpenAI model: none -> m-1; OpenAI price per 1M tokens: none -> $1.5 in / $6 out',
       'try order: not set -> openai, anthropic',
       'OpenAI approved for staff chat: no -> yes; data notice confirmed'
     ]);
     await patch({ provider: 'openai', model: '', price: null });
-    expect(saved()).toMatchObject({ pricing: {}, chat: { models: {} } });
+    expect(saved()).toMatchObject({ pricing: {}, chat: { models: {}, prices: { openai: { 'm-1': { inputPerMTok: 1.5, outputPerMTok: 6 } } } } });
+  });
+
+  it('each model has its own price; a price needs a model; lead analysis prices never move', async () => {
+    const lead = { openai: { inputPerMTok: 9, outputPerMTok: 9 } };
+    state.stored = { ...state.stored, pricing: lead };
+    const A = { inputPerMTok: 1, outputPerMTok: 2 };
+    const B = { inputPerMTok: 3, outputPerMTok: 4 };
+    expect((await patch({ provider: 'openai', price: A })).status).toBe(400);
+    await patch({ provider: 'openai', model: 'a', price: A });
+    await patch({ provider: 'openai', model: 'b' });
+    const row = async () => ((await (await get()).json()).providers as { name: string; price: unknown; gaps: string[] }[]).find((r) => r.name === 'openai')!;
+    expect(await row()).toMatchObject({ price: null, gaps: expect.arrayContaining(['no_pricing']) });
+    await patch({ provider: 'openai', price: B });
+    expect(saved()).toMatchObject({ pricing: lead, chat: { prices: { openai: { a: A, b: B } } } });
+    await patch({ provider: 'openai', price: null });
+    expect(saved().chat.prices).toEqual({ openai: { a: A } });
+    expect(saved().pricing).toEqual(lead);
+  });
+
+  it('maximum answer length: superadmin only, within limits, audited', async () => {
+    for (const bad of [99, 8001, 500.5, '900']) expect((await patch({ maxOutputTokens: bad })).status).toBe(400);
+    expect((await patch({ maxOutputTokens: 900 })).status).toBe(200);
+    expect(saved().chat).toMatchObject({ maxOutputTokens: 900, userEnabled: true });
+    expect(state.audit).toEqual(['maximum answer length (tokens): 1500 -> 900']);
+    expect((await (await get()).json()).maxOutputTokens).toBe(900);
+    state.role = 'admin';
+    expect((await patch({ maxOutputTokens: 200 })).status).toBe(403);
+    expect(saved().chat.maxOutputTokens).toBe(900);
   });
 
   it('no audit entry, no change', async () => {

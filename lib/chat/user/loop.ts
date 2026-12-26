@@ -21,6 +21,8 @@ export type LoopEvent =
 export interface LoopResult {
   text: string;
   incomplete: boolean;
+  /** The provider stopped at the maximum answer length. */
+  cutOff: boolean;
   /** Every record shown, in order, without repeats. */
   refs: ChatRecord[];
   toolsUsed: { name: string; count: number; total: number | null }[];
@@ -37,13 +39,13 @@ export async function* runUserLoop(opts: {
   messages: ChatMessage[];
   maxOutputTokens: number;
   deadline: Deadline;
-  /** Sent as the whole answer, without calling a provider, when no tool is open to the user. */
-  nothingOpenReply: string;
+  /** Sent as the whole answer, without calling a provider: small talk, or no tool open to the user. */
+  fixedReply: string | null;
   result: LoopResult;
 }): AsyncIterable<LoopEvent> {
   const { result } = opts;
-  if (!opts.tools.length) {
-    result.text = opts.nothingOpenReply;
+  if (opts.fixedReply !== null) {
+    result.text = opts.fixedReply;
     yield { type: 'text', delta: result.text };
     return;
   }
@@ -80,9 +82,14 @@ export async function* runUserLoop(opts: {
       result.outcome
     )) {
       if (ev.type === 'text') {
+        // Text of an earlier round is already on screen: start a new paragraph.
+        const startsLater = !text.trim() && !!result.text;
         text += ev.delta;
-        result.text += ev.delta;
-        yield ev;
+        const delta = startsLater ? ev.delta.trimStart() : ev.delta;
+        if (!delta) continue;
+        const shown = startsLater ? `\n\n${delta}` : delta;
+        result.text = startsLater ? result.text.trimEnd() + shown : result.text + shown;
+        yield { type: 'text', delta: shown };
       } else if (ev.type === 'tool_call') calls.push(ev.call);
       else if (ev.type === 'done') {
         stop = ev.stopReason;
@@ -92,7 +99,7 @@ export async function* runUserLoop(opts: {
         return;
       }
     }
-    if (stop === 'length') result.incomplete = true;
+    if (stop === 'length') result.cutOff = result.incomplete = true;
     if (stop !== 'tool_calls' || !calls.length) return;
     if (finalRound) {
       yield fail('tool_limit');

@@ -22,6 +22,10 @@ export interface ChatItem {
   records: ChatCard[];
   tools: { name: string; state: 'running' | 'done' | 'failed' }[];
   incomplete: boolean;
+  /** Stopped at the maximum answer length. */
+  cutOff: boolean;
+  /** Saved answer the user may no longer see: no text or cards were sent. */
+  hidden: boolean;
   problem: string | null;
 }
 export interface ChatSummary {
@@ -60,7 +64,7 @@ export const getChatState = () => state;
 export function useChat(): ChatState {
   return useSyncExternalStore((l) => (listeners.add(l), () => void listeners.delete(l)), getChatState, () => EMPTY);
 }
-const item = (role: ChatItem['role'], content: string, over: Partial<ChatItem> = {}): ChatItem => ({ key: `m${++seq}`, role, content, records: [], tools: [], incomplete: false, problem: null, ...over });
+const item = (role: ChatItem['role'], content: string, over: Partial<ChatItem> = {}): ChatItem => ({ key: `m${++seq}`, role, content, records: [], tools: [], incomplete: false, cutOff: false, hidden: false, problem: null, ...over });
 
 /** Signed out: forget everything and stop the stream. */
 export function resetChat(): void {
@@ -120,8 +124,8 @@ export async function openConversation(id: string): Promise<void> {
     set({ loading: false, conversationId: null, items: [item('assistant', '', { problem: code })] });
     return;
   }
-  type Saved = { role: ChatItem['role']; content: string; records: ChatCard[]; incomplete: boolean };
-  set({ loading: false, items: (body.messages as Saved[]).map((m) => item(m.role, m.content, { records: m.records, incomplete: m.incomplete })) });
+  type Saved = { role: ChatItem['role']; content: string; records: ChatCard[]; incomplete: boolean; cutOff?: boolean; hidden?: boolean };
+  set({ loading: false, items: (body.messages as Saved[]).map((m) => item(m.role, m.content, { records: m.records, incomplete: m.incomplete, cutOff: !!m.cutOff, hidden: !!m.hidden })) });
 }
 
 /** True when the chat is gone (deleted now, or already deleted). */
@@ -202,7 +206,7 @@ export async function sendMessage(raw: string): Promise<void> {
           fail(ev.code);
         } else if (ev.type === 'done') {
           ended = true;
-          if (ev.incomplete) update((a) => ({ ...a, incomplete: true }));
+          if (ev.incomplete) update((a) => ({ ...a, incomplete: true, cutOff: !!ev.cutOff }));
         }
       }
     }
