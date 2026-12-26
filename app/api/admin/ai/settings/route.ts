@@ -41,6 +41,12 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({ error: 'Invalid request body' }, { status: 400 });
   }
 
+  // Prices decide whether a chat provider may be called at all, so they follow
+  // the same rule as /api/admin/ai/chat-providers.
+  if ('pricing' in body && viewer.role !== 'superadmin') {
+    return NextResponse.json({ error: 'Only a superadmin can change prices' }, { status: 403 });
+  }
+
   try {
     const before = await getAiSettings();
     const patch = readPatch(body as Record<string, unknown>);

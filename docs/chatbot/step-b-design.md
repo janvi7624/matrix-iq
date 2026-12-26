@@ -589,3 +589,10 @@ None. Both are decided in 0.12.
 - Any other topic gets one fixed reply (`lib/chat/user/scope.ts`): what chat can help with, and "if you have access to it, open that screen". It is the same for "not in chat yet", "not open to you" and "does not exist", so it reveals nothing.
 - Nothing open: the server sends that reply itself and calls no provider.
 - The wording for off-topic questions comes from the prompt (user-v5), so it must be re-tested with the real provider once one is approved. Data access does not depend on it.
+
+## 15. Chat provider setup
+
+- AI Settings > Chat provider; API `/api/admin/ai/chat-providers`. Admin may view, only a superadmin may change (live role). Prices sent to `/api/admin/ai/settings` follow the same rule.
+- Anthropic and OpenAI only. Groq is refused by the API, and by `providerPolicy.ts` whatever is stored.
+- Approving needs `confirmed` for that same use. The notice text is in `lib/chat/providerDisclosure.ts`: update it when a tool returns a new kind of field.
+- The change and its audit entry are one transaction. Keys are reported only as found or missing.
