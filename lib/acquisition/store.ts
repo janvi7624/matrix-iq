@@ -34,7 +34,7 @@ export interface ProspectRow {
   country: string;
   company_size: string;
   notes: string;
-  source: 'manual' | 'csv' | 'sample' | 'client_master';
+  source: 'manual' | 'csv' | 'sample' | 'client_master' | 'discovery';
   is_sample: boolean;
   client_key: string | null;
   client_context: Record<string, unknown> | null;
@@ -126,7 +126,7 @@ export async function insertProspect(
   org: string,
   userId: string,
   p: NormalisedProspect,
-  source: 'manual' | 'csv',
+  source: 'manual' | 'csv' | 'discovery',
   batchId: string | null,
   transaction?: Transaction
 ): Promise<string | null> {
