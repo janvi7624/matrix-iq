@@ -123,6 +123,13 @@ function toMaterial(r: Record<string, unknown>): ImdMaterial {
 const str = (v: unknown, max: number) => String(v ?? '').trim().slice(0, max);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const productRef = (v: unknown) => (typeof v === 'string' && UUID_RE.test(v) ? v : null);
+/** Blank means "no family"; anything else must be an id, so a bad value never silently clears the family. */
+const familyRef = (v: unknown) => {
+  if (v === null || v === undefined || (typeof v === 'string' && !v.trim())) return null;
+  const id = productRef(v);
+  if (!id) throw new ImdError('Pick a valid family.');
+  return id;
+};
 const intOrNull = (v: unknown) => {
   if (v === null || v === undefined || v === '') return null;
   const x = Math.round(Number(v));
@@ -220,7 +227,7 @@ export function validateItemInput(body: Record<string, unknown>) {
     raw_materials: JSON.stringify(lines(body.raw_materials)),
     hardware: JSON.stringify(lines(body.hardware).map(({ name, qty, rate }) => ({ name, qty, rate }))),
     product_id: productRef(body.product_id),
-    family_id: productRef(body.family_id),
+    family_id: familyRef(body.family_id),
     variant_label: str(body.variant_label, 120),
     reference_images: JSON.stringify(normalizeImages(body.reference_images)),
     model_url: safeUrl(body.model_url),

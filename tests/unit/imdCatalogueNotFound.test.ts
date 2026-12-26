@@ -96,7 +96,7 @@ describe('interior catalogue: saving against another organization’s record', (
 });
 
 describe('interior catalogue: an item’s family must belong to the item’s organization', () => {
-  const withFamily = (id: string | null, family_id: string | null) => {
+  const withFamily = (id: string | null, family_id: unknown) => {
     const { data } = item(ITEM_B);
     return { kind: 'item', id, data: { ...data, family_id } };
   };
@@ -116,6 +116,17 @@ describe('interior catalogue: an item’s family must belong to the item’s org
       expect((await save(withFamily(id, null))).status).toBe(200);
       expect(h.savedFamily).toBeNull();
       expect(h.writes).toEqual(['imd_catalog_items', 'imd_catalog_items']);
+    });
+
+    it.each(['abc', 'null', FAM_B.slice(0, -1), ` ${FAM_B}`, 123, 0, false, {}, [FAM_B]])('malformed family %j: 400, nothing written', async (bad) => {
+      expect(await save(withFamily(id, bad))).toEqual({ status: 400, body: { error: 'Pick a valid family.' } });
+      expect(h.writes).toEqual([]);
+      expect(h.logAudit).not.toHaveBeenCalled();
+    });
+
+    it.each([undefined, '', '  '])('blank family %j is saved as no family', async (blank) => {
+      expect((await save(withFamily(id, blank))).status).toBe(200);
+      expect(h.savedFamily).toBeNull();
     });
   });
 });
