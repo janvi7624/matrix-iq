@@ -13,6 +13,7 @@ interface Results {
   pitches: { approved: number; followups: number; rejected: number; waiting: number };
   emailed: { sent: number; dry: number };
   leads: { converted: number; called: number };
+  replies: { total: number; interested: number };
   aiCostUsd: number;
   costPerLeadUsd: number | null;
 }
@@ -55,6 +56,7 @@ export default function ResultsPanel({ inrRate, refreshKey }: { inrRate?: number
         {stat('Pitches approved', r.pitches.approved, r.pitches.followups ? `${r.pitches.followups} follow-ups` : undefined)}
         {stat('Waiting approval', r.pitches.waiting)}
         {stat('Emailed', r.emailed.sent, r.emailed.dry ? `${r.emailed.dry} dry-run` : undefined)}
+        {stat('Replies', r.replies.total, r.replies.interested ? `${r.replies.interested} interested` : undefined)}
         {stat('CRM leads', r.leads.converted)}
         {stat('Leads called', r.leads.called, r.leads.converted ? `${Math.round((r.leads.called / r.leads.converted) * 100)}% of leads` : undefined)}
         {stat('AI cost / lead', r.costPerLeadUsd === null ? '—' : inrCost(r.costPerLeadUsd, inrRate), `total ${inrCost(r.aiCostUsd, inrRate)}`)}

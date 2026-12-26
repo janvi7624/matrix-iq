@@ -71,7 +71,7 @@ export default function PlanEditor({
 
   // Cost-based price for the employees included and the features ticked.
   const employees = v.includedUsers.trim() === '' ? null : Number(v.includedUsers);
-  const quote = employees !== null && Number.isFinite(employees) && employees >= 0 ? quotePrice(pricing, { employees, modules: v.modules as ModuleKey[] }) : null;
+  const quote = employees !== null && Number.isFinite(employees) && employees >= 0 ? quotePrice(pricing, { employees, modules: v.modules as ModuleKey[], storageGb: v.limits.storageGb?.trim() ? Number(v.limits.storageGb) : null }) : null;
   const currentPrice = v.priceMonthly.trim() === '' ? null : Number(v.priceMonthly);
   const currentMargin = quote && currentPrice !== null && Number.isFinite(currentPrice) ? marginOnCost(currentPrice, quote.maxCost) : null;
   const usePrices = () => {
@@ -132,7 +132,8 @@ export default function PlanEditor({
       </div>
       <div className={styles.field}>
         <label htmlFor="p-py">Yearly price</label>
-        <input id="p-py" inputMode="decimal" value={v.priceYearly} onChange={set('priceYearly')} disabled={!canEdit} />
+        <input id="p-py" value={v.priceMonthly.trim() === '' ? 'Quoted' : v.priceYearly} readOnly disabled aria-describedby="p-py-hint" />
+        <span id="p-py-hint" className={styles.hint}>Set on save: 12 months less the annual discount in Billing rules.</span>
       </div>
       <div className={styles.field}>
         <label htmlFor="p-iu">Employees included</label>
@@ -160,9 +161,9 @@ export default function PlanEditor({
         ) : (
           <>
             <div className={styles.quoteRows}>
-              <span>Fixed cost per organization</span><span>{inr(quote.baseCost)}</span>
+              <span>{quote.features} features</span><span>{inr(quote.featureCost)}</span>
               <span>{quote.employees} employees × ₹{pricing.perEmployeeInr}</span><span>{inr(quote.employeeCost)}</span>
-              <span>{quote.features} features × {quote.employees} employees</span><span>{inr(quote.featureCost)}</span>
+              <span>{quote.storageGb} GB storage × ₹{pricing.storagePerGbInr}</span><span>{inr(quote.storageCost)}</span>
               <span className={styles.quoteTotal}>Max cost / month</span><span className={styles.quoteTotal}>{inr(quote.maxCost)}</span>
               <span>Price / month (+{pricing.marginPct}%, rounded up)</span><span><strong>{inr(quote.priceMonthly)}</strong></span>
               <span>Price / year ({pricing.yearlyMonths} months)</span><span>{inr(quote.priceYearly)}</span>

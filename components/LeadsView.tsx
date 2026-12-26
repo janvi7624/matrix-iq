@@ -1702,7 +1702,7 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
             <span>{viewLead.call_outcome ? CALL_OUTCOME_META[viewLead.call_outcome].label : '—'}</span>
             <span className={leadStyles.metaLabel}>Call Remark</span><span>{viewLead.call_remark || '—'}</span>
             <span className={leadStyles.metaLabel}>Callback Due</span><span>{viewLead.callback_at || '—'}</span>
-            <span className={leadStyles.metaLabel}>Notes</span><span>{viewLead.notes || '—'}</span>
+            <span className={leadStyles.metaLabel}>Notes</span><span style={{ whiteSpace: 'pre-line' }}>{viewLead.notes || '—'}</span>
             {viewLead.source === 'meta_lead_ads' && (
               <>
                 <span className={leadStyles.metaLabel}>Meta Platform</span><span>{metaPlatformLabel(viewLead.meta_platform)}</span>

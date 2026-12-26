@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ArrowRightLeft, Building2, CheckCircle2, ClipboardCopy, FileText, Gauge, History, Microscope, PackageSearch, Pencil, Sparkles, Trash2, Users } from 'lucide-react';
+import { ArrowRightLeft, Building2, CheckCircle2, ClipboardCopy, FileText, Gauge, History, MessageSquareReply, Microscope, PackageSearch, Pencil, Sparkles, Trash2, Users } from 'lucide-react';
 import AppShell from '../AppShell';
 import { AiNotice, AiSection } from '../ai/AiUi';
 import CommonButton from '../ui/CommonButton';
@@ -13,9 +13,11 @@ import Modal from '../ui/Modal';
 import { SkeletonRows } from '../ui/Skeleton';
 import { useToast } from '../ui/ToastProvider';
 import ContactsSection, { type SavedContact } from './ContactsSection';
+import LogReplyModal from './LogReplyModal';
 import { ClientChip, ProspectFields, StatusChip } from './AcquisitionWorkspace';
 import styles from './acquisition.module.css';
 import { usePrompt } from '@/components/ui/PromptDialog';
+import { followUpsHeld, NOT_NOW_PAUSE_DAYS, REPLY_LABEL, type LoggedReply } from '@/lib/acquisition/reply';
 
 interface Insight {
   id: string;
@@ -47,6 +49,7 @@ interface Detail {
   insights: { research?: Insight; score?: Insight; match?: Insight };
   pitches: Pitch[];
   activity: { at: string; by: string; action: string; remarks: string }[];
+  reply: LoggedReply | null;
   /** null when this database has no contacts table yet. */
   contacts: SavedContact[] | null;
   products: { id: string; name: string; category: string }[];
@@ -90,6 +93,7 @@ export default function ProspectDetail({ id }: { id: string }) {
   const [aiError, setAiError] = useState<Record<string, string>>({});
   const [editing, setEditing] = useState(false);
   const [converting, setConverting] = useState(false);
+  const [replying, setReplying] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -206,6 +210,26 @@ export default function ProspectDetail({ id }: { id: string }) {
           </AiSection>
         </div>
 
+        {converted && (
+          <AiSection icon={MessageSquareReply} title="Reply" description="Record how they answered. MatrixIQ does not read your mailbox."
+            aside={perm.edit ? <CommonButton size="sm" variant={d.reply ? 'ghost' : 'primary'} leadingIcon={<MessageSquareReply size={14} />} onClick={() => setReplying(true)}>{d.reply ? 'Log another reply' : 'Log reply'}</CommonButton> : undefined}>
+            <div className={styles.body}>
+              {d.reply ? (
+                <>
+                  <div className={styles.actions}>
+                    <span className={`${styles.chip} ${styles[`chip_${d.reply.outcome}`] || ''}`}>{REPLY_LABEL[d.reply.outcome]}</span>
+                    <span className={styles.muted}>Logged by {d.reply.by} on {new Date(d.reply.at).toLocaleString()}</span>
+                  </div>
+                  <span className={styles.muted}>
+                    {d.reply.outcome !== 'not_now' ? 'Automatic follow-up drafts are stopped.'
+                      : followUpsHeld(d.reply) ? `Automatic follow-up drafts are paused for ${NOT_NOW_PAUSE_DAYS} days from that date.` : 'The pause is over, so follow-up drafts can start again.'}
+                  </span>
+                </>
+              ) : <span className={styles.muted}>No reply logged yet. Without one, MatrixIQ drafts follow-ups for approval.</span>}
+            </div>
+          </AiSection>
+        )}
+
         {d.contacts && <ContactsSection prospectId={id} contacts={d.contacts} canEdit={perm.edit} converted={converted} reload={load}
           pitch={p.source === 'client_master' ? null : approvedPitch ?? null} />}
 
@@ -272,6 +296,7 @@ export default function ProspectDetail({ id }: { id: string }) {
       </div>
 
       {editing && <EditModal d={d} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); void load(); }} />}
+      {replying && <LogReplyModal prospectId={id} onClose={() => setReplying(false)} onDone={() => { setReplying(false); void load(); }} />}
       {converting && <ConvertModal id={id} saved={d.contacts ?? []} fromClient={p.source === 'client_master' && !!perm.clientMaster} onClose={() => setConverting(false)} onDone={() => { setConverting(false); void load(); }} />}
     </AppShell>
   );
@@ -385,7 +410,10 @@ function PitchSection({ d, reload }: { d: Detail; reload: () => Promise<void> })
   const act = async (pitchId: string, action: string, extra: Record<string, string> = {}) => {
     setBusy(`${pitchId}:${action}`);
     try {
-      await call(`/api/acquisition/pitches/${pitchId}`, { method: 'POST', body: JSON.stringify({ action, ...extra }) });
+      const r = await call<{ emailed?: boolean; convertNote?: string; emailNote?: string }>(`/api/acquisition/pitches/${pitchId}`, { method: 'POST', body: JSON.stringify({ action, ...extra }) });
+      if (r.emailed) toast.success('Approved and emailed to the client.');
+      const notes = [r.convertNote, r.emailNote].filter((n) => n && !r.emailed);
+      if (notes.length) toast.info(notes.join(' '));
       setEditId('');
       await reload();
     } catch (e) {
@@ -406,10 +434,11 @@ function PitchSection({ d, reload }: { d: Detail; reload: () => Promise<void> })
       setBusy('');
     }
   };
+  const emailed = (x: Pitch) => d.activity.some((a) => a.action === 'Approved pitch emailed' && a.remarks.includes(x.id));
   const copy = async (x: Pitch) => {
     try {
       await navigator.clipboard.writeText(`${x.subject}\n\n${x.body}`);
-      toast.success('Copied. Send it yourself from your own mailbox.');
+      toast.success(emailed(x) ? 'Copied. MatrixIQ already emailed this one.' : 'Copied. Send it yourself from your own mailbox.');
     } catch {
       toast.error('Copy failed — select the text and copy it manually.');
     }
@@ -449,7 +478,7 @@ function PitchSection({ d, reload }: { d: Detail; reload: () => Promise<void> })
                 <div className={styles.pitchText}><strong>{x.subject}</strong>{'\n\n'}{x.body}</div>
               )}
               {x.decision_note && <span className={styles.muted}>Decision note: {x.decision_note}</span>}
-              {editId !== x.id && !converted && (
+              {editId !== x.id && ['draft', 'submitted'].includes(x.status) && (
                 <div className={styles.actions}>
                   {x.status === 'draft' && perm.edit && <CommonButton size="sm" variant="ghost" leadingIcon={<Pencil size={14} />} onClick={() => { setEditId(x.id); setSubject(x.subject); setBody(x.body); }}>Edit</CommonButton>}
                   {x.status === 'draft' && perm.edit && <CommonButton size="sm" variant="secondary" loading={busy === `${x.id}:submit`} onClick={() => act(x.id, 'submit')}>Submit for approval</CommonButton>}
@@ -467,7 +496,7 @@ function PitchSection({ d, reload }: { d: Detail; reload: () => Promise<void> })
               {x.status === 'approved' && (
                 <div className={styles.actions}>
                   <CommonButton size="sm" variant="primary" leadingIcon={<ClipboardCopy size={14} />} onClick={() => copy(x)}>Copy approved pitch</CommonButton>
-                  <span className={styles.muted}>Nothing is sent by MatrixIQ.</span>
+                  <span className={styles.muted}>{emailed(x) ? 'MatrixIQ already emailed this to the client.' : 'Not emailed by MatrixIQ. Send it yourself.'}</span>
                 </div>
               )}
             </div>

@@ -24,12 +24,16 @@ export default async function PlansPage() {
           <span className={styles.pageIcon} aria-hidden="true"><PageGlyph size={22} /></span>
         <div>
           <h1 className={styles.title}>Plans & pricing</h1>
-          <p className={styles.sub}>What each plan costs, which modules it includes (from the <Link href="/platform/modules">Module Master</Link>) and its limits. Prices are checked against the max cost to serve + {model.marginPct}% margin. Click a plan to edit it.</p>
+          <p className={styles.sub}>What each plan costs, which modules it includes (from the <Link href="/platform/modules">Module Master</Link>) and its limits. Prices are checked against the max cost to serve + {model.marginPct}% margin. Click a plan to edit it. A price change applies to new subscriptions and renewals — organizations already on a plan keep their locked prices.</p>
         </div>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <Link href="/platform/plans/pricing" className={styles.secondary}>Pricing model</Link>
           <Link href="/platform/plans/add-ons" className={styles.secondary}>Add-ons</Link>
+          <Link href="/platform/plans/rules" className={styles.secondary}>Billing rules</Link>
+          <Link href="/platform/plans/requests" className={styles.secondary}>Quotation requests</Link>
+          <Link href="/platform/plans/quotes" className={styles.secondary}>Quotations</Link>
+          <Link href="/platform/plans/history" className={styles.secondary}>History</Link>
+          <Link href="/platform/plans/pricing" className={styles.secondary}>Pricing model</Link>
           {platformCan(viewer, 'managePlans') && <ApplyCostPricesButton marginPct={model.marginPct} />}
           {platformCan(viewer, 'managePlans') && <Link href="/platform/plans/new" className={styles.primary}>+ New plan</Link>}
         </div>
@@ -41,7 +45,7 @@ export default async function PlansPage() {
           </thead>
           <tbody>
             {plans.map((p) => {
-              const q = p.included_users === null ? null : quotePrice(model, { employees: p.included_users, modules: p.modules });
+              const q = p.included_users === null ? null : quotePrice(model, { employees: p.included_users, modules: p.modules, storageGb: p.limits.storageGb });
               const margin = q && p.price_monthly !== null ? marginOnCost(p.price_monthly, q.maxCost) : null;
               return (
               <PlanRow key={p.id} id={p.id} name={p.name} canEdit={canManage}>

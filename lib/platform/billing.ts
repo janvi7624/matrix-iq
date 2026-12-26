@@ -6,6 +6,7 @@ import { buyerParty, DEFAULT_GST_SETTINGS, GST_SETTINGS_KEY, mergeGstSettings, s
 import {
   canTransition,
   computeInvoiceTotals,
+  cycleInvoice,
   formatDocumentNumber,
   INVOICE_STATUSES,
   InvoiceInputError,
@@ -27,7 +28,8 @@ import {
 } from './invoiceRules';
 import { readOrgBilling, orgMonthlyBill, CUSTOM_PLAN_ID, MODULE_ADDON_PREFIX } from './pricingShared';
 import { getPlatformPlan } from './planStore';
-import { getAddOns } from './pricing';
+import { getAddOns, getPricingRules } from './pricing';
+import type { BillingCycle } from './subscriptionPricing';
 import { listModules, listOrgOverrides, resolveOrgEntitlements } from './entitlementStore';
 import { overrideIsLive } from '../entitlementRules';
 import { infrastructureCharges, type InfraBilling, type InfraCharges } from './infraBillingRules';
@@ -194,7 +196,7 @@ function todayIst(now = new Date()): string {
 }
 
 /** Next number for a yearly series ("MIQ-2026-…", "RCPT-2026-…"), inside the caller's transaction. */
-async function nextNumber(t: Transaction, table: 'platform_invoices' | 'platform_payments' | 'customization_requests', column: string, prefix: string): Promise<string> {
+async function nextNumber(t: Transaction, table: 'platform_invoices' | 'platform_payments' | 'customization_requests' | 'platform_quotations', column: string, prefix: string): Promise<string> {
   const year = Number(todayIst().slice(0, 4));
   // Serialises allocation for this series; released at commit.
   await select('SELECT pg_advisory_xact_lock(hashtext(:k))', { k: `${table}:${prefix}:${year}` }, t);
@@ -448,8 +450,15 @@ async function infrastructureFor(orgId: string): Promise<{ billing: InfraBilling
 export interface SubscriptionPreview {
   planId: string | null;
   planName: string;
-  /** Lines of the subscription invoice — infrastructure ones included unless billed separately. */
+  /** Monthly lines of the subscription invoice — infrastructure ones included unless billed separately. */
   lines: InvoiceLine[];
+  /** Negotiated discount for one month, ₹ (taken off before GST). */
+  monthlyDiscount: number;
+  /** monthly: one month per invoice; yearly: 12 months less the annual discount, once a year. */
+  cycle: BillingCycle;
+  annualDiscountPct: number;
+  /** The plan is billed at the organization's locked prices. */
+  locked: boolean;
   /** Module Master add-ons and priced grants the organization holds but isn't charged for this month, and why. */
   notBilled: { key: string; name: string; reason: string }[];
   infrastructure: { billing: InfraBilling; charges: InfraCharges };
@@ -461,9 +470,10 @@ export async function previewSubscription(orgId: string, now = new Date()): Prom
   if (!org) return null;
   const profile = org.profile ?? {};
   const planId = typeof profile.plan === 'string' ? profile.plan : null;
-  const { custom, addOns } = readOrgBilling(profile);
-  const plan = planId && planId !== CUSTOM_PLAN_ID ? await getPlatformPlan(planId) : null;
-  const bill = orgMonthlyBill({ plan, custom, addOns, employees: org.user_count });
+  const { custom, addOns, lock, cycle, discount } = readOrgBilling(profile);
+  const [plan, { rules }] = await Promise.all([planId && planId !== CUSTOM_PLAN_ID ? getPlatformPlan(planId) : Promise.resolve(null), getPricingRules()]);
+  // The organization's locked prices when it has them (never today's list prices); see lib/platform/subscriptionPricing.ts.
+  const bill = orgMonthlyBill({ plan, custom, addOns, employees: org.user_count, lock, discount, tiers: rules.tiers });
   const [{ items }, grants, customizations, infrastructure] = await Promise.all([getAddOns(), pricedGrants(orgId, now), recurringCustomizationFees(orgId), infrastructureFor(orgId)]);
   const planName = custom ? 'Custom' : plan?.name || planId || 'Subscription';
   const addOnNames = new Map(items.map((i) => [i.key, i.name]));
@@ -482,6 +492,10 @@ export async function previewSubscription(orgId: string, now = new Date()): Prom
     planId,
     planName,
     lines,
+    monthlyDiscount: bill.discount,
+    cycle,
+    annualDiscountPct: lock?.annualDiscountPct ?? rules.annualDiscountPct,
+    locked: bill.locked,
     notBilled: [
       ...[...notBilled].map(([key, reason]) => ({ key, name: addOnNames.get(key) || key, reason })),
       ...[...skippedGrants].map(([moduleKey, reason]) => ({ key: `grant:${moduleKey}`, name: `${grantName.get(moduleKey) || moduleKey} (priced grant)`, reason }))
@@ -496,20 +510,45 @@ function dueDateFor(periodStart: string, dueDays: number): string {
   return due.toISOString().slice(0, 10);
 }
 
-/** Drafts one invoice of `kind` for the month unless one (not void) already exists. */
-async function draftMonthlyInvoice(orgId: string, kind: 'subscription' | 'infrastructure', month: string, planId: string | null, lines: InvoiceLine[], createdBy: string, dueDays: number): Promise<Invoice> {
-  const period = monthPeriod(month);
+/** The billing period starting at `month`: that month, or 12 months for a yearly subscription. */
+function cyclePeriod(month: string, months: number): { start: string; end: string } {
+  const first = monthPeriod(month);
+  if (months <= 1) return first;
+  const [y, m] = month.split('-').map(Number);
+  const endMonth = new Date(Date.UTC(y, m - 1 + months - 1, 1));
+  return { start: first.start, end: monthPeriod(endMonth.toISOString().slice(0, 7)).end };
+}
+
+/**
+ * Drafts one invoice of `kind` for the period unless one (not void) already
+ * covers any of it — so a month inside a yearly invoice is never billed again.
+ */
+async function draftMonthlyInvoice(
+  orgId: string,
+  kind: 'subscription' | 'infrastructure',
+  month: string,
+  planId: string | null,
+  lines: InvoiceLine[],
+  createdBy: string,
+  dueDays: number,
+  options: { discount?: number; months?: number; notes?: string } = {}
+): Promise<Invoice> {
+  const period = cyclePeriod(month, options.months ?? 1);
   const gst = await getGstSettings();
   return inTransaction(async (t) => {
-    await select('SELECT pg_advisory_xact_lock(hashtext(:k))', { k: `${kind}:${orgId}:${period.start}` }, t);
+    await select('SELECT pg_advisory_xact_lock(hashtext(:k))', { k: `${kind}:${orgId}` }, t);
     const existing = await select<{ number: string }>(
-      `SELECT number FROM platform_invoices WHERE organization_id = :orgId AND kind = :kind AND period_start = :start AND status <> 'void' LIMIT 1`,
-      { orgId, kind, start: period.start },
+      `SELECT number FROM platform_invoices WHERE organization_id = :orgId AND kind = :kind AND status <> 'void'
+         AND period_start <= CAST(:end AS date) AND period_end >= CAST(:start AS date) LIMIT 1`,
+      { orgId, kind, start: period.start, end: period.end },
       t
     );
     if (existing.length) throw new InvoiceInputError(`${existing[0].number} already bills ${month}.`);
     return insertInvoice(
-      { organizationId: orgId, kind, periodStart: period.start, periodEnd: period.end, dueDate: dueDateFor(period.start, dueDays), gstRate: gst.defaultRate, discount: 0, planId, notes: '', lines },
+      {
+        organizationId: orgId, kind, periodStart: period.start, periodEnd: period.end, dueDate: dueDateFor(period.start, dueDays), gstRate: gst.defaultRate,
+        discount: options.discount ?? 0, planId, notes: options.notes ?? '', lines
+      },
       createdBy,
       t
     );
@@ -528,7 +567,9 @@ export async function generateSubscriptionInvoice(orgId: string, month: string, 
   if (!preview) throw new InvoiceInputError('Organization not found.');
   if (preview.infrastructure.charges.problem) throw new InvoiceInputError(preview.infrastructure.charges.problem);
   if (!preview.lines.length) throw new InvoiceInputError('Nothing recurring to bill: no priced plan, add-on, module or agreed recurring fee.');
-  return draftMonthlyInvoice(orgId, 'subscription', month, preview.planId, preview.lines, createdBy, dueDays);
+  // Monthly, or the year in one invoice: the same cycle rule as every quote (cycleCharges).
+  const billed = cycleInvoice(preview.lines, preview.monthlyDiscount, preview.cycle, preview.annualDiscountPct);
+  return draftMonthlyInvoice(orgId, 'subscription', month, preview.planId, billed.lines, createdBy, dueDays, { discount: billed.discount, months: billed.months, notes: billed.note });
 }
 
 /** Drafts the separate infrastructure invoice of `month` — only for an organization whose infrastructure is billed separately. */

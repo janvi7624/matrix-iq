@@ -5,6 +5,7 @@ import { formatMoney } from '@/lib/format';
 import { selectAllOnFocus } from '@/lib/numberInputHelpers';
 import { DomainResult, LineItem } from '@/lib/types';
 import type { Plan } from '@/lib/plans';
+import { calculateSubscription, DEFAULT_PRICING_RULES, fromPaise, type PricingRules } from '@/lib/platform/subscriptionPricing';
 import { MEETIQ, NTALK, billedMinutes } from '@/lib/data/aiServices';
 import styles from '../calculator.module.css';
 import Select from '../ui/Select';
@@ -39,12 +40,15 @@ export function MatrixIqEstimator({ active, onResultChange }: EstimatorProps) {
   const [periods, setPeriods] = useState('1');
   const [users, setUsers] = useState('');
   const [customPrice, setCustomPrice] = useState('');
+  const [rules, setRules] = useState<PricingRules>(DEFAULT_PRICING_RULES);
 
   useEffect(() => {
     fetch('/api/quotation/matrixiq-plans')
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((list: Plan[]) => {
+      .then((data: { plans: Plan[]; tiers: PricingRules['tiers']; annualDiscountPct: number }) => {
+        const list = data.plans;
         setPlans(list);
+        setRules({ tiers: data.tiers, annualDiscountPct: data.annualDiscountPct });
         const pick = list.find((p) => p.featured) ?? list[0];
         if (pick) setPlanId(pick.id);
       })
@@ -52,21 +56,44 @@ export function MatrixIqEstimator({ active, onResultChange }: EstimatorProps) {
   }, []);
 
   const plan = plans.find((p) => p.id === planId);
-  const quoted = plan ? (cycle === 'yearly' ? plan.yearlyPrice : plan.monthlyPrice) === null : false;
+  const quoted = plan ? plan.monthlyPrice === null : false;
 
   const result = useMemo<DomainResult | null>(() => {
     if (!plan) return null;
     const n = Math.max(1, Math.round(num(periods)) || 1);
     const unit = cycle === 'yearly' ? 'Year' : 'Month';
-    const base = quoted ? num(customPrice) : (cycle === 'yearly' ? plan.yearlyPrice : plan.monthlyPrice) ?? 0;
+    // The shared subscription calculator: overage, annual discount and rounding as on every MatrixIQ quote and invoice.
+    const price = calculateSubscription({
+      plan: { id: plan.id, name: plan.name, priceMonthly: plan.monthlyPrice, includedEmployees: plan.includedUsers, extraEmployeePrice: plan.extraUserPrice, modules: plan.modules },
+      employees: Math.max(plan.includedUsers ?? 1, Math.round(num(users)) || 0),
+      negotiated: quoted ? { planPrice: num(customPrice) } : null,
+      cycle,
+      rules,
+      gstRate: 0
+    });
+    const yearly = cycle === 'yearly';
+    const keep = yearly ? 1 - price.annualDiscountPct / 100 : 1;
+    // Per period (month or year); the plan line takes any paisa of rounding so the lines add up to the calculator's total.
+    const overagePerPeriod = yearly ? Math.round(price.overagePaise * 12 * keep) : price.overagePaise;
+    const planPerPeriod = price.due.recurringPaise - overagePerPeriod;
     const lineItems: LineItem[] = [
-      { description: `MatrixIQ ${plan.name} plan — ${plan.tagline}${plan.includedUsers !== null ? ` (${plan.includedUsers} users included)` : ' (unlimited users)'}`, qty: n, rate: base, amount: base * n, unit }
+      {
+        description: `MatrixIQ ${plan.name} plan — ${plan.tagline}${plan.includedUsers !== null ? ` (${plan.includedUsers} users included)` : ' (unlimited users)'}${yearly && price.annualDiscountPct > 0 ? ` — yearly, ${price.annualDiscountPct}% annual discount` : ''}`,
+        qty: n,
+        rate: fromPaise(planPerPeriod),
+        amount: fromPaise(planPerPeriod * n),
+        unit
+      }
     ];
-    const wanted = Math.round(num(users));
-    const extra = plan.includedUsers !== null && plan.extraUserPrice ? Math.max(0, wanted - plan.includedUsers) : 0;
-    if (extra > 0 && plan.extraUserPrice) {
-      const months = cycle === 'yearly' ? 12 * n : n;
-      lineItems.push({ description: `Additional users × ${extra} (₹${plan.extraUserPrice}/user/month × ${months} months)`, qty: extra, rate: plan.extraUserPrice * months, amount: plan.extraUserPrice * months * extra, unit: 'Users' });
+    if (price.extraEmployees > 0 && price.extraEmployeeRatePaise > 0) {
+      const ratePerUser = fromPaise(Math.round(overagePerPeriod / price.extraEmployees) * n);
+      lineItems.push({
+        description: `Additional users × ${price.extraEmployees} (₹${fromPaise(price.extraEmployeeRatePaise)}/user/month${yearly ? ` × 12 months less ${price.annualDiscountPct}%` : ''} × ${n} ${yearly ? 'year' : 'month'}${n === 1 ? '' : 's'})`,
+        qty: price.extraEmployees,
+        rate: ratePerUser,
+        amount: fromPaise(overagePerPeriod * n),
+        unit: 'Users'
+      });
     }
     const subtotal = lineItems.reduce((s, l) => s + l.amount, 0);
     return {
@@ -80,7 +107,7 @@ export function MatrixIqEstimator({ active, onResultChange }: EstimatorProps) {
         { label: 'Subtotal', value: formatMoney(subtotal) }
       ]
     };
-  }, [plan, cycle, periods, users, customPrice, quoted]);
+  }, [plan, cycle, periods, users, customPrice, quoted, rules]);
 
   useEffect(() => {
     if (active && result) onResultChange(result);
@@ -124,7 +151,7 @@ export function MatrixIqEstimator({ active, onResultChange }: EstimatorProps) {
             </div>
             {quoted && (
               <div className={styles.field}>
-                <label className={styles.label} htmlFor="miqCustom">Agreed price per {cycle === 'yearly' ? 'year' : 'month'} (₹)</label>
+                <label className={styles.label} htmlFor="miqCustom">Agreed plan price per month (₹)</label>
                 <input id="miqCustom" type="number" min={0} className={styles.formControl} value={customPrice} onFocus={selectAllOnFocus} onChange={(e) => setCustomPrice(e.target.value)} />
               </div>
             )}

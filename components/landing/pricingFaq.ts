@@ -20,6 +20,14 @@ export const PRICING_FAQ: { q: string; a: string }[] = [
     a: 'You can keep adding users at the per-user rate for your plan; it is added to your next invoice. Or move up a plan whenever it becomes cheaper.',
   },
   {
+    q: 'How are add-on features priced?',
+    a: 'Each feature not included in your plan has a monthly base price. The base price is multiplied by your team size: 1× for 1–50 employees, 1.5× for 51–100, 2× for 101–150 and 3× for 151–300. Above 300 employees we prepare a custom quotation. A feature your plan already includes is never charged again.',
+  },
+  {
+    q: 'Is there a discount for paying yearly?',
+    a: 'Yes. A yearly subscription is 12 months less the annual discount shown in the calculator, invoiced once a year. GST is added after every discount.',
+  },
+  {
     q: 'What happens if an invoice is not paid?',
     a: 'After the due date there is a 7-day grace period with reminders. After that the workspace becomes read-only until payment is confirmed — your data is never deleted for non-payment.',
   },

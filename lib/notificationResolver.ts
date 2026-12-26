@@ -67,6 +67,14 @@ const RESOLVERS: Record<string, EntityResolver> = {
   tms_task: { href: (id) => `/tms/tasks/${id}`, exists: (id) => existsIn('TmsTask', id) },
   travel_schedule: { href: (id) => `/travel-schedule/${id}`, exists: (id) => existsIn('TravelSchedule', id) },
   lead: { href: () => '/leads', exists: (id) => existsIn('Lead', id) },
+  // The 9 AM "leads to call today" message (lib/ai/dailyBrief.ts) opens the
+  // dashboard, where the call list is; its id is one of those leads.
+  dashboard: { href: () => '/', exists: async () => true },
+  // AI Client Acquisition (lib/acquisition/autonomous.ts): pitches waiting for
+  // approval open the queue; a reply opens its prospect. No Sequelize model
+  // (raw SQL), and the prospect page says so itself when it was deleted.
+  acquisition: { href: () => '/acquisition', exists: async () => true },
+  acquisition_prospect: { href: (id) => `/acquisition/${id}`, exists: async () => true },
   // Internal staff side of partner onboarding (approvers, creator/RM). The
   // partner's own notifications keep entityType 'partner', which their portal handles.
   partner_approval: { href: (id) => `/partners/${id}`, exists: (id) => existsIn('Partner', id) },

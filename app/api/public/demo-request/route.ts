@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getClientIp } from '@/lib/requestIp';
 import { takeRateLimitSlots } from '@/lib/platform/rateLimits';
 import { ingestDemoRequest } from '@/lib/demoRequestIntake';
+import { parseQuoteRequest, summarizeQuoteRequest } from '@/lib/quoteRequest';
+import { ingestQuoteRequest } from '@/lib/quoteRequestIntake';
 import { INDUSTRY_OPTIONS, INTEREST_OPTIONS, TEAM_SIZE_OPTIONS } from '@/lib/landingContent';
 
 // PUBLIC (no session) — the website's "Request a demo" form. Guarded by a
@@ -49,22 +51,32 @@ export async function POST(request: NextRequest) {
   const preferredDate = /^\d{4}-\d{2}-\d{2}$/.test(str(body.preferredDate, 10)) ? str(body.preferredDate, 10) : '';
 
   try {
-    await ingestDemoRequest(
-      {
-        name,
-        company,
-        mobile: mobileDigits,
-        email,
-        designation: str(body.designation, 120),
-        city: str(body.city, 80),
-        industry,
-        teamSize,
-        interests,
-        preferredDate,
-        message: typeof body.message === 'string' ? body.message.trim().slice(0, 2000) : ''
-      },
-      ip
-    );
+    const contact = {
+      name,
+      company,
+      mobile: mobileDigits,
+      email,
+      designation: str(body.designation, 120),
+      city: str(body.city, 80),
+      industry,
+      teamSize,
+      interests,
+      preferredDate,
+      message: typeof body.message === 'string' ? body.message.trim().slice(0, 2000) : ''
+    };
+    // From /pricing "Request a quotation": keys and numbers only, priced here.
+    // A quotation request goes to the Platform (Plans → Quotation requests),
+    // its own row every time — not a lead in any organization. If the choice
+    // can't be priced (plan no longer offered), it is handled as a demo request.
+    const selection = parseQuoteRequest(body.quote);
+    const summary = selection
+      ? await summarizeQuoteRequest(selection).catch((error) => {
+          console.warn('[demo-request] quotation details skipped:', error instanceof Error ? error.message : error);
+          return null;
+        })
+      : null;
+    if (selection && summary) await ingestQuoteRequest({ ...contact, selection, summary, ip });
+    else await ingestDemoRequest(contact, ip);
     return NextResponse.json({ ok: true });
   } catch (error) {
     console.error('[demo-request] failed:', error instanceof Error ? error.message : error);

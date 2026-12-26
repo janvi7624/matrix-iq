@@ -130,7 +130,9 @@ Set the switch back and restart (`CSP_MODE` needs a rebuild). See the exception 
 
 | Undo | Effect, and what to check first |
 |---|---|
+| `20261231100000-platform-quote-requests` | Drops the quotation requests from the pricing page: export them first. Quotations made from them stay. |
 | `20261227100000-platform-rate-limits` | **First** set `RATE_LIMIT_STORE=memory` and restart, or every sign-in fails. Drops the counts, so locked accounts and IPs unlock. |
+| `20261230100000-subscription-pricing` | Drops the price history, subscription history and subscription quotations: export them first. Price locks and the new list prices stay. To go back to the old list prices, edit the plans in Platform → Plans; organizations stay on their locked prices either way. |
 | `20261229100000-infrastructure-user-directory` | Drops NANTA's user directory. Safe: no user record is in it, and the session check falls back to the signed session's organization. Running it again refills it from `users`; users of organizations on their own database are re-added as they sign in. |
 | `20261230100000-interior-modular-design` | Drops the ten `imd_*` tables. Interior catalogue, designs and share links are lost; take a backup first. Quotations already created from designs are kept. |
 | `20270102100000-chatbot-foundation` | Drops the chat tables, the knowledge trigger and the visibility columns. Chat history and usage totals are lost; knowledge entries stay and all become internal. |

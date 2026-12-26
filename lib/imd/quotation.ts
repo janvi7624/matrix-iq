@@ -5,7 +5,7 @@ import type { Boq } from './pricing';
 // re-download PDF and follow-ups work unchanged. Pure; tested.
 
 export interface ModularQuotationFigures {
-  products: { label: string; lineItems: { description: string; qty: number; rate: number; amount: number; unit: string }[] }[];
+  products: { label: string; lineItems: { description: string; qty: number; rate: number; amount: number; unit: string; gstPercent: number; gstAmount: number }[] }[];
   productsSummary: string;
   subtotal: number;
   discountTotal: number;
@@ -23,7 +23,9 @@ export function boqToQuotation(boq: Boq, designName: string): ModularQuotationFi
       qty: l.qty,
       rate: l.unit_price,
       amount: l.gross,
-      unit: l.unit
+      unit: l.unit,
+      gstPercent: l.gst_percent,
+      gstAmount: l.gst
     });
     groups.set(l.room, g);
   }

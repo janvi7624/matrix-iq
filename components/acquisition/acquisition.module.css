@@ -89,3 +89,7 @@
 .found label { padding: 9px 12px; }
 .found label:has(input:disabled) { cursor: default; }
 .chip_client { background: #eff6ff; color: #1e40af; border-color: #bfdbfe; }
+.outcomes { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.chip_interested { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
+.chip_not_now { background: #fffbeb; color: #92400e; border-color: #fde68a; }
+.chip_not_interested { background: #fef2f2; color: #b91c1c; border-color: #fecaca; }

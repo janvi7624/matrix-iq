@@ -1,7 +1,9 @@
 import { QueryTypes, type Transaction } from 'sequelize';
-import { sequelize } from '../db';
+import { db, sequelize } from '../db';
+import { createInteraction } from '../ai/leadConversationStore';
 import type { NormalisedProspect, ProspectStatus } from './prospectInput';
 import type { CatalogueProduct, PitchStatus } from './intelligence';
+import { NOT_NOW_PAUSE_DAYS, REPLY_LABEL, type LoggedReply, type ReplyOutcome } from './reply';
 import { MAX_CONTACTS_PER_PROSPECT, type ContactInput, type ContactSource, type EmailStatus } from './contactInput';
 
 // AI Client Acquisition — database access (tables from migration
@@ -167,9 +169,10 @@ export async function insertClientProspect(
   return rows[0]?.id ?? null;
 }
 
-export async function prospectClientKeys(org: string): Promise<Set<string>> {
+/** includeDeleted: a client someone deleted is still "taken" for the automatic cross-sell, but may be picked again by hand. */
+export async function prospectClientKeys(org: string, includeDeleted = false): Promise<Set<string>> {
   const rows = await select<{ client_key: string }>(
-    'SELECT client_key FROM acquisition_prospects WHERE organization_id = :org AND deleted_at IS NULL AND client_key IS NOT NULL',
+    `SELECT client_key FROM acquisition_prospects WHERE organization_id = :org AND client_key IS NOT NULL ${includeDeleted ? '' : 'AND deleted_at IS NULL'}`,
     { org }
   );
   return new Set(rows.map((r) => r.client_key));
@@ -296,11 +299,29 @@ export async function updateContact(org: string, prospectId: string, contactId: 
 /** Audit action written before each paid email check; the daily limit counts these. */
 export const EMAIL_CHECK_ACTION = 'Contact email check';
 
-export async function emailChecksToday(org: string): Promise<number> {
+/**
+ * Takes one of the day's paid checks; false when they are used up. Counted and
+ * written under a per-organisation lock, so parallel clicks cannot run past the
+ * limit, and a failed write stops the check instead of making it free.
+ */
+export async function takeEmailCheck(org: string, prospectId: string, limit: number, actor: { userId: string; username: string; role: string; ip: string }): Promise<boolean> {
+  return sequelize.transaction(async (t) => {
+    await select("SELECT pg_advisory_xact_lock(hashtext('acquisition_email_check'), hashtext(:org))", { org }, t);
+    if ((await emailChecksToday(org, t)) >= limit) return false;
+    await db.AuditLog.create({
+      at: new Date(), by: actor.username, actor_id: actor.userId, role: actor.role, entity_type: 'acquisition_prospect', entity_id: prospectId,
+      action: EMAIL_CHECK_ACTION, previous_status: '', new_status: '', remarks: '', ip: actor.ip
+    } as never, { transaction: t });
+    return true;
+  });
+}
+
+async function emailChecksToday(org: string, transaction?: Transaction): Promise<number> {
   const [row] = await select<{ n: string }>(
     `SELECT count(*) AS n FROM audit_logs a JOIN acquisition_prospects p ON p.id = a.entity_id AND p.organization_id = :org
       WHERE a.entity_type = 'acquisition_prospect' AND a.action = :action AND a.at > now() - interval '24 hours'`,
-    { org, action: EMAIL_CHECK_ACTION }
+    { org, action: EMAIL_CHECK_ACTION },
+    transaction
   );
   return Number(row?.n ?? 0);
 }
@@ -578,6 +599,69 @@ export async function markConverted(org: string, prospectId: string, leadId: str
   return rows.length > 0;
 }
 
+/** Written when an automatic AI step fails; the prospect is left alone for a while, so it cannot hold up the others. */
+export const PIPELINE_FAILED_ACTION = 'Automatic pipeline could not run';
+export const PIPELINE_RETRY_HOURS = 6;
+
+/** AI calls this module made for the organisation in the last 24 hours. */
+export async function aiRunsToday(org: string): Promise<number> {
+  const [row] = await select<{ n: string }>(
+    `SELECT count(*) AS n FROM ai_runs WHERE organization_id = :org AND purpose LIKE 'acq\\_%' AND created_at > now() - interval '24 hours'`,
+    { org }
+  );
+  return Number(row?.n ?? 0);
+}
+
+// ---------- Replies ----------
+
+/** Audit action holding a logged reply; new_status is the outcome and the latest row wins. */
+export const REPLY_ACTION = 'Reply logged';
+
+export async function latestReply(org: string, prospectId: string): Promise<LoggedReply | null> {
+  const rows = await select<LoggedReply>(
+    `SELECT a.new_status AS outcome, a.at, a.by
+       FROM audit_logs a JOIN acquisition_prospects p ON p.id = a.entity_id AND p.organization_id = :org
+      WHERE a.entity_type = 'acquisition_prospect' AND a.entity_id = :prospectId AND a.action = :action
+      ORDER BY a.at DESC LIMIT 1`,
+    { org, prospectId, action: REPLY_ACTION }
+  );
+  return rows[0] ?? null;
+}
+
+/**
+ * Saves a reply: outcome, pasted text (on the CRM lead) and withdrawal of any
+ * follow-up still waiting for approval — together or not at all. The outcome
+ * row is written here and not with logAudit, which hides failures: a lost
+ * "not interested" would let the follow-ups carry on. Returns how many
+ * pitches were withdrawn, or null when the prospect is not a converted one.
+ */
+export async function recordReply(
+  org: string,
+  prospectId: string,
+  reply: { outcome: ReplyOutcome; text: string; leadId: string | null },
+  actor: { userId: string; username: string; role: string; ip: string }
+): Promise<number | null> {
+  return sequelize.transaction(async (t) => {
+    const p = await getProspect(org, prospectId, t, true);
+    if (!p || p.status !== 'converted') return null;
+    await db.AuditLog.create({
+      at: new Date(), by: actor.username, actor_id: actor.userId, role: actor.role,
+      entity_type: 'acquisition_prospect', entity_id: prospectId, action: REPLY_ACTION,
+      previous_status: '', new_status: reply.outcome, remarks: REPLY_LABEL[reply.outcome], ip: actor.ip
+    } as never, { transaction: t });
+    if (reply.text && reply.leadId) {
+      await createInteraction({ leadId: reply.leadId, channel: 'email', direction: 'inbound', body: reply.text, createdBy: actor.userId }, t);
+    }
+    const withdrawn = await select<{ id: string }>(
+      `UPDATE acquisition_pitches SET status = 'draft', submitted_at = NULL, updated_at = now()
+        WHERE organization_id = :org AND prospect_id = :prospectId AND status = 'submitted' RETURNING id`,
+      { org, prospectId },
+      t
+    );
+    return withdrawn.length;
+  });
+}
+
 // ---------- Reporting ----------
 
 export interface AcquisitionSummary {
@@ -686,23 +770,37 @@ export async function recentRejectionNotes(org: string, limit = 8): Promise<stri
 }
 
 /**
- * Converted prospects due a follow-up: their newest approved pitch is 5+ days
- * old, the CRM lead has had no call logged since, fewer than 3 pitches went
- * out, and nothing is already waiting for approval.
+ * Converted prospects due a follow-up: the last decision on a pitch is 5+ days
+ * old, the CRM lead has had no call since the approved one, fewer than 3 went
+ * out, reviewers did not already reject two follow-ups, the last automatic
+ * attempt did not just fail, and nothing is waiting for approval. Drafts left
+ * over from before the conversion do not count as waiting. A logged reply stops them
+ * for good, except "not now", which pauses them. A draft from before the reply
+ * was withdrawn by it (recordReply) and does not count as waiting.
  */
-export async function prospectsDueFollowUp(org: string, limit = 5): Promise<{ id: string; created_by_id: string; sent: number }[]> {
+export async function prospectsDueFollowUp(org: string, limit = 5, onlyId: string | null = null): Promise<{ id: string; created_by_id: string; sent: number }[]> {
   return select(
     `SELECT p.id, p.created_by_id, count(*) FILTER (WHERE pi.status IN ('approved','superseded'))::int AS sent
        FROM acquisition_prospects p
        JOIN acquisition_pitches pi ON pi.prospect_id = p.id
        LEFT JOIN leads l ON l.id = p.converted_lead_id
+       LEFT JOIN LATERAL (
+         SELECT a.new_status, a.at FROM audit_logs a
+          WHERE a.entity_type = 'acquisition_prospect' AND a.entity_id = p.id AND a.action = :replyAction
+          ORDER BY a.at DESC LIMIT 1) r ON true
       WHERE p.organization_id = :org AND p.deleted_at IS NULL AND p.status = 'converted' AND p.created_by_id IS NOT NULL
-        AND (l.id IS NULL OR l.called_at IS NULL)
-      GROUP BY p.id, p.created_by_id
+        AND (r.at IS NULL OR (r.new_status = 'not_now' AND r.at < now() - make_interval(days => :pauseDays)))
+        AND (CAST(:onlyId AS uuid) IS NULL OR p.id = CAST(:onlyId AS uuid))
+        AND NOT EXISTS (SELECT 1 FROM audit_logs f WHERE f.entity_type = 'acquisition_prospect' AND f.entity_id = p.id
+                          AND f.action = :failedAction AND f.at > now() - make_interval(hours => :retryHours))
+      GROUP BY p.id, p.created_by_id, r.at
      HAVING count(*) FILTER (WHERE pi.status IN ('approved','superseded')) BETWEEN 1 AND 2
-        AND count(*) FILTER (WHERE pi.status IN ('draft','submitted')) = 0
-        AND max(pi.decided_at) FILTER (WHERE pi.status = 'approved') < now() - interval '5 days'
-      LIMIT ${Math.max(1, Math.min(20, limit))}`,
-    { org }
+        AND count(*) FILTER (WHERE pi.status = 'submitted' OR (pi.status = 'draft' AND pi.created_at > greatest(p.converted_at, r.at))) = 0
+        AND count(*) FILTER (WHERE pi.status = 'rejected' AND pi.created_at > p.converted_at) < 2
+        AND max(pi.decided_at) FILTER (WHERE pi.status IN ('approved','rejected')) < now() - interval '5 days'
+        AND (max(l.called_at) IS NULL OR max(l.called_at) < max(pi.decided_at) FILTER (WHERE pi.status = 'approved'))
+      ORDER BY max(pi.decided_at)
+      LIMIT ${Math.max(1, Math.min(50, limit))}`,
+    { org, onlyId, replyAction: REPLY_ACTION, pauseDays: NOT_NOW_PAUSE_DAYS, failedAction: PIPELINE_FAILED_ACTION, retryHours: PIPELINE_RETRY_HOURS }
   );
 }

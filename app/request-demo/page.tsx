@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import RequestDemoPage from '@/components/landing/RequestDemoPage';
+import { parseQuoteRequest, summarizeQuoteRequest } from '@/lib/quoteRequest';
 import { INDEXABLE, SHARE_IMAGE, breadcrumbJsonLd, jsonLdHtml } from '@/lib/seo';
 
 const DESCRIPTION =
@@ -14,10 +15,23 @@ export const metadata: Metadata = {
   twitter: { card: 'summary_large_image', title: 'Request a demo — MatrixIQ', description: DESCRIPTION, images: [SHARE_IMAGE.url] }
 };
 
-export default function Page() {
+// /request-demo?plan=…&employees=…&cycle=…&features=a,b&storage=10 comes from
+// /pricing "Request a quotation": the form shows the choice, priced from the
+// catalog here, and sends the keys back with the request.
+export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const q = await searchParams;
+  const one = (k: string) => (Array.isArray(q[k]) ? q[k][0] : q[k]);
+  const selection = parseQuoteRequest({
+    planId: one('plan'),
+    employees: one('employees'),
+    cycle: one('cycle'),
+    features: one('features'),
+    storageGb: one('storage')
+  });
+  const summary = selection ? await summarizeQuoteRequest(selection).catch(() => null) : null;
   return (
     <>
-      <RequestDemoPage />
+      <RequestDemoPage quote={selection && summary ? { selection, summary } : null} />
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={jsonLdHtml(breadcrumbJsonLd([{ name: 'Home', path: '/' }, { name: 'Request a demo', path: '/request-demo' }]))}
