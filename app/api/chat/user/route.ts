@@ -13,7 +13,7 @@ import { refreshPermissionCaches } from '@/lib/chat/user/freshPermissions';
 import { userChatProviders } from '@/lib/chat/user/providers';
 import { userSystemPrompt, USER_PROMPT_VERSION } from '@/lib/chat/user/systemPrompt';
 import { runUserLoop, type LoopResult } from '@/lib/chat/user/loop';
-import { TASK_TOOLS } from '@/lib/chat/user/tools/tasks';
+import { USER_TOOLS } from '@/lib/chat/user/tools';
 import { istToday } from '@/lib/chat/user/tools/types';
 import { checkPageContext } from '@/lib/chat/user/pageContext';
 import { logChatAttempts } from '@/lib/chat/user/aiRunLog';
@@ -63,7 +63,7 @@ export async function POST(request: NextRequest) {
       return json(503, { error: 'Chat is not enabled yet', code: 'no_approved_provider' });
     }
 
-    const tools = TASK_TOOLS.filter((t) => ai.chat.modules[t.module]);
+    const tools = USER_TOOLS.filter((t) => ai.chat.modules[t.module]);
     const fingerprint = await scopeFingerprint(viewer);
     let conversation = body.conversationId ? await findOwnedConversation(body.conversationId, viewer.userId) : null;
     if (body.conversationId && !conversation) return json(404, { error: 'Not found' });

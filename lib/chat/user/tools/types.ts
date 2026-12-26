@@ -34,7 +34,9 @@ export interface ChatTool<S extends z.ZodObject = z.ZodObject> {
 export const HREF = {
   general_task: (id: string) => `/my-tasks/${id}`,
   team_task: () => `/team-tasks`,
-  tms_task: (id: string) => `/tms/tasks/${id}`
+  tms_task: (id: string) => `/tms/tasks/${id}`,
+  lead: (id: string) => `/leads?focus=${id}`,
+  sales_project: (id: string) => `/projects/${id}`
 };
 
 export function istToday(now = new Date()): string {

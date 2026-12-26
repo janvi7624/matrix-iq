@@ -272,6 +272,9 @@ export interface LeadListQuery {
   sortBy?: 'newest' | 'oldest' | 'name' | 'ai_score';
   /** AI score bands (hot/warm/cold/unqualified, or 'none' = never analysed). */
   aiBand?: string[];
+  /** Captured on/after and on/before these IST dates (yyyy-mm-dd). Used by chat; the screen sends neither. */
+  createdFrom?: string;
+  createdTo?: string;
   page?: number;
   pageSize?: number;
 }
@@ -346,6 +349,8 @@ async function listLeadsFiltered(
   // interests is JSONB, so "any of these" is one @> per value, OR-ed.
   const interests = toFilterList(query.interest);
   if (interests.length) and.push({ [Op.or]: interests.map((d) => ({ interests: { [Op.contains]: [d] } })) });
+  if (query.createdFrom) and.push({ createdAt: { [Op.gte]: new Date(`${query.createdFrom}T00:00:00+05:30`) } });
+  if (query.createdTo) and.push({ createdAt: { [Op.lt]: new Date(Date.parse(`${query.createdTo}T00:00:00+05:30`) + 24 * 60 * 60 * 1000) } });
   const sources = toFilterList(query.source);
   if (sources.length) and.push({ source: { [Op.in]: sources } });
   // Form/Campaign only narrow Meta leads, so they apply only while Meta is

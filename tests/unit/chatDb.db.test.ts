@@ -112,4 +112,38 @@ describe.skipIf(Boolean(refused))('chat SQL against a real database', () => {
       await expect(m.db.ChatMessage.create({ conversation_id: id, role: 'user', content: 'x'.repeat(2001) } as never)).rejects.toThrow();
     });
   }, 60_000);
+
+  it('leads tools run as real SQL: own leads only, IST date filter, follow-up sheet', async () => {
+    const { searchLeads, getLead, leadStats } = await import('../../lib/chat/user/tools/leads');
+    const { getMyFollowUps } = await import('../../lib/chat/user/tools/followUps');
+    vi.spyOn(await import('../../lib/moduleConfigStore'), 'isModuleAccessAllowed').mockResolvedValue(true);
+    await m.runAsOrg(orgId, async () => {
+      const username = `qa_test_${orgId}`;
+      const mk = async (name: string, createdAt: string, owner: string | null) => {
+        const [r] = await rows(
+          `INSERT INTO leads (id, name, organization_id, created_by, assigned_to_id, created_at, updated_at) VALUES (gen_random_uuid(), :name, :orgId, :owner, :owner, :createdAt, now()) RETURNING id`,
+          { name, orgId, owner, createdAt }
+        );
+        return r.id as string;
+      };
+      try {
+        const before = await mk('QA_TEST_before', '2026-11-30T18:29:59Z', userId);
+        const first = await mk('QA_TEST_first', '2026-11-30T18:30:00Z', userId);
+        const other = await mk('QA_TEST_other', '2026-12-01T06:00:00Z', null);
+        const viewer = { userId, username, name: 'QA', roleKey: 'QA_TEST_role', isPrivileged: false, viewAllDepartments: false, departmentId: '', departmentName: 'Sales', orgId };
+        const ctx = { viewer, today: '2026-12-26', asOf: 'now' };
+        const all = await searchLeads.run(ctx, { limit: 10 });
+        expect(all.refs.map((r) => r.id)).toEqual([first, before]);
+        const dec = await searchLeads.run(ctx, { limit: 10, createdFrom: '2026-12-01', createdTo: '2026-12-01' });
+        expect(dec.refs.map((r) => r.id)).toEqual([first]);
+        expect((await searchLeads.run(ctx, { limit: 10, status: 'to_call' })).data.total).toBe(2);
+        expect((await getLead.run(ctx, { leadId: first })).refs).toHaveLength(1);
+        expect((await getLead.run(ctx, { leadId: other })).data.notFound).toBe(true);
+        expect((await leadStats.run(ctx, {})).data.total).toBe(2);
+        expect((await getMyFollowUps.run(ctx, { limit: 5 })).data).toMatchObject({ total: 2, leadsNeverCalled: { total: 2 } });
+      } finally {
+        await rows(`DELETE FROM leads WHERE organization_id = :orgId AND name LIKE 'QA\\_TEST\\_%'`, { orgId });
+      }
+    });
+  }, 60_000);
 });

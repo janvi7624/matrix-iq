@@ -127,8 +127,15 @@ Changes from §3:
 - **Deliberate differences from the screens (chat is narrower):**
   - Task tools list open tasks only.
   - `get_my_pending_tasks` requires the `my-tasks` module for general tasks; `GET /api/my-tasks` does not.
+- **Leads and Follow-ups tools (built)**, `tests/unit/chatLeadsParity.test.ts`:
+  - `search_leads`, `get_lead`, `lead_stats`, `get_my_follow_ups`, `get_team_follow_ups`. All sit behind the `leads` switch in chat settings.
+  - Module keys: `leads` and `follow-ups`. The page gate is applied even though the screen APIs have none.
+  - `get_team_follow_ups` gives counts per person. Everyone needs `viewAllDepartments`; others see only the Sales departments they manage. The screen gives any `isPrivileged` role the whole team.
+  - Never returned: phone, email, address, budget, usernames, quotation amounts. Contacts typed into names or notes are masked.
+  - `lead_stats` has no period filter and the follow-up tools take no date, because the screens have neither.
+  - `leadStore.listFiltered` gained optional `createdFrom`/`createdTo` (IST days). The Leads screen doesn't send them.
 - **Cost ledger:** the write guard's lock set is loaded before the transaction opens. Otherwise the first burst after a start deadlocks the connection pool (found by `tests/unit/chatDb.db.test.ts`).
-- **Still [A], for later batches:** `tmsProjectStore.listForViewer`, money-field gating on the Projects screen, the Follow-ups module key, fields returned by `backoffice/employees`.
+- **Still [A], for later batches:** `tmsProjectStore.listForViewer`, money-field gating on the Projects screen, fields returned by `backoffice/employees`.
 - **Deploy order:** run the migration before the new code. Otherwise organisations with their own database are refused.
 
 ## 1. Architecture

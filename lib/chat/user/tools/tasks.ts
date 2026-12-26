@@ -1,14 +1,13 @@
 import { Op } from 'sequelize';
 import { z } from 'zod';
 import { db } from '../../../db';
-import { isModuleAccessAllowed } from '../../../moduleConfigStore';
-import { isUserADepartmentManager } from '../../../departmentStore';
 import { requireTeamTasksModule } from '../../../teamTasksAccess';
 import { requireTmsAction } from '../../../tmsAccess';
 import { generalTaskVisibilityWhere } from '../../../generalTaskStore';
 import { tmsTaskVisibilityWhere } from '../../../tmsTaskStore';
-import { asTmsViewer, asViewerContext, moduleViewer } from '../chatViewer';
-import { HREF, type ChatTool, type ToolContext, type ToolResult } from './types';
+import { asTmsViewer, asViewerContext } from '../chatViewer';
+import { mayUseModule } from './moduleGate';
+import { HREF, type ChatTool, type ToolResult } from './types';
 
 // Tasks tools (first batch). Each one: module gate (same as its screen) →
 // record scope (the screen's own where-builder) → DB COUNT for the true
@@ -83,11 +82,6 @@ async function page(model: 'GeneralTask' | 'TmsTask', where: Record<string | sym
   return { total, rows: rows.map((r) => r.get({ plain: true }) as Record<string, unknown>) };
 }
 
-async function mayUseModule(ctx: ToolContext, key: string): Promise<boolean> {
-  const isDeptManager = await isUserADepartmentManager(ctx.viewer.username);
-  return isModuleAccessAllowed(key, moduleViewer(ctx.viewer, isDeptManager));
-}
-
 // ---------- get_my_pending_tasks ----------
 
 const myPendingSchema = z.object({ status: statusFilter, limit });
@@ -104,7 +98,7 @@ export const getMyPendingTasks: ChatTool<typeof myPendingSchema> = {
     const tms: { ok: boolean | 'no_access'; total: number; items: ReturnType<typeof tmsItem>[] } = { ok: false, total: 0, items: [] };
 
     try {
-      if (await mayUseModule(ctx, 'my-tasks')) {
+      if (await mayUseModule(ctx.viewer, 'my-tasks')) {
         const r = await page('GeneralTask', { assignee_id: ctx.viewer.userId, status: { [Op.notIn]: GENERAL_CLOSED }, ...dueClause('deadline', status, ctx.today) }, input.limit);
         Object.assign(general, { ok: true, total: r.total, items: r.rows.map(generalItem) });
       } else general.ok = 'no_access';
@@ -112,7 +106,7 @@ export const getMyPendingTasks: ChatTool<typeof myPendingSchema> = {
       general.ok = false;
     }
     try {
-      if (await mayUseModule(ctx, 'tms-tasks')) {
+      if (await mayUseModule(ctx.viewer, 'tms-tasks')) {
         const r = await page('TmsTask', { assignee_id: ctx.viewer.userId, status: { [Op.notIn]: TMS_CLOSED }, ...dueClause('due_date', status, ctx.today) }, input.limit);
         Object.assign(tms, { ok: true, total: r.total, items: r.rows.map(tmsItem) });
       } else tms.ok = 'no_access';
