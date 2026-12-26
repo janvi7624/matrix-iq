@@ -30,8 +30,9 @@ import { createDedicatedBundle, type DedicatedHandle } from './dedicatedBundle';
 export const SNAPSHOT_TTL_MS = 30_000;
 
 export class RoutingNotReadyError extends Error {
-  constructor() {
-    super('Database routing is not ready yet. Try again in a moment.');
+  /** `reason`: why the last load failed, so the error line in the log says it. */
+  constructor(reason?: string | null) {
+    super(`Database routing is not ready yet. Try again in a moment.${reason ? ` Last load failed: ${reason}` : ''}`);
     this.name = 'RoutingNotReadyError';
   }
 }
@@ -71,6 +72,20 @@ interface RouterState {
   registry: PoolRegistry<DedicatedHandle, DatabaseTarget>;
   sweeper: ReturnType<typeof setInterval> | null;
   loadTargets: () => Promise<DatabaseTarget[]>;
+  /** Why the last load failed (null once one succeeds). */
+  lastError?: string | null;
+}
+
+/** A load that neither answers nor fails (a blocked port) gives up after this. */
+export const SNAPSHOT_LOAD_TIMEOUT_MS = 15_000;
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`no answer from the shared database within ${ms / 1000} s (blocked port or firewall?)`)), ms);
+    timer.unref?.();
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
 declare global {
@@ -105,7 +120,14 @@ export function refreshRoutingSnapshot(): Promise<void> {
   if (s.loading) return s.loading;
   s.loading = (async () => {
     try {
-      const targets = await s.loadTargets();
+      let targets: DatabaseTarget[];
+      try {
+        targets = await withTimeout(s.loadTargets(), SNAPSHOT_LOAD_TIMEOUT_MS);
+      } catch (err) {
+        s.lastError = (err as Error)?.message || String(err);
+        throw err;
+      }
+      s.lastError = null;
       const next = new Map(targets.map((t) => [t.orgId, t]));
       s.snapshot = next;
       s.loadedAt = Date.now();
@@ -168,7 +190,7 @@ export function resolveBundle(): ModelBundle {
       return sharedBundle();
     case 'not-ready':
       void ensureRoutingSnapshot().catch(reportSnapshotFailure);
-      throw new RoutingNotReadyError();
+      throw new RoutingNotReadyError(s.lastError);
     case 'schema-behind':
       throw new DatabaseUnavailableError(decision.orgId, "This organization's database needs a schema update before it can be used.");
     case 'dedicated':

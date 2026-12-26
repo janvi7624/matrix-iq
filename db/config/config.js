@@ -83,6 +83,9 @@ const base = {
     ...sessionOptions,
     keepAlive: true,
     keepAliveInitialDelayMillis: 10000,
+    // A connection attempt that gets no answer (blocked port, firewall) fails
+    // after 10 s with a clear error instead of hanging.
+    connectionTimeoutMillis: 10000,
     ...(sharedSsl.ssl ? { ssl: sharedSsl.ssl } : {})
   },
   // The second line of defence, for a socket that dies anyway. Sequelize runs
