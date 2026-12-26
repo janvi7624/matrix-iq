@@ -90,14 +90,14 @@ module.exports = {
       // Retention slides with activity: every new message moves the
       // conversation's expiry to now() + 30 days (public) / 90 days (user).
       await q(`
-        CREATE OR REPLACE FUNCTION chat_messages_touch_conversation() RETURNS trigger AS $
+        CREATE OR REPLACE FUNCTION chat_messages_touch_conversation() RETURNS trigger AS $$
         BEGIN
           UPDATE chat_conversations
              SET last_message_at = now(),
                  expires_at = now() + CASE WHEN mode = 'public' THEN interval '30 days' ELSE interval '90 days' END
            WHERE organization_id = NEW.organization_id AND id = NEW.conversation_id;
           RETURN NEW;
-        END $ LANGUAGE plpgsql`);
+        END $$ LANGUAGE plpgsql`);
       await q('DROP TRIGGER IF EXISTS chat_messages_touch_conversation_trg ON chat_messages');
       await q(`CREATE TRIGGER chat_messages_touch_conversation_trg
         AFTER INSERT ON chat_messages
