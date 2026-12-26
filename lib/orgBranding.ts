@@ -1,7 +1,7 @@
 import { sequelize } from './db';
 import { BRAND } from './branding';
 import { cached, invalidateCache } from './memoCache';
-import { getTenantContext, runUnscoped } from './tenant/context';
+import { getTenantContext, runAsOrg, runUnscoped } from './tenant/context';
 import { requestOrgId } from './tenant/requestOrg';
 import { missingOrgFallback } from './tenant/configOrg';
 import { NANTA_ORG_ID } from './tenant/organizations';
@@ -101,12 +101,19 @@ async function loadRow(orgId: string): Promise<OrgRow | null> {
 
 const CACHE_KEY = (orgId: string) => `org-branding:${orgId}`;
 
-/** Branding of a given organization (cached 60s). */
+/**
+ * Branding of a given organization (cached 60s). The organization is named by
+ * the caller, so the cache is read as that one: the sign-in page has no
+ * session, and under TENANT_SCOPING=enforce a cache read without an
+ * organization throws.
+ */
 export async function getOrgBranding(orgId: string): Promise<OrgBranding> {
-  return cached(CACHE_KEY(orgId), 60_000, async () => {
-    const row = (await loadRow(orgId)) ?? (orgId === NANTA_ORG_ID ? NANTA_FALLBACK_ROW : { ...NANTA_FALLBACK_ROW, id: orgId, name: 'Organization', legal_name: '' });
-    return resolveBranding(row);
-  });
+  return runAsOrg(orgId, () =>
+    cached(CACHE_KEY(orgId), 60_000, async () => {
+      const row = (await loadRow(orgId)) ?? (orgId === NANTA_ORG_ID ? NANTA_FALLBACK_ROW : { ...NANTA_FALLBACK_ROW, id: orgId, name: 'Organization', legal_name: '' });
+      return resolveBranding(row);
+    })
+  );
 }
 
 /** Branding of the organization this request / job belongs to. */
