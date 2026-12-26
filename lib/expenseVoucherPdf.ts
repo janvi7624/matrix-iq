@@ -251,7 +251,7 @@ export async function generateExpenseVoucherPdf(data: VoucherData, branding?: Or
     runTable({
       head: [['Date', 'Description', 'Route / Location', 'Total', 'Split', 'Per Person', 'Payment']],
       body: adminRecords.map((rec) => {
-        const route = rec.description === 'Hotel' ? (rec.from_location || '') : `${rec.from_location || ''} → ${rec.to_location || ''}`;
+        const route = rec.description === 'Hotel' ? (rec.from_location || '') : [rec.from_location, rec.to_location].filter(Boolean).join(' to ');
         return [
           fmtDateShort(rec.date), rec.description || '', route,
           fmtAmount(rec.admin_total_amount || Number(rec.amount)),
