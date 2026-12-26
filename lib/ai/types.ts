@@ -52,7 +52,10 @@ export type AIRunStatus =
  *   fixture    hand-written or anonymised — eval sets, tests, seed data
  *   real_lead  anything derived from the leads table or a real conversation
  */
-export type AIDataClass = 'fixture' | 'real_lead';
+// 'public_chat'  — website visitor text + approved public knowledge (chatbot public mode).
+// 'internal_chat' — real MatrixIQ records read by chatbot tools (user mode).
+// Each class has its OWN approval list; approving one never approves another.
+export type AIDataClass = 'fixture' | 'real_lead' | 'public_chat' | 'internal_chat';
 
 export interface AIPromptBlock {
   /** Short name, shown to the model as the block's heading. */
@@ -154,6 +157,10 @@ export interface AiSettings {
    * so in Settings. See lib/ai/providerPolicy.ts.
    */
   realLeadDataApprovedProviders: AIProviderName[];
+  /** Providers cleared for chatbot PUBLIC mode. Empty by default. Groq is refused in code regardless. */
+  publicChatApprovedProviders: AIProviderName[];
+  /** Providers cleared for chatbot USER mode (real records). Empty by default. Groq is refused in code regardless. */
+  internalChatApprovedProviders: AIProviderName[];
   /**
    * Whether the scheduled eval may spend money. False keeps /api/cron/ai-eval
    * on Groq's free tier regardless of what else is configured.
@@ -198,6 +205,8 @@ export const AI_SETTINGS_DEFAULTS: AiSettings = {
   storeRawPrompts: false,
   retentionDays: 90,
   realLeadDataApprovedProviders: [],
+  publicChatApprovedProviders: [],
+  internalChatApprovedProviders: [],
   evalPaidProvidersEnabled: false
 };
 

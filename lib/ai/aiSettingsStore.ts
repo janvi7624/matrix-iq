@@ -81,6 +81,12 @@ export function normalizeAiSettings(stored: unknown): AiSettings {
     realLeadDataApprovedProviders: Array.isArray(s.realLeadDataApprovedProviders)
       ? asProviderList(s.realLeadDataApprovedProviders)
       : d.realLeadDataApprovedProviders,
+    publicChatApprovedProviders: Array.isArray(s.publicChatApprovedProviders)
+      ? asProviderList(s.publicChatApprovedProviders)
+      : d.publicChatApprovedProviders,
+    internalChatApprovedProviders: Array.isArray(s.internalChatApprovedProviders)
+      ? asProviderList(s.internalChatApprovedProviders)
+      : d.internalChatApprovedProviders,
     evalPaidProvidersEnabled: asBool(s.evalPaidProvidersEnabled, d.evalPaidProvidersEnabled),
     usdToInrRate: asPositiveNumber(s.usdToInrRate, d.usdToInrRate)
   };

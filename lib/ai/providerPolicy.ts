@@ -41,13 +41,32 @@ export function isPaidProvider(provider: AIProviderName): boolean {
  * failure mode of forgetting to configure this is "nothing runs" rather than
  * "everything runs and the data has already left".
  */
+/**
+ * Chatbot classes may NEVER reach these providers, whatever an admin puts in
+ * a list. Groq is the free eval provider: invented fixtures only.
+ */
+export const CHAT_HARD_BLOCKED_PROVIDERS: readonly AIProviderName[] = ['groq'] as const;
+
+export type ApprovalSettings = Pick<AiSettings, 'realLeadDataApprovedProviders'> &
+  Partial<Pick<AiSettings, 'publicChatApprovedProviders' | 'internalChatApprovedProviders'>>;
+
 export function providerAllowedForDataClass(
   provider: AIProviderName,
   dataClass: AIDataClass,
-  settings: Pick<AiSettings, 'realLeadDataApprovedProviders'>
+  settings: ApprovalSettings
 ): PolicyVerdict {
   if (dataClass === 'fixture') {
     return { allowed: true, reason: '' };
+  }
+
+  if (dataClass === 'public_chat' || dataClass === 'internal_chat') {
+    if (CHAT_HARD_BLOCKED_PROVIDERS.includes(provider)) {
+      return { allowed: false, reason: `${provider} may never receive chatbot data (${dataClass}).` };
+    }
+    // Independent lists: a lead-analysis approval approves nothing here.
+    const approved = (dataClass === 'public_chat' ? settings.publicChatApprovedProviders : settings.internalChatApprovedProviders) || [];
+    if (approved.includes(provider)) return { allowed: true, reason: '' };
+    return { allowed: false, reason: `${provider} is not approved for ${dataClass}.` };
   }
 
   const approved = settings.realLeadDataApprovedProviders || [];
