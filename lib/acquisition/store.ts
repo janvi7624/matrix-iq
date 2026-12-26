@@ -1,7 +1,9 @@
 import { QueryTypes, type Transaction } from 'sequelize';
-import { sequelize } from '../db';
+import { db, sequelize } from '../db';
+import { createInteraction } from '../ai/leadConversationStore';
 import type { NormalisedProspect, ProspectStatus } from './prospectInput';
 import type { CatalogueProduct, PitchStatus } from './intelligence';
+import { NOT_NOW_PAUSE_DAYS, REPLY_LABEL, type LoggedReply, type ReplyOutcome } from './reply';
 import { MAX_CONTACTS_PER_PROSPECT, type ContactInput, type ContactSource, type EmailStatus } from './contactInput';
 
 // AI Client Acquisition — database access (tables from migration
@@ -578,6 +580,56 @@ export async function markConverted(org: string, prospectId: string, leadId: str
   return rows.length > 0;
 }
 
+// ---------- Replies ----------
+
+/** Audit action holding a logged reply; new_status is the outcome and the latest row wins. */
+export const REPLY_ACTION = 'Reply logged';
+
+export async function latestReply(org: string, prospectId: string): Promise<LoggedReply | null> {
+  const rows = await select<LoggedReply>(
+    `SELECT a.new_status AS outcome, a.at, a.by
+       FROM audit_logs a JOIN acquisition_prospects p ON p.id = a.entity_id AND p.organization_id = :org
+      WHERE a.entity_type = 'acquisition_prospect' AND a.entity_id = :prospectId AND a.action = :action
+      ORDER BY a.at DESC LIMIT 1`,
+    { org, prospectId, action: REPLY_ACTION }
+  );
+  return rows[0] ?? null;
+}
+
+/**
+ * Saves a reply: outcome, pasted text (on the CRM lead) and withdrawal of any
+ * follow-up still waiting for approval — together or not at all. The outcome
+ * row is written here and not with logAudit, which hides failures: a lost
+ * "not interested" would let the follow-ups carry on. Returns how many
+ * pitches were withdrawn, or null when the prospect is not a converted one.
+ */
+export async function recordReply(
+  org: string,
+  prospectId: string,
+  reply: { outcome: ReplyOutcome; text: string; leadId: string | null },
+  actor: { userId: string; username: string; role: string; ip: string }
+): Promise<number | null> {
+  return sequelize.transaction(async (t) => {
+    const p = await getProspect(org, prospectId, t, true);
+    if (!p || p.status !== 'converted') return null;
+    await db.AuditLog.create({
+      at: new Date(), by: actor.username, actor_id: actor.userId, role: actor.role,
+      entity_type: 'acquisition_prospect', entity_id: prospectId, action: REPLY_ACTION,
+      previous_status: '', new_status: reply.outcome, remarks: REPLY_LABEL[reply.outcome], ip: actor.ip
+    } as never, { transaction: t });
+    if (reply.text && reply.leadId) {
+      await createInteraction({ leadId: reply.leadId, channel: 'email', direction: 'inbound', body: reply.text, createdBy: actor.userId }, t);
+    }
+    const withdrawn = await select<{ id: string }>(
+      `UPDATE acquisition_pitches SET status = 'draft', submitted_at = NULL, updated_at = now()
+        WHERE organization_id = :org AND prospect_id = :prospectId AND status = 'submitted' RETURNING id`,
+      { org, prospectId },
+      t
+    );
+    return withdrawn.length;
+  });
+}
+
 // ---------- Reporting ----------
 
 export interface AcquisitionSummary {
@@ -688,7 +740,9 @@ export async function recentRejectionNotes(org: string, limit = 8): Promise<stri
 /**
  * Converted prospects due a follow-up: their newest approved pitch is 5+ days
  * old, the CRM lead has had no call logged since, fewer than 3 pitches went
- * out, and nothing is already waiting for approval.
+ * out, and nothing is already waiting for approval. A logged reply stops them
+ * for good, except "not now", which pauses them. A draft from before the reply
+ * was withdrawn by it (recordReply) and does not count as waiting.
  */
 export async function prospectsDueFollowUp(org: string, limit = 5): Promise<{ id: string; created_by_id: string; sent: number }[]> {
   return select(
@@ -696,13 +750,18 @@ export async function prospectsDueFollowUp(org: string, limit = 5): Promise<{ id
        FROM acquisition_prospects p
        JOIN acquisition_pitches pi ON pi.prospect_id = p.id
        LEFT JOIN leads l ON l.id = p.converted_lead_id
+       LEFT JOIN LATERAL (
+         SELECT a.new_status, a.at FROM audit_logs a
+          WHERE a.entity_type = 'acquisition_prospect' AND a.entity_id = p.id AND a.action = :replyAction
+          ORDER BY a.at DESC LIMIT 1) r ON true
       WHERE p.organization_id = :org AND p.deleted_at IS NULL AND p.status = 'converted' AND p.created_by_id IS NOT NULL
+        AND (r.at IS NULL OR (r.new_status = 'not_now' AND r.at < now() - make_interval(days => :pauseDays)))
         AND (l.id IS NULL OR l.called_at IS NULL)
-      GROUP BY p.id, p.created_by_id
+      GROUP BY p.id, p.created_by_id, r.at
      HAVING count(*) FILTER (WHERE pi.status IN ('approved','superseded')) BETWEEN 1 AND 2
-        AND count(*) FILTER (WHERE pi.status IN ('draft','submitted')) = 0
+        AND count(*) FILTER (WHERE pi.status = 'submitted' OR (pi.status = 'draft' AND (r.at IS NULL OR pi.created_at > r.at))) = 0
         AND max(pi.decided_at) FILTER (WHERE pi.status = 'approved') < now() - interval '5 days'
       LIMIT ${Math.max(1, Math.min(20, limit))}`,
-    { org }
+    { org, replyAction: REPLY_ACTION, pauseDays: NOT_NOW_PAUSE_DAYS }
   );
 }

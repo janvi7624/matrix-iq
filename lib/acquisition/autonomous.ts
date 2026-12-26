@@ -1,7 +1,7 @@
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../db';
 import { logAudit } from '../auditLogStore';
-import { assignLeads, createOrMergeLead, findDuplicateLead } from '../leadStore';
+import { assignLeads, canWorkLead, createOrMergeLead, findDuplicateLead, findLeadById } from '../leadStore';
 import { findUserById } from '../userStore';
 import { notifyUsers } from '../notificationStore';
 import { createInteraction } from '../ai/leadConversationStore';
@@ -13,11 +13,13 @@ import { dataClassOf, factsOf, matchOf } from './prospectAi';
 import { clientContacts, clientContexts } from './clientMaster';
 import { validateProspect } from './prospectInput';
 import { toLeadInput, validateConvertInput } from './convert';
+import { followUpsHeld, type ReplyOutcome } from './reply';
 import {
   acquireAiLock,
   activeProducts,
   createPitch,
   insertClientProspect,
+  latestReply,
   listContacts,
   prospectClientKeys,
   currentInsights,
@@ -26,6 +28,7 @@ import {
   getProspect,
   listPitches,
   markConverted,
+  recordReply,
   releaseAiLock,
   saveInsight,
   saveMatchReview,
@@ -219,6 +222,49 @@ export async function autoConvert(org: string, prospectId: string, actor: { user
   }
 }
 
+export type LogReplyResult = { ok: true; withdrawn: number; alerted: boolean } | { ok: false; status: 403 | 404 | 409; error: string };
+
+/**
+ * A person logs how the company replied. Allowed for whoever may work the CRM
+ * lead (the same rule as adding to its conversation) and for whoever added the
+ * prospect. "Interested" alerts the lead's owner in the app, unless they
+ * logged it themselves.
+ */
+export async function logReply(
+  org: string,
+  prospectId: string,
+  reply: { outcome: ReplyOutcome; text: string },
+  actor: { userId: string; username: string; role: string; ip: string }
+): Promise<LogReplyResult> {
+  const prospect = await getProspect(org, prospectId);
+  if (!prospect) return { ok: false, status: 404, error: 'Not found' };
+  if (prospect.status !== 'converted') return { ok: false, status: 409, error: 'Hand this prospect over to the CRM first.' };
+  const lead = prospect.converted_lead_id ? await findLeadById(prospect.converted_lead_id) : undefined;
+  const creatorId = await prospectCreator(org, prospectId);
+  if (creatorId !== actor.userId && !(await canWorkLead(actor.username, { created_by: lead?.created_by ?? '', assigned_to: lead?.assigned_to ?? '' }))) {
+    return { ok: false, status: 403, error: 'Only the lead’s owner, their manager or whoever added this prospect can log a reply.' };
+  }
+  if (reply.text && !lead) return { ok: false, status: 409, error: 'The CRM lead was deleted, so the reply text cannot be saved. Clear the text to log only the outcome.' };
+
+  const withdrawn = await recordReply(org, prospectId, { ...reply, leadId: lead?.id ?? null }, actor);
+  if (withdrawn === null) return { ok: false, status: 409, error: 'The prospect changed in the meantime — reload.' };
+
+  let alerted = false;
+  if (reply.outcome === 'interested') {
+    const owner = lead?.assigned_to || (creatorId ? (await findUserById(creatorId).catch(() => undefined))?.username : '');
+    if (owner && owner !== actor.username) {
+      await notifyUsers([owner], {
+        title: `Interested: ${prospect.company_name}`,
+        body: lead ? 'They replied to the pitch and are interested. Contact them.' : 'They replied to the pitch and are interested.',
+        type: 'acquisition_lead',
+        entityType: lead ? 'lead' : 'acquisition_prospect', entityId: lead?.id ?? prospectId
+      });
+      alerted = true;
+    }
+  }
+  return { ok: true, withdrawn, alerted };
+}
+
 /** Picks up to PER_SWEEP untouched prospects and runs the pipeline on each. */
 export async function runAcquisitionSweep(orgOverride?: string): Promise<{ processed: AutoOutcome[]; crossSellAdded: number; approversReminded: number }> {
   const org = orgOverride || currentOrgId();
@@ -262,6 +308,7 @@ const FOLLOW_UP_SYSTEM = [
   'You write a short B2B FOLLOW-UP email for Nanta Tech. Earlier emails (PREVIOUS) got no reply.',
   'Rules: 70-130 words, plain text, polite, new angle (a use case, a quick benefit, or offer a 15-minute call/demo), do not repeat the previous text,',
   'mention ONLY the products named in MATCHED, no invented facts, people, prices, discounts or dates, no guilt-tripping. One clear call to action.',
+  'If REPLY is present they did answer: respect what it says, thank them, and check in lightly instead of saying they did not reply.',
   'If this is the final follow-up (FINAL: yes), close politely and leave the door open.',
   'Reply with JSON only: {"subject": string, "body": string}'
 ].join('\n');
@@ -280,6 +327,7 @@ export async function runFollowUps(org: string): Promise<AutoOutcome[]> {
       const match = matchOf((await currentInsights(org, prospectId)).match);
       const accepted = (match?.candidates ?? []).filter((c) => !match?.review || match.review.decisions[c.productId] !== 'rejected');
       if (!accepted.length) { out.push({ prospectId, status: 'skipped', note: 'no matched products' }); continue; }
+      const reply = await latestReply(org, prospectId);
       const products = await activeProducts(org);
       const matchedIds = new Set(accepted.map((c) => c.productId));
       const res = await runAcquisitionAi({
@@ -289,6 +337,7 @@ export async function runFollowUps(org: string): Promise<AutoOutcome[]> {
           { label: 'PROSPECT', content: prospectSourceText(factsOf(prospect)), untrusted: true },
           { label: 'MATCHED', content: accepted.map((c) => c.productName).join('\n') },
           { label: 'PREVIOUS', content: pitches.map((p) => `Subject: ${p.subject}\n${p.body}`).join('\n---\n').slice(0, 4000) },
+          ...(reply ? [{ label: 'REPLY', content: 'A while ago they answered that the timing was not right.' }] : []),
           { label: 'FINAL', content: d.sent >= 2 ? 'yes' : 'no' }
         ],
         sanitize: (raw: unknown) => {
@@ -298,6 +347,8 @@ export async function runFollowUps(org: string): Promise<AutoOutcome[]> {
         maxTokens: 1200
       });
       if (!res.ok) { out.push({ prospectId, status: 'failed', note: res.reason }); continue; }
+      // A reply may have been logged while the AI was writing.
+      if (followUpsHeld(await latestReply(org, prospectId))) { out.push({ prospectId, status: 'skipped', note: 'they replied' }); continue; }
       const pitchId = await createPitch(org, prospectId, { subject: res.data.subject, body: res.data.body, origin: 'ai', aiRunId: res.runId, userId: d.created_by_id });
       if (pitchId) await transitionPitch(org, pitchId, 'draft', 'submitted', null);
       await audit(prospectId, `Follow-up #${d.sent + 1} drafted and submitted`, { remarks: 'No call logged since the last approved pitch.' });

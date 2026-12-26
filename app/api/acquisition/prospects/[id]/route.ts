@@ -7,7 +7,7 @@ import { acquisitionPermissions } from '@/lib/acquisition/access';
 import { auditProspect, deny } from '@/lib/acquisition/http';
 import { validateProspect } from '@/lib/acquisition/prospectInput';
 import { getAiSettings } from '@/lib/ai/aiSettingsStore';
-import { activeProducts, currentInsights, deleteProspect, eraseContacts, getProspect, isContactsTableMissing, listContacts, listPitches, recentActivity, updateProspect } from '@/lib/acquisition/store';
+import { activeProducts, currentInsights, deleteProspect, eraseContacts, getProspect, isContactsTableMissing, latestReply, listContacts, listPitches, recentActivity, updateProspect } from '@/lib/acquisition/store';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,13 +24,14 @@ export async function GET(request: NextRequest, { params }: Params) {
     const { org, viewer } = gate.ctx;
     const prospect = await getProspect(org, id);
     if (!prospect) return deny(404, 'Not found');
-    const [insights, pitches, activity, products, ai, contacts] = await Promise.all([
+    const [insights, pitches, activity, products, ai, contacts, reply] = await Promise.all([
       currentInsights(org, id),
       listPitches(org, id),
       recentActivity(org, id, 50),
       activeProducts(org),
       getAiSettings(),
-      listContacts(org, id)
+      listContacts(org, id),
+      latestReply(org, id)
     ]);
     // People who unsubscribed from any of our mail must not be pitched by hand either.
     const emails = (contacts ?? []).map((c) => c.email).filter(Boolean);
@@ -42,6 +43,7 @@ export async function GET(request: NextRequest, { params }: Params) {
       insights,
       pitches,
       activity,
+      reply,
       // null: the contacts migration has not been run here yet — the page hides the section.
       contacts: contacts && contacts.map((c) => ({ ...c, unsubscribed: optedOut.has(c.email) })),
       products: products.map((p) => ({ id: p.id, name: p.name, category: p.category })),

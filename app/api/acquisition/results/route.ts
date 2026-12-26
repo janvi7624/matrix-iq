@@ -16,7 +16,7 @@ export async function GET(request: NextRequest) {
   const one = async <T,>(sql: string): Promise<T> =>
     ((await sequelize.query(sql, { replacements: { org }, type: QueryTypes.SELECT })) as T[])[0];
   try {
-    const [tiers, pitches, emailed, leads, cost] = await Promise.all([
+    const [tiers, pitches, emailed, leads, replies, cost] = await Promise.all([
       sequelize.query(
         `SELECT coalesce(s.payload->>'tier', 'unscored') AS tier, count(*)::int AS n
            FROM acquisition_prospects p
@@ -43,6 +43,13 @@ export async function GET(request: NextRequest) {
            FROM acquisition_prospects p LEFT JOIN leads l ON l.id = p.converted_lead_id
           WHERE p.organization_id = :org AND p.deleted_at IS NULL AND p.status = 'converted'`
       ),
+      one<{ total: number; interested: number }>(
+        `SELECT count(*)::int AS total, count(*) FILTER (WHERE r.outcome = 'interested')::int AS interested
+           FROM (SELECT DISTINCT ON (a.entity_id) a.new_status AS outcome
+                   FROM audit_logs a JOIN acquisition_prospects p ON p.id = a.entity_id
+                  WHERE p.organization_id = :org AND p.deleted_at IS NULL AND a.entity_type = 'acquisition_prospect' AND a.action = 'Reply logged'
+                  ORDER BY a.entity_id, a.at DESC) r`
+      ),
       one<{ usd: number }>(
         `SELECT coalesce(sum(cost_usd), 0)::float AS usd FROM ai_runs
           WHERE organization_id = :org AND purpose LIKE 'acq_%'`
@@ -54,6 +61,7 @@ export async function GET(request: NextRequest) {
       pitches,
       emailed,
       leads,
+      replies,
       aiCostUsd: cost.usd,
       costPerLeadUsd: leads.converted ? cost.usd / leads.converted : null
     });

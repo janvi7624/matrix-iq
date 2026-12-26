@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ArrowRightLeft, Building2, CheckCircle2, ClipboardCopy, FileText, Gauge, History, Microscope, PackageSearch, Pencil, Sparkles, Trash2, Users } from 'lucide-react';
+import { ArrowRightLeft, Building2, CheckCircle2, ClipboardCopy, FileText, Gauge, History, MessageSquareReply, Microscope, PackageSearch, Pencil, Sparkles, Trash2, Users } from 'lucide-react';
 import AppShell from '../AppShell';
 import { AiNotice, AiSection } from '../ai/AiUi';
 import CommonButton from '../ui/CommonButton';
@@ -13,9 +13,11 @@ import Modal from '../ui/Modal';
 import { SkeletonRows } from '../ui/Skeleton';
 import { useToast } from '../ui/ToastProvider';
 import ContactsSection, { type SavedContact } from './ContactsSection';
+import LogReplyModal from './LogReplyModal';
 import { ClientChip, ProspectFields, StatusChip } from './AcquisitionWorkspace';
 import styles from './acquisition.module.css';
 import { usePrompt } from '@/components/ui/PromptDialog';
+import { followUpsHeld, NOT_NOW_PAUSE_DAYS, REPLY_LABEL, type LoggedReply } from '@/lib/acquisition/reply';
 
 interface Insight {
   id: string;
@@ -47,6 +49,7 @@ interface Detail {
   insights: { research?: Insight; score?: Insight; match?: Insight };
   pitches: Pitch[];
   activity: { at: string; by: string; action: string; remarks: string }[];
+  reply: LoggedReply | null;
   /** null when this database has no contacts table yet. */
   contacts: SavedContact[] | null;
   products: { id: string; name: string; category: string }[];
@@ -90,6 +93,7 @@ export default function ProspectDetail({ id }: { id: string }) {
   const [aiError, setAiError] = useState<Record<string, string>>({});
   const [editing, setEditing] = useState(false);
   const [converting, setConverting] = useState(false);
+  const [replying, setReplying] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -206,6 +210,26 @@ export default function ProspectDetail({ id }: { id: string }) {
           </AiSection>
         </div>
 
+        {converted && (
+          <AiSection icon={MessageSquareReply} title="Reply" description="Record how they answered. MatrixIQ does not read your mailbox."
+            aside={perm.edit ? <CommonButton size="sm" variant={d.reply ? 'ghost' : 'primary'} leadingIcon={<MessageSquareReply size={14} />} onClick={() => setReplying(true)}>{d.reply ? 'Log another reply' : 'Log reply'}</CommonButton> : undefined}>
+            <div className={styles.body}>
+              {d.reply ? (
+                <>
+                  <div className={styles.actions}>
+                    <span className={`${styles.chip} ${styles[`chip_${d.reply.outcome}`] || ''}`}>{REPLY_LABEL[d.reply.outcome]}</span>
+                    <span className={styles.muted}>Logged by {d.reply.by} on {new Date(d.reply.at).toLocaleString()}</span>
+                  </div>
+                  <span className={styles.muted}>
+                    {d.reply.outcome !== 'not_now' ? 'Automatic follow-up drafts are stopped.'
+                      : followUpsHeld(d.reply) ? `Automatic follow-up drafts are paused for ${NOT_NOW_PAUSE_DAYS} days from that date.` : 'The pause is over, so follow-up drafts can start again.'}
+                  </span>
+                </>
+              ) : <span className={styles.muted}>No reply logged yet. Without one, MatrixIQ drafts follow-ups for approval.</span>}
+            </div>
+          </AiSection>
+        )}
+
         {d.contacts && <ContactsSection prospectId={id} contacts={d.contacts} canEdit={perm.edit} converted={converted} reload={load}
           pitch={p.source === 'client_master' ? null : approvedPitch ?? null} />}
 
@@ -272,6 +296,7 @@ export default function ProspectDetail({ id }: { id: string }) {
       </div>
 
       {editing && <EditModal d={d} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); void load(); }} />}
+      {replying && <LogReplyModal prospectId={id} onClose={() => setReplying(false)} onDone={() => { setReplying(false); void load(); }} />}
       {converting && <ConvertModal id={id} saved={d.contacts ?? []} fromClient={p.source === 'client_master' && !!perm.clientMaster} onClose={() => setConverting(false)} onDone={() => { setConverting(false); void load(); }} />}
     </AppShell>
   );
