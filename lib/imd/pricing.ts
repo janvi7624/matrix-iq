@@ -73,9 +73,10 @@ export interface OptionGroup {
 }
 
 /** ₹ per unit added by the chosen options; missing required groups use their first choice. */
-export function optionDelta(groups: OptionGroup[] | undefined, chosen: Record<string, string> | undefined, faceSqft: number, widthMm: number): { amount: number; missing: string[] } {
+export function optionDelta(groups: OptionGroup[] | undefined, chosen: Record<string, string> | undefined, faceSqft: number, widthMm: number): { amount: number; missing: string[]; labels: string[] } {
   let amount = 0;
   const missing: string[] = [];
+  const labels: string[] = [];
   for (const g of groups || []) {
     let c = g.choices.find((x) => x.key === chosen?.[g.key]);
     if (!c && g.required) {
@@ -83,15 +84,17 @@ export function optionDelta(groups: OptionGroup[] | undefined, chosen: Record<st
       if (c) missing.push(g.label);
     }
     if (!c) continue;
+    labels.push(`${g.label}: ${c.label}`);
     const d = Number.isFinite(c.price_delta) ? c.price_delta : 0;
     amount += c.per === 'sqft' ? d * faceSqft : c.per === 'rmt' ? d * (widthMm / 1000) : d;
   }
-  return { amount, missing };
+  return { amount, missing, labels };
 }
 
 export interface PricingCatalogItem {
   id: string;
   name: string;
+  variant_label?: string;
   pricing_method: PricingMethod;
   unit: string;
   rate: number;
@@ -161,6 +164,8 @@ export interface BoqLine {
   id: string;
   room: string;
   name: string;
+  /** Variant and chosen options, e.g. "Large · Finish: Walnut · Handle: Profile". Empty if none. */
+  spec: string;
   size: string;
   qty: number;
   unit: string;
@@ -407,6 +412,7 @@ export function priceDesign(
       id: ri.id,
       room: ri.room,
       name,
+      spec: [item.variant_label || '', ...opt.labels].filter(Boolean).join(' · '),
       size: [W, H, D].some(Boolean) ? [W, H, D].map((v) => (v ? String(v) : '–')).join(' × ') + ' mm' + areaNote : '',
       qty,
       unit: unitLabel,
@@ -431,7 +437,7 @@ export function priceDesign(
     const gstPct = num(settings.installationGstPercent, 18);
     const gst = round2((taxable * gstPct) / 100);
     lines.push({
-      id: 'installation', room: 'Services', name: `Installation (${installPct}%)`, size: '', qty: 1, unit: 'lot', method: 'service',
+      id: 'installation', room: 'Services', name: `Installation (${installPct}%)`, spec: '', size: '', qty: 1, unit: 'lot', method: 'service',
       unit_base: taxable, unit_labour: 0, unit_price: taxable, gross: taxable, discount: 0, taxable, gst_percent: gstPct, gst, amount: round2(taxable + gst), warnings: []
     });
   }

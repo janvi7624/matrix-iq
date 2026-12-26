@@ -19,7 +19,7 @@ export function boqToQuotation(boq: Boq, designName: string): ModularQuotationFi
     const g = groups.get(l.room) ?? { label: l.room, lineItems: [] };
     const gst = l.gst_percent !== 18 ? ` · GST ${l.gst_percent}%` : '';
     g.lineItems.push({
-      description: [l.name, l.size, l.discount ? `less discount ₹${l.discount.toLocaleString('en-IN')}` : ''].filter(Boolean).join(' — ') + gst,
+      description: [l.name, l.spec, l.size, l.discount ? `less discount ₹${l.discount.toLocaleString('en-IN')}` : ''].filter(Boolean).join(' — ') + gst,
       qty: l.qty,
       rate: l.unit_price,
       amount: l.gross,

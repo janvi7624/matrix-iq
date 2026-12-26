@@ -131,7 +131,7 @@ export async function downloadPresentationPdf(input: PresentationInput): Promise
     header(room);
     const lines = input.boq.lines.filter((l) => l.room === room);
     table(28, ['Item', 'Size (W x H x D)', 'Qty', 'Rate', 'GST', 'Amount'],
-      lines.map((l) => [l.name + (l.discount ? `\nDiscount ${formatNumberPdf(l.discount)}` : ''), l.size || '-', `${l.qty} ${l.unit}`, formatNumberPdf(l.unit_price), `${l.gst_percent}%`, formatNumberPdf(l.amount)]),
+      lines.map((l) => [l.name + (l.spec ? `\n${l.spec}` : '') + (l.discount ? `\nDiscount ${formatNumberPdf(l.discount)}` : ''), l.size || '-', `${l.qty} ${l.unit}`, formatNumberPdf(l.unit_price), `${l.gst_percent}%`, formatNumberPdf(l.amount)]),
       [2, 3, 4, 5]);
     const total = lines.reduce((s, l) => s + l.amount, 0);
     doc.setFont('helvetica', 'bold');

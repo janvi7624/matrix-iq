@@ -79,6 +79,14 @@ describe('imd option groups', () => {
     expect(b.lines[0].taxable).toBeCloseTo(1000 + 50 + 20 + 304.8, 1);
     expect(b.lines[0].warnings).toEqual([]);
   });
+
+  it('carries the variant and chosen option labels on the line for PDF / quotation', () => {
+    const item: PricingCatalogItem = { id: 'v', name: 'Sofa', variant_label: '3-seater', pricing_method: 'fixed', unit: 'nos', rate: 1000, gst_percent: 18,
+      option_groups: [{ key: 'fab', label: 'Fabric', choices: [{ key: 'vel', label: 'Velvet', price_delta: 200 }] }, { key: 'leg', label: 'Legs', choices: [{ key: 'oak', label: 'Oak', price_delta: 0 }] }] };
+    const boq = priceDesign([{ id: '1', room: 'R', catalogItem: item, qty: 1, options: { fab: 'vel' } }], []);
+    expect(boq.lines[0].spec).toBe('3-seater · Fabric: Velvet');
+    expect(priceDesign([{ id: '1', room: 'R', catalogItem: { ...item, variant_label: '', option_groups: [] }, qty: 1 }], []).lines[0].spec).toBe('');
+  });
 });
 
 describe('imd billed area reconciles with the note', () => {

@@ -349,7 +349,7 @@ export default function InteriorWorkspaceView({ designId }: { designId: string }
                   <tbody>
                     {boq.lines.map((l) => (
                       <tr key={l.id}>
-                        <td>{l.room}</td><td>{l.name}</td><td className={styles.muted}>{l.size}</td>
+                        <td>{l.room}</td><td>{l.name}{l.spec && <div className={styles.muted}>{l.spec}</div>}</td><td className={styles.muted}>{l.size}</td>
                         <td className={styles.num}>{l.qty}</td><td className={styles.num}>{inr(l.unit_price)}</td><td className={styles.num}>{l.discount ? inr(l.discount) : '—'}</td>
                         <td className={styles.num}>{inr(l.taxable)}</td><td className={styles.num}>{l.gst_percent}% · {inr(l.gst)}</td><td className={styles.num}><strong>{inr(l.amount)}</strong></td>
                       </tr>
