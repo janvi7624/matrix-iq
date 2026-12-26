@@ -80,7 +80,7 @@ describe('CSV import plan', () => {
     const plan = planImport(csv, { companyKeys: new Set(), domains: new Set(['gamma.example']) });
     expect(plan.fileErrors).toEqual([]);
     expect(plan.rows.map((r) => r.status)).toEqual(['valid', 'duplicate_in_file', 'invalid', 'duplicate_existing', 'duplicate_in_file']);
-    expect(plan.summary).toEqual({ total: 5, valid: 1, duplicateInFile: 2, duplicateExisting: 1, invalid: 1 });
+    expect(plan.summary).toEqual({ total: 5, valid: 1, duplicateInFile: 2, duplicateExisting: 1, invalid: 1, contacts: 0 });
   });
   it('refuses files with personal-data columns', () => {
     const plan = planImport('Company,Email\nQA_TEST_ A,a@example.com', NONE);

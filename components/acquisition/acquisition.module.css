@@ -76,4 +76,10 @@
 .pitchText { white-space: pre-wrap; font-size: 13px; line-height: 1.55; color: var(--mx-ink, #111827); background: var(--mx-surface-sunken, #f8fafc); padding: 10px 12px; border-radius: 8px; }
 .error { color: #b91c1c; font-size: 13px; }
 .importTable { max-height: 280px; overflow: auto; border: 1px solid var(--mx-border, #e5e7eb); border-radius: 8px; }
+.contact { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 10px 14px; border: 1px solid var(--mx-border, #e5e7eb); border-radius: 12px; font-size: 13px; }
+.contactWho { flex: 1 1 180px; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.contactReach { flex: 2 1 240px; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; overflow-wrap: anywhere; }
+.contactReach a { min-width: 0; color: var(--mx-ink, #111827); }
+.check { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; cursor: pointer; }
+.check input { flex: none; margin-top: 2px; }
 .chip_client { background: #eff6ff; color: #1e40af; border-color: #bfdbfe; }

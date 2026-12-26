@@ -14,7 +14,9 @@ import { getProspect, listPitches } from './store';
 //   - ACQUISITION_EMAIL_ENABLED must be exactly 'true'; otherwise a dry run
 //     (audited, nothing leaves the server).
 //   - a human approved the exact text (only approved pitches are sent).
-//   - a contact email is on file (Client Master prospects).
+//   - a contact email is on file in Client Master. Contacts saved on the
+//     prospect are deliberately NOT used: their addresses are unchecked, and
+//     cold mail to unchecked addresses costs the sending domain its reputation.
 //   - the address has not unsubscribed (shared email_unsubscribes list).
 //   - never twice for the same pitch (the audit row is the marker).
 //   - every mail carries an unsubscribe link.
@@ -42,7 +44,7 @@ export async function emailApprovedPitch(org: string, prospectId: string, actorU
     if (!prospect) return { sent: false, note: 'Prospect not found.' };
     const pitch = (await listPitches(org, prospectId)).find((p) => p.status === 'approved');
     if (!pitch) return { sent: false, note: 'No approved pitch.' };
-    if (!prospect.client_key) return { sent: false, note: 'No contact email on file — send it yourself.' };
+    if (!prospect.client_key) return { sent: false, note: 'Not an existing client — send the pitch yourself.' };
     const contact = (await clientContacts(org, prospect.client_key)).find((c) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c.email));
     if (!contact) return { sent: false, note: 'No contact email on file — send it yourself.' };
 

@@ -179,8 +179,8 @@ export default function AcquisitionWorkspace() {
         <div className={styles.banner}>
           <Info size={16} style={{ flex: 'none', marginTop: 2 }} />
           <span>
-            <strong>Autonomous:</strong> new prospects are researched, scored, matched and pitched by AI automatically. You approve; approval creates the CRM lead and emails the pitch to the contact when one is on file (with an unsubscribe link). Company-level
-            data only (no personal contact data). AI results show their provider, cost and the exact evidence they rely on; claims without evidence
+            <strong>Autonomous:</strong> new prospects are researched, scored, matched and pitched by AI automatically. You approve; approval creates the CRM lead and emails the pitch when the company is an existing client with a contact email (with an unsubscribe link). Contacts
+            you save on a prospect are never emailed automatically or sent to the AI. AI results show their provider, cost and the exact evidence they rely on; claims without evidence
             are discarded.
           </span>
         </div>
@@ -302,7 +302,7 @@ export function ProspectFields({ form, setForm }: { form: typeof EMPTY_FORM; set
         <label><span className={styles.label}>Country</span><Input value={form.country} onChange={set('country')} maxLength={120} /></label>
       </div>
       <label>
-        <span className={styles.label}>Known needs / notes (company-level — no personal contact details)</span>
+        <span className={styles.label}>Known needs / notes (about the company — save people under Contacts)</span>
         <Textarea value={form.notes} onChange={set('notes')} rows={4} maxLength={4000} />
       </label>
     </div>
@@ -337,12 +337,13 @@ function NewProspectModal({ onClose, onCreated }: { onClose: () => void; onCreat
 }
 
 interface PlanRow { line: number; status: string; reasons: string[]; value?: { companyName: string; industry: string; city: string; websiteDomain: string } }
-interface Plan { fileErrors: string[]; rows: PlanRow[]; summary: { total: number; valid: number; duplicateInFile: number; duplicateExisting: number; invalid: number } }
+interface Plan { fileErrors: string[]; rows: PlanRow[]; summary: { total: number; valid: number; duplicateInFile: number; duplicateExisting: number; invalid: number; contacts: number } }
 
 function ImportModal({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
   const toast = useToast();
   const [csv, setCsv] = useState('');
   const [filename, setFilename] = useState('');
+  const [contacts, setContacts] = useState(false);
   const [plan, setPlan] = useState<Plan | null>(null);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -358,12 +359,12 @@ function ImportModal({ onClose, onDone }: { onClose: () => void; onDone: () => v
     setBusy(true);
     setErr('');
     try {
-      const res = await fetch('/api/acquisition/prospects/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ csv, filename, commit }) });
+      const res = await fetch('/api/acquisition/prospects/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ csv, filename, commit, contacts }) });
       const d = await res.json().catch(() => ({}));
       if (d.plan) setPlan(d.plan);
       if (!res.ok) { setErr(d.error || d.plan?.fileErrors?.join(' ') || 'Import failed.'); return; }
       if (commit) {
-        toast.success(`Imported ${d.created} prospect(s).${d.duplicatesAtCommit ? ` ${d.duplicatesAtCommit} became duplicates while importing.` : ''}`);
+        toast.success(`Imported ${d.created} prospect(s)${d.contactsCreated ? ` and ${d.contactsCreated} contact(s)` : ''}.${d.duplicatesAtCommit ? ` ${d.duplicatesAtCommit} became duplicates while importing.` : ''}`);
         onDone();
       }
     } finally {
@@ -383,14 +384,23 @@ function ImportModal({ onClose, onDone }: { onClose: () => void; onDone: () => v
       <div className={styles.body} style={{ padding: 0 }}>
         <span className={styles.muted}>
           Columns: <code>Company</code> (required), <code>Website</code>, <code>Industry</code>, <code>City</code>, <code>Country</code>, <code>Size</code> (1-10, 11-50, 51-200, 201-1000, 1000+), <code>Notes</code>. Up to 1,000 rows.
-          Files with email/phone/contact columns are refused — company-level data only.
         </span>
+        <label className={styles.check}>
+          <input type="checkbox" checked={contacts} onChange={(e) => { setContacts(e.target.checked); setPlan(null); setErr(''); }} />
+          <span>
+            Import contact people
+            <span className={styles.muted} style={{ display: 'block' }}>
+              Reads <code>Contact Name</code>, <code>Designation</code>, <code>Email</code> and <code>Phone</code>, one person per row. Left off, a file with these columns is refused.
+            </span>
+          </span>
+        </label>
         <input type="file" accept=".csv,text/csv" onChange={(e) => onFile(e.target.files?.[0])} aria-label="CSV file" />
         {err && <div className={styles.error}>{err}</div>}
         {plan && !plan.fileErrors.length && (
           <>
             <div className={styles.actions}>
               <span className={`${styles.chip} ${styles.chip_qualified}`}>{plan.summary.valid} valid</span>
+              {plan.summary.contacts > 0 && <span className={`${styles.chip} ${styles.chip_matched}`}>{plan.summary.contacts} with a contact</span>}
               <span className={`${styles.chip} ${styles.chip_researched}`}>{plan.summary.duplicateExisting} already prospects</span>
               <span className={`${styles.chip} ${styles.chip_pitch_approved}`}>{plan.summary.duplicateInFile} duplicates in file</span>
               <span className={`${styles.chip} ${styles.chip_disqualified}`}>{plan.summary.invalid} invalid</span>

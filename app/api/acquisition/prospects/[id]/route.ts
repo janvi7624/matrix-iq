@@ -7,7 +7,7 @@ import { acquisitionPermissions } from '@/lib/acquisition/access';
 import { auditProspect, deny } from '@/lib/acquisition/http';
 import { validateProspect } from '@/lib/acquisition/prospectInput';
 import { getAiSettings } from '@/lib/ai/aiSettingsStore';
-import { activeProducts, currentInsights, deleteProspect, getProspect, listPitches, recentActivity, updateProspect } from '@/lib/acquisition/store';
+import { activeProducts, currentInsights, deleteProspect, eraseContacts, getProspect, isContactsTableMissing, listContacts, listPitches, recentActivity, updateProspect } from '@/lib/acquisition/store';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,18 +24,21 @@ export async function GET(request: NextRequest, { params }: Params) {
     const { org, viewer } = gate.ctx;
     const prospect = await getProspect(org, id);
     if (!prospect) return deny(404, 'Not found');
-    const [insights, pitches, activity, products, ai] = await Promise.all([
+    const [insights, pitches, activity, products, ai, contacts] = await Promise.all([
       currentInsights(org, id),
       listPitches(org, id),
       recentActivity(org, id, 50),
       activeProducts(org),
-      getAiSettings()
+      getAiSettings(),
+      listContacts(org, id)
     ]);
     return NextResponse.json({
       prospect,
       insights,
       pitches,
       activity,
+      // null: the contacts migration has not been run here yet — the page hides the section.
+      contacts,
       products: products.map((p) => ({ id: p.id, name: p.name, category: p.category })),
       permissions: { ...acquisitionPermissions(viewer.role), clientMaster: await isModuleAccessAllowed('client-master', viewer) },
       viewer: { userId: viewer.userId },
@@ -68,8 +71,10 @@ export async function PATCH(request: NextRequest, { params }: Params) {
   }
 }
 
-// DELETE — hard delete (cascades insights and pitches). Converted prospects are
-// kept, because the CRM lead points back at them.
+// DELETE — soft delete: an admin can restore the prospect from Trash. Its
+// contacts are the exception and are erased for good, so no personal data
+// outlives the prospect. Converted prospects are kept, because the CRM lead
+// points back at them.
 export async function DELETE(request: NextRequest, { params }: Params) {
   const gate = await acquisitionContext(request, 'edit');
   if (!gate.ok) return deny(gate.status, gate.error);
@@ -82,6 +87,9 @@ export async function DELETE(request: NextRequest, { params }: Params) {
     // Audited first: the activity query joins through the prospect, so the row
     // stays in audit_logs (the permanent record) even after the prospect is gone.
     await auditProspect(request, gate.ctx, id, 'Prospect deleted', { from: existing.status, remarks: existing.company_name });
+    await eraseContacts(gate.ctx.org, id).catch((error) => {
+      if (!isContactsTableMissing(error)) throw error;
+    });
     await deleteProspect(gate.ctx.org, id);
     return NextResponse.json({ ok: true });
   } catch (error) {

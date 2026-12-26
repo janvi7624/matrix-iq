@@ -12,6 +12,7 @@ import Textarea from '../ui/Textarea';
 import Modal from '../ui/Modal';
 import { SkeletonRows } from '../ui/Skeleton';
 import { useToast } from '../ui/ToastProvider';
+import ContactsSection, { type SavedContact } from './ContactsSection';
 import { ClientChip, ProspectFields, StatusChip } from './AcquisitionWorkspace';
 import styles from './acquisition.module.css';
 import { usePrompt } from '@/components/ui/PromptDialog';
@@ -46,6 +47,8 @@ interface Detail {
   insights: { research?: Insight; score?: Insight; match?: Insight };
   pitches: Pitch[];
   activity: { at: string; by: string; action: string; remarks: string }[];
+  /** null when this database has no contacts table yet. */
+  contacts: SavedContact[] | null;
   products: { id: string; name: string; category: string }[];
   permissions: { view: boolean; edit: boolean; run_ai: boolean; review: boolean; approve: boolean; convert: boolean; clientMaster?: boolean };
   viewer: { userId: string };
@@ -136,7 +139,7 @@ export default function ProspectDetail({ id }: { id: string }) {
   const approvedPitch = d.pitches.find((x) => x.status === 'approved');
 
   const del = async () => {
-    if (!confirm(`Delete ${p.company_name}? Its research, scores and pitches are deleted too.`)) return;
+    if (!confirm(`Delete ${p.company_name}? Its research, scores and pitches go with it, and its contacts are erased for good.`)) return;
     try {
       await call(`/api/acquisition/prospects/${id}`, { method: 'DELETE' });
       toast.success('Prospect deleted.');
@@ -203,6 +206,8 @@ export default function ProspectDetail({ id }: { id: string }) {
           </AiSection>
         </div>
 
+        {d.contacts && <ContactsSection prospectId={id} contacts={d.contacts} canEdit={perm.edit} converted={converted} reload={load} />}
+
         <AiSection icon={Microscope} title="1 · Research" description="Built only from the information recorded above — no web lookup. Every finding quotes its evidence."
           aside={perm.run_ai && !converted ? <CommonButton size="sm" variant={research ? 'ghost' : 'primary'} leadingIcon={<Sparkles size={14} />} loading={running === 'research'} disabled={!!running} onClick={() => runAi('research')}>{research ? 'Re-run' : 'Run research'}</CommonButton> : undefined}>
           <div className={styles.body}>
@@ -266,7 +271,7 @@ export default function ProspectDetail({ id }: { id: string }) {
       </div>
 
       {editing && <EditModal d={d} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); void load(); }} />}
-      {converting && <ConvertModal id={id} fromClient={p.source === 'client_master' && !!perm.clientMaster} onClose={() => setConverting(false)} onDone={() => { setConverting(false); void load(); }} />}
+      {converting && <ConvertModal id={id} saved={d.contacts ?? []} fromClient={p.source === 'client_master' && !!perm.clientMaster} onClose={() => setConverting(false)} onDone={() => { setConverting(false); void load(); }} />}
     </AppShell>
   );
 }
@@ -499,11 +504,11 @@ function EditModal({ d, onClose, onSaved }: { d: Detail; onClose: () => void; on
   );
 }
 
-function ConvertModal({ id, fromClient, onClose, onDone }: { id: string; fromClient: boolean; onClose: () => void; onDone: () => void }) {
+function ConvertModal({ id, saved, fromClient, onClose, onDone }: { id: string; saved: SavedContact[]; fromClient: boolean; onClose: () => void; onDone: () => void }) {
   const toast = useToast();
-  const [f, setF] = useState({ contactName: '', mobile: '', email: '', designation: '' });
+  const [f, setF] = useState(() => ({ contactName: saved[0]?.name ?? '', mobile: saved[0]?.phone ?? '', email: saved[0]?.email ?? '', designation: saved[0]?.designation ?? '' }));
   // Existing client: contacts already on its projects, fetched only on request
-  // to pre-fill this form. They go to the CRM lead, never into acquisition.
+  // to pre-fill this form. Nothing typed or picked here is saved on the prospect.
   const [contacts, setContacts] = useState<{ name: string; mobile: string; email: string }[] | null>(null);
   const loadContacts = async () => {
     try {
@@ -533,11 +538,17 @@ function ConvertModal({ id, fromClient, onClose, onDone }: { id: string; fromCli
     <Modal title="Convert to CRM lead" ariaLabel="Convert to CRM lead" onClose={onClose}
       footer={<><CommonButton variant="ghost" onClick={onClose}>Cancel</CommonButton><CommonButton variant="primary" loading={busy} onClick={save}>Create / merge lead</CommonButton></>}>
       <div className={styles.body} style={{ padding: 0 }}>
-        <span className={styles.muted}>The contact person goes straight into the CRM lead (Lead Capture), like any captured lead. It is not stored in the acquisition workspace. An existing lead with the same mobile or email is merged, not duplicated.</span>
+        <span className={styles.muted}>The contact person goes straight into the CRM lead (Lead Capture), like any captured lead. An existing lead with the same mobile or email is merged, not duplicated.</span>
+        {saved.length > 1 && (
+          <Select value="" onValueChange={(v) => { const c = saved.find((x) => x.id === v); if (c) setF({ contactName: c.name, mobile: c.phone, email: c.email, designation: c.designation }); }} aria-label="Saved contact" placeholder="Use another saved contact…">
+            <option value="">Use another saved contact…</option>
+            {saved.map((c) => <option key={c.id} value={c.id}>{c.name}{c.designation ? ` · ${c.designation}` : ''}</option>)}
+          </Select>
+        )}
         {fromClient && (contacts === null ? (
           <CommonButton variant="ghost" size="sm" leadingIcon={<Users size={14} />} onClick={loadContacts}>Use a contact from Client Master</CommonButton>
         ) : contacts.length ? (
-          <Select value="" onValueChange={(v) => { const c = contacts[Number(v)]; if (c) setF({ ...f, contactName: c.name, mobile: c.mobile, email: c.email }); }} aria-label="Client Master contact" placeholder="Pick a recorded contact…">
+          <Select value="" onValueChange={(v) => { const c = contacts[Number(v)]; if (c) setF({ contactName: c.name, mobile: c.mobile, email: c.email, designation: '' }); }} aria-label="Client Master contact" placeholder="Pick a recorded contact…">
             <option value="">Pick a recorded contact…</option>
             {contacts.map((c, i) => <option key={i} value={String(i)}>{c.name}{c.mobile ? ` · ${c.mobile}` : ''}{c.email ? ` · ${c.email}` : ''}</option>)}
           </Select>
