@@ -56,6 +56,7 @@ export const searchLeads: ChatTool<typeof searchSchema> = {
   description:
     'Leads the user may see on the Leads screen, newest first, with optional filters. Phone numbers and emails are never returned. "unattended" = assigned but not called in time.',
   module: 'leads',
+  opensWith: ['leads'],
   schema: searchSchema,
   async run(ctx, input) {
     if (!(await mayUseModule(ctx.viewer, 'leads'))) return noAccess(ctx, 'search_leads');
@@ -90,6 +91,7 @@ export const getLead: ChatTool<typeof getSchema> = {
   name: 'get_lead',
   description: 'One lead in detail (notes, last call remark, AI next step), by the id returned from search_leads or a follow-up tool.',
   module: 'leads',
+  opensWith: ['leads'],
   schema: getSchema,
   async run(ctx, input) {
     if (!(await mayUseModule(ctx.viewer, 'leads'))) return noAccess(ctx, 'get_lead');
@@ -130,6 +132,7 @@ export const leadStats: ChatTool<typeof statsSchema> = {
   name: 'lead_stats',
   description: 'Lead counts exactly as on the Leads screen Overview: totals, today, hot, unattended, unassigned, call outcomes, origins, and per salesperson.',
   module: 'leads',
+  opensWith: ['leads'],
   schema: statsSchema,
   async run(ctx) {
     if (!(await mayUseModule(ctx.viewer, 'leads'))) return noAccess(ctx, 'lead_stats');

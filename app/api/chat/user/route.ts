@@ -3,14 +3,14 @@ import { z } from 'zod';
 import { getSessionFromRequest } from '@/lib/auth';
 import { runAsOrg } from '@/lib/tenant/context';
 import { getAiSettings } from '@/lib/ai/aiSettingsStore';
-import { filterChatCandidates } from '@/lib/ai/chat/guardedChat';
 import { isSameOriginRequest } from '@/lib/chat/sameOrigin';
 import { DbCostLedger } from '@/lib/chat/costLedgerDb';
 import { acquireRunLock, releaseRunLock } from '@/lib/chat/runLock';
 import { USER_MESSAGE_MAX } from '@/lib/chat/messageLimits';
 import { buildChatViewer, scopeFingerprint } from '@/lib/chat/user/chatViewer';
 import { refreshPermissionCaches } from '@/lib/chat/user/freshPermissions';
-import { userChatProviders } from '@/lib/chat/user/providers';
+import { outOfScopeReply } from '@/lib/chat/user/scope';
+import { userChatGate } from '@/lib/chat/user/providers';
 import { userSystemPrompt, USER_PROMPT_VERSION } from '@/lib/chat/user/systemPrompt';
 import { runUserLoop, type LoopResult } from '@/lib/chat/user/loop';
 import { openChatModules } from '@/lib/chat/user/tools/moduleGate';
@@ -74,8 +74,9 @@ export async function POST(request: NextRequest) {
     if (!parsed.success) return json(400, { error: 'Invalid request', code: 'invalid' });
     const body = parsed.data;
 
-    const providers = userChatProviders(ai.chat);
-    if (!filterChatCandidates('internal_chat', providers, ai).allowed.length) {
+    const { providers, problems } = userChatGate(ai);
+    if (problems.includes('no_module')) return json(403, { error: 'Chat is not enabled', code: 'disabled' });
+    if (!providers.length) {
       return json(503, { error: 'Chat is not enabled yet', code: 'no_approved_provider' });
     }
     const owned = body.conversationId ? await findOwnedConversation(body.conversationId, viewer.userId) : null;
@@ -95,8 +96,10 @@ export async function POST(request: NextRequest) {
     };
 
     try {
-      const tools = USER_TOOLS.filter((t) => ai.chat.modules[t.module]);
-      const fingerprint = await scopeFingerprint(viewer, await openChatModules(viewer, ai.chat.modules));
+      // Offered = switched on for chat AND open to this user. Each tool checks access again when it runs.
+      const open = await openChatModules(viewer, ai.chat.modules);
+      const tools = USER_TOOLS.filter((t) => ai.chat.modules[t.module] && t.opensWith.some((k) => open.includes(k)));
+      const fingerprint = await scopeFingerprint(viewer, open);
       const conversation = owned ?? (await createConversation(viewer.userId, body.message, fingerprint, body.locale, USER_PROMPT_VERSION));
       conversationId = conversation.get('id') as string;
 
@@ -114,7 +117,7 @@ export async function POST(request: NextRequest) {
       const today = istToday();
       const page = body.page ? await checkPageContext(viewer, body.page) : null;
       const messages: ChatMessage[] = [
-        { role: 'system', content: userSystemPrompt({ name: viewer.name, today, locale: body.locale }) },
+        { role: 'system', content: userSystemPrompt({ name: viewer.name, today, locale: body.locale, open }) },
         ...(page ? [{ role: 'system' as const, content: `The user is viewing ${page.type} ${page.id}.` }] : []),
         ...referencesMessage(latestReferences(turns, fingerprint)),
         ...buildHistory(turns, fingerprint),
@@ -148,6 +151,7 @@ export async function POST(request: NextRequest) {
                 messages,
                 maxOutputTokens: ai.chat.maxOutputTokens,
                 deadline,
+                nothingOpenReply: outOfScopeReply(open, body.locale),
                 result
               })) {
                 send(ev);

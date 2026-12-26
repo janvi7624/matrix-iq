@@ -19,6 +19,7 @@ export const getMyFollowUps: ChatTool<typeof mineSchema> = {
   description:
     "The signed-in user's own Follow-up Sheet for today: sales deals, lead call-backs, leads never called, sent quotations with no recent follow-up, and interior designs. Each group has its true total.",
   module: 'leads',
+  opensWith: [FOLLOW_UP_SHEET_MODULE_KEY],
   schema: mineSchema,
   async run(ctx, input) {
     if (!(await mayUseModule(ctx.viewer, FOLLOW_UP_SHEET_MODULE_KEY))) return noAccess(ctx, 'get_my_follow_ups');
@@ -51,6 +52,7 @@ export const getTeamFollowUps: ChatTool<typeof teamSchema> = {
   name: 'get_team_follow_ups',
   description: "How many follow-ups are pending today for each salesperson the user oversees, most first. Counts only. People with nothing pending are left out.",
   module: 'leads',
+  opensWith: [FOLLOW_UP_SHEET_MODULE_KEY],
   schema: teamSchema,
   async run(ctx, input) {
     if (!(await mayUseModule(ctx.viewer, FOLLOW_UP_SHEET_MODULE_KEY))) return noAccess(ctx, 'get_team_follow_ups');

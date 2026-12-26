@@ -147,6 +147,16 @@ describe('POST /api/chat/user guards', () => {
     expect((await res.json()).code).toBe('no_approved_provider');
   });
 
+  it('approved but not usable (no key, price or budget) → 503; no module on → 403', async () => {
+    state.ai = { ...(state.ai as object), internalChatApprovedProviders: ['anthropic'] } as never;
+    expect((await POST(request({ message: 'hi' }))).status).toBe(503);
+    process.env.CHAT_STUB_PROVIDER = 'true';
+    state.ai = { ...(state.ai as object), chat: { ...AI_SETTINGS_DEFAULTS.chat, userEnabled: true } } as never;
+    const res = await POST(request({ message: 'hi' }));
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ code: 'disabled' });
+  });
+
   it('invalid body / oversize message → 400', async () => {
     expect((await POST(request({ message: '' }))).status).toBe(400);
     expect((await POST(request({ message: 'x'.repeat(2001) }))).status).toBe(400);

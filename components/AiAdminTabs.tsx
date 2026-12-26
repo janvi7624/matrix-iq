@@ -6,7 +6,7 @@ import { aiTabsFor } from '@/lib/ai/aiAdminTabs';
 
 // One nav across the AI admin screens.
 //
-// Three of the four are AI-admin-only (Settings, Scoring Rules, Run Log hold
+// All but Knowledge are AI-admin-only (Settings, Chatbot, Scoring Rules, Run Log hold
 // the provider choice, the spend policy, the data-approval list and the
 // scoring weights). Knowledge is not: it belongs to the department that owns
 // the products, so a department manager reaches it and nothing else.

@@ -91,6 +91,27 @@ describe.skipIf(Boolean(refused))('chat SQL against a real database', () => {
     });
   }, 60_000);
 
+  it('usage totals for the admin screen: this organization, user mode, from the given day on', async () => {
+    const { chatUsageSince } = await import('../../lib/chat/adminChatSettings');
+    const other = (await rows(`SELECT id FROM organizations WHERE id <> :orgId LIMIT 1`, { orgId }))[0].id as string;
+    const add = (org: string, day: string, mode: string, spent: number) =>
+      rows(`INSERT INTO chat_usage_daily (organization_id, day, mode, spent_usd, messages, refusals) VALUES (:org, :day, :mode, :spent, 2, 1)`, { org, day, mode, spent });
+    try {
+      await add(orgId, '1998-01-01', 'user', 9);
+      await add(orgId, '1998-01-02', 'user', 0.25);
+      await add(orgId, '1998-01-03', 'user', 0.5);
+      await add(orgId, '1998-01-03', 'public', 7);
+      await add(other, '1998-01-03', 'user', 8);
+      const got = await m.runAsOrg(orgId, () => chatUsageSince('1998-01-02'));
+      expect(got.filter((d) => d.day < '1999')).toEqual([
+        { day: '1998-01-03', calls: 2, refusals: 1, spentUsd: 0.5 },
+        { day: '1998-01-02', calls: 2, refusals: 1, spentUsd: 0.25 }
+      ]);
+    } finally {
+      await rows(`DELETE FROM chat_usage_daily WHERE organization_id IN (:orgs) AND day < '1999-01-01'`, { orgs: [orgId, other] });
+    }
+  }, 60_000);
+
   it('run lock: one holder; an expired run cannot release a newer one; expiry slides on a new message', async () => {
     await m.runAsOrg(orgId, async () => {
       const conv = await m.db.ChatConversation.create({ mode: 'user', user_id: userId, title: 'QA_TEST_lock', expires_at: new Date(Date.now() + 1000) } as never);

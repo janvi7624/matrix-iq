@@ -94,6 +94,7 @@ export const getMyPendingTasks: ChatTool<typeof myPendingSchema> = {
   description:
     "The signed-in user's own open tasks from BOTH task systems: general tasks (Admin/HR/Team) and TMS tasks. Each item is labelled with its source. Use status 'overdue' or 'due_today' to narrow.",
   module: 'tasks',
+  opensWith: ['my-tasks', 'tms-tasks'],
   schema: myPendingSchema,
   async run(ctx, input): Promise<ToolResult> {
     const status = input.status;
@@ -139,6 +140,7 @@ export const listTeamTasks: ChatTool<typeof teamSchema> = {
   name: 'list_team_tasks',
   description: 'Open Team Tasks (general tasks with source Team) that the user may see on the Team Tasks screen.',
   module: 'tasks',
+  opensWith: ['team-tasks'],
   schema: teamSchema,
   async run(ctx, input): Promise<ToolResult> {
     const viewer = asViewerContext(ctx.viewer);
@@ -165,6 +167,7 @@ export const listTmsTasks: ChatTool<typeof tmsSchema> = {
   name: 'list_tms_tasks',
   description: 'Open TMS (technical team) tasks the user may see on the TMS Tasks screen. Not the same as Team Tasks.',
   module: 'tasks',
+  opensWith: ['tms-tasks'],
   schema: tmsSchema,
   async run(ctx, input): Promise<ToolResult> {
     const viewer = asTmsViewer(ctx.viewer);

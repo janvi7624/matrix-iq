@@ -36,6 +36,8 @@ export interface ChatTool<S extends z.ZodObject = z.ZodObject> {
   name: string;
   description: string;
   module: 'tasks' | 'leads' | 'projects';
+  /** Offered only when one of these openChatModules() keys is open to the user. run() still checks for itself. */
+  opensWith: readonly string[];
   schema: S;
   run(ctx: ToolContext, input: z.infer<S>): Promise<ToolResult>;
 }

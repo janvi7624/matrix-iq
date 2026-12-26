@@ -56,6 +56,7 @@ export const searchSalesProjects: ChatTool<typeof searchSchema> = {
   description:
     'Sales projects (deals) the user may see on the Project Dashboard, newest first, with optional filters. Won and lost ones appear only when asked for by status or with a closing date range. Not TMS projects.',
   module: 'projects',
+  opensWith: ['projects'],
   schema: searchSchema,
   async run(ctx, input) {
     if (!(await mayUseModule(ctx.viewer, 'projects'))) return noAccess(ctx, 'search_sales_projects');
@@ -87,6 +88,7 @@ export const getSalesProject: ChatTool<typeof getSchema> = {
   name: 'get_sales_project',
   description: 'One sales project in detail (people, dates, last remark), by the id returned from search_sales_projects or a follow-up tool.',
   module: 'projects',
+  opensWith: ['projects'],
   schema: getSchema,
   async run(ctx, input) {
     if (!(await mayUseModule(ctx.viewer, 'projects'))) return noAccess(ctx, 'get_sales_project');

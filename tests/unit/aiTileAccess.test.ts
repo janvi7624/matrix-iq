@@ -128,9 +128,9 @@ describe('fix 1 — the tab list follows the same rule', () => {
     expect(tabs.map((t) => t.label)).not.toContain('Run Log');
   });
 
-  it('offers an AI admin all four', () => {
+  it('offers an AI admin all five', () => {
     const tabs = aiTabsFor(true);
-    expect(tabs.map((t) => t.label)).toEqual(['Settings', 'Scoring Rules', 'Run Log', 'Knowledge']);
+    expect(tabs.map((t) => t.label)).toEqual(['Settings', 'Chatbot', 'Scoring Rules', 'Run Log', 'Knowledge']);
   });
 
   it('keeps Knowledge OUT of /admin, which is admin-only in proxy.ts', () => {

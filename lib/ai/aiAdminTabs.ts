@@ -4,7 +4,7 @@
 // no DOM, which is the same reason useAutoRefresh's shouldRefresh and
 // dailyReportDayState live apart from their components.
 //
-// Three of the four screens are AI-admin-only: Settings, Scoring Rules and
+// Four of the five screens are AI-admin-only: Settings, Chatbot, Scoring Rules and
 // the Run Log hold the provider choice, the spend policy, the real-lead data
 // approval list and the scoring weights. Knowledge is not — it belongs to the
 // department that owns the products, so a department manager reaches that one
@@ -20,6 +20,7 @@ export interface AiTab {
 
 export const AI_ADMIN_TABS: AiTab[] = [
   { href: '/admin/ai/settings', label: 'Settings' },
+  { href: '/admin/ai/chat', label: 'Chatbot' },
   { href: '/admin/ai/score-rules', label: 'Scoring Rules' },
   { href: '/admin/ai/runs', label: 'Run Log' }
 ];

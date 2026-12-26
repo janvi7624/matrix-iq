@@ -517,7 +517,7 @@ The bot says: *"I can't answer company-wide analytics yet. You can see this unde
 - **States:** idle, sending, streaming, tool-checking, partial/incomplete warning, rate-limited, unavailable (fallback FAQ), not-enabled, error-with-retry.
 - **Rendering:** `react-markdown` with no `rehype-raw`; `img` disallowed; links allowed only to the same origin. `--mx-*` tokens, light only, lucide icons.
 - **Accessibility:** focus trap, Esc closes, `aria-live="polite"` on the stream, keyboard-only flow, 4.5:1 contrast.
-- **Admin page:** `/admin/chat`, `superadmin|admin` by DB role key. Contents: flags, approved-provider lists (read-only links to AI Settings), cost caps, usage/cost charts, refusal counts, public-KB approval queue. No chat text.
+- **Admin page (built for user mode):** `/admin/ai/chat`, tab "Chatbot" in the AI admin screens; API `/api/admin/ai/chat`; `superadmin|admin` by live role (`canAdministerAi`), not `manageSettings`. Contents: staff chat on/off, module switches, per-person message limits, daily spend limit, why chat is not usable yet, 7 days of usage and cost. No chat text and no per-person usage. Public chat, provider approval, provider order and models are deliberately not settable here: the API refuses a request that names them. Public-KB approval queue comes with public mode.
 
 ---
 
@@ -583,3 +583,9 @@ Then: Targets → Attendance (own) → Daily reports → Billing → Clients (ma
 
 ## 12b. Open decisions (Revision 2)
 None. Both are decided in 0.12.
+
+## 14. Questions outside the user's access
+- The AI is offered only tools whose screen is open to this user (`opensWith` + `openChatModules`). Each tool still checks access again when it runs.
+- Any other topic gets one fixed reply (`lib/chat/user/scope.ts`): what chat can help with, and "if you have access to it, open that screen". It is the same for "not in chat yet", "not open to you" and "does not exist", so it reveals nothing.
+- Nothing open: the server sends that reply itself and calls no provider.
+- The wording for off-topic questions comes from the prompt (user-v5), so it must be re-tested with the real provider once one is approved. Data access does not depend on it.

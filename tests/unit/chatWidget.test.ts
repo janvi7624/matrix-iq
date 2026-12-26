@@ -8,9 +8,8 @@ vi.mock('../../lib/auth', () => ({ getSessionFromRequest: vi.fn(async () => null
 vi.mock('../../lib/chat/user/chatViewer', () => ({ buildChatViewer: vi.fn(async () => state.viewer) }));
 vi.mock('../../lib/tenant/context', () => ({ runAsOrg: (_: string, fn: () => unknown) => fn() }));
 vi.mock('../../lib/ai/aiSettingsStore', () => ({ getAiSettings: vi.fn(async () => ({ chat: { userEnabled: state.userEnabled, modules: {} } })) }));
-vi.mock('../../lib/ai/chat/guardedChat', () => ({ filterChatCandidates: vi.fn(() => ({ allowed: state.allowed })) }));
 vi.mock('../../lib/chat/user/freshPermissions', () => ({ refreshPermissionCaches: vi.fn() }));
-vi.mock('../../lib/chat/user/providers', () => ({ userChatProviders: vi.fn(() => []) }));
+vi.mock('../../lib/chat/user/providers', () => ({ userChatGate: vi.fn((ai: { chat: { userEnabled: boolean } }) => ({ open: ai.chat.userEnabled && state.allowed.length > 0 })) }));
 vi.mock('../../lib/chat/user/tools/moduleGate', () => ({ openChatModules: vi.fn(async () => ['leads']) }));
 
 import { GET } from '../../app/api/chat/status/route';

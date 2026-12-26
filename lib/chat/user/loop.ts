@@ -37,9 +37,16 @@ export async function* runUserLoop(opts: {
   messages: ChatMessage[];
   maxOutputTokens: number;
   deadline: Deadline;
+  /** Sent as the whole answer, without calling a provider, when no tool is open to the user. */
+  nothingOpenReply: string;
   result: LoopResult;
 }): AsyncIterable<LoopEvent> {
   const { result } = opts;
+  if (!opts.tools.length) {
+    result.text = opts.nothingOpenReply;
+    yield { type: 'text', delta: result.text };
+    return;
+  }
   const specs = opts.tools.map((t) => toolSpecFromZod(t.name, t.description, t.schema));
   const byName = new Map(opts.tools.map((t) => [t.name, t]));
   const messages = [...opts.messages];

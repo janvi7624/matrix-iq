@@ -12,7 +12,7 @@ import type { ChatProvider, ChatRequest, ChatStreamEvent } from './types';
 //   /say <text>                echo the text
 //   /error                     fail like a provider would
 //   /loop                      call a tool every round, to reach the round limit
-// Anything else: a tool picked by keyword (en/gu/hi), else the first offered.
+// Anything else: an offered tool picked by keyword (en/gu/hi), else the out-of-scope reply.
 
 export function stubProviderAllowed(env: Record<string, string | undefined> = process.env): boolean {
   return env.NODE_ENV !== 'production' && env.CHAT_STUB_PROVIDER === 'true';
@@ -47,7 +47,9 @@ function plan(text: string, req: ChatRequest): { name: string; args: string } | 
     return { name, args: args || '{}' };
   }
   const byWord = KEYWORDS.find(([re, name]) => re.test(text) && req.tools.some((t) => t.name === name))?.[1];
-  return { name: byWord ?? req.tools[0]?.name ?? '', args: '{}' };
+  // Off-topic, or a topic this user has no tool for: the reply the prompt asks for.
+  const refusal = req.messages.flatMap((m) => (m.role === 'system' ? (/Reply exactly: "([^"]+)"/.exec(m.content)?.[1] ?? []) : []))[0];
+  return byWord ? { name: byWord, args: '{}' } : { say: `[stub] ${refusal ?? 'Hello from the test provider.'}` };
 }
 
 /** Counts and flags only, never record content. */

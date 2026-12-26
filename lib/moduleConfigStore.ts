@@ -241,8 +241,8 @@ const SEED_MODULES: Omit<ModuleConfigRecord, 'id'>[] = [
   // admin/superadmin, see PRODUCT_MANAGER_ADMIN_RESTRICTED_KEYS below.
   // AI Sales Agent. Enabled now that the pages exist — they were seeded
   // disabled while only the APIs did, because a tile that 404s is worse than
-  // no tile. Two tiles cover four screens: these are the entry points, and
-  // AiAdminTabs moves between Settings / Scoring Rules / Run Log / Knowledge
+  // no tile. Two tiles cover five screens: these are the entry points, and
+  // AiAdminTabs moves between Settings / Chatbot / Scoring Rules / Run Log / Knowledge
   // once you are inside. Four tiles for one job would make the
   // Administration section longer without making anything easier to find.
   { key: 'ai-sales-agent', label: 'AI Settings', desc: 'Provider, spend policy, data approval and the per-department pilot switch.', icon: 'settings', href: '/admin/ai/settings', section: 'Administration', order: 94, enabled: true, isCustom: false, visibleToRoles: ['superadmin', 'admin'] },
