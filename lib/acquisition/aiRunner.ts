@@ -20,7 +20,10 @@ export type AcqPurpose = 'acq_research' | 'acq_scoring' | 'acq_product_match' | 
 
 export type AcqAiOutcome<T> =
   | { ok: true; data: T; runId: string; provider: string; model: string; costUsd: number }
-  | { ok: false; status: 'unavailable' | 'failed'; reason: string; runId: string | null };
+  | { ok: false; status: 'unavailable' | 'failed'; reason: string; runId: string | null; rateLimited?: boolean };
+
+/** The provider is refusing for now (free plans allow only a few calls a minute); waiting fixes it, more calls do not. */
+const RATE_LIMITED = 'The AI service has reached its limit for the moment. Try again in a minute or two.';
 
 export async function runAcquisitionAi<T>(input: {
   org: string;
@@ -93,6 +96,8 @@ export async function runAcquisitionAi<T>(input: {
   );
 
   if (!result.ok || !result.data) {
+    // jsonCall reports a refused call as "HTTP <status>"; ai_runs above keeps that raw text.
+    if (result.errorMessage === 'HTTP 429') return { ok: false, status: 'unavailable', reason: RATE_LIMITED, runId, rateLimited: true };
     const unavailable = result.status === 'refused' || result.status === 'no_key';
     return { ok: false, status: unavailable ? 'unavailable' : 'failed', reason: result.errorMessage || `AI call ended with status ${result.status}.`, runId };
   }

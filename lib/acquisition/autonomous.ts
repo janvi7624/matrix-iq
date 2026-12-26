@@ -77,6 +77,8 @@ export interface AutoOutcome {
   prospectId: string;
   status: 'done' | 'skipped' | 'failed';
   note: string;
+  /** The AI provider is out of capacity: the sweep stops, and the next one carries on. */
+  rateLimited?: boolean;
 }
 
 /**
@@ -109,6 +111,8 @@ export async function processProspect(org: string, prospectId: string, actorUser
       sanitize: sanitizeAuto(prospectText, facts, products),
       maxTokens: 3500
     });
+    // Not audited: nothing happened to the prospect, and the next sweep retries it.
+    if (!out.ok && out.rateLimited) return { prospectId, status: 'skipped', note: out.reason, rateLimited: true };
     if (!out.ok) {
       await audit(prospectId, 'Automatic pipeline could not run', { remarks: out.reason });
       return { prospectId, status: 'failed', note: out.reason };
@@ -284,8 +288,11 @@ export async function runAcquisitionSweep(orgOverride?: string): Promise<{ proce
     { replacements: { org }, type: QueryTypes.SELECT }
   )) as { id: string; created_by_id: string }[];
   const processed: AutoOutcome[] = [];
-  for (const r of rows) processed.push(await processProspect(org, r.id, r.created_by_id));
-  processed.push(...(await runFollowUps(org)));
+  for (const r of rows) {
+    processed.push(await processProspect(org, r.id, r.created_by_id));
+    if (processed[processed.length - 1].rateLimited) break;
+  }
+  if (!processed.some((x) => x.rateLimited)) processed.push(...(await runFollowUps(org)));
   const approversReminded = await remindApprovers(org).catch(() => 0);
   return { processed, crossSellAdded, approversReminded };
 }
@@ -346,6 +353,7 @@ export async function runFollowUps(org: string): Promise<AutoOutcome[]> {
         },
         maxTokens: 1200
       });
+      if (!res.ok && res.rateLimited) { out.push({ prospectId, status: 'skipped', note: res.reason, rateLimited: true }); break; }
       if (!res.ok) { out.push({ prospectId, status: 'failed', note: res.reason }); continue; }
       // A reply may have been logged while the AI was writing.
       if (followUpsHeld(await latestReply(org, prospectId))) { out.push({ prospectId, status: 'skipped', note: 'they replied' }); continue; }
@@ -408,10 +416,11 @@ export async function autoCrossSell(org: string): Promise<number> {
 /** Once a day, tells approvers when pitches have waited 24h+. The notification row is the dedup marker. */
 export async function remindApprovers(org: string): Promise<number> {
   const [w] = (await sequelize.query(
-    `SELECT count(*)::int AS n FROM acquisition_pitches
-      WHERE organization_id = :org AND status = 'submitted' AND submitted_at < now() - interval '24 hours'`,
+    `SELECT count(*)::int AS n, (array_agg(pi.prospect_id ORDER BY pi.submitted_at))[1] AS oldest
+       FROM acquisition_pitches pi JOIN acquisition_prospects p ON p.id = pi.prospect_id AND p.deleted_at IS NULL
+      WHERE pi.organization_id = :org AND pi.status = 'submitted' AND pi.submitted_at < now() - interval '24 hours'`,
     { replacements: { org }, type: QueryTypes.SELECT }
-  )) as { n: number }[];
+  )) as { n: number; oldest: string }[];
   if (!w?.n) return 0;
   const approvers = (await sequelize.query(
     `SELECT u.id, u.username FROM users u
@@ -424,7 +433,7 @@ export async function remindApprovers(org: string): Promise<number> {
   await notifyUsers(approvers.map((a) => a.username), {
     title: `${w.n} AI pitch${w.n === 1 ? '' : 'es'} waiting 24h+ for approval`,
     body: 'Open AI Client Acquisition → Approval queue. One click each, or Approve all.',
-    type: 'acquisition_approval_reminder', entityType: 'acquisition', entityId: ''
+    type: 'acquisition_approval_reminder', entityType: 'acquisition', entityId: w.oldest
   });
   return approvers.length;
 }
