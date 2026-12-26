@@ -5,7 +5,7 @@ import { logAudit } from '@/lib/auditLogStore';
 import { getClientIp } from '@/lib/requestIp';
 import { canManageImdCatalogue } from '@/lib/imd/access';
 import {
-  ImdError, deleteCategory, deleteFamily, listLibrary, saveCategory, saveFamily, deleteItem, deleteMaterial, deletePriceList, listItems, listMaterials, listPriceLists, saveItem, saveMaterial, savePriceList
+  ImdError, ImdNotFoundError, deleteCategory, deleteFamily, listLibrary, saveCategory, saveFamily, deleteItem, deleteMaterial, deletePriceList, listItems, listMaterials, listPriceLists, saveItem, saveMaterial, savePriceList
 } from '@/lib/imd/catalogStore';
 
 // Interior catalogue. GET: items, materials, price lists. POST: { kind, id?, data } save;
@@ -65,6 +65,7 @@ export async function POST(request: NextRequest) {
     await logAudit({ by: viewer.username, role: viewer.role, entityType: 'imd_catalogue', entityId: (result as { id: string }).id, action: `${id ? 'Updated' : 'Created'} ${body.kind}`, previousStatus: '', newStatus: '', ip: getClientIp(request) });
     return NextResponse.json({ result });
   } catch (error) {
+    if (error instanceof ImdNotFoundError) return NextResponse.json({ error: error.message }, { status: 404 });
     if (error instanceof ImdError) return NextResponse.json({ error: error.message }, { status: 400 });
     return apiErrorResponse(error);
   }
