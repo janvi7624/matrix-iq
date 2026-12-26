@@ -50,9 +50,13 @@ const TENANT_TABLES = [
   'support_ticket_status_history', 'tms_bom_requests', 'tms_procurement', 'tms_projects',
   'tms_project_deadline_extensions', 'tms_project_departments', 'tms_project_phases', 'tms_tasks',
   'tms_task_deadline_extensions', 'tms_task_updates', 'travel_schedule', 'users',
+  // Chatbot (migration 20270102100000 creates these WITH organization_id;
+  // listed here so the tenant classification test and scoping see them).
+  'chat_conversations', 'chat_messages', 'chat_feedback',
   // Raw-SQL tables (no Sequelize model).
   'po_register_entries', 'vendor_assessments', 'employee_appreciations', 'file_objects',
-  'hr_recurring_task_templates', 'hr_task_categories', 'quotation_sequences', 'user_quick_actions'
+  'hr_recurring_task_templates', 'hr_task_categories', 'quotation_sequences', 'user_quick_actions',
+  'chat_usage_daily', 'chat_cost_reservations'
 ];
 
 async function tableExists(queryInterface, table) {
