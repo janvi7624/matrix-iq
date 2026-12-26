@@ -7,7 +7,8 @@ import { db } from '../db';
 // release: clear only WHERE active_run_id = this run's id, so an expired run
 // can never release the lock a newer run now holds.
 
-export const RUN_LOCK_SECONDS = 90;
+// Longer than one whole reply (REPLY_DEADLINE_MS, 60 s) plus saving it.
+export const RUN_LOCK_SECONDS = 120;
 
 export async function acquireRunLock(conversationId: string): Promise<string | null> {
   const runId = randomUUID();

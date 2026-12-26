@@ -7,7 +7,7 @@ import { prepareFreeText } from '../../../ai/chat/redact';
 import type { LeadRecord } from '../../../types';
 import { asViewerContext } from '../chatViewer';
 import { mayUseModule } from './moduleGate';
-import { HREF, type ChatTool, type ToolContext, type ToolResult } from './types';
+import { HREF, istDay, leadTitle, recordCard, type ChatTool, type ToolContext, type ToolResult } from './types';
 
 // Leads tools. Each one: 'leads' module gate → the Leads screen's own data
 // function, whose first clause is leadVisibilityWhere (lib/leadStore.ts) →
@@ -16,7 +16,6 @@ import { HREF, type ChatTool, type ToolContext, type ToolResult } from './types'
 // text field goes through prepareFreeText (masks contacts, caps length).
 
 const text = (v: unknown, max = 120) => prepareFreeText(String(v ?? ''), max);
-const day = (v: unknown) => (v ? String(v).slice(0, 10) : null);
 const noAccess = (ctx: ToolContext, name: string): ToolResult => ({ data: { asOf: ctx.asOf, noAccess: true }, refs: [], summary: { name, count: 0, total: null } });
 
 function leadItem(l: LeadRecord) {
@@ -31,7 +30,7 @@ function leadItem(l: LeadRecord) {
     assignedTo: l.assigned_to_name || 'Unassigned',
     convertedToProject: !!l.project_id,
     aiBand: l.ai_band ?? null,
-    createdOn: day(l.created_at),
+    createdOn: istDay(l.created_at),
     href: HREF.lead(l.id)
   };
 }
@@ -77,7 +76,7 @@ export const searchLeads: ChatTool<typeof searchSchema> = {
     const items = leads.map(leadItem);
     return {
       data: { asOf: ctx.asOf, shown: items.length, total, items },
-      refs: items.map((i) => ({ type: 'lead' as const, id: i.id })),
+      refs: leads.map((l) => recordCard('lead', l.id, leadTitle(l.name, l.company))),
       summary: { name: 'search_leads', count: items.length, total }
     };
   }
@@ -112,11 +111,11 @@ export const getLead: ChatTool<typeof getSchema> = {
           leadSource: lead.lead_source || 'not recorded',
           plannedActions: lead.follow_up_actions.slice(0, 10).map((a) => text(a)),
           notes: text(lead.notes, 500),
-          lastCall: lead.called_at ? { on: day(lead.called_at), by: lead.called_by_name, remark: text(lead.call_remark, 500) } : null,
+          lastCall: lead.called_at ? { on: istDay(lead.called_at), by: lead.called_by_name, remark: text(lead.call_remark, 500) } : null,
           aiNextStep: ai?.next_best_action ? text(ai.next_best_action, 300) : null
         }
       },
-      refs: [{ type: 'lead', id: lead.id }],
+      refs: [recordCard('lead', lead.id, leadTitle(lead.name, lead.company))],
       summary: { name: 'get_lead', count: 1, total: 1 }
     };
   }

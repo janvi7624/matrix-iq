@@ -6,6 +6,7 @@ import { getOrgStatus, orgIsBlocked } from '../../tenant/orgStatus';
 import { tenantScopingMode } from '../../tenant/context';
 import { NANTA_ORG_ID } from '../../tenant/organizations';
 import { departmentsManagedBy } from '../../departmentStore';
+import { resolveVisibilityScope } from '../../departmentScope';
 import type { ViewerContext } from '../../viewerContext';
 import type { TmsViewer } from '../../tmsAccess';
 
@@ -80,8 +81,16 @@ export function moduleViewer(v: ChatViewer, isDepartmentManager: boolean) {
   return { role: v.roleKey as never, isPrivileged: v.isPrivileged, department: v.departmentName || null, isDepartmentManager, username: v.username, partnerId: null };
 }
 
-/** Role + scope fingerprint: if it changes, older assistant answers are not replayed to the model. */
-export async function scopeFingerprint(v: ChatViewer): Promise<string> {
-  const managed = (await departmentsManagedBy(v.username)).map((d) => d.id).sort();
-  return createHash('sha256').update(JSON.stringify([v.roleKey, v.isPrivileged, v.viewAllDepartments, v.departmentId, managed])).digest('hex');
+/**
+ * Role + scope fingerprint: an answer produced under a different one is never
+ * replayed to the model. Covers the role, the people whose records the user
+ * may see (own, managed departments, direct reports: resolveVisibilityScope)
+ * and every module the chat tools depend on.
+ */
+export async function scopeFingerprint(v: ChatViewer, openModules: string[]): Promise<string> {
+  const [managed, scope] = await Promise.all([departmentsManagedBy(v.username), resolveVisibilityScope(v.username)]);
+  const people = scope.scopedUserIds ? [...scope.scopedUserIds].sort() : 'all';
+  return createHash('sha256')
+    .update(JSON.stringify([v.roleKey, v.isPrivileged, v.viewAllDepartments, v.departmentId, managed.map((d) => d.id).sort(), people, [...openModules].sort()]))
+    .digest('hex');
 }

@@ -17,6 +17,9 @@ export interface ChatSettings {
   maxOutputTokens: number;
   publicDailyCapUsd: number;
   userDailyCapUsd: number;
+  /** Messages one user may send per hour / per 24 hours. */
+  userMessagesPerHour: number;
+  userMessagesPerDay: number;
 }
 
 export const CHAT_SETTINGS_DEFAULTS: ChatSettings = {
@@ -27,11 +30,14 @@ export const CHAT_SETTINGS_DEFAULTS: ChatSettings = {
   models: {},
   maxOutputTokens: 1500,
   publicDailyCapUsd: 0,
-  userDailyCapUsd: 0
+  userDailyCapUsd: 0,
+  userMessagesPerHour: 30,
+  userMessagesPerDay: 200
 };
 
 const PROVIDERS: readonly string[] = ['groq', 'anthropic', 'openai'];
 const bool = (v: unknown, d: boolean) => (typeof v === 'boolean' ? v : d);
+const count = (v: unknown, d: number) => (typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 10_000 ? v : d);
 const money = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : d);
 
 export function normalizeChatSettings(raw: unknown): ChatSettings {
@@ -54,6 +60,8 @@ export function normalizeChatSettings(raw: unknown): ChatSettings {
     models,
     maxOutputTokens: typeof s.maxOutputTokens === 'number' && s.maxOutputTokens >= 100 && s.maxOutputTokens <= 8000 ? Math.floor(s.maxOutputTokens) : d.maxOutputTokens,
     publicDailyCapUsd: money(s.publicDailyCapUsd, d.publicDailyCapUsd),
-    userDailyCapUsd: money(s.userDailyCapUsd, d.userDailyCapUsd)
+    userDailyCapUsd: money(s.userDailyCapUsd, d.userDailyCapUsd),
+    userMessagesPerHour: count(s.userMessagesPerHour, d.userMessagesPerHour),
+    userMessagesPerDay: count(s.userMessagesPerDay, d.userMessagesPerDay)
   };
 }

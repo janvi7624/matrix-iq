@@ -1,6 +1,7 @@
 module.exports = (sequelize, DataTypes) => {
   // The user's text and the final answer only. Tool RESULTS are never stored:
-  // tools_used = [{name, count, total}], tool_refs = [{type, id}] (access is
+  // tools_used = [{name, count, total}] plus one {name:'_scope',
+  // fingerprint} (a hash of the scope the answer was produced under), tool_refs = [{type, id}] (access is
   // re-checked whenever a reference is used again).
   const ChatMessage = sequelize.define('ChatMessage', {
     id: { type: DataTypes.UUID, defaultValue: DataTypes.UUIDV4, primaryKey: true, allowNull: false },

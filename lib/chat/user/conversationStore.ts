@@ -1,6 +1,7 @@
 import { db } from '../../db';
 import { clipAssistantAnswer, USER_MESSAGE_MAX } from '../messageLimits';
 import type { ToolItemRef } from './tools/types';
+import type { StoredTurn } from './history';
 
 // Owner-only access to user-mode conversations. Every read filters on
 // user_id = the ChatViewer's id; there is no admin path to chat text.
@@ -42,11 +43,26 @@ export async function deleteOwnedConversation(id: string, userId: string): Promi
 export async function listMessages(conversationId: string, limit = 40) {
   const rows = await db.ChatMessage.findAll({
     where: { conversation_id: conversationId } as never,
-    attributes: ['id', 'role', 'content', 'incomplete', 'tool_refs', 'created_at'],
+    attributes: ['id', 'role', 'content', 'incomplete', 'tool_refs', 'tools_used', 'created_at'],
     order: [['created_at', 'DESC']],
     limit
   });
-  return rows.map((r) => r.get({ plain: true }) as { id: string; role: 'user' | 'assistant'; content: string; incomplete: boolean; tool_refs: ToolItemRef[]; created_at: Date }).reverse();
+  return rows.map((r) => r.get({ plain: true }) as { id: string; role: 'user' | 'assistant'; content: string; incomplete: boolean; tool_refs: ToolItemRef[]; tools_used: { name: string; fingerprint?: string }[]; created_at: Date }).reverse();
+}
+
+/**
+ * Each answer carries the scope it was produced under, as one extra tools_used
+ * entry (a hash, no data), so buildHistory can judge every answer on its own.
+ */
+const SCOPE_ENTRY = '_scope';
+
+export function toStoredTurns(messages: Awaited<ReturnType<typeof listMessages>>): StoredTurn[] {
+  return messages.map((m) => ({
+    role: m.role,
+    content: m.content,
+    refs: m.tool_refs ?? [],
+    scope: (m.tools_used ?? []).find((t) => t.name === SCOPE_ENTRY)?.fingerprint ?? ''
+  }));
 }
 
 export async function saveUserMessage(conversationId: string, content: string) {
@@ -57,7 +73,7 @@ export async function saveUserMessage(conversationId: string, content: string) {
 export async function saveAssistantMessage(
   conversationId: string,
   text: string,
-  opts: { incomplete: boolean; refs: ToolItemRef[]; toolsUsed: unknown[]; aiRunId: string | null }
+  opts: { incomplete: boolean; refs: ToolItemRef[]; toolsUsed: unknown[]; aiRunId: string | null; fingerprint: string }
 ) {
   const clipped = clipAssistantAnswer(text);
   return db.ChatMessage.create({
@@ -66,7 +82,7 @@ export async function saveAssistantMessage(
     content: clipped.content,
     incomplete: opts.incomplete || clipped.clipped,
     tool_refs: opts.refs.map((r) => ({ type: r.type, id: r.id })),
-    tools_used: opts.toolsUsed,
+    tools_used: [...opts.toolsUsed, { name: SCOPE_ENTRY, fingerprint: opts.fingerprint }],
     ai_run_id: opts.aiRunId
   } as never);
 }

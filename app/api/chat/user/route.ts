@@ -13,8 +13,12 @@ import { refreshPermissionCaches } from '@/lib/chat/user/freshPermissions';
 import { userChatProviders } from '@/lib/chat/user/providers';
 import { userSystemPrompt, USER_PROMPT_VERSION } from '@/lib/chat/user/systemPrompt';
 import { runUserLoop, type LoopResult } from '@/lib/chat/user/loop';
+import { openChatModules } from '@/lib/chat/user/tools/moduleGate';
+import { startDeadline } from '@/lib/chat/user/deadline';
+import { buildHistory, latestReferences, referencesMessage } from '@/lib/chat/user/history';
+import { takeUserChatSlots } from '@/lib/chat/user/limits';
 import { USER_TOOLS } from '@/lib/chat/user/tools';
-import { istToday } from '@/lib/chat/user/tools/types';
+import { istTimestamp, istToday } from '@/lib/chat/user/tools/types';
 import { checkPageContext } from '@/lib/chat/user/pageContext';
 import { logChatAttempts } from '@/lib/chat/user/aiRunLog';
 import {
@@ -23,6 +27,7 @@ import {
   listMessages,
   saveAssistantMessage,
   saveUserMessage,
+  toStoredTurns,
   updateFingerprint
 } from '@/lib/chat/user/conversationStore';
 import type { ChatMessage } from '@/lib/ai/chat/types';
@@ -30,10 +35,12 @@ import type { ChatMessage } from '@/lib/ai/chat/types';
 // POST /api/chat/user — user-mode chat, streamed as Server-Sent Events.
 // Order of checks: same-origin → session → ChatViewer from the DB (every
 // message) → org context → flag → body → approved provider → conversation
-// ownership → one running response. Data class is hard-coded internal_chat.
+// ownership → per-user limits → one running response. Data class is
+// hard-coded internal_chat. Events: text, tool_status, records, error, done.
 
 export const dynamic = 'force-dynamic';
-export const maxDuration = 60;
+// Longer than REPLY_DEADLINE_MS, so a timed-out reply can still be saved.
+export const maxDuration = 90;
 
 const Body = z.object({
   message: z.string().trim().min(1).max(USER_MESSAGE_MAX),
@@ -43,6 +50,15 @@ const Body = z.object({
 });
 
 const json = (status: number, body: Record<string, unknown>) => NextResponse.json(body, { status });
+
+const LIMIT_MESSAGE = {
+  busy: 'A reply is already running. Wait for it to finish or stop it.',
+  hourly_limit: 'You have reached the hourly message limit. Try again later.',
+  daily_limit: 'You have reached the daily message limit. Try again tomorrow.'
+} as const;
+
+/** Error names only: messages can carry SQL or chat text. */
+const logFailure = (what: string, error: unknown) => console.error(`[chat] ${what} failed:`, error instanceof Error ? error.name : 'unknown');
 
 export async function POST(request: NextRequest) {
   if (!isSameOriginRequest(request.headers)) return json(403, { error: 'Forbidden', code: 'cross_origin' });
@@ -62,91 +78,119 @@ export async function POST(request: NextRequest) {
     if (!filterChatCandidates('internal_chat', providers, ai).allowed.length) {
       return json(503, { error: 'Chat is not enabled yet', code: 'no_approved_provider' });
     }
+    const owned = body.conversationId ? await findOwnedConversation(body.conversationId, viewer.userId) : null;
+    if (body.conversationId && !owned) return json(404, { error: 'Not found' });
 
-    const tools = USER_TOOLS.filter((t) => ai.chat.modules[t.module]);
-    const fingerprint = await scopeFingerprint(viewer);
-    let conversation = body.conversationId ? await findOwnedConversation(body.conversationId, viewer.userId) : null;
-    if (body.conversationId && !conversation) return json(404, { error: 'Not found' });
-    if (!conversation) conversation = await createConversation(viewer.userId, body.message, fingerprint, body.locale, USER_PROMPT_VERSION);
-    const conversationId = conversation.get('id') as string;
+    const slots = await takeUserChatSlots(viewer, ai.chat);
+    if (!slots.ok) return json(slots.code === 'busy' ? 409 : 429, { error: LIMIT_MESSAGE[slots.code], code: slots.code });
 
-    const runId = await acquireRunLock(conversationId);
-    if (!runId) return json(409, { error: 'A reply is already running in this conversation', code: 'busy' });
+    // From here on every exit gives back what it holds.
+    const deadline = startDeadline();
+    let conversationId = '';
+    let runId: string | null = null;
+    const release = async () => {
+      deadline.clear();
+      const done = await Promise.allSettled([runId ? releaseRunLock(conversationId, runId) : null, slots.done()]);
+      for (const d of done) if (d.status === 'rejected') logFailure('releasing the run lock', d.reason);
+    };
 
-    // History: if role/scope changed since, earlier ASSISTANT answers are not replayed.
-    const scopeChanged = (conversation.get('scope_fingerprint') as string) !== fingerprint;
-    const history = await listMessages(conversationId, 20);
-    if (scopeChanged) await updateFingerprint(conversationId, fingerprint);
-    await saveUserMessage(conversationId, body.message);
+    try {
+      const tools = USER_TOOLS.filter((t) => ai.chat.modules[t.module]);
+      const fingerprint = await scopeFingerprint(viewer, await openChatModules(viewer, ai.chat.modules));
+      const conversation = owned ?? (await createConversation(viewer.userId, body.message, fingerprint, body.locale, USER_PROMPT_VERSION));
+      conversationId = conversation.get('id') as string;
 
-    const today = istToday();
-    const page = body.page ? await checkPageContext(viewer, body.page) : null;
-    const messages: ChatMessage[] = [
-      { role: 'system', content: userSystemPrompt({ name: viewer.name, today, locale: body.locale }) },
-      ...(page ? [{ role: 'system' as const, content: `The user is viewing ${page.type} ${page.id}.` }] : []),
-      ...history.filter((m) => m.role === 'user' || !scopeChanged).map((m) => ({ role: m.role, content: m.content }) as ChatMessage),
-      { role: 'user', content: body.message }
-    ];
+      runId = await acquireRunLock(conversationId);
+      if (!runId) {
+        deadline.clear();
+        await slots.undo();
+        return json(409, { error: LIMIT_MESSAGE.busy, code: 'busy' });
+      }
 
-    const abort = new AbortController();
-    request.signal.addEventListener('abort', () => abort.abort(), { once: true });
-    const result: LoopResult = { text: '', incomplete: false, refs: [], toolsUsed: [], outcome: { provider: null, attempts: [] }, error: null };
-    const encoder = new TextEncoder();
+      const turns = toStoredTurns(await listMessages(conversationId, 40));
+      if ((conversation.get('scope_fingerprint') as string) !== fingerprint) await updateFingerprint(conversationId, fingerprint);
+      await saveUserMessage(conversationId, body.message);
 
-    const stream = new ReadableStream<Uint8Array>({
-      start: (controller) =>
-        runAsOrg(viewer.orgId, async () => {
-          const send = (ev: Record<string, unknown>) => {
-            try {
-              controller.enqueue(encoder.encode(`data: ${JSON.stringify(ev)}\n\n`));
-            } catch {
-              abort.abort();
-            }
-          };
-          try {
-            for await (const ev of runUserLoop({
-              providers,
-              settings: ai,
-              cost: { pricing: ai.pricing, ledger: new DbCostLedger(), ledgerKey: `${today}:user`, capUsd: ai.chat.userDailyCapUsd },
-              tools,
-              ctx: { viewer, today, asOf: new Date().toISOString() },
-              messages,
-              maxOutputTokens: ai.chat.maxOutputTokens,
-              signal: abort.signal,
-              result
-            })) {
-              send(ev);
-            }
-          } catch {
-            result.incomplete = true;
-            send({ type: 'error', code: 'internal_error' });
-          } finally {
-            try {
-              const aiRunId = await logChatAttempts({
-                purpose: 'chat_user',
-                attempts: result.outcome.attempts,
-                providers,
-                promptVersion: USER_PROMPT_VERSION,
-                departmentId: viewer.departmentId || null,
-                retentionDays: ai.retentionDays
-              });
-              if (result.text || result.error) {
-                await saveAssistantMessage(conversationId, result.text, { incomplete: result.incomplete, refs: result.refs, toolsUsed: result.toolsUsed, aiRunId });
-              }
-            } finally {
-              await releaseRunLock(conversationId, runId);
-              send({ type: 'done', conversationId, incomplete: result.incomplete, refs: result.refs.length });
+      const today = istToday();
+      const page = body.page ? await checkPageContext(viewer, body.page) : null;
+      const messages: ChatMessage[] = [
+        { role: 'system', content: userSystemPrompt({ name: viewer.name, today, locale: body.locale }) },
+        ...(page ? [{ role: 'system' as const, content: `The user is viewing ${page.type} ${page.id}.` }] : []),
+        ...referencesMessage(latestReferences(turns, fingerprint)),
+        ...buildHistory(turns, fingerprint),
+        { role: 'user', content: body.message }
+      ];
+
+      if (request.signal.aborted) deadline.cancel();
+      else request.signal.addEventListener('abort', () => deadline.cancel(), { once: true });
+      const result: LoopResult = { text: '', incomplete: false, refs: [], toolsUsed: [], outcome: { provider: null, attempts: [] }, error: null };
+      const encoder = new TextEncoder();
+
+      const stream = new ReadableStream<Uint8Array>({
+        start: (controller) =>
+          runAsOrg(viewer.orgId, async () => {
+            const send = (ev: Record<string, unknown>) => {
               try {
-                controller.close();
+                controller.enqueue(encoder.encode(`data: ${JSON.stringify(ev)}\n\n`));
               } catch {
-                /* client gone */
+                deadline.cancel();
               }
+            };
+            let saved = true;
+            try {
+              send({ type: 'start', conversationId });
+              for await (const ev of runUserLoop({
+                providers,
+                settings: ai,
+                cost: { pricing: ai.pricing, ledger: new DbCostLedger(), ledgerKey: `${today}:user`, capUsd: ai.chat.userDailyCapUsd },
+                tools,
+                ctx: { viewer, today, asOf: istTimestamp() },
+                messages,
+                maxOutputTokens: ai.chat.maxOutputTokens,
+                deadline,
+                result
+              })) {
+                send(ev);
+              }
+            } catch (error) {
+              logFailure('the reply', error);
+              result.incomplete = true;
+              send({ type: 'error', code: 'internal_error' });
             }
-          }
-        }),
-      cancel: () => abort.abort()
-    });
+            // Usage log and answer are independent: either may fail alone.
+            const aiRunId = await logChatAttempts({
+              purpose: 'chat_user',
+              attempts: result.outcome.attempts,
+              providers,
+              promptVersion: USER_PROMPT_VERSION,
+              departmentId: viewer.departmentId || null,
+              retentionDays: ai.retentionDays
+            }).catch((error) => {
+              logFailure('the usage log', error);
+              return null;
+            });
+            if (result.text || result.error || result.refs.length) {
+              await saveAssistantMessage(conversationId, result.text, { incomplete: result.incomplete, refs: result.refs, toolsUsed: result.toolsUsed, aiRunId, fingerprint }).catch((error) => {
+                logFailure('saving the answer', error);
+                saved = false;
+              });
+            }
+            await release();
+            send(saved ? { type: 'done', conversationId, incomplete: result.incomplete } : { type: 'error', code: 'save_failed' });
+            try {
+              controller.close();
+            } catch {
+              /* client gone */
+            }
+          }),
+        cancel: () => deadline.cancel()
+      });
 
-    return new Response(stream, { headers: { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' } });
+      return new Response(stream, { headers: { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' } });
+    } catch (error) {
+      logFailure('starting the reply', error);
+      await release();
+      return json(500, { error: 'Something went wrong. Please try again.', code: 'internal_error' });
+    }
   });
 }

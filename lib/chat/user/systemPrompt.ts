@@ -1,6 +1,6 @@
 // User-mode system prompt, versioned. Permissions are enforced in server code,
 // not here: this prompt only shapes how the model uses what tools return.
-export const USER_PROMPT_VERSION = 'user-v2';
+export const USER_PROMPT_VERSION = 'user-v3';
 
 export function userSystemPrompt(opts: { name: string; today: string; locale: string }): string {
   return [

@@ -3,7 +3,8 @@ import { toolSpecFromZod, parseToolArgs } from '../../ai/chat/toolSpec';
 import { wrapToolResult } from '../../ai/chat/redact';
 import type { ApprovalSettings } from '../../ai/providerPolicy';
 import type { ChatMessage, ChatProvider, ChatErrorCode } from '../../ai/chat/types';
-import type { ChatTool, ToolContext, ToolItemRef } from './tools/types';
+import { recordKey, type ChatRecord, type ChatTool, type ToolContext } from './tools/types';
+import type { Deadline } from './deadline';
 
 // Provider-neutral tool loop for user mode. Hard-coded data class:
 // 'internal_chat' — nothing in a request can change it.
@@ -14,12 +15,14 @@ export const MAX_TOOL_CALLS_PER_MESSAGE = 8;
 export type LoopEvent =
   | { type: 'text'; delta: string }
   | { type: 'tool_status'; name: string; state: 'running' | 'done' | 'failed' }
+  | { type: 'records'; records: ChatRecord[] }
   | { type: 'error'; code: ChatErrorCode | 'tool_limit' };
 
 export interface LoopResult {
   text: string;
   incomplete: boolean;
-  refs: ToolItemRef[];
+  /** Every record shown, in order, without repeats. */
+  refs: ChatRecord[];
   toolsUsed: { name: string; count: number; total: number | null }[];
   outcome: GuardedChatOutcome;
   error: ChatErrorCode | 'tool_limit' | null;
@@ -33,7 +36,7 @@ export async function* runUserLoop(opts: {
   ctx: ToolContext;
   messages: ChatMessage[];
   maxOutputTokens: number;
-  signal: AbortSignal;
+  deadline: Deadline;
   result: LoopResult;
 }): AsyncIterable<LoopEvent> {
   const { result } = opts;
@@ -41,9 +44,22 @@ export async function* runUserLoop(opts: {
   const byName = new Map(opts.tools.map((t) => [t.name, t]));
   const messages = [...opts.messages];
   let callsUsed = 0;
+  const fail = (code: ChatErrorCode | 'tool_limit'): LoopEvent => {
+    result.error = code;
+    result.incomplete = true;
+    return { type: 'error', code };
+  };
+  // An abort is either our deadline or the browser going away.
+  const stopCode = (): ChatErrorCode => (opts.deadline.timedOut() ? 'timeout' : 'aborted');
 
   for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
-    const offerTools = round < MAX_TOOL_ROUNDS;
+    if (opts.deadline.signal.aborted) {
+      yield fail(stopCode());
+      return;
+    }
+    // Last round: answer in text. The tools stay in the request because the
+    // messages contain tool calls; tool_choice 'none' stops new ones.
+    const finalRound = round === MAX_TOOL_ROUNDS;
     let text = '';
     const calls: { id: string; name: string; arguments: string }[] = [];
     let anthropicContent: unknown[] | undefined;
@@ -51,7 +67,7 @@ export async function* runUserLoop(opts: {
     for await (const ev of guardedChatStream(
       'internal_chat',
       opts.providers,
-      { messages, tools: offerTools ? specs : [], maxOutputTokens: opts.maxOutputTokens, timeoutMs: 25_000, signal: opts.signal },
+      { messages, tools: specs, ...(finalRound ? { toolChoice: 'none' as const } : {}), maxOutputTokens: opts.maxOutputTokens, timeoutMs: Math.min(25_000, Math.max(1, opts.deadline.remainingMs())), signal: opts.deadline.signal },
       opts.settings,
       opts.cost,
       result.outcome
@@ -65,14 +81,16 @@ export async function* runUserLoop(opts: {
         stop = ev.stopReason;
         anthropicContent = ev.anthropicContent;
       } else if (ev.type === 'error') {
-        result.error = ev.code;
-        result.incomplete = true;
-        yield { type: 'error', code: ev.code };
+        yield fail(ev.code === 'aborted' || opts.deadline.signal.aborted ? stopCode() : ev.code);
         return;
       }
     }
     if (stop === 'length') result.incomplete = true;
     if (stop !== 'tool_calls' || !calls.length) return;
+    if (finalRound) {
+      yield fail('tool_limit');
+      return;
+    }
 
     messages.push({ role: 'assistant', content: text, toolCalls: calls, anthropicContent });
     for (const call of calls) {
@@ -92,16 +110,23 @@ export async function* runUserLoop(opts: {
       }
       try {
         // Permission is re-checked inside every tool run, on every call.
-        const out = await tool.run(opts.ctx, parsed.value as never);
-        result.refs.push(...out.refs);
+        const out = await opts.deadline.race(tool.run(opts.ctx, parsed.value as never));
+        const seen = new Set(result.refs.map(recordKey));
+        const fresh = out.refs.filter((r) => !seen.has(recordKey(r)) && seen.add(recordKey(r)));
+        result.refs.push(...fresh);
         result.toolsUsed.push(out.summary);
         if ((out.data as { incomplete?: boolean }).incomplete) result.incomplete = true;
         messages.push({ role: 'tool', toolCallId: call.id, name: call.name, content: wrapToolResult(out.data) });
         yield { type: 'tool_status', name: tool.name, state: 'done' };
+        if (fresh.length) yield { type: 'records', records: fresh };
       } catch {
         result.incomplete = true;
         messages.push({ role: 'tool', toolCallId: call.id, name: call.name, content: wrapToolResult({ error: 'could not load; answer is incomplete' }) });
         yield { type: 'tool_status', name: tool.name, state: 'failed' };
+        if (opts.deadline.signal.aborted) {
+          yield fail(stopCode());
+          return;
+        }
       }
     }
   }

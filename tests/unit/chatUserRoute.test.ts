@@ -29,18 +29,21 @@ vi.mock('../../lib/auth', () => ({
 vi.mock('../../lib/userStore', () => ({ findUserStatusById: vi.fn(async () => state.status) }));
 vi.mock('../../lib/tenant/orgStatus', () => ({ getOrgStatus: vi.fn(async () => 'active'), orgIsBlocked: () => false }));
 vi.mock('../../lib/departmentStore', () => ({ departmentsManagedBy: vi.fn(async () => []), isUserADepartmentManager: vi.fn(async () => false) }));
+vi.mock('../../lib/departmentScope', () => ({ resolveVisibilityScope: vi.fn(async () => ({ seesOrgWide: false, scopedUserIds: [] })) }));
+vi.mock('../../lib/moduleConfigStore', () => ({ isModuleAccessAllowed: vi.fn(async () => true), isModuleActionAllowed: vi.fn(async () => true) }));
 vi.mock('../../lib/ai/aiSettingsStore', () => ({ getAiSettings: vi.fn(async () => state.ai) }));
 vi.mock('../../lib/chat/user/conversationStore', () => ({
   findOwnedConversation: vi.fn(async () => state.owned),
   createConversation: vi.fn(async () => ({ get: (k: string) => (k === 'id' ? 'c-new' : '') })),
   listMessages: vi.fn(async () => []),
+  toStoredTurns: vi.fn(() => []),
   saveUserMessage: vi.fn(),
-  saveAssistantMessage: vi.fn(),
+  saveAssistantMessage: vi.fn(async () => {}),
   updateFingerprint: vi.fn(),
   listOwnedConversations: vi.fn(async () => []),
   deleteOwnedConversation: vi.fn(async () => false)
 }));
-vi.mock('../../lib/chat/runLock', () => ({ acquireRunLock: vi.fn(async () => state.lock), releaseRunLock: vi.fn(async () => true) }));
+vi.mock('../../lib/chat/runLock', () => ({ RUN_LOCK_SECONDS: 120, acquireRunLock: vi.fn(async () => state.lock), releaseRunLock: vi.fn(async () => true) }));
 vi.mock('../../lib/chat/costLedgerDb', () => ({ DbCostLedger: class { async reserve() { return 'r'; } async settle() {} } }));
 vi.mock('../../lib/chat/user/aiRunLog', () => ({ logChatAttempts: vi.fn(async () => null) }));
 
@@ -71,6 +74,7 @@ beforeEach(() => {
   state.owned = null;
   state.lock = 'run-1';
   process.env.CHAT_STUB_PROVIDER = '';
+  globalThis.__nantaRateLimits = undefined;
 });
 
 describe('buildChatViewer', () => {

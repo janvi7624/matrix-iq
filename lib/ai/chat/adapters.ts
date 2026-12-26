@@ -100,7 +100,9 @@ export function createOpenAiCompatibleChatProvider(
             max_completion_tokens: req.maxOutputTokens,
             messages: toOpenAiMessages(req.messages),
             ...(req.tools.length
-              ? { tools: req.tools.map((tool) => ({ type: 'function', function: { name: tool.name, description: tool.description, parameters: tool.parameters } })) }
+              ? { tools: req.tools.map((tool) => ({ type: 'function', function: { name: tool.name, description: tool.description, parameters: tool.parameters } })),
+                  // developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create
+                  ...(req.toolChoice ? { tool_choice: 'none' } : {}) }
               : {})
           }),
           signal: t.signal
@@ -228,7 +230,10 @@ export function createAnthropicChatProvider(model: string, deps: { fetch?: ChatF
             max_tokens: req.maxOutputTokens,
             ...(system ? { system } : {}),
             messages,
-            ...(req.tools.length ? { tools: req.tools.map((tool) => ({ name: tool.name, description: tool.description, input_schema: tool.parameters })) } : {})
+            ...(req.tools.length ? { tools: req.tools.map((tool) => ({ name: tool.name, description: tool.description, input_schema: tool.parameters })),
+                  // platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools; works with thinking:
+                  // platform.claude.com/docs/en/build-with-claude/thinking/reference/tool-use
+                  ...(req.toolChoice ? { tool_choice: { type: 'none' } } : {}) } : {})
           }),
           signal: t.signal
         });

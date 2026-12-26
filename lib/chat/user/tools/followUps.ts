@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { buildFollowUpSheet, buildTeamFollowUpSheets, FOLLOW_UP_SHEET_MODULE_KEY, sheetItemCount, visibleFollowUpTeam } from '../../../salesFollowUpSheet';
 import { prepareFreeText } from '../../../ai/chat/redact';
 import { mayUseModule } from './moduleGate';
-import { HREF, type ChatTool, type ToolContext, type ToolItemRef, type ToolResult } from './types';
+import { HREF, leadTitle, recordCard, type ChatRecord, type ChatTool, type ToolContext, type ToolResult } from './types';
 
 // Follow-up Sheet tools: the screen's own builders (lib/salesFollowUpSheet.ts),
 // for today only, like the screen. Phone numbers and quotation amounts are
@@ -23,10 +23,10 @@ export const getMyFollowUps: ChatTool<typeof mineSchema> = {
   async run(ctx, input) {
     if (!(await mayUseModule(ctx.viewer, FOLLOW_UP_SHEET_MODULE_KEY))) return noAccess(ctx, 'get_my_follow_ups');
     const sheet = await buildFollowUpSheet({ id: ctx.viewer.userId, username: ctx.viewer.username }, ctx.today);
-    const refs: ToolItemRef[] = [];
-    const group = <T extends { id: string }>(rows: T[], map: (r: T) => Record<string, unknown>, ref?: ToolItemRef['type']) => {
+    const refs: ChatRecord[] = [];
+    const group = <T extends { id: string }>(rows: T[], map: (r: T) => Record<string, unknown>, card?: (r: T) => ChatRecord) => {
       const page = rows.slice(0, input.limit);
-      if (ref) refs.push(...page.map((r) => ({ type: ref, id: r.id })));
+      if (card) refs.push(...page.map(card));
       return { shown: page.length, total: rows.length, items: page.map(map) };
     };
     const total = sheetItemCount(sheet);
@@ -34,9 +34,9 @@ export const getMyFollowUps: ChatTool<typeof mineSchema> = {
       asOf: ctx.asOf,
       date: sheet.date,
       total,
-      salesDeals: group(sheet.deals, (d) => ({ id: d.id, name: text(d.name), client: text(d.client), stage: d.stage, dueDate: d.dueDate, daysOverdue: d.daysOverdue, href: HREF.sales_project(d.id) }), 'sales_project'),
-      leadCallbacks: group(sheet.callbacks, (c) => ({ id: c.id, name: text(c.name), company: text(c.company), dueDate: c.dueDate, daysOverdue: c.daysOverdue, lastRemark: text(c.lastRemark, 200), href: HREF.lead(c.id) }), 'lead'),
-      leadsNeverCalled: group(sheet.leads, (l) => ({ id: l.id, name: text(l.name), company: text(l.company), assignedOn: l.assignedOn, daysWaiting: l.daysWaiting, href: HREF.lead(l.id) }), 'lead'),
+      salesDeals: group(sheet.deals, (d) => ({ id: d.id, name: text(d.name), client: text(d.client), stage: d.stage, dueDate: d.dueDate, daysOverdue: d.daysOverdue, href: HREF.sales_project(d.id) }), (d) => recordCard('sales_project', d.id, d.name)),
+      leadCallbacks: group(sheet.callbacks, (c) => ({ id: c.id, name: text(c.name), company: text(c.company), dueDate: c.dueDate, daysOverdue: c.daysOverdue, lastRemark: text(c.lastRemark, 200), href: HREF.lead(c.id) }), (c) => recordCard('lead', c.id, leadTitle(c.name, c.company))),
+      leadsNeverCalled: group(sheet.leads, (l) => ({ id: l.id, name: text(l.name), company: text(l.company), assignedOn: l.assignedOn, daysWaiting: l.daysWaiting, href: HREF.lead(l.id) }), (l) => recordCard('lead', l.id, leadTitle(l.name, l.company))),
       quotations: group(sheet.quotations, (q) => ({ number: q.number, client: text(q.client), lastFollowUp: q.lastFollowUp || null, daysSince: q.daysSince })),
       designs: group(sheet.designs ?? [], (d) => ({ name: text(d.name), client: text(d.client), status: d.status, daysSince: d.daysSince }))
     };

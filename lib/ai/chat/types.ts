@@ -77,6 +77,8 @@ export type ChatErrorCode =
 export interface ChatRequest {
   messages: ChatMessage[];
   tools: ChatToolSpec[];
+  /** 'none' = the model must answer in text. The tools are still sent, because earlier messages contain tool calls. */
+  toolChoice?: 'none';
   maxOutputTokens: number;
   timeoutMs: number;
   signal?: AbortSignal;

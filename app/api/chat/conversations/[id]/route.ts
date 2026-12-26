@@ -3,12 +3,16 @@ import { getSessionFromRequest } from '@/lib/auth';
 import { runAsOrg } from '@/lib/tenant/context';
 import { isSameOriginRequest } from '@/lib/chat/sameOrigin';
 import { buildChatViewer } from '@/lib/chat/user/chatViewer';
+import { refreshPermissionCaches } from '@/lib/chat/user/freshPermissions';
+import { resolveRecords } from '@/lib/chat/user/records';
+import { recordKey } from '@/lib/chat/user/tools/types';
 import { deleteOwnedConversation, findOwnedConversation, listMessages } from '@/lib/chat/user/conversationStore';
 
 export const dynamic = 'force-dynamic';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// GET: the owner's messages (text + {type,id} refs; never tool results).
+// GET: the owner's messages (text + record cards, access re-checked now;
+// never tool results).
 // Anyone else — including admins — gets 404.
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const viewer = await buildChatViewer(await getSessionFromRequest(request));
@@ -18,8 +22,10 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   return runAsOrg(viewer.orgId, async () => {
     const conv = await findOwnedConversation(id, viewer.userId);
     if (!conv) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+    refreshPermissionCaches(viewer.orgId);
     const messages = await listMessages(id, 200);
-    return NextResponse.json({ id, title: conv.get('title'), messages: messages.map((m) => ({ id: m.id, role: m.role, content: m.content, incomplete: m.incomplete, refs: m.tool_refs, createdAt: m.created_at })) });
+    const cards = await resolveRecords(viewer, messages.flatMap((m) => m.tool_refs ?? []));
+    return NextResponse.json({ id, title: conv.get('title'), messages: messages.map((m) => ({ id: m.id, role: m.role, content: m.content, incomplete: m.incomplete, records: (m.tool_refs ?? []).flatMap((r) => cards.get(recordKey(r)) ?? []), createdAt: m.created_at })) });
   });
 }
 

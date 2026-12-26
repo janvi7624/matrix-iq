@@ -242,7 +242,7 @@ describe('gates, D4 and output fields', () => {
     const one = await getLead.run(ctx(), { leadId: LEAD });
     expect(one.data.lead).toMatchObject({ notes: 'Call on [phone] or [email]', company: 'Acme' });
     expect(JSON.stringify([list.data, one.data])).not.toMatch(SECRETS);
-    expect(one.refs).toEqual([{ type: 'lead', id: LEAD }]);
+    expect(one.refs).toEqual([{ type: 'lead', id: LEAD, title: 'Asha [phone] · Acme', href: `/leads?focus=${LEAD}` }]);
   });
 
   it('follow-up sheet drops phones and quotation amounts, and keeps true totals', async () => {

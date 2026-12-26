@@ -222,6 +222,10 @@ describe('intentional difference D2 and failure handling', () => {
     expect(g.map((x) => x.source)).toEqual(['Admin task', 'HR task']);
     expect(g[0].href).toBe('/my-tasks/a1');
     expect((out.data.tmsTasks as { items: { source: string; href: string }[] }).items[0]).toMatchObject({ source: 'TMS task', href: '/tms/tasks/m1' });
-    expect(out.refs).toEqual([{ type: 'general_task', id: 'a1' }, { type: 'general_task', id: 'h1' }, { type: 'tms_task', id: 'm1' }]);
+    expect(out.refs).toEqual([
+      { type: 'general_task', id: 'a1', title: 'A', href: '/my-tasks/a1' },
+      { type: 'general_task', id: 'h1', title: 'H', href: '/my-tasks/h1' },
+      { type: 'tms_task', id: 'm1', title: 'M', href: '/tms/tasks/m1' }
+    ]);
   });
 });

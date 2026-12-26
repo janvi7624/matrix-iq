@@ -2,12 +2,13 @@ import { Op } from 'sequelize';
 import { z } from 'zod';
 import { db } from '../../../db';
 import { requireTeamTasksModule } from '../../../teamTasksAccess';
+import { prepareFreeText } from '../../../ai/chat/redact';
 import { requireTmsAction } from '../../../tmsAccess';
 import { generalTaskVisibilityWhere } from '../../../generalTaskStore';
 import { tmsTaskVisibilityWhere } from '../../../tmsTaskStore';
 import { asTmsViewer, asViewerContext } from '../chatViewer';
 import { mayUseModule } from './moduleGate';
-import { HREF, type ChatTool, type ToolResult } from './types';
+import { HREF, recordCard, type ChatTool, type ToolResult } from './types';
 
 // Tasks tools (first batch). Each one: module gate (same as its screen) →
 // record scope (the screen's own where-builder) → DB COUNT for the true
@@ -32,7 +33,7 @@ function generalItem(row: Record<string, unknown>) {
   const assignee = row.assignee as { name?: string } | null;
   return {
     id: row.id as string,
-    title: String(row.title ?? '').slice(0, 200),
+    title: prepareFreeText(String(row.title ?? ''), 200),
     status: row.status,
     priority: row.priority,
     deadline: row.deadline ?? null,
@@ -42,17 +43,19 @@ function generalItem(row: Record<string, unknown>) {
   };
 }
 
+const generalCard = (i: ReturnType<typeof generalItem>) => recordCard('general_task', i.id, i.title, i.source === SOURCE_LABEL.team ? 'team' : undefined);
+
 function tmsItem(row: Record<string, unknown>) {
   const assignee = row.assignee as { name?: string } | null;
   const project = row.project as { name?: string } | null;
   return {
     id: row.id as string,
-    title: String(row.title ?? '').slice(0, 200),
+    title: prepareFreeText(String(row.title ?? ''), 200),
     status: row.status,
     priority: row.priority,
     deadline: row.due_date ?? null,
     source: 'TMS task',
-    tmsProject: project?.name ?? '',
+    tmsProject: prepareFreeText(project?.name ?? '', 120),
     assignee: assignee?.name ?? '',
     href: HREF.tms_task(row.id as string)
   };
@@ -122,7 +125,7 @@ export const getMyPendingTasks: ChatTool<typeof myPendingSchema> = {
         generalTasks: general.ok === 'no_access' ? undefined : { shown: general.items.length, total: general.total, items: general.items },
         tmsTasks: tms.ok === 'no_access' ? undefined : { shown: tms.items.length, total: tms.total, items: tms.items }
       },
-      refs: [...general.items.map((i) => ({ type: 'general_task' as const, id: i.id })), ...tms.items.map((i) => ({ type: 'tms_task' as const, id: i.id }))],
+      refs: [...general.items.map(generalCard), ...tms.items.map((i) => recordCard('tms_task', i.id, i.title))],
       summary: { name: 'get_my_pending_tasks', count: general.items.length + tms.items.length, total: general.total + tms.total }
     };
   }
@@ -148,7 +151,7 @@ export const listTeamTasks: ChatTool<typeof teamSchema> = {
     const items = r.rows.map(generalItem);
     return {
       data: { asOf: ctx.asOf, shown: items.length, total: r.total, items },
-      refs: items.map((i) => ({ type: 'general_task' as const, id: i.id })),
+      refs: items.map(generalCard),
       summary: { name: 'list_team_tasks', count: items.length, total: r.total }
     };
   }
@@ -174,7 +177,7 @@ export const listTmsTasks: ChatTool<typeof tmsSchema> = {
     const items = r.rows.map(tmsItem);
     return {
       data: { asOf: ctx.asOf, shown: items.length, total: r.total, items },
-      refs: items.map((i) => ({ type: 'tms_task' as const, id: i.id })),
+      refs: items.map((i) => recordCard('tms_task', i.id, i.title)),
       summary: { name: 'list_tms_tasks', count: items.length, total: r.total }
     };
   }

@@ -1,10 +1,12 @@
 import type { z } from 'zod';
 import type { ChatViewer } from '../chatViewer';
+import { prepareFreeText } from '../../../ai/chat/redact';
 
 export interface ToolContext {
   viewer: ChatViewer;
   /** IST yyyy-mm-dd */
   today: string;
+  /** Asia/Kolkata timestamp with offset (istTimestamp). */
   asOf: string;
 }
 
@@ -13,11 +15,19 @@ export interface ToolItemRef {
   id: string;
 }
 
+/** A record card. Title is masked and clipped; href is built here, never by the model. */
+export interface ChatRecord extends ToolItemRef {
+  title: string;
+  href: string;
+}
+
+export const recordKey = (r: ToolItemRef) => `${r.type}:${r.id}`;
+
 export interface ToolResult {
   /** Sent to the model, wrapped as {"data": ...}. Field-allowlisted. */
   data: Record<string, unknown>;
-  /** Stored on the assistant message for "open the second one" (type + id only). */
-  refs: ToolItemRef[];
+  /** Cards for the 'records' event. Only type + id are stored, for "open the second one". */
+  refs: ChatRecord[];
   /** Names + counts only, for chat_messages.tools_used. */
   summary: { name: string; count: number; total: number | null };
 }
@@ -38,6 +48,26 @@ export const HREF = {
   lead: (id: string) => `/leads?focus=${id}`,
   sales_project: (id: string) => `/projects/${id}`
 };
+
+export function recordCard(type: ToolItemRef['type'], id: string, title: string, sourceModule?: string): ChatRecord {
+  const href = type === 'general_task' ? (sourceModule === 'team' ? HREF.team_task() : HREF.general_task(id)) : HREF[type](id);
+  return { type, id, title: prepareFreeText(title, 160) || 'Untitled', href };
+}
+
+export const leadTitle = (name: string, company: string) => [name, company].filter(Boolean).join(' · ') || 'Lead';
+
+const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+
+/** An instant as Asia/Kolkata time, e.g. 2026-12-26T14:05:00+05:30. India has no daylight saving. */
+export function istTimestamp(at: Date = new Date()): string {
+  return new Date(at.getTime() + IST_OFFSET_MS).toISOString().slice(0, 19) + '+05:30';
+}
+
+/** The Asia/Kolkata calendar date of an instant, or null. */
+export function istDay(at: string | Date | null | undefined): string | null {
+  const d = at ? new Date(at) : null;
+  return d && !Number.isNaN(d.getTime()) ? istTimestamp(d).slice(0, 10) : null;
+}
 
 export function istToday(now = new Date()): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
