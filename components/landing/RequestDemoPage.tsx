@@ -10,6 +10,7 @@ import { usePublicScene } from '@/components/landing/publicScene';
 import base from './landing.module.css';
 import styles from './requestDemo.module.css';
 import Select from '@/components/ui/Select';
+import type { QuoteRequestSelection, QuoteRequestSummary } from '@/lib/quoteRequest';
 
 const EMPTY = {
   name: '',
@@ -27,7 +28,7 @@ const EMPTY = {
   website: '' // honeypot
 };
 
-export default function RequestDemoPage() {
+export default function RequestDemoPage({ quote = null }: { quote?: { selection: QuoteRequestSelection; summary: QuoteRequestSummary } | null }) {
   usePublicScene('request-demo');
   const [form, setForm] = useState(EMPTY);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -48,7 +49,7 @@ export default function RequestDemoPage() {
       const res = await fetch('/api/public/demo-request', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(form)
+        body: JSON.stringify(quote ? { ...form, quote: quote.selection } : form)
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -110,14 +111,28 @@ export default function RequestDemoPage() {
               <div className={styles.done}>
                 <CheckCircle2 size={56} />
                 <h2>Request received!</h2>
-                <p>Thank you, {form.name.split(' ')[0]}. Our team will contact you shortly to fix a time. A confirmation is on its way to <strong>{form.email}</strong>.</p>
+                <p>Thank you, {form.name.split(' ')[0]}. {quote ? 'We will send your quotation shortly.' : 'Our team will contact you shortly to fix a time.'} A confirmation is on its way to <strong>{form.email}</strong>.</p>
                 <div className={base.heroCtas} style={{ justifyContent: 'center' }}>
                   <Link href="/" className={base.ghostBtnLg}>Back to home</Link>
                 </div>
               </div>
             ) : (
               <form onSubmit={submit} noValidate>
-                <h2 className={styles.formTitle}>Request a demo</h2>
+                <h2 className={styles.formTitle}>{quote ? 'Request a quotation' : 'Request a demo'}</h2>
+                {quote && (
+                  <div className={styles.quoteBox}>
+                    <strong>Your selection</strong>
+                    <dl>
+                      {quote.summary.rows.map(([k, v]) => (
+                        <div key={k}>
+                          <dt>{k}</dt>
+                          <dd>{v}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                    <Link href="/pricing#build" className={styles.quoteEdit}>Change selection</Link>
+                  </div>
+                )}
                 <div className={styles.grid}>
                   {field('name', 'Full name', { required: true, auto: 'name' })}
                   {field('company', 'Company', { required: true, auto: 'organization' })}
@@ -180,7 +195,7 @@ export default function RequestDemoPage() {
                 {error && <p className={styles.formError} role="alert">{error}</p>}
 
                 <button type="submit" className={`${base.primaryBtnLg} ${styles.submit}`} disabled={busy}>
-                  {busy ? 'Sending…' : 'Request my demo'}
+                  {busy ? 'Sending…' : quote ? 'Request my quotation' : 'Request my demo'}
                 </button>
               </form>
             )}

@@ -89,7 +89,7 @@ describe('computeCosts', () => {
 
 describe('planMonthlyRevenue', () => {
   it('charges the monthly list price for billed statuses', () => {
-    expect(planMonthlyRevenue('starter', 'active')).toEqual({ revenue: 6999, quoted: false });
+    expect(planMonthlyRevenue('starter', 'active')).toEqual({ revenue: 5999, quoted: false });
     expect(planMonthlyRevenue('growth', 'past_due')).toEqual({ revenue: 9999, quoted: false });
   });
   it('trial, suspended and cancelled orgs pay nothing', () => {

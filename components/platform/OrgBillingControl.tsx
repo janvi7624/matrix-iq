@@ -18,11 +18,15 @@ import {
   type OrgCustomPlan,
   type PricingModel
 } from '@/lib/platform/pricingShared';
+import { cycleCharges, fromPaise, lockDiffers, toPaise, type BillingCycle, type MultiplierTier, type PriceDiscount, type PriceLock } from '@/lib/platform/subscriptionPricing';
 import styles from './platform.module.css';
 
 // Organization → Overview → Plan & billing. A standard plan or a custom plan
-// made for this organization, plus add-on features; the monthly bill, the max
-// cost of serving it and the margin update as you change anything.
+// made for this organization, plus add-on features, billing cycle and a
+// negotiated discount; the bill (from the one subscription calculator), the
+// max cost of serving it and the margin update as you change anything.
+// The organization is billed at its LOCKED prices; renewing moves it to
+// today's list prices.
 
 export interface BillingPlanOption extends BillPlan {
   id: string;
@@ -40,6 +44,10 @@ export default function OrgBillingControl({
   plans,
   pricing,
   addOnItems,
+  tiers,
+  lock,
+  cycle: initialCycle,
+  discount: initialDiscount,
   canEdit
 }: {
   orgId: string;
@@ -52,6 +60,11 @@ export default function OrgBillingControl({
   pricing: PricingModel;
   /** The add-on catalog (Plans → Add-ons), with cost and price per unit. */
   addOnItems: AddOnItem[];
+  /** Employee tiers today (Billing rules); a lock carries its own. */
+  tiers: MultiplierTier[];
+  lock: PriceLock | null;
+  cycle: BillingCycle;
+  discount: PriceDiscount | null;
   canEdit: boolean;
 }) {
   const router = useRouter();
@@ -66,6 +79,9 @@ export default function OrgBillingControl({
   // Add-ons: key → price text (only the ticked ones are in the map).
   const [addOns, setAddOns] = useState<Record<string, string>>(() => Object.fromEntries(initialAddOns.map((a) => [a.key, String(a.priceMonthly)])));
   const [trialDays, setTrialDays] = useState('');
+  const [cycle, setCycle] = useState<BillingCycle>(initialCycle);
+  const [discountType, setDiscountType] = useState<'percent' | 'amount'>(initialDiscount?.type ?? 'percent');
+  const [discountValue, setDiscountValue] = useState(initialDiscount ? String(initialDiscount.value) : '');
   const [busy, setBusy] = useState(false);
 
   const isCustom = planId === CUSTOM_PLAN_ID;
@@ -81,12 +97,24 @@ export default function OrgBillingControl({
   const itemByKey = new Map(addOnItems.map((i) => [i.key, i]));
   const addOnList: OrgAddOn[] = Object.entries(addOns)
     .filter(([k]) => !(baseModules as string[]).includes(k))
-    .map(([key, price]) => ({ key: key as ModuleKey, priceMonthly: Number(price) || 0 }));
+    .map(([key, price]) => {
+      const held = initialAddOns.find((a) => a.key === key);
+      // A kept add-on keeps the scaling it was sold with; a new one scales like its catalog item (the server decides the same).
+      const scaling = held ? held.scaling : itemByKey.get(key)?.charge;
+      return { key: key as ModuleKey, priceMonthly: Number(price) || 0, ...(scaling && scaling !== 'flat' ? { scaling } : {}) };
+    });
 
   const customPlan: OrgCustomPlan | null = isCustom
     ? { employees: customEmployees, modules: custom.modules, priceMonthly: Number(custom.priceMonthly) || 0, extraEmployeePrice: Number(custom.extraEmployeePrice) || 0 }
     : null;
-  const bill = orgMonthlyBill({ plan, custom: customPlan, addOns: addOnList, employees });
+  // Same plan as today: its locked prices. Another plan: that plan's list prices are locked on save.
+  const activeLock = !isCustom && lock && lock.planId === planId ? lock : null;
+  const discountNumber = Number(discountValue);
+  const discount: PriceDiscount | null = discountValue !== '' && Number.isFinite(discountNumber) && discountNumber > 0 ? { type: discountType, value: discountNumber } : null;
+  const bill = orgMonthlyBill({ plan, custom: customPlan, addOns: addOnList, employees, lock: activeLock, discount, tiers });
+  const annualPct = activeLock?.annualDiscountPct ?? 10;
+  const yearly = cycleCharges(toPaise(bill.total), 'yearly', annualPct);
+  const renewable = !!(activeLock && plan && lockDiffers(activeLock, { priceMonthly: plan.price_monthly, includedEmployees: plan.included_users, extraEmployeePrice: plan.extra_user_price }, { tiers, annualDiscountPct: annualPct }));
   // Max cost: the plan's features for these employees, plus each non-feature add-on's own cost.
   const cost = quotePrice(pricing, { employees: billedEmployees, modules: bill.modules });
   const otherAddOnCost = bill.addOns
@@ -102,11 +130,12 @@ export default function OrgBillingControl({
     setAddOns((a) => {
       const next = { ...a };
       if (item.key in next) delete next[item.key];
-      else next[item.key] = String(addOnMonthly(item, billedEmployees).price);
+      // Tiered: the base price (scaled on every bill); others: the monthly price.
+      else next[item.key] = String(item.charge === 'tiered' ? item.unitPrice : addOnMonthly(item, billedEmployees, 1, tiers).price);
       return next;
     });
   // Offered add-ons not already in the plan, plus any the organization already has (even if no longer offered).
-  const available = addOnItems.filter((i) => !(baseModules as string[]).includes(i.key) && (i.active || i.key in addOns));
+  const available = addOnItems.filter((i) => !(baseModules as string[]).includes(i.key) && ((i.active && i.priced !== false) || i.key in addOns));
   const nameOf = (key: string) => itemByKey.get(key)?.name ?? key;
   const useCustomQuote = () =>
     setCustom((c) => ({ ...c, priceMonthly: String(customQuote.priceMonthly), extraEmployeePrice: String(customQuote.extraEmployeePrice) }));
@@ -120,7 +149,9 @@ export default function OrgBillingControl({
         plan: planId,
         trialDays: trialDays === '' ? null : Number(trialDays),
         custom: isCustom ? { ...custom, employees: customEmployees } : undefined,
-        addOns: addOnList
+        addOns: addOnList,
+        cycle,
+        discount: discount ?? null
       })
     });
     const data = await response.json().catch(() => ({}));
@@ -131,6 +162,23 @@ export default function OrgBillingControl({
     }
     toast.success('Plan saved.');
     setTrialDays('');
+    router.refresh();
+  }
+
+  async function renew() {
+    setBusy(true);
+    const response = await fetch(`/api/platform/organizations/${orgId}/subscription`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'renew' })
+    });
+    const data = await response.json().catch(() => ({}));
+    setBusy(false);
+    if (!response.ok) {
+      toast.error(data?.error || 'Could not renew.');
+      return;
+    }
+    toast.success(`Renewed at list prices: ${inr(data.monthlyBefore)} → ${inr(data.monthlyAfter)} a month.`);
     router.refresh();
   }
 
@@ -149,6 +197,24 @@ export default function OrgBillingControl({
             ))}
             <option value={CUSTOM_PLAN_ID}>Custom plan (made for this organization)</option>
           </Select>
+        </div>
+        <div className={styles.field}>
+          <label>Billing cycle</label>
+          <Select value={cycle} onChange={(e) => setCycle(e.target.value as BillingCycle)} disabled={disabled} aria-label="Billing cycle">
+            <option value="monthly">Monthly — one invoice a month</option>
+            <option value="yearly">Yearly — 12 months less {annualPct}%, invoiced once a year</option>
+          </Select>
+        </div>
+        <div className={styles.field}>
+          <label htmlFor={`disc-${orgId}`}>Negotiated discount</label>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <Select value={discountType} onChange={(e) => setDiscountType(e.target.value as 'percent' | 'amount')} disabled={disabled} aria-label="Discount type">
+              <option value="percent">%</option>
+              <option value="amount">₹ / month</option>
+            </Select>
+            <input id={`disc-${orgId}`} inputMode="decimal" placeholder="None" value={discountValue} onChange={(e) => setDiscountValue(e.target.value)} disabled={disabled} />
+          </div>
+          <span className={styles.hint}>Taken off every month, before GST.</span>
         </div>
         <div className={styles.field}>
           <label htmlFor={`trial-${orgId}`}>Start / extend trial (days)</label>
@@ -199,15 +265,15 @@ export default function OrgBillingControl({
         <div className={styles.addOnList}>
           {available.map((item) => {
             const on = item.key in addOns;
-            const suggested = addOnMonthly(item, billedEmployees);
+            const suggested = addOnMonthly(item, employees, 1, activeLock?.tiers ?? tiers);
             return (
               <div key={item.key} className={styles.addOnRow}>
                 <input type="checkbox" checked={on} onChange={() => toggleAddOn(item)} disabled={disabled} aria-label={`Add ${item.name}`} />
                 <span>
                   {item.name}
                   <span className={styles.muted}>
-                    {' '}· {item.kind === 'custom' ? 'other add-on' : item.kind === 'module' ? 'Module Master list price' : 'feature'} · suggested {inr(suggested.price)}/mo
-                    {item.charge === 'perEmployee' ? ` (₹${item.unitPrice} × ${billedEmployees})` : ''}
+                    {' '}· {item.kind === 'custom' ? 'other add-on' : item.kind === 'module' ? 'Module Master list price' : 'feature'} · list {inr(item.unitPrice)}
+                    {item.charge === 'tiered' ? ` × ${suggested.multiplier} = ${inr(suggested.price)}/mo` : item.charge === 'perEmployee' ? ` × ${billedEmployees} = ${inr(suggested.price)}/mo` : '/mo'}
                     {!item.active ? ' · no longer offered' : ''}
                   </span>
                 </span>
@@ -222,7 +288,7 @@ export default function OrgBillingControl({
                 ) : (
                   <span />
                 )}
-                <span className={styles.muted}>{on ? '/ month' : ''}</span>
+                <span className={styles.muted}>{on ? (bill.addOns.find((a) => a.key === item.key)?.scaling === 'tiered' || (!initialAddOns.some((h) => h.key === item.key) && item.charge === 'tiered') ? `base / mo × ${bill.multiplier}` : '/ month') : ''}</span>
               </div>
             );
           })}
@@ -237,10 +303,22 @@ export default function OrgBillingControl({
           <span>{bill.planPrice === null ? 'Quoted' : inr(bill.planPrice)}</span>
           <span>Extra employees {bill.extraEmployees ? `(${bill.extraEmployees} × ₹${bill.extraEmployeePrice.toLocaleString('en-IN')})` : ''}</span>
           <span>{inr(bill.extraEmployeesTotal)}</span>
-          <span>Add-ons {bill.addOns.length ? `(${bill.addOns.map((a) => nameOf(a.key)).join(', ')})` : ''}</span>
+          <span>Add-ons {bill.addOns.length ? `(${bill.addOns.map((a) => `${nameOf(a.key)}${a.multiplier !== 1 ? ` × ${a.multiplier}` : ''}`).join(', ')})` : ''}</span>
           <span>{inr(bill.addOnsTotal)}</span>
+          {bill.discount > 0 && (
+            <>
+              <span>Negotiated discount</span>
+              <span>−{inr(bill.discount)}</span>
+            </>
+          )}
           <span className={styles.quoteTotal}>Total / month (before GST)</span>
           <span className={styles.quoteTotal}>{bill.quoted ? 'Quoted' : inr(bill.total)}</span>
+          {cycle === 'yearly' && !bill.quoted && (
+            <>
+              <span>Yearly: × 12 less {annualPct}%</span>
+              <span>{inr(fromPaise(yearly.taxablePaise))}</span>
+            </>
+          )}
           <span className={styles.muted}>Max cost to serve ({billedEmployees} employees, {bill.modules.length} features)</span>
           <span className={styles.muted}>{inr(maxCost)}</span>
           <span className={styles.muted}>Margin on max cost</span>
@@ -250,6 +328,29 @@ export default function OrgBillingControl({
           Costs come from the <Link href="/platform/plans/pricing">pricing model</Link>. The Costs page uses this bill as the organization’s revenue while it is active.
         </span>
       </div>
+
+      {!isCustom && (
+        <div className={styles.quoteBox}>
+          <strong>Price lock</strong>
+          {activeLock ? (
+            <span className={styles.hint}>
+              Billed at the prices locked {activeLock.lockedAt ? `on ${new Date(activeLock.lockedAt).toLocaleDateString('en-IN', { dateStyle: 'medium' })}` : ''}
+              {activeLock.lockedBy ? ` by ${activeLock.lockedBy}` : ''}: {activeLock.priceMonthly === null ? 'quoted' : inr(activeLock.priceMonthly)} / month,{' '}
+              {activeLock.includedEmployees ?? 'unlimited'} employees, {inr(activeLock.extraEmployeePrice ?? 0)} per extra employee.
+              {renewable
+                ? ` Today's list prices are ${plan?.price_monthly === null ? 'quoted' : inr(plan?.price_monthly ?? 0)} / month and ${inr(plan?.extra_user_price ?? 0)} per extra employee — they apply only after renewal.`
+                : ' Same as today’s list prices.'}
+            </span>
+          ) : (
+            <span className={styles.hint}>Saving locks {plan?.name ?? 'the plan'}’s list prices today; later list-price changes won’t reprice this organization until it is renewed.</span>
+          )}
+          {canEdit && activeLock && renewable && (
+            <div>
+              <button type="button" className={styles.secondary} onClick={renew} disabled={busy}>Renew at today’s list prices</button>
+            </div>
+          )}
+        </div>
+      )}
 
       {canEdit && (
         <div style={{ display: 'flex', justifyContent: 'flex-end' }}>

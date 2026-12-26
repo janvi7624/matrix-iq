@@ -130,7 +130,9 @@ Set the switch back and restart (`CSP_MODE` needs a rebuild). See the exception 
 
 | Undo | Effect, and what to check first |
 |---|---|
+| `20261231100000-platform-quote-requests` | Drops the quotation requests from the pricing page: export them first. Quotations made from them stay. |
 | `20261227100000-platform-rate-limits` | **First** set `RATE_LIMIT_STORE=memory` and restart, or every sign-in fails. Drops the counts, so locked accounts and IPs unlock. |
+| `20261230100000-subscription-pricing` | Drops the price history, subscription history and subscription quotations: export them first. Price locks and the new list prices stay. To go back to the old list prices, edit the plans in Platform → Plans; organizations stay on their locked prices either way. |
 | `20261229100000-infrastructure-user-directory` | Drops NANTA's user directory. Safe: no user record is in it, and the session check falls back to the signed session's organization. Running it again refills it from `users`; users of organizations on their own database are re-added as they sign in. |
 | `20261228100000-infrastructure-file-moves` | Drops the file-move history. No file is touched: copied files stay in both places. Wait until no move is running. |
 | `20261226100000-platform-totp-replay` | Drops `totp_last_step`. Safe, but authenticator codes become reusable within their window again. |

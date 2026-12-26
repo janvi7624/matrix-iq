@@ -98,7 +98,7 @@ describe('the organization’s bill', () => {
 
   it('a module add-on is charged at the price agreed for this organization', () => {
     const bill = orgMonthlyBill({ plan, addOns: [{ key: 'module:fleet', priceMonthly: 1200 }], employees: 3 });
-    expect(bill.addOns).toEqual([{ key: 'module:fleet', priceMonthly: 1200 }]);
+    expect(bill.addOns).toEqual([{ key: 'module:fleet', priceMonthly: 1200, amount: 1200, multiplier: 1 }]);
     expect(bill.total).toBe(2200);
   });
 

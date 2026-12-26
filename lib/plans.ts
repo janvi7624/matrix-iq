@@ -96,7 +96,7 @@ export interface Plan {
   tagline: string;
   /** Monthly price in INR, before GST. null = quoted per customer. */
   monthlyPrice: number | null;
-  /** Annual price in INR, before GST (two months free). null = quoted. */
+  /** Annual price in INR, before GST: 12 months less the annual discount (10% by default). null = quoted. */
   yearlyPrice: number | null;
   /** Users included in the base price. null = unlimited. */
   includedUsers: number | null;
@@ -133,21 +133,22 @@ const BUSINESS_MODULES: ModuleKey[] = [
   'performanceReview',
 ];
 
-// List prices (INR / month before GST; yearly = 10 months). These are the
-// defaults: Platform → Plans & pricing seeds its table from them when empty
-// and the public /pricing page falls back to them, but once plans are saved
-// there the super admin edits prices in the Platform, not here. Note that
-// "Set all plan prices from cost" in the Platform overwrites saved prices with
-// cost-based ones (lib/platform/pricingShared.ts).
+// List prices (INR / month before GST; yearly = 12 months less the 10% annual
+// discount). These are the defaults: Platform → Plans & pricing seeds its
+// table from them when empty and the public /pricing page falls back to them,
+// but once plans are saved there the super admin edits prices in the
+// Platform, not here. Every price is worked out by
+// lib/platform/subscriptionPricing.ts. Note that "Set all plan prices from
+// cost" in the Platform overwrites saved prices with cost-based ones.
 export const PLANS: Plan[] = [
   {
     id: 'starter',
     name: 'Starter',
     tagline: 'For small teams moving sales and daily work off spreadsheets.',
-    monthlyPrice: 6999,
-    yearlyPrice: 69990,
+    monthlyPrice: 5999,
+    yearlyPrice: 64789.2,
     includedUsers: 15,
-    extraUserPrice: 12,
+    extraUserPrice: 150,
     storageGb: 10,
     maxDepartments: 3,
     modules: STARTER_MODULES,
@@ -159,9 +160,9 @@ export const PLANS: Plan[] = [
     name: 'Growth',
     tagline: 'For growing companies running projects, field work and finance.',
     monthlyPrice: 9999,
-    yearlyPrice: 99990,
+    yearlyPrice: 107989.2,
     includedUsers: 50,
-    extraUserPrice: 19,
+    extraUserPrice: 100,
     storageGb: 50,
     maxDepartments: 10,
     modules: GROWTH_MODULES,
@@ -173,10 +174,10 @@ export const PLANS: Plan[] = [
     id: 'business',
     name: 'Business',
     tagline: 'For multi-department organizations with partners and channels.',
-    monthlyPrice: 14999,
-    yearlyPrice: 149990,
+    monthlyPrice: 17999,
+    yearlyPrice: 194389.2,
     includedUsers: 150,
-    extraUserPrice: 25,
+    extraUserPrice: 60,
     storageGb: 200,
     maxDepartments: null,
     modules: BUSINESS_MODULES,

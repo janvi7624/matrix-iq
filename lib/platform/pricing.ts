@@ -3,6 +3,7 @@ import { runUnscoped } from '../tenant/context';
 import { currentMonth, getCostReport, parseMonth, previousMonths } from './costs';
 import { listAddOns, mergeAddOnCatalog, mergePricingModel, moduleAddOnItems, type AddOnCatalog, type AddOnItem, type PricingModel } from './pricingShared';
 import { listModules } from './entitlementStore';
+import { mergePricingRules, PRICING_RULES_KEY, type PricingRules } from './subscriptionPricing';
 
 // The pricing model (lib/platform/pricingShared.ts) stored in platform_settings,
 // and what our measured costs say each part should be. Server only.
@@ -133,4 +134,36 @@ export async function getAddOns(): Promise<{ model: PricingModel; catalog: AddOn
     })
   ]);
   return { model, catalog, items: [...listAddOns(model, catalog), ...moduleAddOnItems(modules)] };
+}
+
+/* ------------------------------- billing rules ------------------------------- */
+
+// Employee multipliers for add-ons and the annual discount
+// (lib/platform/subscriptionPricing.ts), edited in Platform → Plans → Billing rules.
+
+export interface PricingRulesRecord {
+  rules: PricingRules;
+  updatedAt: string | null;
+  updatedBy: string | null;
+}
+
+export async function getPricingRules(): Promise<PricingRulesRecord> {
+  try {
+    const row = await readSetting(PRICING_RULES_KEY);
+    return { rules: mergePricingRules(row?.value), updatedAt: row?.updated_at ?? null, updatedBy: row?.updated_by ?? null };
+  } catch (error) {
+    console.warn('[platform] billing rules unavailable, using defaults', error instanceof Error ? error.message : error);
+    return { rules: mergePricingRules(null), updatedAt: null, updatedBy: null };
+  }
+}
+
+export async function savePricingRules(rules: PricingRules, updatedBy: string): Promise<void> {
+  await runUnscoped(() =>
+    sequelize.query(
+      `INSERT INTO platform_settings (key, value, updated_at, updated_by)
+       VALUES (:key, CAST(:value AS jsonb), NOW(), :updatedBy)
+       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW(), updated_by = EXCLUDED.updated_by`,
+      { replacements: { key: PRICING_RULES_KEY, value: JSON.stringify(rules), updatedBy: updatedBy.slice(0, 255) } }
+    )
+  );
 }

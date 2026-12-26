@@ -30,6 +30,8 @@ The last migration is the **expected schema version** (`EXPECTED_SCHEMA_VERSION`
 | `20261227100000-platform-rate-limits.js` | `platform_rate_limit_hits` | Drops it. Every count is lost, so locked accounts and IPs unlock. Set `RATE_LIMIT_STORE=memory` first, or sign-ins fail. |
 | `20261228100000-infrastructure-file-moves.js` | `infrastructure_file_moves` | Drops it: the move history is lost. No file is touched. |
 | `20261229100000-infrastructure-user-directory.js` | `infrastructure_user_directory` (user id → organization, username; filled from `users`) | Drops it. Nothing is lost: users stay in their organizations' databases, and the session check falls back to the signed session's organization. |
+| `20261230100000-subscription-pricing.js` | `platform_price_history`, `platform_subscription_history`, `platform_quotations`. Data: first locks every organization on a standard plan at the prices it pays today (`organizations.profile.priceLock`), then sets the new list prices of Starter, Growth and Business and makes Enterprise quoted | Drops the three tables, losing price and subscription history and every quotation. Price locks and list prices stay: undoing them could reprice customers. |
+| `20261231100000-platform-quote-requests.js` | `platform_quote_requests`: “Request a quotation” from the public pricing page, in no organization (Platform → Plans → Quotation requests), linked to the quotation made from it | Drops the table: every quotation request is lost. Export them first. |
 
 Read [operations.md § Rollback](operations.md#rollback) before running any `down()` in an environment with real data.
 

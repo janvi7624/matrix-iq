@@ -1,5 +1,6 @@
 import { addOnModuleKey, MODULE_ADDON_PREFIX, type OrgBill } from './pricingShared';
 import { splitGst, type GstSplit } from './gst';
+import { cycleCharges, fromPaise, toPaise, type BillingCycle } from './subscriptionPricing';
 
 // Invoice rules (docs/enterprise-saas-audit.md §5.2) — pure, safe in client
 // and server code. The store (lib/platform/billing.ts) persists what these
@@ -138,10 +139,14 @@ export function subscriptionLines(input: {
   }
   const billedAsAddOn = new Set<string>();
   for (const a of bill.addOns) {
-    if (!(a.priceMonthly > 0) || input.notBilled?.has(a.key)) continue;
+    // The amount after the employee multiplier (tiered) or × employees (per employee).
+    const amount = a.amount ?? a.priceMonthly;
+    if (!(amount > 0) || input.notBilled?.has(a.key)) continue;
     const moduleKey = addOnModuleKey(a.key);
     if (moduleKey) billedAsAddOn.add(moduleKey);
-    lines.push({ kind: 'addon', description: `Add-on: ${input.addOnNames.get(a.key) || a.key}`, quantity: 1, unitPrice: a.priceMonthly, recurring: true, sourceRef: `addon:${a.key}` });
+    const how =
+      a.scaling === 'tiered' && a.multiplier !== 1 ? ` (₹${a.priceMonthly.toLocaleString('en-IN')} × ${a.multiplier})` : a.scaling === 'perEmployee' ? ' (per employee)' : '';
+    lines.push({ kind: 'addon', description: `Add-on: ${input.addOnNames.get(a.key) || a.key}${how}`, quantity: 1, unitPrice: amount, recurring: true, sourceRef: `addon:${a.key}` });
   }
   const billedByCustomization = new Set<string>();
   for (const c of input.customizations) {
@@ -159,6 +164,30 @@ export function subscriptionLines(input: {
     lines.push({ kind: 'module', description: `Module: ${g.moduleName}`, quantity: 1, unitPrice: g.priceMonthly, recurring: true, sourceRef: `module:${g.moduleKey}` });
   }
   return lines.map(normalizeLine);
+}
+
+/**
+ * A month's subscription lines over the organization's billing cycle. Monthly:
+ * as they are, less the negotiated discount. Yearly: every line × 12 months,
+ * and the discount = the negotiated discount × 12 + the annual discount on
+ * what remains — worked out by cycleCharges, the rule every quote uses, so a
+ * quoted yearly price and the invoice agree. GST is applied by the invoice,
+ * once, after the discount. Pure.
+ */
+export function cycleInvoice(
+  lines: InvoiceLine[],
+  monthlyDiscount: number,
+  cycle: BillingCycle,
+  annualDiscountPct: number
+): { lines: InvoiceLine[]; discount: number; months: number; note: string } {
+  const grossPaise = lines.reduce((n, l) => n + toPaise(l.amount), 0);
+  const monthlyDiscountPaise = Math.min(grossPaise, Math.max(0, toPaise(monthlyDiscount)));
+  const c = cycleCharges(grossPaise - monthlyDiscountPaise, cycle, annualDiscountPct);
+  if (c.months === 1) return { lines, discount: fromPaise(monthlyDiscountPaise), months: 1, note: '' };
+  const yearly = lines.map((l) => normalizeLine({ ...l, description: `${l.description} — 12 months`, quantity: l.quantity * 12 }));
+  const discount = fromPaise(monthlyDiscountPaise * 12 + c.annualDiscountPaise);
+  const note = c.annualDiscountPaise > 0 ? `Yearly billing: ${annualDiscountPct}% annual discount (₹${fromPaise(c.annualDiscountPaise).toLocaleString('en-IN')}) included in the discount.` : 'Yearly billing.';
+  return { lines: yearly, discount, months: 12, note };
 }
 
 /**

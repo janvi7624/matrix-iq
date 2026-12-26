@@ -25,7 +25,8 @@ import { dedicatedDatabasesEnabled } from '@/lib/infrastructure/databaseRouter';
 import { EXPECTED_SCHEMA_VERSION } from '@/lib/infrastructure/schemaVersion';
 import { listModules, listOrgOverrides, resolveOrgEntitlements } from '@/lib/platform/entitlementStore';
 import { listPlatformPlans } from '@/lib/platform/planStore';
-import { getAddOns } from '@/lib/platform/pricing';
+import { getAddOns, getPricingRules } from '@/lib/platform/pricing';
+import { listSubscriptionHistory } from '@/lib/platform/subscriptionStore';
 import { CUSTOM_PLAN_ID, readOrgBilling } from '@/lib/platform/pricingShared';
 import { platformOrgLogoUrl } from '@/lib/platform/orgLogo';
 import { OrgLogo, PageHeader, Section, StatCard, StatGrid, StatusBadge } from '@/components/platform/ui';
@@ -75,7 +76,7 @@ export default async function OrganizationDetailPage({
   const canViewBilling = platformCan(viewer, 'manageBilling');
   const shortName = originalSlug(org);
 
-  const [allPlans, addOnData] = await Promise.all([listPlatformPlans(), getAddOns()]);
+  const [allPlans, addOnData, { rules: pricingRules }, subscriptionHistory] = await Promise.all([listPlatformPlans(), getAddOns(), getPricingRules(), listSubscriptionHistory(id, 20)]);
   const plans = allPlans
     .filter((x) => x.is_active || x.id === p.plan)
     .map((x) => ({ id: x.id, name: x.name, price_monthly: x.price_monthly, included_users: x.included_users, extra_user_price: x.extra_user_price, modules: x.modules }));
@@ -167,7 +168,7 @@ export default async function OrganizationDetailPage({
               isDeleted
                 ? 'Deleted organizations can’t change plan.'
                 : canManage
-                  ? 'A standard plan or a custom plan for this organization, plus add-on features. Prices are suggested from max cost + margin.'
+                  ? 'A standard plan or a custom plan for this organization, plus add-on features, billing cycle and discount. Billed at its locked prices until renewed.'
                   : 'Only platform owners and admins can change plans.'
             }
           >
@@ -180,8 +181,34 @@ export default async function OrganizationDetailPage({
               plans={plans}
               pricing={addOnData.model}
               addOnItems={addOnData.items}
+              tiers={pricingRules.tiers}
+              lock={billing.lock}
+              cycle={billing.cycle}
+              discount={billing.discount}
               canEdit={canManage}
             />
+            {subscriptionHistory.length > 0 && (
+              <div style={{ marginTop: 18 }}>
+                <div className={styles.section} style={{ marginBottom: 6 }}>Subscription history</div>
+                <div className={styles.tableWrap}>
+                  <table className={styles.table}>
+                    <thead><tr><th>When</th><th>Change</th><th>Plan</th><th>Cycle</th><th className={styles.num}>Monthly (before GST)</th><th>By</th></tr></thead>
+                    <tbody>
+                      {subscriptionHistory.map((h) => (
+                        <tr key={h.id}>
+                          <td>{new Date(h.created_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</td>
+                          <td style={{ textTransform: 'capitalize' }}>{h.change_type}<div className={styles.muted}>{h.note}</div></td>
+                          <td>{h.from_plan && h.from_plan !== h.to_plan ? `${h.from_plan} → ` : ''}{h.to_plan ?? '—'}</td>
+                          <td style={{ textTransform: 'capitalize' }}>{h.cycle}</td>
+                          <td className={styles.num}>{h.monthly_subtotal === null ? '—' : `₹${h.monthly_subtotal.toLocaleString('en-IN')}`}</td>
+                          <td className={styles.muted}>{h.created_by}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
           </Section>
 
           {canViewBilling && (

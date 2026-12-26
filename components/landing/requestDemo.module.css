@@ -304,3 +304,47 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* /pricing "Request a quotation": the plan, features and storage chosen. */
+.quoteBox {
+  margin: -8px 0 22px;
+  padding: 14px 16px;
+  border: 1px solid var(--l-line);
+  border-radius: 12px;
+  font-size: 14px;
+}
+
+.quoteBox > strong {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--l-ink);
+}
+
+.quoteBox dl {
+  margin: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.quoteBox dl > div {
+  display: grid;
+  grid-template-columns: 150px 1fr;
+  gap: 12px;
+}
+
+.quoteBox dt {
+  color: var(--l-muted);
+}
+
+.quoteBox dd {
+  margin: 0;
+  color: var(--l-ink);
+  white-space: pre-line;
+}
+
+.quoteEdit {
+  display: inline-block;
+  margin-top: 10px;
+  color: var(--l-red);
+  font-weight: 600;
+}

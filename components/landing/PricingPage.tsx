@@ -1,6 +1,9 @@
 import Link from '@/components/ui/AppLink';
 import { ArrowRight, Check, Sparkles } from 'lucide-react';
-import { GST_RATE, MODULE_GROUPS, PLANS, TRIAL_DAYS, formatInr, planIncludesModule, type Plan } from '@/lib/plans';
+import { MODULE_GROUPS, PLANS, formatInr, planIncludesModule, type Plan } from '@/lib/plans';
+import { DEFAULT_PRICING_RULES } from '@/lib/platform/subscriptionPricing';
+import type { PublicPricingCatalog } from '@/lib/publicPricing';
+import PricingConfigurator from './PricingConfigurator';
 import { SiteFooter } from './LandingPage';
 import SiteHeader from './SiteHeader';
 import PublicSceneClaim from './PublicSceneClaim';
@@ -9,52 +12,19 @@ import styles from './pricing.module.css';
 import { PRICING_FAQ } from './pricingFaq';
 
 // Public pricing page — same look as the landing page (shares its tokens,
-// header, buttons and footer). Plan data comes from lib/plans.ts, with the
-// prices set in the Platform (Plans & pricing) when they can be read.
+// header, buttons and footer). Plans, feature prices, multipliers and GST come
+// from the Platform (Plans & pricing, Add-ons, Billing rules); the live price
+// summary is worked out on the server (PricingConfigurator).
 
 function limit(value: number | null): string {
   return value === null ? 'Unlimited' : value.toLocaleString('en-IN');
 }
 
-function PlanCard({ plan }: { plan: Plan }) {
-  const quoted = plan.monthlyPrice === null;
-  return (
-    <article className={`${styles.plan} ${plan.featured ? styles.planFeatured : ''}`}>
-      {plan.featured && <span className={styles.ribbon}>Most popular</span>}
-      <h2 className={styles.planName}>{plan.name}</h2>
-      <p className={styles.planTagline}>{plan.tagline}</p>
-      <div>
-        <span className={styles.price}>{quoted ? 'Custom' : formatInr(plan.monthlyPrice!)}</span>
-        {!quoted && <span className={styles.per}> /month</span>}
-      </div>
-      <div className={styles.yearly}>
-        {plan.yearlyPrice !== null ? `${formatInr(plan.yearlyPrice)}/year — 2 months free` : 'Annual contract'}
-      </div>
-      <Link href="/request-demo" className={`${plan.featured ? base.primaryBtn : base.ghostBtn} ${styles.planCta}`}>
-        {quoted ? 'Talk to sales' : `Choose ${plan.name}`}
-      </Link>
-      <ul className={styles.points}>
-        {plan.highlights.map((h) => (
-          <li key={h}>
-            <Check size={16} aria-hidden />
-            {h}
-          </li>
-        ))}
-        <li>
-          <Check size={16} aria-hidden />
-          {plan.support}
-        </li>
-      </ul>
-      <div className={styles.planFoot}>
-        {plan.extraUserPrice !== null ? `Extra users ${formatInr(plan.extraUserPrice)}/user/month` : 'Volume pricing on request'}
-      </div>
-    </article>
-  );
-}
-
 const FAQ = PRICING_FAQ;
 
-export default function PricingPage({ plans = PLANS }: { plans?: Plan[] }) {
+export default function PricingPage({ catalog }: { catalog?: PublicPricingCatalog }) {
+  const plans = catalog?.plans ?? PLANS;
+  const gstRate = catalog?.gstRate ?? 18;
   return (
     <div className={base.page}>
       <a href="#main" className={base.skip}>Skip to content</a>
@@ -74,23 +44,22 @@ export default function PricingPage({ plans = PLANS }: { plans?: Plan[] }) {
               Pick the plan that <span>fits your team.</span>
             </h1>
             <p className={styles.lead}>
-              Priced by users and the modules you need. All prices in INR, exclusive of {Math.round(GST_RATE * 100)}% GST.
-              Paid by invoice — no card required.
+              Pick a plan, add only the features you need, and see your price live. All prices in INR, exclusive of{' '}
+              {gstRate > 0 ? `${gstRate}% ` : ''}GST. Paid by invoice — no card required.
             </p>
           </div>
         </section>
 
-        <section className={base.section} style={{ paddingTop: 40 }}>
-          <div className={base.container}>
-            <div className={styles.plans}>
-              {plans.map((plan) => (
-                <PlanCard key={plan.id} plan={plan} />
-              ))}
-            </div>
-          </div>
-        </section>
+        <PricingConfigurator
+          plans={plans}
+          features={catalog?.features ?? []}
+          tiers={catalog?.tiers ?? DEFAULT_PRICING_RULES.tiers}
+          annualDiscountPct={catalog?.annualDiscountPct ?? DEFAULT_PRICING_RULES.annualDiscountPct}
+          gstRate={gstRate}
+          storagePricePerGb={catalog?.storagePricePerGb ?? 4}
+        />
 
-        <section className={`${base.section} ${base.sectionLight}`}>
+        <section className={base.section}>
           <div className={base.container}>
             <div className={base.sectionHead}>
               <span className={base.eyebrow}>Compare</span>
@@ -117,6 +86,10 @@ export default function PricingPage({ plans = PLANS }: { plans?: Plan[] }) {
                     {plans.map((p) => <td key={p.id}>{limit(p.includedUsers)}</td>)}
                   </tr>
                   <tr>
+                    <td>Features included</td>
+                    {plans.map((p) => <td key={p.id}>{p.monthlyPrice === null ? 'All' : p.modules.length}</td>)}
+                  </tr>
+                  <tr>
                     <td>Extra user / month</td>
                     {plans.map((p) => <td key={p.id}>{p.extraUserPrice === null ? 'Custom' : formatInr(p.extraUserPrice)}</td>)}
                   </tr>
@@ -141,7 +114,7 @@ export default function PricingPage({ plans = PLANS }: { plans?: Plan[] }) {
           </div>
         </section>
 
-        <section className={base.section}>
+        <section className={`${base.section} ${base.sectionLight}`}>
           <div className={base.container}>
             <div className={base.sectionHead}>
               <span className={base.eyebrow}>Billing</span>
