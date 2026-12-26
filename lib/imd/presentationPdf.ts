@@ -81,7 +81,7 @@ export async function downloadPresentationPdf(input: PresentationInput): Promise
   const boxWidth = (pageWidth - marginX * 2 - 6) / 2;
   const letterhead = customLetterhead(input.branding);
   const fromLines = [
-    letterhead?.legalName || input.branding?.displayName || 'NANTA TECH LIMITED',
+    letterhead ? letterhead.legalName || input.branding?.displayName || '' : 'NANTA TECH LIMITED',
     ...(letterhead ? letterhead.addressLines : ['205, F Block, Shivalik Sharda Harmony,', 'Panjarapole Cross Rd, Ambawadi,', 'Ahmedabad, Gujarat - 380015']),
     letterhead?.gstin ? `GSTIN: ${letterhead.gstin}` : '',
     `Prepared by: ${input.preparedBy || '-'}`
@@ -135,10 +135,8 @@ export async function downloadPresentationPdf(input: PresentationInput): Promise
   const autoTable = (o: unknown) => (doc as unknown as { autoTable: (o: unknown) => void }).autoTable(o);
   const lastY = () => (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY;
 
-  autoTable({
-    startY: boxY + boxHeight + 8,
+  const itemTable = {
     head: [['Sr.No', 'Description', 'Size (mm)', 'Qty', 'Unit Rate', 'GST', 'Amount']],
-    body,
     theme: 'grid',
     styles: { font: 'helvetica', fontSize: 8.8, cellPadding: 2.6, textColor: [31, 41, 55], valign: 'middle', lineColor: [209, 213, 219], lineWidth: 0.2 },
     headStyles: { fillColor: [17, 24, 39], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 9, halign: 'center' },
@@ -153,13 +151,46 @@ export async function downloadPresentationPdf(input: PresentationInput): Promise
       6: { cellWidth: 27, halign: 'right', font: 'courier', fontSize: 8.5, fontStyle: 'bold' }
     },
     margin: { left: marginX, right: marginX }
-  });
+  };
+  // A room heading never sits alone at the foot of a page: lay the rows out on a
+  // scratch document first, and start a new page at any heading cut off from its items.
+  const isHeading = (r: Cell[]) => r.length === 1;
+  let rest = body;
+  let startY = boxY + boxHeight + 8;
+  while (rest.length) {
+    const pageOf: number[] = [];
+    const scratch = new jsPDF({ unit: 'mm', format: 'a4' });
+    (scratch as unknown as { autoTable: (o: unknown) => void }).autoTable({
+      ...itemTable,
+      startY,
+      body: rest,
+      didDrawCell: (d: { section: string; row: { index: number } }) => {
+        if (d.section === 'body') pageOf[d.row.index] ??= scratch.getNumberOfPages();
+      }
+    });
+    const cut = rest.findIndex((r, i) => i > 0 && isHeading(r) && pageOf[i + 1] > pageOf[i]);
+    autoTable({ ...itemTable, startY, body: cut < 0 ? rest : rest.slice(0, cut) });
+    if (cut < 0) break;
+    doc.addPage();
+    startY = marginX;
+    rest = rest.slice(cut);
+  }
 
   // ---- totals (same block as the quotation PDF) ----
   const t = input.boq.totals;
   const gstRows = Object.entries(t.gst_by_rate).filter(([, a]) => a);
+  const hasMaterials = input.includeMaterials !== false && (input.boq.materials.length > 0 || input.boq.hardware.length > 0);
+  doc.setFont('helvetica', 'italic');
+  doc.setFontSize(8.5);
+  const note = doc.splitTextToSize(
+    'Sizes are in millimetres (W x H x D). Unit Rate and Amount are before discount and GST; the discount and GST are applied in the totals above. Prices are for this design version only and are subject to final site measurement. A formal quotation follows separately.',
+    rightX - marginX
+  );
+  // Totals, note and "Thank You" stay on one page, so the last page is never just a closing line.
+  const totalRows = 1 + (t.discount ? 2 : 0) + gstRows.length;
+  const closingHeight = totalRows * 6.5 + 13.5 + note.length * 4 + (hasMaterials ? 0 : 6);
   let y = lastY() + 6;
-  if (y > pageHeight - (40 + gstRows.length * 6.5)) {
+  if (y + closingHeight > pageHeight - 13) {
     doc.addPage();
     y = 20;
   }
@@ -186,20 +217,16 @@ export async function downloadPresentationPdf(input: PresentationInput): Promise
   doc.text('Grand Total', totalsX, y + 7.2);
   doc.setFont('courier', 'bold');
   doc.text(formatMoneyPdf(t.grand_total), rightX, y + 7.2, { align: 'right' });
-  y += 18;
+  y += 16;
 
   doc.setFont('helvetica', 'italic');
   doc.setFontSize(8.5);
   doc.setTextColor(107, 114, 128);
-  const note = doc.splitTextToSize(
-    'Sizes are in millimetres (W x H x D). Unit Rate and Amount are before discount and GST; the discount and GST are applied in the totals above. Prices are for this design version only and are subject to final site measurement. A formal quotation follows separately.',
-    rightX - marginX
-  );
   doc.text(note, marginX, y);
   y += note.length * 4 + 6;
 
   // ---- materials schedule ----
-  if (input.includeMaterials !== false && (input.boq.materials.length || input.boq.hardware.length)) {
+  if (hasMaterials) {
     if (y > pageHeight - 40) {
       doc.addPage();
       y = 20;
@@ -215,16 +242,13 @@ export async function downloadPresentationPdf(input: PresentationInput): Promise
       styles: { font: 'helvetica', fontSize: 8.8, cellPadding: 2.4, textColor: [31, 41, 55], lineColor: [209, 213, 219], lineWidth: 0.2 },
       headStyles: { fillColor: [17, 24, 39], textColor: [255, 255, 255], fontStyle: 'bold', halign: 'center' },
       alternateRowStyles: { fillColor: [248, 250, 252] },
-      columnStyles: { 0: { cellWidth: 12, halign: 'center' }, 2: { cellWidth: 32 }, 3: { cellWidth: 32, halign: 'right', font: 'courier' } },
-      margin: { left: marginX, right: marginX }
+      columnStyles: { 0: { cellWidth: 15, halign: 'center' }, 2: { cellWidth: 32 }, 3: { cellWidth: 32, halign: 'right', font: 'courier' } },
+      // The bottom margin keeps room for "Thank You" under the last row.
+      margin: { left: marginX, right: marginX, bottom: 24 }
     });
     y = lastY() + 10;
   }
 
-  if (y > pageHeight - 20) {
-    doc.addPage();
-    y = 20;
-  }
   doc.setFont('times', 'bolditalic');
   doc.setFontSize(13);
   doc.setTextColor(220, 38, 38);
