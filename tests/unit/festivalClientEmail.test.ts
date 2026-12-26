@@ -54,6 +54,13 @@ describe('unsubscribe tokens', () => {
     expect(verifyUnsubscribe('other@acme.com', token, key)).toBe(false);
     expect(verifyUnsubscribe('client@acme.com', token + 'x', key)).toBe(false);
   });
+  it('ties the opt-out to the organization that sent the mail, and still accepts older links', () => {
+    const token = signUnsubscribe('client@acme.com', key, 'org-b');
+    expect(verifyUnsubscribe('client@acme.com', token, key, 'org-b')).toBe(true);
+    expect(verifyUnsubscribe('client@acme.com', token, key, 'org-a')).toBe(false);
+    expect(verifyUnsubscribe('client@acme.com', token, key)).toBe(false);
+    expect(verifyUnsubscribe('client@acme.com', signUnsubscribe('client@acme.com', key), key)).toBe(true);
+  });
   it('fails closed with no secret', () => {
     expect(signUnsubscribe('a@b.com', '')).toBe('');
     expect(verifyUnsubscribe('a@b.com', 'anything', '')).toBe(false);

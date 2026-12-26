@@ -33,8 +33,8 @@ vi.mock('../../lib/db', () => ({
       if (sql.includes('pg_advisory_xact_lock')) return [{}];
       if (sql.includes('SELECT number FROM platform_invoices WHERE organization_id')) {
         // The month lookup must be per kind, or a separate infrastructure invoice would block (or be blocked by) the subscription one.
-        if (!/kind = :kind AND period_start = :start AND status <> 'void'/.test(sql)) throw new Error('month lookup must filter by kind, period and status');
-        return st.invoices.filter((i) => i.organization_id === r.orgId && i.kind === r.kind && i.period_start === r.start && i.status !== 'void').map((i) => ({ number: i.number }));
+        if (!/kind = :kind AND status <> 'void'\s+AND period_start <= CAST\(:end AS date\) AND period_end >= CAST\(:start AS date\)/.test(sql)) throw new Error('month lookup must filter by kind, overlapping period and status');
+        return st.invoices.filter((i) => i.organization_id === r.orgId && i.kind === r.kind && i.period_start <= r.end && i.period_start >= r.start && i.status !== 'void').map((i) => ({ number: i.number }));
       }
       if (sql.includes('COALESCE(MAX(')) return [{ n: st.invoices.length }];
       if (sql.startsWith('INSERT INTO platform_invoices')) {
@@ -52,7 +52,10 @@ vi.mock('../../lib/db', () => ({
 }));
 vi.mock('../../lib/fileStorage', () => ({ putPlatformFile: vi.fn() }));
 vi.mock('../../lib/platform/planStore', () => ({ getPlatformPlan: async () => ({ id: 'pro', name: 'Pro', price_monthly: 1000, included_users: 10, extra_user_price: 0, modules: [] }) }));
-vi.mock('../../lib/platform/pricing', () => ({ getAddOns: async () => ({ items: [] }) }));
+vi.mock('../../lib/platform/pricing', () => ({
+  getAddOns: async () => ({ items: [] }),
+  getPricingRules: async () => ({ rules: { tiers: [{ upTo: 50, multiplier: 1 }], annualDiscountPct: 10 }, updatedAt: null, updatedBy: null })
+}));
 vi.mock('../../lib/platform/entitlementStore', () => ({ listOrgOverrides: async () => [], listModules: async () => [] }));
 vi.mock('../../lib/platform/infraBilling', () => ({
   getInfraBilling: async () => st.billing,

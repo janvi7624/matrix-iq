@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { autoConvert } from '@/lib/acquisition/autonomous';
+import { askOwnerToSend, autoConvert } from '@/lib/acquisition/autonomous';
 import { emailApprovedPitch } from '@/lib/acquisition/pitchEmail';
 import { apiErrorResponse } from '@/lib/apiError';
 import { isUuid } from '@/lib/db';
@@ -7,7 +7,8 @@ import { acquisitionContext } from '@/lib/acquisition/context';
 import { canAcquisition } from '@/lib/acquisition/access';
 import { auditProspect, deny } from '@/lib/acquisition/http';
 import { pitchActionAllowed, type PitchAction, type PitchStatus } from '@/lib/acquisition/intelligence';
-import { editDraftPitch, getPitch, transitionPitch } from '@/lib/acquisition/store';
+import { hasContactDetail } from '@/lib/acquisition/prospectInput';
+import { editDraftPitch, getPitch, latestReply, transitionPitch } from '@/lib/acquisition/store';
 
 export const dynamic = 'force-dynamic';
 
@@ -54,14 +55,20 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
     const note = typeof body?.note === 'string' ? body.note.trim().slice(0, 1000) : '';
     if (action === 'reject' && note.length < 3) return deny(400, 'Give a reason for the rejection.');
+    // The note is shown to the AI so it does not repeat the mistake.
+    if (hasContactDetail(note)) return deny(400, 'Leave emails and phone numbers out of the note.');
+    if ((action === 'submit' || action === 'approve') && (await latestReply(org, pitch.prospect_id))?.outcome === 'not_interested') {
+      return deny(409, 'They replied that they are not interested. Log a new reply first if that has changed.');
+    }
     const { from, to } = TARGET[action];
     const decider = action === 'approve' || action === 'reject' ? { userId: viewer.userId, note } : null;
     if (!(await transitionPitch(org, id, from, to, decider))) return deny(409, 'The pitch changed in the meantime — reload.');
-    await auditProspect(request, gate.ctx, pitch.prospect_id, `Pitch v${pitch.version} ${to === 'draft' ? 'withdrawn' : to}`, { from, to, remarks: note });
+    await auditProspect(request, gate.ctx, pitch.prospect_id, `Pitch v${pitch.version} ${to === 'draft' ? 'withdrawn' : to}`, { from, to });
     // Approval hands the prospect to the CRM by itself when a contact is known.
     const converted = to === 'approved' ? await autoConvert(org, pitch.prospect_id, { userId: viewer.userId, username: viewer.username }) : null;
     // …and emails the approved text to the contact (guarded; dry run unless enabled).
     const emailed = to === 'approved' ? await emailApprovedPitch(org, pitch.prospect_id, viewer.username) : null;
+    if (converted?.followUp && !emailed?.sent) await askOwnerToSend(org, pitch.prospect_id);
     return NextResponse.json({ ok: true, status: to, leadId: converted?.leadId ?? null, convertNote: converted?.note ?? '', emailed: emailed?.sent ?? false, emailNote: emailed?.note ?? '' });
   } catch (error) {
     return apiErrorResponse(error);

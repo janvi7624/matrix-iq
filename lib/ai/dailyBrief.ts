@@ -34,11 +34,11 @@ export async function sendDailyAiBrief(now: Date = new Date()): Promise<{ notifi
     where: { id: { [Op.in]: [...bandOf.keys()] }, project_id: null } as never,
     attributes: ['id', 'assigned_to_id', 'created_by']
   });
-  const perUser = new Map<string, { hot: number; warm: number }>();
+  const perUser = new Map<string, { hot: number; warm: number; leadId: string }>();
   for (const l of leads) {
     const owner = (l.get('assigned_to_id') as string) || (l.get('created_by') as string);
     if (!owner) continue;
-    const c = perUser.get(owner) || { hot: 0, warm: 0 };
+    const c = perUser.get(owner) || { hot: 0, warm: 0, leadId: l.get('id') as string };
     if (bandOf.get(l.get('id') as string) === 'hot') c.hot++; else c.warm++;
     perUser.set(owner, c);
   }
@@ -66,7 +66,8 @@ export async function sendDailyAiBrief(now: Date = new Date()): Promise<{ notifi
       body: 'Open the dashboard for Today’s calls — the AI has the next step for each.',
       type: TYPE,
       entityType: 'dashboard',
-      entityId: ''
+      // notifications.entityId is a uuid column: '' is refused, silently.
+      entityId: c.leadId
     });
     notified++;
   }

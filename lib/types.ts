@@ -43,6 +43,9 @@ export interface LineItem {
   // lib/productManagerStore.ts, which reads it back out of the persisted
   // quotation to attribute value to the product's creator.
   productId?: string;
+  /** Interior quotations only: this line's GST rate, and its GST after discount. */
+  gstPercent?: number;
+  gstAmount?: number;
 }
 
 export interface ProductGroup {

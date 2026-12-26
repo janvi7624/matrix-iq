@@ -16,7 +16,7 @@ import {
 } from '../../lib/platform/pricingShared';
 import { orgMonthlyRevenue } from '../../lib/platform/costs';
 
-const MODEL: PricingModel = { marginPct: 100, platformCosts: [], expectedOrganizations: 1, orgCosts: [], orgBaseInr: 300, perEmployeeInr: 20, featurePerEmployeeInr: 2, featureCosts: { leads: 5 }, yearlyMonths: 10, roundTo: 100 };
+const MODEL: PricingModel = { marginPct: 100, perEmployeeInr: 20, featureMonthlyInr: 200, featureCosts: { leads: 500 }, storagePerGbInr: 2, storageGb: 10, yearlyMonths: 10, roundTo: 100 };
 
 describe('roundUp', () => {
   it('rounds up to the step, and to the paisa when the step is 0', () => {
@@ -29,45 +29,60 @@ describe('roundUp', () => {
 });
 
 describe('quotePrice', () => {
-  it('max cost = base + employees × per employee + employees × each feature; price = cost × (1 + margin)', () => {
+  it('cost = features + employees × cost per employee + GB × cost per GB; price = cost × (1 + margin)', () => {
     const q = quotePrice(MODEL, { employees: 10, modules: ['leads', 'quotations'] });
-    // 300 + 10×20 + 10×(5 + 2) = 570
-    expect(q.maxCost).toBe(570);
+    // (500 + 200) + 10×20 + 10 GB×2 = 920
+    expect(q.featureCost).toBe(700);
     expect(q.employeeCost).toBe(200);
-    expect(q.featureCost).toBe(70);
-    expect(q.priceMonthly).toBe(1200); // 1140 rounded up to 100
-    expect(q.priceYearly).toBe(12000);
-    expect(q.extraEmployeePrice).toBe(54); // (20 + 5 + 2) × 2
+    expect(q.storageCost).toBe(20);
+    expect(q.maxCost).toBe(920);
+    expect(q.priceMonthly).toBe(1900); // 1840 rounded up to 100
+    expect(q.priceYearly).toBe(19000);
+    expect(q.extraEmployeePrice).toBe(40); // 20 × 2
     expect(q.features).toBe(2);
   });
 
-  it('more employees or more features cost more', () => {
+  it("uses the plan's own storage when given", () => {
+    expect(quotePrice(MODEL, { employees: 0, modules: [], storageGb: 50 }).storageCost).toBe(100);
+  });
+
+  it('more employees or more features cost more; development is not a fixed cost', () => {
     const small = quotePrice(MODEL, { employees: 10, modules: ['tasks'] });
     expect(quotePrice(MODEL, { employees: 50, modules: ['tasks'] }).maxCost).toBeGreaterThan(small.maxCost);
     expect(quotePrice(MODEL, { employees: 10, modules: ['tasks', 'projects'] }).maxCost).toBeGreaterThan(small.maxCost);
+    expect(quotePrice(MODEL, { employees: 0, modules: [], storageGb: 0 }).maxCost).toBe(0);
   });
 
   it('ignores unknown and repeated features', () => {
     const q = quotePrice(MODEL, { employees: 1, modules: ['tasks', 'tasks', 'nope' as never] });
     expect(q.features).toBe(1);
   });
-});
 
+  it('the smallest plan at the defaults: 3 features, 15 employees, 10 GB', () => {
+    const q = quotePrice(DEFAULT_PRICING_MODEL, { employees: 15, modules: ['marketingRequests', 'festivalCampaigns', 'auditLog'], storageGb: 10 });
+    // 3 × 100 + 15 × 10 + 10 × 2
+    expect(q.maxCost).toBe(470);
+    expect(q.priceMonthly).toBe(940);
+  });
+});
 describe('add-on catalog', () => {
-  it('lists every feature (cost + margin unless a price is set) and the custom add-ons', () => {
+  it('lists every feature (list price × employee multiplier unless a price is set) and the custom add-ons', () => {
     const items = listAddOns(MODEL, {
-      features: { tasks: { pricePerEmployee: 9 }, expenses: { active: false } },
+      features: { tasks: { priceMonthly: 9 }, expenses: { active: false } },
       custom: [{ id: 'storage-50', name: 'Extra 50 GB', description: '', charge: 'flat', costInr: 120, priceInr: null, active: true }]
     });
-    const leads = items.find((i) => i.key === 'leads')!;
-    expect(leads).toMatchObject({ kind: 'feature', charge: 'perEmployee', unitCost: 5, unitPrice: 10, autoPrice: true, active: true });
-    expect(items.find((i) => i.key === 'tasks')).toMatchObject({ unitCost: 2, unitPrice: 9, autoPrice: false });
+    // In every plan and no list price: not sold on its own until a price is set.
+    expect(items.find((i) => i.key === 'leads')).toMatchObject({ kind: 'feature', charge: 'tiered', unitCost: 500, unitPrice: 0, priced: false, active: false });
+    expect(items.find((i) => i.key === 'tasks')).toMatchObject({ unitCost: 200, unitPrice: 9, autoPrice: false, active: true });
+    expect(items.find((i) => i.key === 'metaLeads')).toMatchObject({ charge: 'tiered', unitPrice: 799, autoPrice: true, active: true });
+    expect(items.find((i) => i.key === 'customModules')).toMatchObject({ unitPrice: 1499, priceFrom: true });
     expect(items.find((i) => i.key === 'expenses')?.active).toBe(false);
     expect(items.find((i) => i.key === 'custom:storage-50')).toMatchObject({ kind: 'custom', charge: 'flat', unitCost: 120, unitPrice: 300 });
   });
-  it('monthly: per employee × employees, flat once', () => {
-    expect(addOnMonthly({ charge: 'perEmployee', unitCost: 5, unitPrice: 10 }, 15)).toEqual({ maxCost: 75, price: 150 });
-    expect(addOnMonthly({ charge: 'flat', unitCost: 120, unitPrice: 240 }, 15)).toEqual({ maxCost: 120, price: 240 });
+  it('monthly: per employee × employees, flat once; a feature costs the same whatever the size', () => {
+    expect(addOnMonthly({ charge: 'perEmployee', unitCost: 5, unitPrice: 10 }, 15)).toEqual({ maxCost: 75, price: 150, multiplier: 1 });
+    expect(addOnMonthly({ charge: 'flat', unitCost: 120, unitPrice: 240 }, 15)).toEqual({ maxCost: 120, price: 240, multiplier: 1 });
+    expect(addOnMonthly({ kind: 'feature', charge: 'tiered', unitCost: 2, unitPrice: 799 }, 60)).toEqual({ maxCost: 2, price: 1198.5, multiplier: 1.5 });
   });
   it('validates custom add-ons and makes their id from the name', () => {
     const ok = validateAddOnCatalog({ custom: [{ name: 'Priority support', charge: 'flat', costInr: '500', priceInr: '' }] });
@@ -104,7 +119,7 @@ describe('validatePricingModel / mergePricingModel', () => {
   });
   it('falls back to defaults', () => {
     expect(mergePricingModel(null)).toEqual(DEFAULT_PRICING_MODEL);
-    expect(mergePricingModel({ marginPct: 80 }).marginPct).toBe(80);
+    expect(mergePricingModel({ featureMonthlyInr: 100, marginPct: 80 }).marginPct).toBe(80);
   });
 });
 
@@ -162,37 +177,28 @@ describe('orgMonthlyRevenue', () => {
   });
 });
 
-describe('cost sheet', () => {
-  it('fixed cost per organization = platform costs ÷ organizations + its own costs', () => {
-    const r = validatePricingModel({
-      ...MODEL,
-      platformCosts: [{ name: 'Server', monthlyInr: '1500' }, { name: 'Dev', monthlyInr: 20000 }, { name: '', monthlyInr: '' }],
-      expectedOrganizations: '10',
-      orgCosts: [{ name: 'Support', monthlyInr: 800 }]
-    });
-    expect(r.ok && r.model.orgBaseInr).toBe(2950);
-    expect(r.ok && r.model.platformCosts).toHaveLength(2); // the empty row is dropped
+describe('pricing model storage', () => {
+  it('validates the numbers and keeps feature costs', () => {
+    const r = validatePricingModel({ ...MODEL, featureMonthlyInr: '150', featureCosts: { tasks: '80', nope: 5 } });
+    expect(r.ok && r.model.featureMonthlyInr).toBe(150);
+    expect(r.ok && r.model.featureCosts).toEqual({ tasks: 80 });
+    expect(validatePricingModel({ ...MODEL, storagePerGbInr: -1 }).ok).toBe(false);
   });
-  it('a cost needs a name and a valid amount', () => {
-    expect(validatePricingModel({ ...MODEL, platformCosts: [{ name: '', monthlyInr: 5 }] }).ok).toBe(false);
-    expect(validatePricingModel({ ...MODEL, orgCosts: [{ name: 'X', monthlyInr: -1 }] }).ok).toBe(false);
-  });
-  it('the default sheet counts every bill', () => {
-    // (1,500 + 300 + 100 + 20,000) ÷ 10 + 800
-    expect(DEFAULT_PRICING_MODEL.orgBaseInr).toBe(2990);
+  it('a model saved before per-feature costs gives way to the defaults', () => {
+    expect(mergePricingModel({ marginPct: 50, perEmployeeInr: 3, featurePerEmployeeInr: 0.5, orgBaseInr: 2990 })).toEqual(DEFAULT_PRICING_MODEL);
+    expect(mergePricingModel({ ...DEFAULT_PRICING_MODEL, marginPct: 50 }).marginPct).toBe(50);
   });
 });
-
 describe('built-in plan prices (lib/plans.ts)', () => {
   // List prices are set by hand (and edited in the Platform), so they are not
   // pinned to the cost model — but a built-in plan must never sell below cost.
-  it('cover max cost at the default pricing model, with yearly = 10 months', async () => {
+  it('cover max cost at the default pricing model, with yearly = 12 months less 10%', async () => {
     const { PLANS } = await import('../../lib/plans');
     for (const p of PLANS.filter((x) => x.includedUsers !== null)) {
       const q = quotePrice(DEFAULT_PRICING_MODEL, { employees: p.includedUsers!, modules: p.modules });
       expect(p.monthlyPrice!).toBeGreaterThanOrEqual(q.maxCost);
-      expect(p.yearlyPrice).toBe(p.monthlyPrice! * 10);
-      expect(p.extraUserPrice).toBe(q.extraEmployeePrice);
+      expect(p.yearlyPrice).toBe(Math.round(p.monthlyPrice! * 12 * 0.9 * 100) / 100);
+      expect(p.extraUserPrice!).toBeGreaterThanOrEqual(q.extraEmployeePrice);
     }
   });
 });

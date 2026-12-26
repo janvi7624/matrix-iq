@@ -1,5 +1,6 @@
 import { Op } from 'sequelize';
-import { runUnscoped, tenantScopingMode } from './tenant/context';
+import { runAsOrg, runUnscoped, tenantScopingMode } from './tenant/context';
+import { sqlOrgId } from './tenant/scoping';
 import { NANTA_ORG_ID } from './tenant/organizations';
 import { db } from './db';
 import { BRAND } from './branding';
@@ -450,7 +451,7 @@ function bannerPublicUrl(campaignId: string): string {
 
 // branding: the sending organization's (its logo, names and legal footer);
 // undefined keeps NANTA's long-standing mail.
-function renderFor(campaign: FestivalCampaignRecord, recipient: CampaignRecipient, bannerUrl: string, branding?: OrgBranding) {
+function renderFor(campaign: FestivalCampaignRecord, recipient: CampaignRecipient, bannerUrl: string, branding?: OrgBranding, orgId = '') {
   const base = appUrl();
   return withEmailBranding(branding, () =>
     renderFestivalClientEmail({
@@ -461,7 +462,7 @@ function renderFor(campaign: FestivalCampaignRecord, recipient: CampaignRecipien
       message: campaign.message || campaign.festival_greeting,
       bannerUrl,
       logoUrl: emailLogoUrl(base, branding),
-      unsubscribeUrl: buildUnsubscribeUrl(base, recipient.email),
+      unsubscribeUrl: buildUnsubscribeUrl(base, recipient.email, orgId),
       websiteUrl: process.env.COMPANY_WEBSITE_URL || ''
     })
   );
@@ -505,7 +506,7 @@ export async function sendTestEmail(id: string, viewer: ViewerContext): Promise<
   // The banner route only serves APPROVED campaigns, so a pre-approval test
   // shows the coloured header in place of the banner — said in the subject.
   const bannerUrl = campaign.has_banner && ['approved', 'sending', 'sent'].includes(campaign.status) ? bannerPublicUrl(id) : '';
-  const rendered = renderFor(campaign, { email: me.email, name: me.name || me.username, company: '' }, bannerUrl, await safeCurrentOrgBranding());
+  const rendered = renderFor(campaign, { email: me.email, name: me.name || me.username, company: '' }, bannerUrl, await safeCurrentOrgBranding(), await sqlOrgId('unsubscribe link'));
   const note = campaign.has_banner && !bannerUrl ? ' (banner appears after approval)' : '';
   await sendEmail({ to: me.email, subject: `[TEST${note}] ${rendered.subject}`, html: rendered.html, text: rendered.text });
   return { ok: true, to: me.email };
@@ -543,6 +544,7 @@ export async function executeCampaignSend(id: string, now: Date = new Date()): P
   const bannerUrl = campaign.has_banner ? bannerPublicUrl(id) : '';
   // Resolved once for the whole send, not per recipient.
   const branding = await safeCurrentOrgBranding();
+  const orgId = await sqlOrgId('unsubscribe link');
 
   await db.FestivalCampaign.update({ recipient_count: plan.recipients.length, dry_run: !live } as never, { where: { id } as never });
 
@@ -570,7 +572,7 @@ export async function executeCampaignSend(id: string, now: Date = new Date()): P
       }
       if (!live) { sent++; return; }
       try {
-        const { subject, html, text } = renderFor(campaign, recipient, bannerUrl, branding);
+        const { subject, html, text } = renderFor(campaign, recipient, bannerUrl, branding, orgId);
         await sendEmail({ to: recipient.email, subject, html, text });
         await sendRow.update({ status: 'sent' } as never);
         sent++;
@@ -742,9 +744,10 @@ export async function approvedBannerSource(id: string): Promise<{ path: string; 
   return { path, orgId: (scoped && (row.get('organization_id') as string)) || NANTA_ORG_ID };
 }
 
-export async function recordUnsubscribe(email: string): Promise<void> {
+/** orgId comes from the signed link: the person clicking has no session to take it from. */
+export async function recordUnsubscribe(email: string, orgId: string): Promise<void> {
   try {
-    await db.EmailUnsubscribe.create({ email: normalizeEmail(email), source: 'festival' } as never);
+    await runAsOrg(orgId || NANTA_ORG_ID, () => db.EmailUnsubscribe.create({ email: normalizeEmail(email), source: 'festival' } as never));
   } catch (error) {
     if (!isUniqueViolation(error)) throw error; // already unsubscribed is success
   }

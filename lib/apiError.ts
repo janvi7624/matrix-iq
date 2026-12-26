@@ -7,7 +7,11 @@ import { NextResponse } from 'next/server';
 // turns any thrown error into a JSON response with a real message, while
 // still logging the full error server-side for the app's own logs.
 export function apiErrorResponse(error: unknown): NextResponse {
-  console.error(error);
+  // A Sequelize error carries the whole statement with its values filled in
+  // (names, emails, message text), which must not reach the server log.
+  const parent = (error as { parent?: { code?: string; table?: string; constraint?: string } } | null)?.parent;
+  if (error instanceof Error && error.name.startsWith('Sequelize')) console.error(error.stack || error.message, { code: parent?.code, table: parent?.table, constraint: parent?.constraint });
+  else console.error(error);
   const message = error instanceof Error ? error.message : 'Unexpected server error';
   // Storage being down is not the caller's fault and not a bug in the request
   // — 503 says "try later", and the message is already written for the person

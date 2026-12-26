@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import PricingPage from '@/components/landing/PricingPage';
-import { publicPricingPlans } from '@/lib/publicPricing';
+import { publicPricingCatalog } from '@/lib/publicPricing';
 import { PRICING_FAQ } from '@/components/landing/pricingFaq';
 import { INDEXABLE, SHARE_IMAGE, breadcrumbJsonLd, faqJsonLd, jsonLdHtml } from '@/lib/seo';
 
@@ -26,7 +26,7 @@ export const metadata: Metadata = {
 export default async function Pricing() {
   return (
     <>
-      <PricingPage plans={await publicPricingPlans()} />
+      <PricingPage catalog={await publicPricingCatalog()} />
       <script type="application/ld+json" dangerouslySetInnerHTML={jsonLdHtml(faqJsonLd(PRICING_FAQ))} />
       <script
         type="application/ld+json"

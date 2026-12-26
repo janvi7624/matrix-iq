@@ -7,6 +7,7 @@ import {
   Blocks,
   Building2,
   ClipboardList,
+  FileQuestion,
   CreditCard,
   Flag,
   HeartPulse,
@@ -34,6 +35,8 @@ interface NavItem {
   label: string;
   icon: typeof Activity;
   soon?: boolean;
+  /** Key into the sidebar's counts (a number badge when above 0). */
+  count?: string;
 }
 
 const GROUPS: { title: string; items: NavItem[] }[] = [
@@ -49,6 +52,7 @@ const GROUPS: { title: string; items: NavItem[] }[] = [
   {
     title: 'Business',
     items: [
+      { href: '/platform/plans/requests', label: 'Quotation requests', icon: FileQuestion, count: 'quoteRequests' },
       { href: '/platform/plans', label: 'Plans & pricing', icon: Tags },
       { href: '/platform/modules', label: 'Module Master', icon: Blocks },
       { href: '/platform/customizations', label: 'Customizations', icon: ClipboardList },
@@ -75,11 +79,19 @@ const GROUPS: { title: string; items: NavItem[] }[] = [
   }
 ];
 
-function isActive(pathname: string, href: string): boolean {
+function matches(pathname: string, href: string): boolean {
   return href === '/platform' ? pathname === '/platform' : pathname === href || pathname.startsWith(`${href}/`);
 }
 
-export default function PlatformSidebar() {
+const ALL_HREFS = GROUPS.flatMap((g) => g.items.map((i) => i.href));
+
+/** Only the most specific matching item is active (Quotation requests, not also Plans & pricing). */
+function isActive(pathname: string, href: string): boolean {
+  if (!matches(pathname, href)) return false;
+  return !ALL_HREFS.some((other) => other !== href && other.length > href.length && matches(pathname, other));
+}
+
+export default function PlatformSidebar({ counts = {} }: { counts?: Record<string, number> }) {
   const pathname = usePathname() || '';
   return (
     <aside className={styles.sidebar}>
@@ -90,7 +102,7 @@ export default function PlatformSidebar() {
         {GROUPS.map((group) => (
           <div key={group.title} className={styles.sideGroup}>
             <div className={styles.sideGroupTitle}>{group.title}</div>
-            {group.items.map(({ href, label, icon: Icon, soon }) =>
+            {group.items.map(({ href, label, icon: Icon, soon, count }) =>
               soon ? (
                 <span key={href} className={`${styles.sideItem} ${styles.sideItemSoon}`} title="Coming soon">
                   <Icon size={16} /> {label} <em>Soon</em>
@@ -98,6 +110,9 @@ export default function PlatformSidebar() {
               ) : (
                 <Link key={href} href={href} className={`${styles.sideItem} ${isActive(pathname, href) ? styles.sideItemActive : ''}`}>
                   <Icon size={16} /> {label}
+                  {count && (counts[count] ?? 0) > 0 ? (
+                    <span className={styles.sideCount} aria-label={`${counts[count]} new`}>{counts[count]! > 99 ? '99+' : counts[count]}</span>
+                  ) : null}
                 </Link>
               )
             )}

@@ -4,6 +4,7 @@ import { getPlatformViewer, platformCan } from '@/lib/platform/viewer';
 import { logPlatformAction } from '@/lib/platform/store';
 import { getPricingModel, savePricingModel } from '@/lib/platform/pricing';
 import { validatePricingModel } from '@/lib/platform/pricingShared';
+import { recordPriceChange } from '@/lib/platform/subscriptionStore';
 
 // The pricing model behind cost-based plan prices (Platform → Plans → Pricing model).
 // GET: any platform user. PUT: whoever can manage plans; audited.
@@ -24,6 +25,7 @@ export async function PUT(request: NextRequest) {
   try {
     const before = await getPricingModel();
     await savePricingModel(result.model, viewer.email);
+    await recordPriceChange('pricing_model', 'model', before.model, result.model, viewer.email);
     await logPlatformAction({
       actorId: viewer.id,
       actorEmail: viewer.email,

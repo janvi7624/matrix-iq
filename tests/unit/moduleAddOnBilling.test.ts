@@ -51,6 +51,7 @@ vi.mock('../../lib/platform/planStore', () => ({
   getPlatformPlan: async () => ({ id: 'pro', name: 'Pro', price_monthly: 1000, included_users: 10, extra_user_price: 0, modules: [] })
 }));
 vi.mock('../../lib/platform/pricing', () => ({
+  getPricingRules: async () => ({ rules: { tiers: [{ upTo: 50, multiplier: 1 }], annualDiscountPct: 10 }, updatedAt: null, updatedBy: null }),
   getAddOns: async () => ({
     items: moduleAddOnItems([{ key: 'fleet', name: 'Fleet', description: '', status: 'active', availability: 'platform', priceMonthly: 1500 }])
   })

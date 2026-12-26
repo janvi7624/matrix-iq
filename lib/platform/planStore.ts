@@ -3,6 +3,7 @@ import { runUnscoped } from '../tenant/context';
 import { ALL_MODULES, PLANS, TRIAL_DAYS, type ModuleKey } from '../plans';
 import { invalidateEntitlements } from './entitlementCache';
 import { quotePrice, type OrgAddOn, type OrgCustomPlan, type PricingModel } from './pricingShared';
+import { yearlyListPrice } from './subscriptionPricing';
 
 // Plans & pricing as data (platform_plans, migration 20261207130000). The
 // first read seeds the table from lib/plans.ts (the marketing definitions),
@@ -263,6 +264,18 @@ export async function setOrganizationBilling(orgId: string, billing: { custom: O
   invalidateEntitlements(orgId);
 }
 
+/**
+ * Keeps every plan's yearly list price = 12 months less the annual discount
+ * (Billing rules). Run after a plan is saved and when the discount changes.
+ */
+export async function syncYearlyPrices(annualDiscountPct: number): Promise<void> {
+  const plans = await select<{ id: string; price_monthly: string | null }>('SELECT id, price_monthly FROM platform_plans');
+  for (const p of plans) {
+    const yearly = yearlyListPrice(p.price_monthly === null ? null : Number(p.price_monthly), annualDiscountPct);
+    await runUnscoped(() => sequelize.query('UPDATE platform_plans SET price_yearly = :py WHERE id = :id AND price_yearly IS DISTINCT FROM :py', { replacements: { id: p.id, py: yearly } }));
+  }
+}
+
 export interface PlanPriceChange {
   id: string;
   name: string;
@@ -280,7 +293,7 @@ export async function applyCostPricesToPlans(model: PricingModel): Promise<PlanP
   const changes: PlanPriceChange[] = [];
   for (const p of plans) {
     if (p.included_users === null) continue;
-    const q = quotePrice(model, { employees: p.included_users, modules: p.modules });
+    const q = quotePrice(model, { employees: p.included_users, modules: p.modules, storageGb: p.limits.storageGb });
     await runUnscoped(() =>
       sequelize.query(
         'UPDATE platform_plans SET price_monthly = :pm, price_yearly = :py, extra_user_price = :eu, updated_at = NOW() WHERE id = :id',

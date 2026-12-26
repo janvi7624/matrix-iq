@@ -295,6 +295,13 @@
   --mx-z-nav: 46;
   --mx-z-drawer: 60;
   --mx-z-modal: 1100;
+  /* A second pop-up opened FROM a pop-up — e.g. Add New Project, raised by
+     the ProjectSelect inside the "New interior design" modal. It must out-
+     rank the modal that opened it, and still sit BELOW --mx-z-dropdown so
+     its own <Select> menus (portalled to <body> at 1200) open in front of
+     it rather than behind its scrim. That is why a FORM dialog belongs here
+     and not on --mx-z-confirm, which is above the dropdown layer. */
+  --mx-z-modal-stacked: 1150;
   /* Above the modal: a dropdown / ⋮ menu / popover opened INSIDE a pop-up is
      portalled to <body>, so it has to out-rank the pop-up's overlay. */
   --mx-z-dropdown: 1200;

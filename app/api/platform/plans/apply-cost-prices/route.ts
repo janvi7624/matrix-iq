@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getClientIp } from '@/lib/requestIp';
 import { getPlatformViewer, platformCan } from '@/lib/platform/viewer';
 import { logPlatformAction } from '@/lib/platform/store';
-import { applyCostPricesToPlans } from '@/lib/platform/planStore';
-import { getPricingModel } from '@/lib/platform/pricing';
+import { applyCostPricesToPlans, syncYearlyPrices } from '@/lib/platform/planStore';
+import { getPricingModel, getPricingRules } from '@/lib/platform/pricing';
+import { recordPriceChange } from '@/lib/platform/subscriptionStore';
 
 // Sets every plan's prices to max cost + margin (Plans → "Set all plan prices from cost"). Audited.
 export async function POST(request: NextRequest) {
@@ -13,6 +14,8 @@ export async function POST(request: NextRequest) {
   try {
     const { model } = await getPricingModel();
     const changes = await applyCostPricesToPlans(model);
+    await syncYearlyPrices((await getPricingRules()).rules.annualDiscountPct);
+    for (const c of changes) await recordPriceChange('plan', c.id, c.before, c.after, viewer.email, 'Set from cost + margin.');
     await logPlatformAction({
       actorId: viewer.id,
       actorEmail: viewer.email,

@@ -130,10 +130,14 @@ Set the switch back and restart (`CSP_MODE` needs a rebuild). See the exception 
 
 | Undo | Effect, and what to check first |
 |---|---|
+| `20261231100000-platform-quote-requests` | Drops the quotation requests from the pricing page: export them first. Quotations made from them stay. |
 | `20261227100000-platform-rate-limits` | **First** set `RATE_LIMIT_STORE=memory` and restart, or every sign-in fails. Drops the counts, so locked accounts and IPs unlock. |
+| `20261230100000-subscription-pricing` | Drops the price history, subscription history and subscription quotations: export them first. Price locks and the new list prices stay. To go back to the old list prices, edit the plans in Platform → Plans; organizations stay on their locked prices either way. |
 | `20261229100000-infrastructure-user-directory` | Drops NANTA's user directory. Safe: no user record is in it, and the session check falls back to the signed session's organization. Running it again refills it from `users`; users of organizations on their own database are re-added as they sign in. |
 | `20261230100000-interior-modular-design` | Drops the ten `imd_*` tables. Interior catalogue, designs and share links are lost; take a backup first. Quotations already created from designs are kept. |
 | `20261231100000-imd-furniture-library` | Drops `imd_categories`, `imd_families` and the variant/option columns. Catalogue items, designs, versions and quotations stay; family grouping and chosen options are lost. |
+| `20270101100000-acquisition-contacts` | Drops `acquisition_contacts`: every contact saved on a prospect is lost. Prospects, pitches and CRM leads are kept, and the prospect page hides its Contacts section. |
+| `20270102100000-acquisition-discovery` | Drops `acquisition_discovery_searches`: only stored search results are lost. Refuses, and changes nothing, while any prospect has source `discovery`. |
 | `20261228100000-infrastructure-file-moves` | Drops the file-move history. No file is touched: copied files stay in both places. Wait until no move is running. |
 | `20261226100000-platform-totp-replay` | Drops `totp_last_step`. Safe, but authenticator codes become reusable within their window again. |
 | `20261225100000-database-config-vault-refs` | Refuses while any database configuration uses a `vault:` password. Move those to `env:` references first. |

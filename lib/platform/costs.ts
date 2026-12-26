@@ -155,14 +155,15 @@ export function orgMonthlyRevenue(
 ): { revenue: number; quoted: boolean } {
   if (!BILLED_STATUSES.has(org.status)) return { revenue: 0, quoted: false };
   const planId = (org.profile as { plan?: string } | null)?.plan;
-  const { custom, addOns } = readOrgBilling(org.profile);
+  const { custom, addOns, lock, discount } = readOrgBilling(org.profile);
   let plan: BillPlan | null = planId ? plans.get(planId) ?? null : null;
   if (!plan && planId && !custom) {
     const p = getPlan(planId);
     if (p) plan = { price_monthly: p.monthlyPrice, included_users: p.includedUsers, extra_user_price: p.extraUserPrice, modules: p.modules };
   }
   if (!plan && !custom) return { revenue: 0, quoted: false };
-  const bill = orgMonthlyBill({ plan, custom, addOns, employees: org.employees });
+  // The organization's locked prices and discount — what it is actually billed.
+  const bill = orgMonthlyBill({ plan, custom, addOns, employees: org.employees, lock, discount });
   return bill.quoted ? { revenue: 0, quoted: true } : { revenue: bill.total, quoted: false };
 }
 

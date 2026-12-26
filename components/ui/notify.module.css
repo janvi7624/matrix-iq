@@ -64,6 +64,11 @@
 /* Confirm / prompt dialogs are often opened FROM a pop-up, so they sit one
    layer above it (and above its dropdown menus), never behind. */
 .overlayTop { z-index: var(--mx-z-confirm, 1250); }
+/* A FORM pop-up opened from another pop-up. Above the modal that raised it,
+   but below the dropdown layer, so its own <Select> menus — portalled to
+   <body> — still open in front of it. Use this, not .overlayTop, for any
+   dialog that contains a dropdown. */
+.overlayStacked { z-index: var(--mx-z-modal-stacked, 1150); }
 
 @keyframes overlayIn {
     from { opacity: 0; }

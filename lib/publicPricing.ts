@@ -1,5 +1,8 @@
 import { ALL_MODULES, PLANS, type Plan, type PlanId } from './plans';
 import { listPlatformPlans, type PlatformPlan } from './platform/planStore';
+import { loadPricingCatalog } from './platform/subscriptionStore';
+import { listAddOns, mergeAddOnCatalog, mergePricingModel, type PricingModel } from './platform/pricingShared';
+import { DEFAULT_PRICING_RULES, type MultiplierTier } from './platform/subscriptionPricing';
 
 // The public /pricing page, driven by Platform → Plans & pricing: every plan
 // marked public and active, in the Platform's order, with its saved name,
@@ -60,5 +63,62 @@ export async function publicPricingPlans(): Promise<Plan[]> {
     return plans.length ? plans : PLANS;
   } catch {
     return PLANS;
+  }
+}
+
+/** A feature as the public calculator shows it. Prices are for display; the quote API prices again on the server. */
+export interface PublicFeature {
+  key: string;
+  name: string;
+  description: string;
+  group: string;
+  /** Base price per month, before the employee multiplier. null = in every plan, not sold alone. */
+  price: number | null;
+  priceFrom: boolean;
+  /** In every plan, no price of its own (free when picked on a custom plan). */
+  inEveryPlan: boolean;
+}
+
+export interface PublicPricingCatalog {
+  plans: Plan[];
+  features: PublicFeature[];
+  tiers: MultiplierTier[];
+  annualDiscountPct: number;
+  gstRate: number;
+  /** Custom plan storage, ₹ per GB per month: the pricing model's storage cost + margin. */
+  storagePricePerGb: number;
+}
+
+/** Storage price per GB per month: cost per GB + the margin, to the paisa. Pure. */
+export function storagePricePerGb(model: PricingModel): number {
+  return Math.ceil(model.storagePerGbInr * (1 + model.marginPct / 100) * 100) / 100;
+}
+
+/** Plans, feature prices, multipliers, annual discount and GST for /pricing; the built-in defaults when the Platform can't be read. */
+export async function publicPricingCatalog(): Promise<PublicPricingCatalog> {
+  const featuresOf = (items: ReturnType<typeof listAddOns>): PublicFeature[] =>
+    items
+      .filter((i) => i.kind === 'feature')
+      .map((i) => ({ key: i.key, name: i.name, description: i.description, group: i.group, price: i.active ? i.unitPrice : null, priceFrom: !!i.priceFrom, inEveryPlan: i.priced === false }));
+  try {
+    const catalog = await loadPricingCatalog();
+    const plans = toPublicPlans(catalog.plans);
+    return {
+      plans: plans.length ? plans : PLANS,
+      features: featuresOf(catalog.addOns),
+      tiers: catalog.rules.tiers,
+      annualDiscountPct: catalog.rules.annualDiscountPct,
+      gstRate: catalog.gstRate,
+      storagePricePerGb: storagePricePerGb(catalog.model ?? mergePricingModel(null))
+    };
+  } catch {
+    return {
+      plans: PLANS,
+      features: featuresOf(listAddOns(mergePricingModel(null), mergeAddOnCatalog(null))),
+      tiers: DEFAULT_PRICING_RULES.tiers,
+      annualDiscountPct: DEFAULT_PRICING_RULES.annualDiscountPct,
+      gstRate: 18,
+      storagePricePerGb: storagePricePerGb(mergePricingModel(null))
+    };
   }
 }

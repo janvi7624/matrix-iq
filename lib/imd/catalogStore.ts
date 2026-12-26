@@ -8,6 +8,8 @@ import type { OptionGroup, PricingCatalogItem, PricingMaterial, RateOverrides } 
 // ISOLATION RULE: organization_id always comes from sqlOrgId(), never the body.
 
 export class ImdError extends Error {}
+/** Missing, or another organization's: both answer 404 with the same message. */
+export class ImdNotFoundError extends ImdError {}
 
 export const ITEM_TYPES = ['cabinet', 'wardrobe', 'panel', 'hardware', 'material', 'appliance', 'accessory', 'service', 'other'] as const;
 export const MATERIAL_KINDS = ['board', 'laminate', 'finish', 'edge_band', 'glass', 'other'] as const;
@@ -121,6 +123,13 @@ function toMaterial(r: Record<string, unknown>): ImdMaterial {
 const str = (v: unknown, max: number) => String(v ?? '').trim().slice(0, max);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const productRef = (v: unknown) => (typeof v === 'string' && UUID_RE.test(v) ? v : null);
+/** Blank means "no family"; anything else must be an id, so a bad value never silently clears the family. */
+const familyRef = (v: unknown) => {
+  if (v === null || v === undefined || (typeof v === 'string' && !v.trim())) return null;
+  const id = productRef(v);
+  if (!id) throw new ImdError('Pick a valid family.');
+  return id;
+};
 const intOrNull = (v: unknown) => {
   if (v === null || v === undefined || v === '') return null;
   const x = Math.round(Number(v));
@@ -218,7 +227,7 @@ export function validateItemInput(body: Record<string, unknown>) {
     raw_materials: JSON.stringify(lines(body.raw_materials)),
     hardware: JSON.stringify(lines(body.hardware).map(({ name, qty, rate }) => ({ name, qty, rate }))),
     product_id: productRef(body.product_id),
-    family_id: productRef(body.family_id),
+    family_id: familyRef(body.family_id),
     variant_label: str(body.variant_label, 120),
     reference_images: JSON.stringify(normalizeImages(body.reference_images)),
     model_url: safeUrl(body.model_url),
@@ -286,6 +295,11 @@ export async function saveItem(id: string | null, body: Record<string, unknown>,
   const org = await sqlOrgId('imd item save');
   const v = validateItemInput(body);
   const cols = Object.keys(v);
+  // The foreign key alone would accept another organization's family.
+  if (v.family_id) {
+    const [fam] = await select<{ id: string }>(`SELECT id FROM imd_families WHERE organization_id = :org AND id = :familyId AND deleted_at IS NULL`, { org, familyId: v.family_id });
+    if (!fam) throw new ImdNotFoundError('Family not found.');
+  }
   try {
     let rows: Record<string, unknown>[];
     if (id) {
@@ -301,7 +315,7 @@ export async function saveItem(id: string | null, body: Record<string, unknown>,
         { ...v, org, userId }
       );
     }
-    if (!rows[0]) throw new ImdError('Item not found.');
+    if (!rows[0]) throw new ImdNotFoundError('Item not found.');
     return toItem(rows[0]);
   } catch (e) {
     if (e instanceof ImdError) throw e;
@@ -529,7 +543,7 @@ export async function saveFamily(id: string | null, body: Record<string, unknown
   const categoryId = productRef(body.category_id);
   if (!categoryId) throw new ImdError('Pick the category.');
   const [cat] = await select<{ id: string }>(`SELECT id FROM imd_categories WHERE organization_id = :org AND id = :categoryId AND deleted_at IS NULL`, { org, categoryId });
-  if (!cat) throw new ImdError('Category not found.');
+  if (!cat) throw new ImdNotFoundError('Category not found.');
   const v = {
     name,
     categoryId,
@@ -550,7 +564,7 @@ export async function saveFamily(id: string | null, body: Record<string, unknown
            VALUES (:org, :categoryId, :name, :description, :image, :sort, :status, :userId, :userId) RETURNING id`,
           { org, userId, ...v }
         );
-    if (!rows[0]) throw new ImdError('Family not found.');
+    if (!rows[0]) throw new ImdNotFoundError('Family not found.');
     return rows[0].id;
   } catch (e) {
     duplicate(e, 'That category already has a family with this name.');

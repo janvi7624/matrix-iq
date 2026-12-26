@@ -26,14 +26,14 @@ interface Item {
   mine: boolean;
 }
 
-async function decide(id: string, action: 'approve' | 'reject', note = ''): Promise<{ ok: boolean; error?: string; leadId?: string | null; emailed?: boolean }> {
+async function decide(id: string, action: 'approve' | 'reject', note = ''): Promise<{ ok: boolean; error?: string; leadId?: string | null; emailed?: boolean; notes?: string[] }> {
   const r = await fetch(`/api/acquisition/pitches/${id}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ action, note })
   });
   const d = await r.json().catch(() => ({}));
-  return r.ok ? { ok: true, leadId: d.leadId, emailed: d.emailed } : { ok: false, error: d.error || `Failed (${r.status})` };
+  return r.ok ? { ok: true, leadId: d.leadId, emailed: d.emailed, notes: [d.convertNote, d.emailNote].filter((n) => n && !d.emailed) } : { ok: false, error: d.error || `Failed (${r.status})` };
 }
 
 export default function ApprovalQueue({ canApprove, onChange }: { canApprove: boolean; onChange: () => void }) {
@@ -60,12 +60,14 @@ export default function ApprovalQueue({ canApprove, onChange }: { canApprove: bo
     setBusy(true);
     let ok = 0, leads = 0, mails = 0;
     const errors: string[] = [];
+    const notes = new Map<string, string[]>(); // what still needs a person, grouped so "Approve all" stays readable
     for (const it of list) {
       const r = await decide(it.id, action, note);
-      if (r.ok) { ok++; if (r.leadId) leads++; if (r.emailed) mails++; } else errors.push(`${it.company_name}: ${r.error}`);
+      if (r.ok) { ok++; if (r.leadId) leads++; if (r.emailed) mails++; r.notes?.forEach((n) => notes.set(n, [...(notes.get(n) ?? []), it.company_name])); } else errors.push(`${it.company_name}: ${r.error}`);
     }
     setBusy(false);
     if (ok) toast.success(`${ok} pitch${ok === 1 ? '' : 'es'} ${action === 'approve' ? 'approved' : 'rejected'}${leads ? ` · ${leads} CRM lead${leads === 1 ? '' : 's'} created` : ''}${mails ? ` · ${mails} emailed` : ''}`);
+    for (const [note, who] of [...notes].slice(0, 3)) toast.info(`${who.slice(0, 3).join(', ')}${who.length > 3 ? ` and ${who.length - 3} more` : ''}: ${note}`);
     if (errors.length) toast.error(errors.slice(0, 3).join(' | '));
     load();
     onChange();

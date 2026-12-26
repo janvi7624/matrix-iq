@@ -4,7 +4,8 @@ import { escapeHtml } from '@/lib/email/templates/layout';
 import { verifyUnsubscribe } from '@/lib/unsubscribeToken';
 import { recordUnsubscribe } from '@/lib/festivalCampaignStore';
 
-// PUBLIC (no session) — the unsubscribe link in client festival emails.
+// PUBLIC (no session) — the unsubscribe link in client emails (festival greetings,
+// approved pitches).
 // The link carries the address plus an HMAC of it (lib/unsubscribeToken.ts),
 // so it can only opt out the address it was sent to.
 //
@@ -22,33 +23,34 @@ function page(title: string, body: string, status = 200): NextResponse {
   return new NextResponse(html, { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' } });
 }
 
-function readParams(request: NextRequest, form?: FormData): { email: string; token: string } {
+function readParams(request: NextRequest, form?: FormData): { email: string; token: string; org: string } {
   const email = String(form?.get('e') ?? request.nextUrl.searchParams.get('e') ?? '').trim().toLowerCase();
   const token = String(form?.get('t') ?? request.nextUrl.searchParams.get('t') ?? '').trim();
-  return { email, token };
+  const org = String(form?.get('o') ?? request.nextUrl.searchParams.get('o') ?? '').trim();
+  return { email, token, org };
 }
 
 const INVALID = '<p style="color:#6b7280; font-size:14px;">This unsubscribe link is invalid or incomplete. Please use the link exactly as it appears in the email.</p>';
 
 export async function GET(request: NextRequest) {
-  const { email, token } = readParams(request);
-  if (!verifyUnsubscribe(email, token)) return page('Link not valid', INVALID, 400);
+  const { email, token, org } = readParams(request);
+  if (!verifyUnsubscribe(email, token, undefined, org)) return page('Link not valid', INVALID, 400);
   return page(
-    'Unsubscribe from festival greetings?',
-    `<p style="color:#374151; font-size:14px;">${escapeHtml(email)} will no longer receive festival greeting emails from ${escapeHtml(BRAND.companyLegalName)}.</p>
-<form method="POST" action="/api/public/unsubscribe"><input type="hidden" name="e" value="${escapeHtml(email)}" /><input type="hidden" name="t" value="${escapeHtml(token)}" />
+    'Unsubscribe from our emails?',
+    `<p style="color:#374151; font-size:14px;">${escapeHtml(email)} will no longer receive marketing and greeting emails from ${escapeHtml(BRAND.companyLegalName)}.</p>
+<form method="POST" action="/api/public/unsubscribe"><input type="hidden" name="e" value="${escapeHtml(email)}" /><input type="hidden" name="t" value="${escapeHtml(token)}" />${org ? `<input type="hidden" name="o" value="${escapeHtml(org)}" />` : ''}
 <button type="submit" style="margin-top:12px; background:#111827; color:#fff; border:0; border-radius:8px; padding:12px 24px; font-size:15px; cursor:pointer;">Unsubscribe</button></form>`
   );
 }
 
 export async function POST(request: NextRequest) {
   const form = await request.formData().catch(() => undefined);
-  const { email, token } = readParams(request, form);
-  if (!verifyUnsubscribe(email, token)) return page('Link not valid', INVALID, 400);
+  const { email, token, org } = readParams(request, form);
+  if (!verifyUnsubscribe(email, token, undefined, org)) return page('Link not valid', INVALID, 400);
   try {
-    await recordUnsubscribe(email);
+    await recordUnsubscribe(email, org);
   } catch {
     return page('Something went wrong', '<p style="color:#6b7280; font-size:14px;">Please try again in a few minutes.</p>', 500);
   }
-  return page('You have been unsubscribed', `<p style="color:#374151; font-size:14px;">${escapeHtml(email)} will no longer receive festival greetings from us. Thank you for being our client.</p>`);
+  return page('You have been unsubscribed', `<p style="color:#374151; font-size:14px;">${escapeHtml(email)} will no longer receive marketing and greeting emails from us.</p>`);
 }
