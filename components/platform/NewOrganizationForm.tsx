@@ -1,6 +1,6 @@
 'use client';
 
-import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { FormEvent, Fragment, useEffect, useMemo, useState } from 'react';
 import Link from '@/components/ui/AppLink';
 import { ORG_LOGO_RULES } from '@/lib/orgBrandingShared';
 import { checkLogoFile } from './checkLogoFile';
@@ -11,20 +11,45 @@ import Select from '@/components/ui/Select';
 // shows the new organization's sign-in address and the first admin's
 // temporary password once (it is also emailed to them).
 
+interface PickableModule {
+  key: string;
+  name: string;
+  category: string;
+  priceMonthly: number | null;
+  screens: { key: string; label: string }[];
+}
+
 interface Props {
-  plans: { id: string; name: string }[];
+  plans: { id: string; name: string; priceMonthly: number | null; modules: string[] }[];
+  /** Module Master modules that can be given to a new organization. */
+  modules: PickableModule[];
   defaultTrialDays: number;
   baseDomain: string;
 }
 
 const slugify = (v: string) => v.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
 
-export default function NewOrganizationForm({ plans, defaultTrialDays, baseDomain }: Props) {
+const inr = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
+
+export default function NewOrganizationForm({ plans, modules, defaultTrialDays, baseDomain }: Props) {
   const [form, setForm] = useState({
     name: '', legalName: '', slug: '', plan: plans[0]?.id || '', trialDays: String(defaultTrialDays),
     gstin: '', address: '', contactPhone: '', adminName: '', adminEmail: '', adminUsername: 'admin'
   });
   const [slugTouched, setSlugTouched] = useState(false);
+  // Picked modules → the screens ticked for each. Starts as the plan's
+  // modules with every screen, and resets whenever the plan changes.
+  const planOf = (id: string) => plans.find((p) => p.id === id);
+  const fromPlan = (id: string) => Object.fromEntries(modules.filter((m) => planOf(id)?.modules.includes(m.key)).map((m) => [m.key, m.screens.map((s) => s.key)]));
+  const [picks, setPicks] = useState<Record<string, string[]>>(() => fromPlan(plans[0]?.id || ''));
+  const [openModule, setOpenModule] = useState<string | null>(null);
+  const selectedPlan = planOf(form.plan);
+  const planKeys = selectedPlan?.modules ?? [];
+  const extras = modules.filter((m) => picks[m.key] && !planKeys.includes(m.key));
+  const removed = modules.filter((m) => !picks[m.key] && planKeys.includes(m.key));
+  const planPrice = selectedPlan?.priceMonthly ?? 0;
+  const extrasTotal = extras.reduce((n, m) => n + (m.priceMonthly ?? 0), 0);
+  const removedTotal = Math.min(planPrice, removed.reduce((n, m) => n + (m.priceMonthly ?? 0), 0));
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<{ id: string; loginUrl: string; adminUsername: string; tempPassword: string } | null>(null);
@@ -64,7 +89,7 @@ export default function NewOrganizationForm({ plans, defaultTrialDays, baseDomai
       const response = await fetch('/api/platform/organizations', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...form, trialDays: Number(form.trialDays) || 0 })
+        body: JSON.stringify({ ...form, trialDays: Number(form.trialDays) || 0, modules: Object.entries(picks).map(([key, screens]) => ({ key, screens })) })
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data?.error || 'Could not create the organization.');
@@ -162,7 +187,7 @@ export default function NewOrganizationForm({ plans, defaultTrialDays, baseDomai
       <div className={styles.section}>3. Plan</div>
       <div className={styles.field}>
         <label htmlFor="o-plan">Plan *</label>
-        <Select id="o-plan" value={form.plan} onChange={set('plan')}>
+        <Select id="o-plan" value={form.plan} onChange={(e) => { set('plan')(e); setPicks(fromPlan(e.target.value)); }}>
           {plans.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </Select>
       </div>
@@ -170,6 +195,77 @@ export default function NewOrganizationForm({ plans, defaultTrialDays, baseDomai
         <label htmlFor="o-trial">Trial days</label>
         <input id="o-trial" type="number" min={0} max={365} value={form.trialDays} onChange={set('trialDays')} />
         <span className={styles.hint}>0 = active straight away (paid / contract).</span>
+      </div>
+
+      <div className={`${styles.field} ${styles.fieldWide}`}>
+        <label>Modules and screens</label>
+        <span className={styles.hint}>Ticked from the plan. Untick a module to leave it out (the bill goes down by its price), tick an extra one to add it at its Module Master price, or open one to pick its screens. Changeable later on the organization&apos;s Modules tab.</span>
+        <div style={{ border: '1px solid #e5e7eb', borderRadius: 10, marginTop: 8, maxHeight: 420, overflowY: 'auto' }}>
+          {modules.map((m) => {
+            const on = !!picks[m.key];
+            const ticked = picks[m.key] ?? [];
+            const open = openModule === m.key;
+            const included = planKeys.includes(m.key);
+            return (
+              <div key={m.key} style={{ borderBottom: '1px solid #f1f5f9', padding: '8px 12px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <input
+                    type="checkbox"
+                    aria-label={m.name}
+                    checked={on}
+                    onChange={(e) => setPicks((p) => {
+                      const next = { ...p };
+                      if (e.target.checked) next[m.key] = m.screens.map((s) => s.key);
+                      else delete next[m.key];
+                      return next;
+                    })}
+                  />
+                  <strong style={{ fontSize: 14 }}>{m.name}</strong>
+                  <span className={styles.muted} style={{ fontSize: 12 }}>{m.category}</span>
+                  {included ? <span className={`${styles.pill} ${styles.pill_ok}`}>In plan</span> : on ? <span className={`${styles.pill} ${styles.pill_warn}`}>Extra</span> : null}
+                  <span style={{ flex: 1 }} />
+                  <span className={styles.muted} style={{ fontSize: 12 }}>{m.priceMonthly ? `${inr(m.priceMonthly)}/mo` : ''}</span>
+                  {m.screens.length > 0 && (
+                    <button type="button" className={styles.smallBtn} disabled={!on} onClick={() => setOpenModule(open ? null : m.key)} aria-expanded={open}>
+                      {on ? `${ticked.length}/${m.screens.length} screens` : `${m.screens.length} screens`}
+                    </button>
+                  )}
+                </div>
+                {open && on && (
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))', gap: 6, padding: '8px 0 4px 28px' }}>
+                    {m.screens.map((s) => (
+                      <label key={s.key} style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13, cursor: 'pointer' }}>
+                        <input
+                          type="checkbox"
+                          checked={ticked.includes(s.key)}
+                          onChange={(e) => setPicks((p) => {
+                            const cur = p[m.key] ?? [];
+                            const nextScreens = e.target.checked ? [...cur, s.key] : cur.filter((k) => k !== s.key);
+                            const next = { ...p };
+                            if (nextScreens.length) next[m.key] = nextScreens;
+                            else delete next[m.key]; // no screen left = module left out
+                            return next;
+                          })}
+                        />
+                        {s.label}
+                      </label>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        <div className={styles.quoteBox} style={{ marginTop: 10 }}>
+          <div className={styles.billGrid}>
+            <span>{selectedPlan?.name ?? 'Plan'} plan</span>
+            <span>{selectedPlan?.priceMonthly === null ? 'Quoted' : inr(planPrice)}</span>
+            {extras.map((m) => (<Fragment key={m.key}><span>+ {m.name}</span><span>{inr(m.priceMonthly ?? 0)}</span></Fragment>))}
+            {removed.map((m) => (<Fragment key={m.key}><span>− {m.name} (left out)</span><span>{m.priceMonthly ? `−${inr(m.priceMonthly)}` : '₹0'}</span></Fragment>))}
+            <span className={styles.quoteTotal}>Estimated / month (before GST, extra employees and add-ons)</span>
+            <span className={styles.quoteTotal}>{inr(Math.max(0, planPrice + extrasTotal - removedTotal))}</span>
+          </div>
+        </div>
       </div>
 
       <div className={styles.section}>4. First admin (Org Super Admin)</div>

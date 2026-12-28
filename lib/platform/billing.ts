@@ -24,6 +24,7 @@ import {
   type PaymentMethod,
   type PaymentStatus,
   type PricedGrant,
+  type ModuleCredit,
   type RecurringCustomizationFee
 } from './invoiceRules';
 import { readOrgBilling, orgMonthlyBill, CUSTOM_PLAN_ID, MODULE_ADDON_PREFIX } from './pricingShared';
@@ -430,6 +431,37 @@ async function pricedGrants(orgId: string, now: Date): Promise<PricedGrant[]> {
     .map((o) => ({ moduleKey: o.moduleKey, moduleName: names.get(o.moduleKey) || o.moduleKey, priceMonthly: o.priceMonthly ?? 0, source: o.source }));
 }
 
+/**
+ * Plan modules the Platform turned off for this organization (live
+ * restrictions on a module the plan or custom plan includes), each at its
+ * Module Master monthly price — credited on the bill (moduleCreditLines).
+ */
+export async function moduleCreditsFor(orgId: string, planModules: readonly string[], now = new Date()): Promise<ModuleCredit[]> {
+  if (!planModules.length) return [];
+  const [overrides, modules] = await Promise.all([listOrgOverrides(orgId), listModules()]);
+  const inPlan = new Set(planModules);
+  const byKey = new Map(modules.map((m) => [m.key, m]));
+  const seen = new Set<string>();
+  const out: ModuleCredit[] = [];
+  for (const o of overrides) {
+    if (o.source !== 'restriction' || !overrideIsLive(o, now) || !inPlan.has(o.moduleKey) || seen.has(o.moduleKey)) continue;
+    seen.add(o.moduleKey);
+    const m = byKey.get(o.moduleKey);
+    const price = Number(m?.priceMonthly ?? 0);
+    if (price > 0) out.push({ moduleKey: o.moduleKey, moduleName: m?.name || o.moduleKey, priceMonthly: price });
+  }
+  return out;
+}
+
+/** Priced module grants (+) and plan modules turned off (−), for showing next to the plan bill. */
+export async function moduleBillAdjustments(orgId: string, planModules: readonly string[], now = new Date()): Promise<{ label: string; amount: number }[]> {
+  const [grants, credits] = await Promise.all([pricedGrants(orgId, now), moduleCreditsFor(orgId, planModules, now)]);
+  return [
+    ...grants.map((g) => ({ label: `Module on: ${g.moduleName}`, amount: g.priceMonthly })),
+    ...credits.map((c) => ({ label: `Module off: ${c.moduleName}`, amount: -c.priceMonthly }))
+  ];
+}
+
 async function recurringCustomizationFees(orgId: string): Promise<RecurringCustomizationFee[]> {
   const rows = await select<{ id: string; number: string; title: string; status: string; recurring_fee: string; maintenance_fee: string; module_key: string | null }>(
     `SELECT id, number, title, status, recurring_fee, maintenance_fee, module_key FROM customization_requests
@@ -485,7 +517,9 @@ export async function previewSubscription(orgId: string, now = new Date()): Prom
   const entitlements = needsEntitlements ? await resolveOrgEntitlements(orgId, now) : new Map();
   const notBilled = notBilledModuleAddOns(bill.addOns, entitlements);
   const skippedGrants = notBilledGrants(grants, entitlements);
-  const lines = subscriptionLines({ planName, bill, addOnNames, grants, customizations, notBilled, notBilledGrants: skippedGrants });
+  const planModules = (custom?.modules ?? plan?.modules ?? []) as string[];
+  const moduleCredits = await moduleCreditsFor(orgId, planModules, now);
+  const lines = subscriptionLines({ planName, bill, addOnNames, grants, customizations, notBilled, notBilledGrants: skippedGrants, moduleCredits });
   if (infrastructure.charges.target === 'subscription') lines.push(...infrastructure.charges.lines);
   const grantName = new Map(grants.map((g) => [g.moduleKey, g.moduleName]));
   return {

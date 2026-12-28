@@ -6,6 +6,7 @@ import { findUserNameAndDeptByUsername } from '@/lib/userStore';
 import { computeDepartmentScore, ScoringDataCache, TeamMember, ScoreResult } from '@/lib/departmentScoring';
 import { apiErrorResponse } from '@/lib/apiError';
 import { db } from '@/lib/db';
+import { configOrgId } from '@/lib/tenant/configOrg';
 
 // Short, TTL-only cache of each department's own ScoreResult — deliberately
 // NOT lib/memoCache.ts's cached(), which is reserved for reference data with
@@ -42,10 +43,16 @@ const healthCache = new Map<string, { result: { department: string } & ScoreResu
 // first-ever fill, or right after a TTL expiry) still shares one query per
 // underlying dataset instead of one per department.
 async function cachedDepartmentScore(d: { id: string; name: string }, requestCache: ScoringDataCache): Promise<{ department: string } & ScoreResult> {
-  const hit = healthCache.get(d.name);
+  // Keyed by ORGANIZATION and department id, never the bare name: every new
+  // organization is seeded with the same department names (Accounts, AI…),
+  // so a name-only key served one organization's gauge — team names and
+  // all — to another for up to a minute.
+  const key = `${await configOrgId('department health')}:${d.id}`;
+  const hit = healthCache.get(key);
   if (hit && hit.expiresAt > Date.now()) return hit.result;
   const result = { department: d.name, ...(await safeScore(d.name, await teamFor(d.id), requestCache)) };
-  healthCache.set(d.name, { result, expiresAt: Date.now() + HEALTH_CACHE_TTL_MS });
+  // A failed score is not kept: it would read "Not enough data yet" for a full minute.
+  if (!result.formula?.includes('could not be calculated')) healthCache.set(key, { result, expiresAt: Date.now() + HEALTH_CACHE_TTL_MS });
   return result;
 }
 

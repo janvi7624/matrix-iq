@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from '@/components/ui/AppLink';
 import Select from '@/components/ui/Select';
@@ -48,7 +48,8 @@ export default function OrgBillingControl({
   lock,
   cycle: initialCycle,
   discount: initialDiscount,
-  canEdit
+  canEdit,
+  moduleAdjustments = []
 }: {
   orgId: string;
   /** Active employees today. */
@@ -58,6 +59,8 @@ export default function OrgBillingControl({
   addOns: OrgAddOn[];
   plans: BillingPlanOption[];
   pricing: PricingModel;
+  /** Modules turned on (+ their price) or plan modules turned off (−) on the Modules tab. */
+  moduleAdjustments?: { label: string; amount: number }[];
   /** The add-on catalog (Plans → Add-ons), with cost and price per unit. */
   addOnItems: AddOnItem[];
   /** Employee tiers today (Billing rules); a lock carries its own. */
@@ -311,8 +314,14 @@ export default function OrgBillingControl({
               <span>−{inr(bill.discount)}</span>
             </>
           )}
+          {moduleAdjustments.map((a) => (
+            <Fragment key={a.label}>
+              <span>{a.label}</span>
+              <span>{a.amount < 0 ? `−${inr(-a.amount)}` : inr(a.amount)}</span>
+            </Fragment>
+          ))}
           <span className={styles.quoteTotal}>Total / month (before GST)</span>
-          <span className={styles.quoteTotal}>{bill.quoted ? 'Quoted' : inr(bill.total)}</span>
+          <span className={styles.quoteTotal}>{bill.quoted ? 'Quoted' : inr(Math.max(0, bill.total + moduleAdjustments.reduce((n, a) => n + a.amount, 0)))}</span>
           {cycle === 'yearly' && !bill.quoted && (
             <>
               <span>Yearly: × 12 less {annualPct}%</span>

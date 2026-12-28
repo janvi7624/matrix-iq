@@ -13,6 +13,9 @@ import OrgBillingControl from '@/components/platform/OrgBillingControl';
 import OrgDetailsCard from '@/components/platform/OrgDetailsCard';
 import OrgAdminsCard from '@/components/platform/OrgAdminsCard';
 import OrgEntitlementsPanel from '@/components/platform/OrgEntitlementsPanel';
+import { getOrgScreenStates, seedTileLabels } from '@/lib/moduleConfigStore';
+import { getPlatformPlan } from '@/lib/platform/planStore';
+import { moduleBillAdjustments } from '@/lib/platform/billing';
 import OrgInfrastructurePanel from '@/components/platform/OrgInfrastructurePanel';
 import OrgStorageSection from '@/components/platform/OrgStorageSection';
 import OrgInfraRequestsSection from '@/components/platform/OrgInfraRequestsSection';
@@ -186,6 +189,7 @@ export default async function OrganizationDetailPage({
               cycle={billing.cycle}
               discount={billing.discount}
               canEdit={canManage}
+              moduleAdjustments={await moduleBillAdjustments(org.id, (billing.custom?.modules ?? plans.find((x) => x.id === p.plan)?.modules ?? []) as string[])}
             />
             {subscriptionHistory.length > 0 && (
               <div style={{ marginTop: 18 }}>
@@ -230,6 +234,15 @@ export default async function OrganizationDetailPage({
           modules={[...(await resolveOrgEntitlements(org.id)).values()]}
           overrides={await listOrgOverrides(org.id)}
           catalog={(await listModules()).map((m) => ({ key: m.key, name: m.name, category: m.category, availability: m.availability, ownerOrganizationId: m.ownerOrganizationId }))}
+          {...await (async () => {
+            const labels = seedTileLabels();
+            const [catalogModules, states, plan] = await Promise.all([listModules(), getOrgScreenStates(org.id), p.plan && p.plan !== CUSTOM_PLAN_ID ? getPlatformPlan(String(p.plan)).catch(() => null) : Promise.resolve(null)]);
+            return {
+              screens: Object.fromEntries(catalogModules.map((m) => [m.key, m.navKeys.filter((k, i, all) => all.indexOf(k) === i).map((k) => ({ key: k, label: labels[k] ?? k, on: states[k] ?? true }))])),
+              prices: Object.fromEntries(catalogModules.map((m) => [m.key, m.priceMonthly])),
+              planModules: (billing.custom?.modules ?? plan?.modules ?? []) as string[]
+            };
+          })()}
         />
       )}
       {tab === 'branding' && <BrandingEditor orgId={org.id} canEdit={canManage} />}

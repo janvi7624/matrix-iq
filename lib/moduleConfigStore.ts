@@ -1062,6 +1062,35 @@ async function ensureSeededAndReconciled(orgId: string): Promise<void> {
   if (missing.length) await db.ModuleConfig.bulkCreate(missing.map((m) => ({ ...m, organization_id: orgId })) as never);
 }
 
+/** Screen (tile) names by key, from the built-in seed list — for showing which screens a Platform module switches on. */
+export function seedTileLabels(): Record<string, string> {
+  return Object.fromEntries(SEED_MODULES.map((m) => [m.key, m.label]));
+}
+
+/**
+ * Platform → Organization → Modules: which of a module's screens are on for
+ * one organization (module_config.enabled, the same switch that org's own
+ * Module Manager uses). Takes the organization explicitly — the Platform acts
+ * on other organizations, never through the request's own org.
+ */
+export async function getOrgScreenStates(orgId: string): Promise<Record<string, boolean>> {
+  if (!isUuid(orgId)) return {};
+  await ensureSeededAndReconciled(orgId);
+  const rows = await db.ModuleConfig.findAll({ where: orgWhere(orgId), attributes: ['key', 'enabled'] });
+  return Object.fromEntries(rows.map((r) => [r.get('key') as string, !!r.get('enabled')]));
+}
+
+/** Turns exactly `onKeys` on and the rest of `moduleKeys` off for one organization. */
+export async function setOrgScreens(orgId: string, moduleKeys: string[], onKeys: string[]): Promise<void> {
+  if (!isUuid(orgId) || !moduleKeys.length) return;
+  await ensureSeededAndReconciled(orgId);
+  const on = moduleKeys.filter((k) => onKeys.includes(k));
+  const off = moduleKeys.filter((k) => !onKeys.includes(k));
+  if (on.length) await db.ModuleConfig.update({ enabled: true } as never, { where: orgWhere(orgId, { key: on }) });
+  if (off.length) await db.ModuleConfig.update({ enabled: false } as never, { where: orgWhere(orgId, { key: off }) });
+  invalidateCache(MODULES_CACHE_PREFIX + orgId);
+}
+
 export async function listModuleConfigs(): Promise<ModuleConfigRecord[]> {
   const orgId = await moduleOrgId();
   return cached(MODULES_CACHE_PREFIX + orgId, MODULES_CACHE_TTL_MS, async () => {
