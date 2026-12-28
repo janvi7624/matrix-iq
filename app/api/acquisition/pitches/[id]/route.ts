@@ -22,8 +22,8 @@ const TARGET: Record<Exclude<PitchAction, 'edit'>, { from: PitchStatus; to: Pitc
 
 // POST /api/acquisition/pitches/[id]  { action, subject?, body?, note? }
 // The rules live in pitchActionAllowed (unit-tested). The database enforces
-// the two that matter most independently: author ≠ decider (CHECK) and
-// approved text is immutable (trigger).
+// the one that matters most independently: approved text is immutable
+// (trigger). The author may decide their own pitch (pitchActionAllowed).
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const gate = await acquisitionContext(request, 'view');
   if (!gate.ok) return deny(gate.status, gate.error);

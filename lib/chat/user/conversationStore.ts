@@ -9,6 +9,14 @@ import type { StoredTurn } from './history';
 
 const USER_RETENTION_DAYS = 90;
 
+/** One tools_used entry: a tool that ran, or SCOPE_ENTRY. */
+export interface StoredTool {
+  name: string;
+  fingerprint?: string;
+  cutOff?: boolean;
+  fixed?: boolean;
+}
+
 export async function findOwnedConversation(id: string, userId: string) {
   return db.ChatConversation.findOne({ where: { id, mode: 'user', user_id: userId } as never });
 }
@@ -47,14 +55,16 @@ export async function listMessages(conversationId: string, limit = 40) {
     order: [['created_at', 'DESC']],
     limit
   });
-  return rows.map((r) => r.get({ plain: true }) as { id: string; role: 'user' | 'assistant'; content: string; incomplete: boolean; tool_refs: ToolItemRef[]; tools_used: { name: string; fingerprint?: string }[]; created_at: Date }).reverse();
+  return rows.map((r) => r.get({ plain: true }) as { id: string; role: 'user' | 'assistant'; content: string; incomplete: boolean; tool_refs: ToolItemRef[]; tools_used: StoredTool[]; created_at: Date }).reverse();
 }
 
 /**
  * Each answer carries the scope it was produced under, as one extra tools_used
  * entry (a hash, no data), so buildHistory can judge every answer on its own.
+ * The entry also says whether the answer was cut off at the maximum length, and
+ * whether it was a fixed reply (small talk, refusal) that no AI wrote.
  */
-const SCOPE_ENTRY = '_scope';
+export const SCOPE_ENTRY = '_scope';
 
 export function toStoredTurns(messages: Awaited<ReturnType<typeof listMessages>>): StoredTurn[] {
   return messages.map((m) => ({
@@ -73,7 +83,7 @@ export async function saveUserMessage(conversationId: string, content: string) {
 export async function saveAssistantMessage(
   conversationId: string,
   text: string,
-  opts: { incomplete: boolean; refs: ToolItemRef[]; toolsUsed: unknown[]; aiRunId: string | null; fingerprint: string }
+  opts: { incomplete: boolean; cutOff: boolean; fixed: boolean; refs: ToolItemRef[]; toolsUsed: unknown[]; aiRunId: string | null; fingerprint: string }
 ) {
   const clipped = clipAssistantAnswer(text);
   return db.ChatMessage.create({
@@ -82,7 +92,7 @@ export async function saveAssistantMessage(
     content: clipped.content,
     incomplete: opts.incomplete || clipped.clipped,
     tool_refs: opts.refs.map((r) => ({ type: r.type, id: r.id })),
-    tools_used: [...opts.toolsUsed, { name: SCOPE_ENTRY, fingerprint: opts.fingerprint }],
+    tools_used: [...opts.toolsUsed, { name: SCOPE_ENTRY, fingerprint: opts.fingerprint, ...(opts.cutOff && { cutOff: true }), ...(opts.fixed && { fixed: true }) }],
     ai_run_id: opts.aiRunId
   } as never);
 }

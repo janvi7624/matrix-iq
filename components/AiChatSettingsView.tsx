@@ -28,7 +28,7 @@ const MODULES = [
 
 const PROBLEM: Record<Exclude<ChatProblem, 'off'>, string> = {
   no_module: 'No module is on, so the chat button stays hidden.',
-  no_provider: 'No AI provider is approved for staff chat, so the chat button stays hidden.',
+  no_provider: 'No AI provider is approved for staff chat, so the chat button stays hidden. A superadmin can approve one in Settings.',
   no_model: 'The approved AI provider has no model set.',
   no_key: 'The approved AI provider has no API key on this server.',
   no_pricing: 'The approved AI provider has no price set.',

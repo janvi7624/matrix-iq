@@ -101,7 +101,7 @@ export async function* guardedChatStream(
       return;
     }
 
-    const reserveUsd = reservationUsd(provider.name, cost.pricing, promptEstimate, req.maxOutputTokens);
+    const reserveUsd = reservationUsd(provider.name, provider.model, cost.pricing, promptEstimate, req.maxOutputTokens);
     if (reserveUsd === null) {
       lastError = 'no_pricing'; // never cost 0: try the next allowed provider, this one is not called
       continue;
@@ -131,7 +131,7 @@ export async function* guardedChatStream(
       }
     } finally {
       // Runs on normal end, failure, AND early exit by the consumer.
-      const actual = settledUsd(provider.name, cost.pricing, usage, reserveUsd);
+      const actual = settledUsd(provider.name, provider.model, cost.pricing, usage, reserveUsd);
       await cost.ledger.settle(reservationId, actual);
       outcome.attempts.push({ provider: provider.name, reservedUsd: reserveUsd, settledUsd: actual, usage, outcome: failure ?? 'ok' });
     }

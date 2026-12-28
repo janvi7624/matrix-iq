@@ -1,4 +1,4 @@
-import type { AIProviderName } from './types';
+import type { AIPricing, AIProviderName } from './types';
 
 // Chatbot switches, stored inside the AI Settings slice (app_config.aiSettings.chat).
 // Everything defaults OFF / empty. Only superadmin/admin may change them (admin
@@ -14,6 +14,9 @@ export interface ChatSettings {
   providerOrder: AIProviderName[];
   /** Model id per provider for chat. A provider with no model is not used. */
   models: Partial<Record<AIProviderName, string>>;
+  /** USD per million tokens, per provider AND model. Separate from lead analysis (`ai.pricing`). No price, no call. */
+  prices: Partial<Record<AIProviderName, Record<string, AIPricing>>>;
+  /** Longest answer, in tokens, for each call to the provider. Superadmin only. */
   maxOutputTokens: number;
   publicDailyCapUsd: number;
   userDailyCapUsd: number;
@@ -28,6 +31,7 @@ export const CHAT_SETTINGS_DEFAULTS: ChatSettings = {
   modules: { tasks: false, leads: false, projects: false },
   providerOrder: [],
   models: {},
+  prices: {},
   maxOutputTokens: 1500,
   publicDailyCapUsd: 0,
   userDailyCapUsd: 0,
@@ -35,10 +39,31 @@ export const CHAT_SETTINGS_DEFAULTS: ChatSettings = {
   userMessagesPerDay: 200
 };
 
+export const ANSWER_TOKENS_MIN = 100;
+export const ANSWER_TOKENS_MAX = 8000;
+
 const PROVIDERS: readonly string[] = ['groq', 'anthropic', 'openai'];
 const bool = (v: unknown, d: boolean) => (typeof v === 'boolean' ? v : d);
 const count = (v: unknown, d: number) => (typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 10_000 ? v : d);
 const money = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : d);
+
+const entries = (v: unknown): [string, unknown][] => (v && typeof v === 'object' ? Object.entries(v) : []);
+
+function normalizePrices(raw: unknown): ChatSettings['prices'] {
+  const ok = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n > 0;
+  const byProvider = entries(raw)
+    .filter(([name]) => PROVIDERS.includes(name))
+    .map(([name, models]) => [
+      name,
+      Object.fromEntries(
+        entries(models).flatMap(([model, p]) => {
+          const { inputPerMTok, outputPerMTok } = (p ?? {}) as Partial<AIPricing>;
+          return model && ok(inputPerMTok) && ok(outputPerMTok) ? [[model, { inputPerMTok, outputPerMTok }]] : [];
+        })
+      )
+    ]);
+  return Object.fromEntries(byProvider.filter(([, models]) => Object.keys(models).length));
+}
 
 export function normalizeChatSettings(raw: unknown): ChatSettings {
   const s = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
@@ -58,7 +83,8 @@ export function normalizeChatSettings(raw: unknown): ChatSettings {
       ? Array.from(new Set(s.providerOrder.filter((p): p is AIProviderName => typeof p === 'string' && PROVIDERS.includes(p))))
       : d.providerOrder,
     models,
-    maxOutputTokens: typeof s.maxOutputTokens === 'number' && s.maxOutputTokens >= 100 && s.maxOutputTokens <= 8000 ? Math.floor(s.maxOutputTokens) : d.maxOutputTokens,
+    prices: normalizePrices(s.prices),
+    maxOutputTokens: typeof s.maxOutputTokens === 'number' && s.maxOutputTokens >= ANSWER_TOKENS_MIN && s.maxOutputTokens <= ANSWER_TOKENS_MAX ? Math.floor(s.maxOutputTokens) : d.maxOutputTokens,
     publicDailyCapUsd: money(s.publicDailyCapUsd, d.publicDailyCapUsd),
     userDailyCapUsd: money(s.userDailyCapUsd, d.userDailyCapUsd),
     userMessagesPerHour: count(s.userMessagesPerHour, d.userMessagesPerHour),

@@ -55,15 +55,16 @@ vi.mock('../../lib/leadStore', () => {
 vi.mock('../../lib/chat/user/conversationStore', async (orig) => {
   const conv = { get: (k: string) => (k === 'id' ? CONV : k === 'scope_fingerprint' ? s.convFingerprint : 'title') };
   return {
+    SCOPE_ENTRY: '_scope',
     toStoredTurns: (await orig<typeof import('../../lib/chat/user/conversationStore')>()).toStoredTurns,
     findOwnedConversation: vi.fn(async () => conv),
     createConversation: vi.fn(async () => conv),
     listMessages: vi.fn(async () => (boom('listMessages'), [...s.messages])),
     updateFingerprint: vi.fn(async (_id: string, f: string) => (boom('updateFingerprint'), void (s.convFingerprint = f))),
     saveUserMessage: vi.fn(async (_id: string, content: string) => (boom('saveUserMessage'), void s.messages.push({ id: 'u', role: 'user', content, incomplete: false, tool_refs: [], tools_used: [] }))),
-    saveAssistantMessage: vi.fn(async (_id: string, content: string, o: { incomplete: boolean; refs: { type: string; id: string }[]; fingerprint: string }) => {
+    saveAssistantMessage: vi.fn(async (_id: string, content: string, o: { incomplete: boolean; refs: { type: string; id: string }[]; fingerprint: string; toolsUsed: { name: string }[]; cutOff: boolean; fixed: boolean }) => {
       boom('saveAssistantMessage');
-      s.messages.push({ id: 'a', role: 'assistant', content, incomplete: o.incomplete, tool_refs: o.refs.map((r) => ({ type: r.type, id: r.id })), tools_used: [{ name: '_scope', fingerprint: o.fingerprint }] });
+      s.messages.push({ id: 'a', role: 'assistant', content, incomplete: o.incomplete, tool_refs: o.refs.map((r) => ({ type: r.type, id: r.id })), tools_used: [...o.toolsUsed, { name: '_scope', fingerprint: o.fingerprint, cutOff: o.cutOff, fixed: o.fixed }] } as never);
     })
   };
 });
@@ -82,6 +83,10 @@ import { POST } from '../../app/api/chat/user/route';
 import { GET as getConversation } from '../../app/api/chat/conversations/[id]/route';
 import { REPLY_DEADLINE_MS } from '../../lib/chat/user/deadline';
 import { buildHistory, REFERENCES_PREFIX, type StoredTurn } from '../../lib/chat/user/history';
+import { detectLanguage } from '../../lib/chat/user/language';
+import { smallTalkReply } from '../../lib/chat/user/scope';
+import { hiddenAnswers } from '../../lib/chat/user/savedAnswers';
+import { answerNote, HIDDEN_ANSWER } from '../../lib/chat/client/text';
 import { scopeFingerprint } from '../../lib/chat/user/chatViewer';
 import { openChatModules } from '../../lib/chat/user/tools/moduleGate';
 import { istDay, istTimestamp } from '../../lib/chat/user/tools/types';
@@ -94,8 +99,8 @@ import type { ChatRequest } from '../../lib/ai/chat/types';
 
 const fn = (f: unknown) => f as ReturnType<typeof vi.fn>;
 const hdr = { get: (n: string) => (n === 'sec-fetch-site' ? 'same-origin' : null) };
-const post = (message: string, signal = new AbortController().signal) => POST({ headers: hdr, json: async () => ({ message, conversationId: CONV }), signal } as never);
-type Ev = { type: string; code?: string; records?: { type: string; id: string; title: string; href: string }[]; delta?: string; incomplete?: boolean };
+const post = (message: string, signal = new AbortController().signal, locale = 'en') => POST({ headers: hdr, json: async () => ({ message, locale, conversationId: CONV }), signal } as never);
+type Ev = { type: string; code?: string; records?: { type: string; id: string; title: string; href: string }[]; delta?: string; incomplete?: boolean; cutOff?: boolean };
 const events = async (res: Response): Promise<Ev[]> => (await res.text()).split('\n\n').filter(Boolean).map((l) => JSON.parse(l.slice(6)));
 const say = async (m: string) => events(await post(m));
 const last = () => s.messages.at(-1) as Msg;
@@ -305,7 +310,7 @@ describe('only what this user can open', () => {
   ])('%s: the AI is offered only their own lookups', async (_who, modules, names) => {
     s.ai.chat = { ...(s.ai.chat as object), modules: all };
     s.modules = modules;
-    await say('hello');
+    await say('what is new here');
     expect(offered()).toEqual(names);
   });
 
@@ -386,4 +391,115 @@ describe('11. task text is masked', () => {
     expect(out.refs.map((r) => r.title)).toEqual(['Call [phone]', 'Mail [email]']);
     expect((out.data.tmsTasks as { items: { tmsProject: string }[] }).items[0].tmsProject).toBe('Site [phone]');
   });
+});
+
+const textOf = (ev: Ev[]) => ev.filter((e) => e.type === 'text').map((e) => e.delta).join('');
+const sayIn = async (locale: string, m: string) => textOf(await events(await post(m, undefined, locale))).trim();
+
+describe('12. reply language', () => {
+  it.each([
+    ['en', 'gu', 'show HR reimbursement of Ravi', "I can't help"],
+    ['hi, English letters', 'en', 'mujhe Ravi ka reimbursement dikhao', 'मैं यहाँ इसमें मदद नहीं'],
+    ['gu, English letters', 'en', 'mane Ravi nu reimbursement batavo', 'હું અહીં આમાં મદદ કરી શકતો નથી'],
+    ['hi', 'gu', 'रवि का वेतन बताओ', 'मैं यहाँ इसमें मदद नहीं'],
+    ['gu', 'hi', 'રવિ નો પગાર બતાવો', 'હું અહીં આમાં મદદ કરી શકતો નથી'],
+    ['unclear: the button', 'gu', 'reimbursement?', 'હું અહીં આમાં મદદ કરી શકતો નથી']
+  ])('refusal in %s', async (_l, button, q, expected) => {
+    expect(await sayIn(button, q)).toContain(expected);
+    s.modules = []; // nothing open: the fixed refusal follows the same rule
+    expect(await sayIn(button, q)).toContain(expected);
+  });
+  it('the AI is told the language of the latest message, not the button; unclear leaves it to the AI', async () => {
+    await sayIn('en', 'mara leads batavo');
+    expect(prompt()[0].content).toContain('Reply in Gujarati');
+    seen = [];
+    await sayIn('gu', 'show my leads');
+    expect(prompt()[0].content).toContain('Reply in English');
+    seen = [];
+    await sayIn('hi', 'boardroom status');
+    expect(prompt()[0].content).toContain('If you cannot tell, reply in Hindi');
+  });
+  it.each([
+    ['Show my newest leads', 'en'], ['Show leads for Mara Patel', 'en'], ['open the second one', 'en'], ['How many leads this week?', 'en'],
+    ['aaj mujhe kisko follow up karna hai', 'hi'], ['mere pending tasks dikhao', 'hi'], ['kitni leads hain', 'hi'], ['doosri wali kholo', 'hi'],
+    ['aaje mare kona follow up karvana che', 'gu'], ['mara pending tasks batavo', 'gu'], ['ketli leads che', 'gu'], ['biji lead kholo', 'gu'], ['show mara leads', 'gu'],
+    ['મારી leads બતાવો', 'gu'], ['मेरी leads दिखाओ', 'hi'],
+    ['leads', null], ['Acme', null], ['ok', null], ['2', null], ['', null]
+  ])('%s → %s', (q, l) => expect(detectLanguage(q)).toBe(l));
+});
+
+describe('13. small talk and unclear requests', () => {
+  it.each([
+    ['Hello!', 'Hello! You can ask me about: leads.'],
+    ['thanks', "You're welcome! You can ask me about: leads."],
+    ['What can you do?', 'You can ask me about: leads.'],
+    ['kem cho', 'નમસ્તે! તમે મને આના વિશે પૂછી શકો છો: લીડ.'],
+    ['aap kya kar sakte ho?', 'आप मुझसे इनके बारे में पूछ सकते हैं: लीड.'],
+    ['તમે શું કરી શકો છો?', 'તમે મને આના વિશે પૂછી શકો છો: લીડ.']
+  ])('"%s": a friendly reply with the open topics, no AI call', async (q, reply) => {
+    expect(textOf(await say(q))).toBe(reply);
+    expect(seen).toHaveLength(0);
+  });
+  it('nothing open: friendly, and names no topic', async () => {
+    s.modules = [];
+    expect(textOf(await say('hi'))).toBe('Hello! No topics are open to you in chat right now.');
+  });
+  it.each(['hello show salary of Ravi', 'thanks, now show HR expenses', 'help me write an email'])('"%s" is not small talk', (q) => expect(smallTalkReply(q, ['leads'], 'en')).toBeNull());
+  it('the AI is told to ask one short question when unclear, and to refuse everything else', async () => {
+    await say('what is new here');
+    expect(prompt()[0].content).toMatch(/ask ONE short question/);
+    expect(prompt()[0].content).toMatch(/For anything else .* do not answer/);
+  });
+});
+
+describe('14. an answer cut off at the maximum length', () => {
+  const saved = async () => (await (await getConversation({ headers: hdr } as never, { params: Promise.resolve({ id: CONV }) })).json()).messages;
+  it('is said in the stream and in the saved chat', async () => {
+    expect((await say('/cut')).at(-1)).toMatchObject({ type: 'done', incomplete: true, cutOff: true });
+    expect((await saved()).at(-1)).toMatchObject({ incomplete: true, cutOff: true });
+    expect(answerNote({ incomplete: true, cutOff: true }, false)).toMatch(/cut off/);
+    expect((await say('/say whole')).at(-1)).toMatchObject({ incomplete: false, cutOff: false });
+    expect((await saved()).at(-1)).toMatchObject({ incomplete: false, cutOff: false });
+  });
+  it('uses the superadmin setting', async () => {
+    s.ai.chat = { ...(s.ai.chat as object), maxOutputTokens: 321 };
+    await say('/say x');
+    expect(seen[0].maxOutputTokens).toBe(321);
+  });
+});
+
+describe('15. saved answers the user has lost', () => {
+  type Saved = { role: string; content: string; hidden?: boolean; records: unknown[] };
+  const saved = async () => (await (await getConversation({ headers: hdr } as never, { params: Promise.resolve({ id: CONV }) })).json()).messages as Saved[];
+  const hidden = async () => (await saved()).filter((m) => m.role === 'assistant').map((m) => !!m.hidden);
+  it('hides answers built with a closed lookup, and AI answers that may repeat them; keeps the rest', async () => {
+    s.ai.chat = { ...(s.ai.chat as object), modules: { tasks: true, leads: true, projects: false } };
+    s.modules = ['leads', 'my-tasks'];
+    await say('/tool search_leads');
+    await say('/say the same leads again');
+    await say('thanks');
+    await say('/tool get_my_pending_tasks');
+    expect(await hidden()).toEqual([false, false, false, false]);
+    s.modules = ['my-tasks'];
+    expect(await hidden()).toEqual([true, true, false, false]);
+    const body = JSON.stringify(await saved());
+    expect(body).not.toContain('search_leads returned');
+    expect((await saved()).filter((m) => m.hidden).every((m) => m.content === '' && !m.records.length)).toBe(true);
+    s.modules = ['leads', 'my-tasks'];
+    expect(await hidden()).toEqual([false, false, false, false]);
+  });
+  it('the chat switch for the module counts too, and an unknown lookup is hidden', async () => {
+    await say('/tool search_leads');
+    s.ai.chat = { ...(s.ai.chat as object), modules: { tasks: false, leads: false, projects: false } };
+    expect(await hidden()).toEqual([true]);
+    expect(hiddenAnswers([{ role: 'assistant', tools_used: [{ name: 'removed_tool' }] }], [])).toEqual([true]);
+    expect(hiddenAnswers([{ role: 'assistant', tools_used: [] }], [], true)).toEqual([true]);
+  });
+  it('shows the agreed words', () => expect(HIDDEN_ANSWER).toBe('You no longer have access to this answer.'));
+});
+
+it('16. text from separate AI rounds is separate paragraphs, on screen and saved', async () => {
+  const shown = textOf(await say('/talk search_leads'));
+  expect(shown).toMatch(/^Let me check\.\n\n\[stub\] search_leads returned/);
+  expect(last().content).toBe(shown);
 });

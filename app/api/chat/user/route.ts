@@ -6,18 +6,17 @@ import { getAiSettings } from '@/lib/ai/aiSettingsStore';
 import { isSameOriginRequest } from '@/lib/chat/sameOrigin';
 import { DbCostLedger } from '@/lib/chat/costLedgerDb';
 import { acquireRunLock, releaseRunLock } from '@/lib/chat/runLock';
-import { USER_MESSAGE_MAX } from '@/lib/chat/messageLimits';
+import { clipAssistantAnswer, USER_MESSAGE_MAX } from '@/lib/chat/messageLimits';
 import { buildChatViewer, scopeFingerprint } from '@/lib/chat/user/chatViewer';
 import { refreshPermissionCaches } from '@/lib/chat/user/freshPermissions';
-import { outOfScopeReply } from '@/lib/chat/user/scope';
+import { offeredTools } from '@/lib/chat/user/savedAnswers';
 import { userChatGate } from '@/lib/chat/user/providers';
-import { userSystemPrompt, USER_PROMPT_VERSION } from '@/lib/chat/user/systemPrompt';
+import { USER_PROMPT_VERSION } from '@/lib/chat/user/systemPrompt';
 import { runUserLoop, type LoopResult } from '@/lib/chat/user/loop';
 import { openChatModules } from '@/lib/chat/user/tools/moduleGate';
 import { startDeadline } from '@/lib/chat/user/deadline';
-import { buildHistory, latestReferences, referencesMessage } from '@/lib/chat/user/history';
+import { assembleReply } from '@/lib/chat/user/assemble';
 import { takeUserChatSlots } from '@/lib/chat/user/limits';
-import { USER_TOOLS } from '@/lib/chat/user/tools';
 import { istTimestamp, istToday } from '@/lib/chat/user/tools/types';
 import { checkPageContext } from '@/lib/chat/user/pageContext';
 import { logChatAttempts } from '@/lib/chat/user/aiRunLog';
@@ -30,7 +29,6 @@ import {
   toStoredTurns,
   updateFingerprint
 } from '@/lib/chat/user/conversationStore';
-import type { ChatMessage } from '@/lib/ai/chat/types';
 
 // POST /api/chat/user — user-mode chat, streamed as Server-Sent Events.
 // Order of checks: same-origin → session → ChatViewer from the DB (every
@@ -98,7 +96,7 @@ export async function POST(request: NextRequest) {
     try {
       // Offered = switched on for chat AND open to this user. Each tool checks access again when it runs.
       const open = await openChatModules(viewer, ai.chat.modules);
-      const tools = USER_TOOLS.filter((t) => ai.chat.modules[t.module] && t.opensWith.some((k) => open.includes(k)));
+      const tools = offeredTools(ai.chat.modules, open);
       const fingerprint = await scopeFingerprint(viewer, open);
       const conversation = owned ?? (await createConversation(viewer.userId, body.message, fingerprint, body.locale, USER_PROMPT_VERSION));
       conversationId = conversation.get('id') as string;
@@ -116,17 +114,11 @@ export async function POST(request: NextRequest) {
 
       const today = istToday();
       const page = body.page ? await checkPageContext(viewer, body.page) : null;
-      const messages: ChatMessage[] = [
-        { role: 'system', content: userSystemPrompt({ name: viewer.name, today, locale: body.locale, open }) },
-        ...(page ? [{ role: 'system' as const, content: `The user is viewing ${page.type} ${page.id}.` }] : []),
-        ...referencesMessage(latestReferences(turns, fingerprint)),
-        ...buildHistory(turns, fingerprint),
-        { role: 'user', content: body.message }
-      ];
+      const { messages, fixedReply } = assembleReply({ name: viewer.name, today, message: body.message, locale: body.locale, open, turns, fingerprint, page });
 
       if (request.signal.aborted) deadline.cancel();
       else request.signal.addEventListener('abort', () => deadline.cancel(), { once: true });
-      const result: LoopResult = { text: '', incomplete: false, refs: [], toolsUsed: [], outcome: { provider: null, attempts: [] }, error: null };
+      const result: LoopResult = { text: '', incomplete: false, cutOff: false, refs: [], toolsUsed: [], outcome: { provider: null, attempts: [] }, error: null };
       const encoder = new TextEncoder();
 
       const stream = new ReadableStream<Uint8Array>({
@@ -145,13 +137,13 @@ export async function POST(request: NextRequest) {
               for await (const ev of runUserLoop({
                 providers,
                 settings: ai,
-                cost: { pricing: ai.pricing, ledger: new DbCostLedger(), ledgerKey: `${today}:user`, capUsd: ai.chat.userDailyCapUsd },
+                cost: { pricing: ai.chat.prices, ledger: new DbCostLedger(), ledgerKey: `${today}:user`, capUsd: ai.chat.userDailyCapUsd },
                 tools,
                 ctx: { viewer, today, asOf: istTimestamp() },
                 messages,
                 maxOutputTokens: ai.chat.maxOutputTokens,
                 deadline,
-                nothingOpenReply: outOfScopeReply(open, body.locale),
+                fixedReply,
                 result
               })) {
                 send(ev);
@@ -173,14 +165,16 @@ export async function POST(request: NextRequest) {
               logFailure('the usage log', error);
               return null;
             });
-            if (result.text || result.error || result.refs.length) {
-              await saveAssistantMessage(conversationId, result.text, { incomplete: result.incomplete, refs: result.refs, toolsUsed: result.toolsUsed, aiRunId, fingerprint }).catch((error) => {
+            // A very long answer is also shortened when it is saved.
+            if (clipAssistantAnswer(result.text).clipped) result.cutOff = result.incomplete = true;
+            if (result.text || result.error || result.refs.length || result.cutOff) {
+              await saveAssistantMessage(conversationId, result.text, { incomplete: result.incomplete, cutOff: result.cutOff, fixed: fixedReply !== null, refs: result.refs, toolsUsed: result.toolsUsed, aiRunId, fingerprint }).catch((error) => {
                 logFailure('saving the answer', error);
                 saved = false;
               });
             }
             await release();
-            send(saved ? { type: 'done', conversationId, incomplete: result.incomplete } : { type: 'error', code: 'save_failed' });
+            send(saved ? { type: 'done', conversationId, incomplete: result.incomplete, cutOff: result.cutOff } : { type: 'error', code: 'save_failed' });
             try {
               controller.close();
             } catch {

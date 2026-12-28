@@ -172,6 +172,7 @@ Super Admin only (`lib/orgInfrastructureClient.ts`).
 These kept their contracts. Only how they find the organization or module changed.
 
 - **Cron routes** (`/api/cron/daily-report-sweep`, `daily-report-monthly-summary`, `backoffice-monthly-summary`, `festival-campaigns`): still `CRON_SECRET`. Each now runs once per organization (`forEachJobOrganization`), in that organization's database, and skips organizations without the module when entitlements are enforced.
+- **`/api/cron/chat-cleanup`** (new): `CHAT_CLEANUP_CRON_SECRET`, else `DAILY_REPORT_CRON_SECRET`. Runs for every organization, suspended and cancelled ones too. Deletes chats past their expiry date, settles cost reservations open for more than 5 minutes, deletes settled ones older than 7 days.
 - **`/api/integrations/meta/webhook`**: resolves the organization that owns the Meta page and runs every database call as that organization. Events for an unknown page are refused, and logged by id only.
 - **`/api/announcements`**: also returns a "Maintenance in progress" notice while the organization's data is being moved.
 - **Every authenticated API** passes through the entitlement gate. With `MODULE_ENTITLEMENTS=enforce`, a module the organization isn't entitled to answers `401`, as if signed out.

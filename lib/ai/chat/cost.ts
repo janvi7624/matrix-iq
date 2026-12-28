@@ -15,11 +15,13 @@ export function estimatePromptTokens(messages: ChatMessage[], tools: ChatToolSpe
   return Math.ceil((chars / 4) * 1.2) + 50;
 }
 
-export type PricingLookup = Partial<Record<string, AIPricing>>;
+/** Chat prices: provider -> model -> price. Never lead analysis's `ai.pricing`. */
+export type PricingLookup = Partial<Record<string, Record<string, AIPricing>>>;
 
-export function pricingFor(provider: ChatProviderName, pricing: PricingLookup): AIPricing | null {
+export function pricingFor(provider: ChatProviderName, model: string, pricing: PricingLookup): AIPricing | null {
   if (provider === 'stub') return { inputPerMTok: 0, outputPerMTok: 0 };
-  const p = pricing[provider];
+  const models = pricing[provider];
+  const p = models && Object.hasOwn(models, model) ? models[model] : undefined;
   if (!p || !(p.inputPerMTok > 0) || !(p.outputPerMTok > 0)) return null;
   return p;
 }
@@ -27,15 +29,15 @@ export function pricingFor(provider: ChatProviderName, pricing: PricingLookup): 
 const usd = (tokens: number, perMTok: number) => (tokens / 1_000_000) * perMTok;
 
 /** Worst-case cost of one call: estimated prompt + the full output budget. null = refuse (no pricing). */
-export function reservationUsd(provider: ChatProviderName, pricing: PricingLookup, promptTokensEstimate: number, maxOutputTokens: number): number | null {
-  const p = pricingFor(provider, pricing);
+export function reservationUsd(provider: ChatProviderName, model: string, pricing: PricingLookup, promptTokensEstimate: number, maxOutputTokens: number): number | null {
+  const p = pricingFor(provider, model, pricing);
   if (!p) return null;
   return usd(promptTokensEstimate, p.inputPerMTok) + usd(maxOutputTokens, p.outputPerMTok);
 }
 
 /** Actual cost; unknown usage settles at the reservation (conservative), never 0. */
-export function settledUsd(provider: ChatProviderName, pricing: PricingLookup, usage: ChatUsage | null, reservedUsd: number): number {
-  const p = pricingFor(provider, pricing);
+export function settledUsd(provider: ChatProviderName, model: string, pricing: PricingLookup, usage: ChatUsage | null, reservedUsd: number): number {
+  const p = pricingFor(provider, model, pricing);
   if (!p || !usage) return reservedUsd;
   return usd(usage.promptTokens, p.inputPerMTok) + usd(usage.completionTokens, p.outputPerMTok);
 }

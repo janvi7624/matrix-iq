@@ -11,6 +11,8 @@ import type { ChatProvider, ChatRequest, ChatStreamEvent } from './types';
 //   /slow <seconds>            stream one word per 100 ms for that long
 //   /say <text>                echo the text
 //   /error                     fail like a provider would
+//   /cut                       an answer that stops at the maximum length
+//   /talk <name>               text, then that tool
 //   /loop                      call a tool every round, to reach the round limit
 // Anything else: an offered tool picked by keyword (en/gu/hi), else the out-of-scope reply.
 
@@ -31,9 +33,11 @@ const KEYWORDS: [RegExp, string][] = [
 
 const NO_USAGE = { promptTokens: 0, completionTokens: 0 };
 
-function plan(text: string, req: ChatRequest): { name: string; args: string } | { say: string } | { slow: number } | { error: true } {
+function plan(text: string, req: ChatRequest): { name: string; args: string; talk?: string } | { say: string; cut?: boolean } | { slow: number } | { error: true } {
   const [, command = '', rest = ''] = /^\/(\w+)\s*([\s\S]*)$/.exec(text.trim()) ?? [];
   if (command === 'say') return { say: rest };
+  if (command === 'cut') return { say: 'This answer stops in the', cut: true };
+  if (command === 'talk') return { name: rest, args: '{}', talk: 'Let me check.' };
   if (command === 'slow') return { slow: Math.min(120, Number(rest) || 5) };
   if (command === 'error') return { error: true };
   if (command === 'open') {
@@ -82,6 +86,7 @@ export function createStubChatProvider(env: Record<string, string | undefined> =
       const asked = [...req.messages].reverse().find((m) => m.role === 'user')?.content ?? '';
       const looping = asked.trim() === '/loop';
       let say = '[stub] Hello from the test provider.';
+      let cut = false;
       let slowUntil = 0;
       if (last?.role === 'user' || (looping && canCall)) {
         const p = looping ? { name: req.tools[0]?.name ?? '', args: '{}' } : plan(asked, req);
@@ -89,9 +94,10 @@ export function createStubChatProvider(env: Record<string, string | undefined> =
           yield { type: 'error', code: 'provider_error' };
           return;
         }
-        if ('say' in p) say = p.say;
+        if ('say' in p) [say, cut] = [p.say, !!p.cut];
         else if ('slow' in p) slowUntil = Date.now() + p.slow * 1000;
         else if (canCall && req.tools.some((t) => t.name === p.name)) {
+          if ('talk' in p && p.talk) yield { type: 'text', delta: p.talk };
           yield { type: 'tool_call', call: { id: `stub-call-${req.messages.length}`, name: p.name, arguments: p.args } };
           yield { type: 'done', usage: NO_USAGE, stopReason: 'tool_calls' };
           return;
@@ -105,7 +111,7 @@ export function createStubChatProvider(env: Record<string, string | undefined> =
       }
       if (!slowUntil) for (const word of say.split(' ')) yield { type: 'text', delta: word + ' ' };
       if (stopped()) yield { type: 'error', code: 'aborted' };
-      else yield { type: 'done', usage: NO_USAGE, stopReason: 'end' };
+      else yield { type: 'done', usage: NO_USAGE, stopReason: cut ? 'length' : 'end' };
     }
   };
 }

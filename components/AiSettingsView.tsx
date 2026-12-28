@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { Archive, Cpu, Gauge, ShieldCheck, Sparkles } from 'lucide-react';
 import AppShell from './AppShell';
 import AiAdminTabs from './AiAdminTabs';
+import ChatProviderSection from './ChatProviderSection';
 import { SkeletonRows } from './ui/Skeleton';
 import Input from './ui/Input';
 import Select from './ui/Select';
@@ -206,6 +207,8 @@ export default function AiSettingsView() {
           )
         )}
       </AiSection>
+
+      <ChatProviderSection />
 
       <AiSection icon={Archive} title="Spend and retention">
         <AiRow label="Paid provider for scheduled eval" help="Off by default. The eval runs unattended, so it stays on the free tier unless allowed here." autoWidth>

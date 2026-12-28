@@ -43,6 +43,14 @@ export function toolStatusText(name: string, state: 'running' | 'done' | 'failed
   return state === 'running' ? `Checking ${what}…` : state === 'done' ? `Checked ${what}` : `Could not check ${what}`;
 }
 
+export const HIDDEN_ANSWER = 'You no longer have access to this answer.';
+/** Shown under a finished answer that is not whole; null when it is. */
+export function answerNote(m: { incomplete: boolean; cutOff: boolean }, stopped: boolean): string | null {
+  if (stopped) return 'Stopped.';
+  if (m.cutOff) return 'This answer was cut off at the maximum length. Ask for a shorter or narrower answer.';
+  return m.incomplete ? 'This answer may be incomplete.' : null;
+}
+
 export const RECORD_LABEL: Record<string, string> = { general_task: 'Task', tms_task: 'TMS task', lead: 'Lead', sales_project: 'Sales project' };
 
 export interface ChatProblem {

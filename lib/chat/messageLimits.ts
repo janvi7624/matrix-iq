@@ -1,4 +1,4 @@
-// Stored message limits (must match the CHECK in migration 20270102100000).
+// Stored message limits (must match the CHECK in migration 20270104100000).
 export const USER_MESSAGE_MAX = 2000;
 export const ASSISTANT_MESSAGE_MAX = 12000;
 

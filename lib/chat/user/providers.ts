@@ -39,7 +39,7 @@ export function providerGaps(ai: AiSettings, name: RealChatProviderName, env: En
   return [
     ...(model ? [] : (['no_model'] as const)),
     ...(build(name, model, env).available() ? [] : (['no_key'] as const)),
-    ...(pricingFor(name, ai.pricing) ? [] : (['no_pricing'] as const))
+    ...(pricingFor(name, model, ai.chat.prices) ? [] : (['no_pricing'] as const))
   ];
 }
 

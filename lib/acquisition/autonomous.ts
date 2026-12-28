@@ -481,8 +481,8 @@ export async function remindApprovers(org: string): Promise<number> {
   )) as { n: number; oldest: string }[];
   if (!w?.n) return 0;
   const approvers = (await sequelize.query(
-    `SELECT u.id, u.username FROM users u
-      WHERE u.organization_id = :org AND u.status = 'active' AND u.role IN ('superadmin','admin','manager')
+    `SELECT u.id, u.username FROM users u JOIN roles r ON r.id = u."roleId"
+      WHERE u.organization_id = :org AND u.status = 'active' AND r.key IN ('superadmin','admin','manager')
         AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n."userId" = u.id AND n.type = 'acquisition_approval_reminder'
                           AND n."createdAt" >= date_trunc('day', now()))`,
     { replacements: { org }, type: QueryTypes.SELECT }

@@ -11,7 +11,7 @@ import {
   deleteConversation, newChat, openConversation, retryLast, sendMessage, setChatLocale, setChatOpen, showChat, showHistory, stopReply, useChat,
   type ChatCard, type ChatItem
 } from '@/lib/chat/client/chatStore';
-import { GREETING, LOCALES, problemFor, RECORD_LABEL, suggestionsFor, toolStatusText } from '@/lib/chat/client/text';
+import { answerNote, GREETING, HIDDEN_ANSWER, LOCALES, problemFor, RECORD_LABEL, suggestionsFor, toolStatusText } from '@/lib/chat/client/text';
 import styles from './chat.module.css';
 
 const MAX_LENGTH = 2000;
@@ -70,7 +70,9 @@ function Answer({ m, live, last }: { m: ChatItem; live: boolean; last: boolean }
   const stopped = m.problem === 'stopped';
   const problem = m.problem && !stopped ? problemFor(m.problem) : null;
   const text = m.content.trim();
+  const note = live || problem ? null : answerNote(m, stopped);
   const canRetry = last && !live && (stopped || problem?.retry);
+  if (m.hidden) return <p className={styles.note}>{HIDDEN_ANSWER}</p>;
   return (
     <div className={styles.answer}>
       {m.tools.map((t, i) => (
@@ -82,7 +84,7 @@ function Answer({ m, live, last }: { m: ChatItem; live: boolean; last: boolean }
       {live && !text && !m.tools.some((t) => t.state === 'running') && <div className={styles.tool}><LoaderCircle size={13} className={styles.spin} aria-hidden />Thinking…</div>}
       {text && <div className={styles.markdown}><ChatAnswer text={text} /></div>}
       <Cards records={m.records} />
-      {!live && !problem && (stopped || m.incomplete) && <p className={styles.note}><AlertTriangle size={13} aria-hidden />{stopped ? 'Stopped.' : 'This answer may be incomplete.'}</p>}
+      {note && <p className={styles.note}><AlertTriangle size={13} aria-hidden />{note}</p>}
       {problem && <p className={styles.problem} role="alert"><AlertTriangle size={15} aria-hidden />{problem.text}</p>}
       {!live && (text || canRetry) && (
         <div className={styles.actions}>
@@ -244,7 +246,7 @@ export default function ChatPanel() {
           </form>
           <footer className={styles.footer}>
             <span>Uses only data you can already see.</span>
-            <div role="group" aria-label="Reply language" className={styles.locales}>
+            <div role="group" aria-label="Reply language when a message does not make it clear" className={styles.locales}>
               {LOCALES.map((l) => (
                 <button key={l.key} type="button" className={styles.locale} aria-pressed={chat.locale === l.key} aria-label={l.name} onClick={() => setChatLocale(l.key)}>{l.label}</button>
               ))}
