@@ -468,7 +468,7 @@ export async function filesExist(pathnames: string[]): Promise<Set<string>> {
 // TENANT_SCOPING=off nothing changes, because path-shape checks elsewhere
 // (partner prefix, material and bill folders) still expect the bare key.
 export async function putFile(pathname: string, file: File, uploadedBy = ''): Promise<{ pathname: string }> {
-  if (isPlatformStorageKey(pathname)) throw new UnsupportedFileTypeError('This folder is reserved.');
+  if (isPlatformStorageKey(pathname) || isHiringStorageKey(pathname)) throw new UnsupportedFileTypeError('This folder is reserved.');
   return writeOwnFile(pathname, file, uploadedBy);
 }
 
@@ -502,6 +502,9 @@ export async function getFile(pathname: string): Promise<{ blob: Blob; contentTy
   // employee can read those through /api/uploads/file. Only the dedicated
   // platform routes read them, through getPlatformFile.
   if (isPlatformStorageKey(pathname)) return null;
+  // Candidate resumes likewise: only the Hiring routes read them (getHiringFile),
+  // after checking the viewer's access to that candidate.
+  if (isHiringStorageKey(pathname)) return null;
   return readOwnFile(pathname);
 }
 
@@ -554,4 +557,30 @@ export async function getPlatformFile(orgId: string, pathname: string): Promise<
   const owner = storageKeyOrgId(pathname);
   if (pathname.startsWith(ORG_KEY_PREFIX) && owner !== orgId) return null;
   return runAsOrg(orgId, () => readOwnFile(pathname));
+}
+
+/* ------------------------------ hiring documents ------------------------------ */
+
+// Candidate resumes (HR → Hiring). Same arrangement as platform documents: a
+// reserved hiring/ folder that putFile refuses and getFile never serves, so
+// /api/uploads/file and the other generic read-through routes cannot hand a
+// CV to any signed-in employee. Only lib/hiring reads and writes here, and
+// its routes authorize the viewer for that candidate first.
+const HIRING_FOLDER = 'hiring/';
+
+/** Is this a reserved hiring key (with or without the orgs/<id>/ prefix)? Pure. */
+export function isHiringStorageKey(pathname: string): boolean {
+  return unprefixedStorageKey(pathname.replace(/^\/+/, '')).startsWith(HIRING_FOLDER);
+}
+
+/** Stores a hiring document for the current organization. `relativePath` is placed under hiring/. */
+export async function putHiringFile(relativePath: string, file: File, uploadedBy: string): Promise<{ pathname: string }> {
+  const clean = relativePath.replace(/^\/+/, '').replace(/\.\.+/g, '.');
+  return writeOwnFile(`${HIRING_FOLDER}${clean}`, file, uploadedBy);
+}
+
+/** Reads a hiring document of the current organization; null for any other key. Callers authorize first. */
+export async function getHiringFile(pathname: string): Promise<{ blob: Blob; contentType: string } | null> {
+  if (!isHiringStorageKey(pathname)) return null;
+  return readOwnFile(pathname);
 }

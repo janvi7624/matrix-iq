@@ -21,6 +21,7 @@ import {
   Clock,
   CheckCircle2,
   UserCheck,
+  UserSearch,
   PenLine,
   Contact,
   ArrowRightLeft,
@@ -200,6 +201,8 @@ export const MODULE_ICON_REGISTRY: Record<string, LucideIcon> = {
   star: Star,
   // Employee Appreciation (hr-appreciation in lib/moduleConfigStore.ts).
   award: Award,
+  // HR → Hiring (hr-hiring in lib/moduleConfigStore.ts).
+  'user-search': UserSearch,
   flag: Flag,
   target: Target,
   briefcase: Briefcase,

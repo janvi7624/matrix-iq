@@ -178,12 +178,12 @@ const SEEDS: Seed[] = [
     key: 'attendance',
     name: 'Attendance, leave & HR',
     category: 'People & HR',
-    description: 'Attendance and leave, appreciation, celebrations, festival greetings and asset management.',
+    description: 'Attendance and leave, appreciation, celebrations, festival greetings, asset management and hiring.',
     dependsOn: [],
-    navKeys: ['hr-appreciation', 'hr-celebrations', 'hr-festivals', 'hr-assets'],
+    navKeys: ['hr-appreciation', 'hr-celebrations', 'hr-festivals', 'hr-assets', 'hr-hiring'],
     routePrefixes: [
-      '/hr/attendance', '/hr/appreciation', '/hr/celebrations', '/hr/festivals', '/hr/assets',
-      '/api/attendance', '/api/appreciations', '/api/hr/attendance', '/api/hr/appreciations', '/api/hr/celebrations', '/api/hr/festivals', '/api/hr/assets'
+      '/hr/attendance', '/hr/appreciation', '/hr/celebrations', '/hr/festivals', '/hr/assets', '/hr/hiring',
+      '/api/attendance', '/api/appreciations', '/api/hr/attendance', '/api/hr/appreciations', '/api/hr/celebrations', '/api/hr/festivals', '/api/hr/assets', '/api/hr/hiring'
     ]
   },
   {
@@ -302,7 +302,7 @@ export const CORE_ROUTE_PREFIXES: readonly string[] = [
   '/admin', '/hr', '/platform', '/settings',
   '/api/auth', '/api/chat', '/api/config', '/api/countries', '/api/dashboard', '/api/departments', '/api/health', '/api/modules', '/api/notifications',
   '/api/profile', '/api/search', '/api/sidebar', '/api/uploads', '/api/user-admin', '/api/users', '/api/announcements', '/api/cron',
-  '/api/public', '/share', '/api/platform', '/api/integrations', '/api/feedback', '/api/feedback-forms', '/api/employee-exit', '/api/hr-dashboard',
+  '/api/public', '/share', '/careers', '/api/platform', '/api/integrations', '/api/feedback', '/api/feedback-forms', '/api/employee-exit', '/api/hr-dashboard',
   '/api/admin', '/api/hr', '/api/settings'
 ];
 

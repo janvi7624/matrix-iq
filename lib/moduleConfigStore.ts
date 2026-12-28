@@ -21,6 +21,7 @@ import { canAccessHrExpenseModule, isHrExpenseModule } from './hrExpenseAccess';
 import { PARTNER_WORKSPACE_MODULE_KEY, canSeePartnerWorkspace, isPartnerWorkspaceModule } from './partnerWorkspaceAccess';
 import { isPoRegisterTeam } from './poRegisterAccess';
 import { ASSET_MODULE_KEY, canAccessAssets } from './assetAccess';
+import { HIRING_MODULE_KEY, canAccessHiring } from './hiring/access';
 
 // listModuleConfigs() (and its seed/reconcile pass) used to run in full on
 // every module-gated request — proxy.ts's own comment already flagged this
@@ -321,6 +322,10 @@ const SEED_MODULES: Omit<ModuleConfigRecord, 'id'>[] = [
   // admin names (with the employees each may handle). visibleToRoles is not
   // what decides it: the key is answered by lib/assetAccess.ts, below.
   { key: 'hr-assets', label: 'Assets Management', desc: 'Issue company assets to employees, track replacements and returns, and export the employee-wise asset report.', icon: 'package', href: '/hr/assets', section: 'HR', order: 10, enabled: true, isCustom: false, visibleToRoles: HR_MODULE_ROLES },
+  // HR → Hiring (AI-assisted recruitment). visibleToRoles is not what decides
+  // it: the key is answered by lib/hiring/access.ts — HR, admins, department
+  // managers (their own jobs) and assigned interviewers (their candidates).
+  { key: 'hr-hiring', label: 'Hiring', desc: 'Jobs, careers page and website applications, AI resume matching, candidate pipeline, interviews and hiring decisions.', icon: 'user-search', href: '/hr/hiring', section: 'HR', order: 11, enabled: true, isCustom: false, visibleToRoles: HR_MODULE_ROLES },
   { key: 'hr-festivals', label: 'Festival Greetings', desc: 'Manage the Indian festival calendar used for company-wide greeting emails and notifications.', icon: 'party-popper', href: '/hr/festivals', section: 'HR', order: 8, enabled: true, isCustom: false, visibleToRoles: HR_MODULE_ROLES },
   // Everyone may browse the celebration wall — write access (add a
   // subfolder, upload a photo/video, delete) is gated separately in the API
@@ -867,7 +872,7 @@ export async function departmentBlockedPaths(viewer: { isPrivileged: boolean; de
 
 /** Keys whose access comes from a special rule rather than visibleToRoles; the department limit is applied to them separately. */
 function DEPARTMENT_CHECKED_SPECIAL(key: string): boolean {
-  return key === PRODUCT_MANAGER_KEY || key === 'po-register' || key === ASSET_MODULE_KEY || key === FEEDBACK_MODULE_KEY || isHrExpenseModule(key) || isPartnerWorkspaceModule(key);
+  return key === PRODUCT_MANAGER_KEY || key === 'po-register' || key === ASSET_MODULE_KEY || key === HIRING_MODULE_KEY || key === FEEDBACK_MODULE_KEY || isHrExpenseModule(key) || isPartnerWorkspaceModule(key);
 }
 
 const requestDepartmentCache = new WeakMap<object, Promise<string | null>>();
@@ -1162,6 +1167,8 @@ export async function listVisibleModules(viewer: {
   const poRegisterTeam = !isPartner && all.some((m) => m.key === 'po-register' && m.enabled) ? await isPoRegisterTeam(viewer) : false;
   // Asset Management is granted per person (lib/assetAccess.ts) — also async, resolved once.
   const assetUser = !isPartner && all.some((m) => m.key === ASSET_MODULE_KEY && m.enabled) ? await canAccessAssets(viewer) : false;
+  // Hiring is granted by role, department management or interview assignment (lib/hiring/access.ts).
+  const hiringUser = !isPartner && all.some((m) => m.key === HIRING_MODULE_KEY && m.enabled) ? await canAccessHiring(viewer) : false;
   const visible = all.filter((m) => {
     if (!m.enabled) return false;
     if (ABSORBED_INTO_MERGED_PAGE.has(m.key)) return false;
@@ -1186,6 +1193,7 @@ export async function listVisibleModules(viewer: {
     if (m.key === PRODUCT_MANAGER_KEY) return !!viewer.isProductManager;
     if (m.key === 'po-register') return poRegisterTeam;
     if (m.key === ASSET_MODULE_KEY) return assetUser;
+    if (m.key === HIRING_MODULE_KEY) return hiringUser;
     // Granted to named individuals, not to a role — so visibleToRoles can't
     // express it and is bypassed for these three keys. `enabled` above still
     // applies, so Module Manager can still switch them off entirely.
@@ -1285,6 +1293,9 @@ export async function isModuleAccessAllowed(
   // Admins, the HR Manager and named asset handlers (lib/assetAccess.ts) —
   // the same rule the tile list uses, before any isPrivileged bypass.
   if (key === ASSET_MODULE_KEY) return canAccessAssets(viewer);
+
+  // HR, admins, department managers and assigned interviewers (lib/hiring/access.ts) — same rule as the tile list.
+  if (key === HIRING_MODULE_KEY) return canAccessHiring(viewer);
 
   // Same involvement grant as the tile list, so "can see it" and "can call
   // its API" stay in step.

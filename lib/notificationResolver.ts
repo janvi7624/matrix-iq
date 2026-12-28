@@ -54,6 +54,9 @@ const RESOLVERS: Record<string, EntityResolver> = {
   // type and opens their profile, where approved appreciations are listed.
   employee_appreciation: { href: () => '/hr/appreciation', exists: appreciationExists },
   vendor_assessment: { href: (id) => `/vendor-assessment?open=${id}`, exists: async () => true },
+  // HR → Hiring: new analysed application / interview assigned (lib/hiring/notify.ts).
+  // Opening it re-checks the viewer's Hiring access, so a stale link shows "not found", not data.
+  hiring_application: { href: (id) => `/hr/hiring/candidates/${id}`, exists: async (id) => isUuid(id) },
   employee_appreciation_received: { href: () => '/profile', exists: appreciationExists },
   project: { href: (id) => `/projects/${id}`, exists: (id) => existsIn('Project', id) },
   follow_up_sheet: { href: () => '/follow-ups', exists: async () => true },

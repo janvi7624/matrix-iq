@@ -56,7 +56,9 @@ export type AIRunStatus =
 // 'public_chat'  — website visitor text + approved public knowledge (chatbot public mode).
 // 'internal_chat' — real MatrixIQ records read by chatbot tools (user mode).
 // Each class has its OWN approval list; approving one never approves another.
-export type AIDataClass = 'fixture' | 'real_lead' | 'public_chat' | 'internal_chat';
+// 'candidate_resume' — a job applicant's CV and application (HR → Hiring).
+//   Approved per organization in Hiring Settings, never by any other list.
+export type AIDataClass = 'fixture' | 'real_lead' | 'public_chat' | 'internal_chat' | 'candidate_resume';
 
 export interface AIPromptBlock {
   /** Short name, shown to the model as the block's heading. */

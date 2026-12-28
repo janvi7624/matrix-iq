@@ -105,7 +105,7 @@ const nextConfig: NextConfig = {
   // applies to the middleware trace at all in this Next version, no matter
   // what key is used. proxy.ts is kept entirely free of any Sequelize-
   // touching import instead; see the comment at the top of that file.
-  serverExternalPackages: ['sequelize', 'pg', 'pg-hstore'],
+  serverExternalPackages: ['sequelize', 'pg', 'pg-hstore', 'unpdf', 'mammoth', 'word-extractor'],
   outputFileTracingIncludes: {
     '/*': ['./node_modules/pg/**/*', './node_modules/pg-hstore/**/*', './node_modules/pg-connection-string/**/*', './node_modules/pg-pool/**/*', './node_modules/pg-protocol/**/*', './node_modules/pg-types/**/*', './node_modules/pgpass/**/*', './node_modules/sequelize/**/*']
   },

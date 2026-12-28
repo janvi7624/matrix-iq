@@ -1,4 +1,4 @@
-import { getFile, safeServeHeaders } from '@/lib/fileStorage';
+import { getFile, safeServeHeaders, unprefixedStorageKey } from '@/lib/fileStorage';
 import { NextRequest, NextResponse } from 'next/server';
 import { getViewerContext } from '@/lib/viewerContext';
 import { apiErrorResponse } from '@/lib/apiError';
@@ -20,6 +20,13 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
   const { path } = await params;
   const pathname = path.join('/');
+
+  // Candidate resumes (HR → Hiring) are NOT company attachments: they are
+  // served only by /api/hr/hiring/applications/<id>/resume, which checks the
+  // viewer's Hiring access to that candidate. 404, not 403, as below.
+  if (unprefixedStorageKey(pathname.replace(/^\/+/, '')).startsWith('hiring/')) {
+    return NextResponse.json({ error: 'File not found' }, { status: 404 });
+  }
 
   // This route authenticates but — until partners existed — never checked
   // ownership, because any employee may read any company attachment. An

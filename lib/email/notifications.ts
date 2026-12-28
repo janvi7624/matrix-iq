@@ -2,7 +2,7 @@
 // sendEmail() service and never throws — a notification failure must never
 // surface as a failure of the feature that triggered it (see callers).
 // Future additions live here too: sendQuotationEmail(), sendDemoScheduledEmail(), sendGenericEmail().
-import { sendEmail } from './emailService';
+import { sendEmail, isEmailConfigured, isEmailSuppressed } from './emailService';
 import { renderUserCreatedEmail, UserCreatedEmailData } from './templates/userCreated';
 import { renderAccountChangedEmail, AccountChangedEmailData } from './templates/accountChanged';
 import { renderPasswordChangedEmail, PasswordChangedEmailData } from './templates/passwordChanged';
@@ -25,6 +25,7 @@ import { renderMissingProjectDetailsEmail, MissingProjectDetailsEmailData } from
 import { renderDailyReportEmail, DailyReportEmailData } from './templates/dailyReport';
 import { renderBackOfficeMonthlySummaryEmail, BackOfficeMonthlySummaryEmailData } from './templates/backOfficeMonthlySummary';
 import { renderDailyReportMonthlySummaryEmail, DailyReportMonthlySummaryEmailData } from './templates/dailyReportMonthlySummary';
+import { renderHiringCandidateEmail, HiringCandidateEmailData } from './templates/hiringCandidate';
 import { withEmailBranding, type RenderedEmail } from './templates/layout';
 import { safeCurrentOrgBranding } from '../safeOrgBranding';
 import { POWERED_BY } from '../orgBrandingShared';
@@ -451,5 +452,30 @@ export async function sendDailyReportMonthlySummaryEmail(
       error instanceof Error ? error.message : error
     );
     return false;
+  }
+}
+
+
+// HR → Hiring candidate emails (lib/hiring/notify.ts). Unlike the senders
+// above it reports what happened instead of only logging it, because every
+// candidate email is recorded in hiring_emails: 'skipped' when this
+// deployment does not send mail (APP_ENV=development, or SES not
+// configured), 'failed' with the reason when SES refused it. Never throws.
+export async function sendHiringCandidateEmail(
+  data: { email: string } & HiringCandidateEmailData
+): Promise<{ status: 'sent' | 'skipped' | 'failed'; subject: string; error: string }> {
+  let subject = '';
+  try {
+    const rendered = await branded(() => renderHiringCandidateEmail(data));
+    subject = rendered.subject;
+    if (!data.email) return { status: 'skipped', subject, error: 'The candidate has no email address.' };
+    if (isEmailSuppressed()) return { status: 'skipped', subject, error: 'Email sending is switched off on this deployment (APP_ENV=development).' };
+    if (!isEmailConfigured()) return { status: 'skipped', subject, error: 'Email is not configured (AWS SES settings are missing).' };
+    await sendEmail({ to: data.email, subject: rendered.subject, html: rendered.html, text: rendered.text });
+    return { status: 'sent', subject, error: '' };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(`[email] Hiring ${data.kind} email could not be sent:`, message);
+    return { status: 'failed', subject, error: message.slice(0, 500) };
   }
 }

@@ -48,7 +48,10 @@ export function isPaidProvider(provider: AIProviderName): boolean {
 export const CHAT_HARD_BLOCKED_PROVIDERS: readonly AIProviderName[] = ['groq'] as const;
 
 export type ApprovalSettings = Pick<AiSettings, 'realLeadDataApprovedProviders'> &
-  Partial<Pick<AiSettings, 'publicChatApprovedProviders' | 'internalChatApprovedProviders'>>;
+  Partial<Pick<AiSettings, 'publicChatApprovedProviders' | 'internalChatApprovedProviders'>> & {
+    /** HR → Hiring's own list (lib/hiring/settingsStore.ts). Not part of AiSettings: it is HR's call, per organization. */
+    candidateDataApprovedProviders?: AIProviderName[];
+  };
 
 export function providerAllowedForDataClass(
   provider: AIProviderName,
@@ -67,6 +70,16 @@ export function providerAllowedForDataClass(
     const approved = (dataClass === 'public_chat' ? settings.publicChatApprovedProviders : settings.internalChatApprovedProviders) || [];
     if (approved.includes(provider)) return { allowed: true, reason: '' };
     return { allowed: false, reason: `${provider} is not approved for ${dataClass}.` };
+  }
+
+  if (dataClass === 'candidate_resume') {
+    // A real person's CV: same hard block as chat — Groq is for invented fixtures only.
+    if (CHAT_HARD_BLOCKED_PROVIDERS.includes(provider)) {
+      return { allowed: false, reason: `${provider} may never receive candidate data.` };
+    }
+    // Its own list: approving lead analysis or chat approves nothing here.
+    if ((settings.candidateDataApprovedProviders || []).includes(provider)) return { allowed: true, reason: '' };
+    return { allowed: false, reason: `${provider} is not approved to receive candidate resumes. Approve it in Hiring → Settings.` };
   }
 
   const approved = settings.realLeadDataApprovedProviders || [];
@@ -157,7 +170,7 @@ export async function guardedComplete<T>(
   provider: AIProvider,
   req: AIRequest,
   sanitize: Sanitizer<T>,
-  settings: Pick<AiSettings, 'realLeadDataApprovedProviders'>
+  settings: ApprovalSettings
 ): Promise<AIResult<T>> {
   const verdict = providerAllowedForDataClass(provider.name, req.dataClass, settings);
   if (!verdict.allowed) {

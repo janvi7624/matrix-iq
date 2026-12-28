@@ -60,7 +60,11 @@ const PUBLIC_PATHS = new Set([
   '/api/cron/ai-daily-brief',
   '/api/cron/acquisition-sweep',
   '/api/cron/chat-cleanup',
-  '/api/health'
+  '/api/cron/hiring-analysis',
+  '/api/health',
+  // HR → Hiring careers page (job list). Shows only active jobs of the
+  // address's organization; see the /careers/ prefix below.
+  '/careers'
 ]);
 // Prefix-matched public routes, opened by people who will never have a
 // MatrixIQ session — clients reading a festival greeting email:
@@ -70,9 +74,13 @@ const PUBLIC_PATHS = new Set([
 //   /api/public/design-share/<token> and its page /share/design/<token>
 //     resolve only a live (unexpired, unrevoked) interior share link by the
 //     SHA-256 of a 32-byte random token, inside the address's organization.
+//   /careers/<job-slug> and /api/public/careers/* (HR → Hiring) show only
+//     ACTIVE jobs of the address's organization and accept applications to
+//     them — rate-limited, honeypot-guarded, resume type sniffed; the server
+//     API additionally requires a connector API key (SHA-256 compared).
 // Each route does its own check; nothing else may be placed under this prefix
 // without one.
-const PUBLIC_PREFIXES = ['/api/public/', '/share/design/'];
+const PUBLIC_PREFIXES = ['/api/public/', '/share/design/', '/careers/'];
 // Reachable without a session, but still run through the normal gates for a
 // signed-in user (so '/' keeps the mustChangePassword / partner redirects).
 const LOGGED_OUT_PUBLIC_PATHS = new Set(['/', '/pricing', '/request-demo', '/sitemap.xml', '/robots.txt', '/llms.txt', '/opengraph-image', '/twitter-image']);
