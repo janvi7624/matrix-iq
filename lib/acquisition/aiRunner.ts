@@ -17,6 +17,8 @@ import { ACQ_PROMPT_VERSION } from './intelligence';
 // reason, and the caller shows that reason.
 
 export type AcqPurpose = 'acq_research' | 'acq_scoring' | 'acq_product_match' | 'acq_pitch' | 'acq_auto';
+/** Interior CAD matching runs through the same door (app/api/interior/designs/[id]/cad-match). */
+export type AiRunPurpose = AcqPurpose | 'imd_cad_match';
 
 export type AcqAiOutcome<T> =
   | { ok: true; data: T; runId: string; provider: string; model: string; costUsd: number }
@@ -28,7 +30,9 @@ const RATE_LIMITED = 'The AI service has reached its limit for the moment. Try a
 export async function runAcquisitionAi<T>(input: {
   org: string;
   userId: string;
-  purpose: AcqPurpose;
+  purpose: AiRunPurpose;
+  /** Defaults to the acquisition prompts' version. */
+  promptVersion?: string;
   dataClass: AIDataClass;
   system: string;
   blocks: AIPromptBlock[];
@@ -50,7 +54,7 @@ export async function runAcquisitionAi<T>(input: {
     purpose: input.purpose,
     status: 'pending',
     triggered_by_id: input.userId,
-    prompt_version: ACQ_PROMPT_VERSION,
+    prompt_version: input.promptVersion ?? ACQ_PROMPT_VERSION,
     retention_until: retentionUntil(new Date(), settings.retentionDays)
   } as never);
   const runId = run.get('id') as string;

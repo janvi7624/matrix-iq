@@ -32,6 +32,7 @@ import styles from './landing.module.css';
 import LandingIntro from './LandingIntro';
 import ModuleExplorer from './ModuleExplorer';
 import PublicChat from './PublicChat';
+import WebMcpTools from './WebMcpTools';
 import { AnimatePresence, motion } from 'motion/react';
 
 
@@ -612,12 +613,16 @@ export function SiteFooter() {
           <Link href="/pricing">Pricing</Link>
           <Link href="/login">Login</Link>
           <Link href="/features">Features</Link>
+          <Link href="/about">About</Link>
+          <Link href="/contact">Contact</Link>
+          <Link href="/terms">Terms</Link>
         </div>
       </div>
       <div className={`${styles.container} ${styles.copyright}`}>© {new Date().getFullYear()} {SITE.company}. All rights reserved.</div>
     </footer>
     {/* Beside the footer, not in it: the footer sits below the page header. */}
     <PublicChat />
+    <WebMcpTools />
     </>
   );
 }

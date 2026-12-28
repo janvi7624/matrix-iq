@@ -31,6 +31,7 @@ const organizationJsonLd = {
       url: SITE.url,
       logo: `${SITE.url}${BRAND.logo}`,
       email: SITE.email,
+      sameAs: [SITE.companyUrl, ...SITE.profiles.map((p) => p.url)],
       telephone: SITE.phoneDisplay,
       address: { '@type': 'PostalAddress', streetAddress: SITE.addressLines.slice(0, 2).join(', '), addressLocality: 'Ahmedabad', postalCode: '380015', addressRegion: 'Gujarat', addressCountry: 'IN' }
     },
