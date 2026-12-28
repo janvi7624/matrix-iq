@@ -4,6 +4,8 @@ import { FormEvent, Fragment, useEffect, useMemo, useState } from 'react';
 import Link from '@/components/ui/AppLink';
 import { ORG_LOGO_RULES } from '@/lib/orgBrandingShared';
 import { checkLogoFile } from './checkLogoFile';
+import { allItems, switchScreens, type ScreenSection } from '@/lib/platform/screenPlan';
+import ScreenSections from './ScreenSections';
 import styles from './platform.module.css';
 import Select from '@/components/ui/Select';
 
@@ -14,15 +16,15 @@ import Select from '@/components/ui/Select';
 interface PickableModule {
   key: string;
   name: string;
-  category: string;
   priceMonthly: number | null;
-  screens: { key: string; label: string }[];
 }
 
 interface Props {
   plans: { id: string; name: string; priceMonthly: number | null; modules: string[] }[];
   /** Module Master modules that can be given to a new organization. */
   modules: PickableModule[];
+  /** Every screen it could have, in NANTA's menu sections. */
+  sections: ScreenSection[];
   defaultTrialDays: number;
   baseDomain: string;
 }
@@ -31,22 +33,30 @@ const slugify = (v: string) => v.toLowerCase().replace(/[^a-z0-9]+/g, '-').repla
 
 const inr = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
 
-export default function NewOrganizationForm({ plans, modules, defaultTrialDays, baseDomain }: Props) {
+export default function NewOrganizationForm({ plans, modules, sections, defaultTrialDays, baseDomain }: Props) {
   const [form, setForm] = useState({
     name: '', legalName: '', slug: '', plan: plans[0]?.id || '', trialDays: String(defaultTrialDays),
     gstin: '', address: '', contactPhone: '', adminName: '', adminEmail: '', adminUsername: 'admin'
   });
   const [slugTouched, setSlugTouched] = useState(false);
-  // Picked modules → the screens ticked for each. Starts as the plan's
-  // modules with every screen, and resets whenever the plan changes.
+  // The screens switched on. Starts as everything in the plan, and resets
+  // whenever the plan changes.
   const planOf = (id: string) => plans.find((p) => p.id === id);
-  const fromPlan = (id: string) => Object.fromEntries(modules.filter((m) => planOf(id)?.modules.includes(m.key)).map((m) => [m.key, m.screens.map((s) => s.key)]));
-  const [picks, setPicks] = useState<Record<string, string[]>>(() => fromPlan(plans[0]?.id || ''));
-  const [openModule, setOpenModule] = useState<string | null>(null);
+  const items = useMemo(() => allItems(sections), [sections]);
+  const fromPlan = (id: string) => new Set(items.filter((i) => i.moduleKey && planOf(id)?.modules.includes(i.moduleKey)).map((i) => i.key));
+  const [picks, setPicks] = useState<ReadonlySet<string>>(() => fromPlan(plans[0]?.id || ''));
+  const [pickNotice, setPickNotice] = useState('');
+  const onSwitch = (keys: string[], turnOn: boolean, label: string) => {
+    const { next, also } = switchScreens(items, picks, keys, turnOn);
+    const names = also.map((k) => items.find((i) => i.key === k)?.label ?? k).join(', ');
+    setPicks(next);
+    setPickNotice(also.length ? (turnOn ? `Also turned on, because ${label} needs it: ${names}.` : `Also turned off, because it can’t work without ${label}: ${names}.`) : '');
+  };
   const selectedPlan = planOf(form.plan);
   const planKeys = selectedPlan?.modules ?? [];
-  const extras = modules.filter((m) => picks[m.key] && !planKeys.includes(m.key));
-  const removed = modules.filter((m) => !picks[m.key] && planKeys.includes(m.key));
+  const pickedModules = new Set(items.filter((i) => i.moduleKey && picks.has(i.key)).map((i) => i.moduleKey as string));
+  const extras = modules.filter((m) => pickedModules.has(m.key) && !planKeys.includes(m.key));
+  const removed = modules.filter((m) => !pickedModules.has(m.key) && planKeys.includes(m.key));
   const planPrice = selectedPlan?.priceMonthly ?? 0;
   const extrasTotal = extras.reduce((n, m) => n + (m.priceMonthly ?? 0), 0);
   const removedTotal = Math.min(planPrice, removed.reduce((n, m) => n + (m.priceMonthly ?? 0), 0));
@@ -89,7 +99,7 @@ export default function NewOrganizationForm({ plans, modules, defaultTrialDays, 
       const response = await fetch('/api/platform/organizations', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...form, trialDays: Number(form.trialDays) || 0, modules: Object.entries(picks).map(([key, screens]) => ({ key, screens })) })
+        body: JSON.stringify({ ...form, trialDays: Number(form.trialDays) || 0, screens: [...picks] })
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data?.error || 'Could not create the organization.');
@@ -187,7 +197,7 @@ export default function NewOrganizationForm({ plans, modules, defaultTrialDays, 
       <div className={styles.section}>3. Plan</div>
       <div className={styles.field}>
         <label htmlFor="o-plan">Plan *</label>
-        <Select id="o-plan" value={form.plan} onChange={(e) => { set('plan')(e); setPicks(fromPlan(e.target.value)); }}>
+        <Select id="o-plan" value={form.plan} onChange={(e) => { set('plan')(e); setPicks(fromPlan(e.target.value)); setPickNotice(''); }}>
           {plans.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </Select>
       </div>
@@ -198,63 +208,11 @@ export default function NewOrganizationForm({ plans, modules, defaultTrialDays, 
       </div>
 
       <div className={`${styles.field} ${styles.fieldWide}`}>
-        <label>Modules and screens</label>
-        <span className={styles.hint}>Ticked from the plan. Untick a module to leave it out (the bill goes down by its price), tick an extra one to add it at its Module Master price, or open one to pick its screens. Changeable later on the organization&apos;s Modules tab.</span>
-        <div style={{ border: '1px solid #e5e7eb', borderRadius: 10, marginTop: 8, maxHeight: 420, overflowY: 'auto' }}>
-          {modules.map((m) => {
-            const on = !!picks[m.key];
-            const ticked = picks[m.key] ?? [];
-            const open = openModule === m.key;
-            const included = planKeys.includes(m.key);
-            return (
-              <div key={m.key} style={{ borderBottom: '1px solid #f1f5f9', padding: '8px 12px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <input
-                    type="checkbox"
-                    aria-label={m.name}
-                    checked={on}
-                    onChange={(e) => setPicks((p) => {
-                      const next = { ...p };
-                      if (e.target.checked) next[m.key] = m.screens.map((s) => s.key);
-                      else delete next[m.key];
-                      return next;
-                    })}
-                  />
-                  <strong style={{ fontSize: 14 }}>{m.name}</strong>
-                  <span className={styles.muted} style={{ fontSize: 12 }}>{m.category}</span>
-                  {included ? <span className={`${styles.pill} ${styles.pill_ok}`}>In plan</span> : on ? <span className={`${styles.pill} ${styles.pill_warn}`}>Extra</span> : null}
-                  <span style={{ flex: 1 }} />
-                  <span className={styles.muted} style={{ fontSize: 12 }}>{m.priceMonthly ? `${inr(m.priceMonthly)}/mo` : ''}</span>
-                  {m.screens.length > 0 && (
-                    <button type="button" className={styles.smallBtn} disabled={!on} onClick={() => setOpenModule(open ? null : m.key)} aria-expanded={open}>
-                      {on ? `${ticked.length}/${m.screens.length} screens` : `${m.screens.length} screens`}
-                    </button>
-                  )}
-                </div>
-                {open && on && (
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))', gap: 6, padding: '8px 0 4px 28px' }}>
-                    {m.screens.map((s) => (
-                      <label key={s.key} style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13, cursor: 'pointer' }}>
-                        <input
-                          type="checkbox"
-                          checked={ticked.includes(s.key)}
-                          onChange={(e) => setPicks((p) => {
-                            const cur = p[m.key] ?? [];
-                            const nextScreens = e.target.checked ? [...cur, s.key] : cur.filter((k) => k !== s.key);
-                            const next = { ...p };
-                            if (nextScreens.length) next[m.key] = nextScreens;
-                            else delete next[m.key]; // no screen left = module left out
-                            return next;
-                          })}
-                        />
-                        {s.label}
-                      </label>
-                    ))}
-                  </div>
-                )}
-              </div>
-            );
-          })}
+        <label>Modules</label>
+        <span className={styles.hint}>Set from the plan and grouped like the menu inside the app. Turning one on also turns on what it needs. Changeable later on the organization&apos;s Modules tab.</span>
+        {pickNotice && <div className={styles.secNotice} role="status" style={{ marginTop: 8 }}>{pickNotice}</div>}
+        <div style={{ marginTop: 8 }}>
+          <ScreenSections sections={sections} on={picks} onSwitch={onSwitch} disabled={busy} />
         </div>
         <div className={styles.quoteBox} style={{ marginTop: 10 }}>
           <div className={styles.billGrid}>

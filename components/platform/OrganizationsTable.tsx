@@ -20,7 +20,8 @@ export interface OrganizationListRow {
   users: number;
   loginUrl: string;
   createdAt: string;
-  trialEndsAt: string | null;
+  /** "Trial ends in 5 days"; null when there is no end date to show. */
+  service: string | null;
   /** Uploaded logo, or null to show the organization's initials. */
   logoUrl: string | null;
   /** The home organization (NANTA): can't be paused or deleted. */
@@ -106,7 +107,7 @@ export default function OrganizationsTable({ rows, canManage }: { rows: Organiza
                   <td>
                     <div className={styles.statusCell}>
                       <StatusBadge status={o.status} />
-                      {o.status === 'trial' && o.trialEndsAt && <span className={styles.muted}>Ends {formatDate(o.trialEndsAt)}</span>}
+                      {o.service && <span className={styles.muted}>{o.service}</span>}
                       {o.status === 'deleted' && o.deletedAt && (
                         <span className={styles.muted} title={o.deletedBy ? `Deleted by ${o.deletedBy}` : undefined}>
                           {formatDate(o.deletedAt)}{o.deletedBy ? ` · ${o.deletedBy}` : ''}

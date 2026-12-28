@@ -30,6 +30,9 @@ const EN = words(
 // Words of more than one list decide nothing on their own.
 const SHARED = words('do me to');
 
+/** An everyday word in any of the three languages (English letters): never a name. */
+export const isSmallWord = (w: string): boolean => [EN, HI, GU, SHARED].some((list) => list.has(w.toLowerCase()));
+
 const count = (text: string, re: RegExp) => text.match(re)?.length ?? 0;
 
 /** null = unclear: the language button decides. */

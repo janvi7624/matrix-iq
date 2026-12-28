@@ -1,11 +1,8 @@
 // Fixed list for Project.source (still a free-text DB column — see
-// lib/types.ts's ProjectRecord). Named individuals first (people who
-// personally refer business), then channels, "Other" last as the escape
-// hatch for anything not covered. Order is the dropdown's display order.
-export const PROJECT_SOURCE_OPTIONS = [
-  'Mayank Jani',
-  'Pankaj Sharma',
-  'Manoj Menon',
+// lib/types.ts's ProjectRecord). The dropdown lists the organization's named
+// people who refer business first (lib/orgPeople.ts), then these channels,
+// "Other" last as the escape hatch. Order is the dropdown's display order.
+export const PROJECT_SOURCE_CHANNELS = [
   'Referral',
   'Cold Call',
   'Expo',

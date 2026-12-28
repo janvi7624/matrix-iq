@@ -5,17 +5,20 @@ import { createStubChatProvider, stubProviderAllowed } from '../../ai/chat/stubP
 import type { ChatProvider } from '../../ai/chat/types';
 import type { AiSettings } from '../../ai/types';
 
-// THE rule for "can staff chat answer?". GET /api/chat/status, POST
+// THE rule for "can chat answer?", for staff (userChatGate) and for the public
+// website (chatGate with use public). Approvals, switches and limits of the two
+// are separate. GET /api/chat/status, POST
 // /api/chat/user and the admin screen all use userChatGate(), so they cannot
 // disagree.
 //
-// A provider is usable only if the SAME provider is approved for staff chat
+// A provider is usable only if the SAME provider is approved for that use
 // and has a model, an API key and a price, and the daily limit is above 0.
 // The test stub needs none of that, and exists outside production only.
 // guardedChatStream still checks policy and cost again on every call.
 
 export type ProviderGap = 'no_model' | 'no_key' | 'no_pricing';
 export type ChatProblem = 'off' | 'no_module' | 'no_provider' | 'no_budget' | ProviderGap;
+export type ChatUse = 'staff' | 'public';
 export type RealChatProviderName = 'anthropic' | 'openai';
 
 /** Groq is not here on purpose: it may never receive chat data. */
@@ -28,9 +31,9 @@ function build(name: RealChatProviderName, model: string, env: Env): ChatProvide
 }
 
 /** Approved real providers in try order. One missing from the order goes last. */
-function approvedInOrder(ai: AiSettings, env: Env): RealChatProviderName[] {
+function approvedInOrder(ai: AiSettings, use: ChatUse, env: Env): RealChatProviderName[] {
   const rank = (n: RealChatProviderName) => (ai.chat.providerOrder.includes(n) ? ai.chat.providerOrder.indexOf(n) : 99);
-  return REAL_CHAT_PROVIDERS.filter((n) => chatProviderAllowed(n, 'internal_chat', ai, env).allowed).sort((a, b) => rank(a) - rank(b));
+  return REAL_CHAT_PROVIDERS.filter((n) => chatProviderAllowed(n, use === 'staff' ? 'internal_chat' : 'public_chat', ai, env).allowed).sort((a, b) => rank(a) - rank(b));
 }
 
 /** What one provider still needs, whether or not it is approved. */
@@ -44,27 +47,33 @@ export function providerGaps(ai: AiSettings, name: RealChatProviderName, env: En
 }
 
 export interface UserChatGate {
-  /** Chat is on, a module is on, and a provider is usable. */
+  /** Chat is on and can answer. Staff: also a module is on; without a usable provider the built-in answers are used. */
   open: boolean;
   /** Usable providers only, in try order. */
   providers: ChatProvider[];
+  /** Staff chat is on but no provider is usable: answer without AI (builtInAnswers.ts). */
+  builtIn: boolean;
+  /** What is missing, for AI answers too. */
   problems: ChatProblem[];
 }
 
-export function userChatGate(ai: AiSettings, env: Env = process.env): UserChatGate {
-  const approved = approvedInOrder(ai, env);
+export const userChatGate = (ai: AiSettings, env: Env = process.env): UserChatGate => chatGate(ai, 'staff', env);
+
+export function chatGate(ai: AiSettings, use: ChatUse, env: Env = process.env): UserChatGate {
+  const approved = approvedInOrder(ai, use, env);
   const gaps = approved.map((n) => providerGaps(ai, n, env));
-  const hasBudget = ai.chat.userDailyCapUsd > 0;
+  const hasBudget = (use === 'staff' ? ai.chat.userDailyCapUsd : ai.chat.publicDailyCapUsd) > 0;
   const providers: ChatProvider[] = stubProviderAllowed(env) ? [createStubChatProvider(env)] : [];
   if (hasBudget) approved.forEach((n, i) => gaps[i].length || providers.push(build(n, ai.chat.models[n]!, env)));
 
   const problems: ChatProblem[] = [];
-  if (!ai.chat.userEnabled) problems.push('off');
-  if (!Object.values(ai.chat.modules).some(Boolean)) problems.push('no_module');
+  if (!(use === 'staff' ? ai.chat.userEnabled : ai.chat.publicEnabled)) problems.push('off');
+  if (use === 'staff' && !Object.values(ai.chat.modules).some(Boolean)) problems.push('no_module');
   if (!providers.length) {
     if (!approved.length) problems.push('no_provider');
     // Name the gaps of ONE provider: the approved one closest to working.
     else problems.push(...[...gaps].sort((a, b) => a.length - b.length)[0], ...(hasBudget ? [] : (['no_budget'] as const)));
   }
-  return { open: problems.length === 0, providers, problems };
+  const builtIn = use === 'staff' && !providers.length && !problems.includes('off') && !problems.includes('no_module');
+  return { open: builtIn || problems.length === 0, providers, builtIn, problems };
 }

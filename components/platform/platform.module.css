@@ -504,3 +504,10 @@ a.listRow:hover { background: #fafbfd; }
 .pickTick { flex: none; width: 18px; height: 18px; border-radius: 5px; border: 1.5px solid #cbd5e1; display: grid; place-items: center; font-size: 12px; line-height: 1; color: #fff; background: #fff; }
 .pickCardOn .pickTick { background: #16a34a; border-color: #16a34a; }
 .pickWarn { margin-top: 8px; font-size: 12.5px; color: #b45309; }
+
+/* Modules tab around the module picker (ScreenSections) */
+.secNotice { margin: 0 0 12px; padding: 10px 14px; border: 1px solid #dbeafe; background: #eff6ff; border-radius: 10px; font-size: 13.5px; color: #1e3a5f; }
+.secBody { padding: 16px; }
+.changeList { margin: 0 0 10px; padding: 0; list-style: none; font-size: 13.5px; line-height: 1.55; }
+.priceRow { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; font-size: 13.5px; }
+.priceRow input { width: 120px; padding: 8px 10px; border: 1px solid #d1d5db; border-radius: 8px; font-size: 14px; text-align: right; }

@@ -1,11 +1,14 @@
-import type { ChatSettings } from '../../ai/chatSettings';
+import type { ChatModuleSwitches } from '../screens';
 import { SCOPE_ENTRY, type StoredTool } from './conversationStore';
 import { USER_TOOLS } from './tools';
+import { lookUpTool } from './tools/lookUp';
 import type { ChatTool } from './tools/types';
 
 /** Tools switched on for chat AND open to this user. `open` = openChatModules(). Each tool still checks access when it runs. */
-export function offeredTools(enabled: ChatSettings['modules'], open: string[]): ChatTool[] {
-  return USER_TOOLS.filter((t) => enabled[t.module] && t.opensWith.some((k) => open.includes(k)));
+export function offeredTools(enabled: Partial<ChatModuleSwitches>, open: string[]): ChatTool[] {
+  const own = USER_TOOLS.filter((t) => t.module !== 'screens' && enabled[t.module] && t.opensWith.some((k) => open.includes(k)));
+  const screens = lookUpTool(open.filter((k) => enabled[k as keyof ChatModuleSwitches]));
+  return screens ? [...own, screens] : own;
 }
 
 type Saved = { role: 'user' | 'assistant'; tools_used: StoredTool[] };
@@ -17,7 +20,7 @@ type Saved = { role: 'user' | 'assistant'; tools_used: StoredTool[] };
  * so it counts as using that answer's tools. Fixed replies hold no data.
  */
 export function hiddenAnswers(messages: Saved[], offered: ChatTool[], olderLeftOut = false): boolean[] {
-  const names = new Set(offered.map((t) => t.name));
+  const names = new Set(offered.flatMap((t) => t.covers ?? [t.name]));
   // With older messages left out, what the first answers repeat is unknown: hide those.
   let basis: string[] = olderLeftOut ? ['unknown'] : [];
   return messages.map((m) => {

@@ -78,7 +78,7 @@ export async function PATCH(request: NextRequest) {
  * normaliser happens to recognise now or later — including ones added for
  * internal use. Listing them is the cheap half of not having that problem.
  * Nothing about chat is here: its provider, model, prices, answer length and
- * approvals are superadmin only (/api/admin/ai/chat-providers). `pricing` is
+ * approvals have their own route (/api/admin/ai/chat-providers). `pricing` is
  * lead analysis's.
  */
 function readPatch(body: Record<string, unknown>): Partial<AiSettings> {

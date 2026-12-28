@@ -10,7 +10,8 @@ interface ProjectLeadFieldProps {
   disabled?: boolean;
 }
 
-// Project Lead / Mentor dropdown — a fixed short list (lib/projectLeadOptions.ts),
+// Project Lead / Mentor dropdown — NANTA's fixed short list (lib/projectLeadOptions.ts),
+// or the organization's own admins and managers anywhere else (lib/orgPeople.ts);
 // same idea as ProjectSourceField's fixed Source list, but the value is the
 // lead's user id since the lead sees their led projects in their own Project
 // Dashboard. Options come from GET /api/projects/leads so a deactivated lead

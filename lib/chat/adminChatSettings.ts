@@ -4,20 +4,24 @@ import { sequelize } from '../db';
 import { sqlOrgId } from '../tenant/scoping';
 import type { ChatSettings } from '../ai/chatSettings';
 import type { AiSettings } from '../ai/types';
-import { userChatGate, type ChatProblem } from './user/providers';
+import { chatGate, userChatGate, type ChatProblem } from './user/providers';
+import { CHAT_MODULE_KEYS, type ChatModuleKey } from './screens';
 
-// What Admin > AI > Chatbot may read and change (user mode only).
+// What Admin > AI > Chatbot may read and change.
 //
-// Strict on purpose: public chat, provider approval, provider order and models
-// are NOT settable here, and a request naming them is refused rather than
+// Strict on purpose: provider approval, provider order and models are NOT
+// settable here, and a request naming them is refused rather than
 // silently ignored.
 export const ChatSwitchPatch = z
   .strictObject({
     userEnabled: z.boolean(),
-    modules: z.strictObject({ tasks: z.boolean(), leads: z.boolean(), projects: z.boolean() }).partial(),
+    modules: z.strictObject(Object.fromEntries(CHAT_MODULE_KEYS.map((k) => [k, z.boolean()])) as Record<ChatModuleKey, z.ZodBoolean>).partial(),
     userMessagesPerHour: z.number().int().min(1).max(1000),
     userMessagesPerDay: z.number().int().min(1).max(10_000),
-    userDailyCapUsd: z.number().min(0).max(1000)
+    userDailyCapUsd: z.number().min(0).max(1000),
+    /** AI answers on the public website. Without it the website assistant uses published text only. */
+    publicEnabled: z.boolean(),
+    publicDailyCapUsd: z.number().min(0).max(1000)
   })
   .partial();
 export type ChatSwitchPatch = z.infer<typeof ChatSwitchPatch>;
@@ -28,8 +32,8 @@ export function mergeChatSwitches(current: ChatSettings, patch: ChatSwitchPatch)
 }
 
 export function chatSwitches(chat: ChatSettings) {
-  const { userEnabled, modules, userMessagesPerHour, userMessagesPerDay, userDailyCapUsd } = chat;
-  return { userEnabled, modules, userMessagesPerHour, userMessagesPerDay, userDailyCapUsd };
+  const { userEnabled, modules, userMessagesPerHour, userMessagesPerDay, userDailyCapUsd, publicEnabled, publicDailyCapUsd } = chat;
+  return { userEnabled, modules, userMessagesPerHour, userMessagesPerDay, userDailyCapUsd, publicEnabled, publicDailyCapUsd };
 }
 export type ChatSwitches = ReturnType<typeof chatSwitches>;
 
@@ -47,14 +51,18 @@ export function describeChatChanges(before: ChatSettings, after: ChatSettings): 
 export interface ChatReadiness {
   /** The chat button is offered (userChatGate, the rule the chat routes use). */
   buttonShown: boolean;
+  /** Staff get built-in answers, without AI, until a provider is ready. */
+  builtIn: boolean;
   /** Only the built-in test provider answers: no real AI. */
   testOnly: boolean;
   problems: ChatProblem[];
+  /** Why the website assistant is not using AI; empty = it is. */
+  publicProblems: ChatProblem[];
 }
 
 export function chatReadiness(ai: AiSettings, env: Record<string, string | undefined> = process.env): ChatReadiness {
-  const { open, providers, problems } = userChatGate(ai, env);
-  return { buttonShown: open, testOnly: providers.length > 0 && providers.every((p) => p.name === 'stub'), problems };
+  const { open, providers, builtIn, problems } = userChatGate(ai, env);
+  return { buttonShown: open, builtIn, testOnly: providers.length > 0 && providers.every((p) => p.name === 'stub'), problems, publicProblems: chatGate(ai, 'public', env).problems };
 }
 
 export interface ChatUsageDay {

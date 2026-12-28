@@ -8,7 +8,7 @@ import { getClientIp } from '@/lib/requestIp';
 import { apiErrorResponse } from '@/lib/apiError';
 import { DomainKey, LeadPriority, LeadSource } from '@/lib/types';
 import { isLeadOrigin } from '@/lib/leadSources';
-import { isLeadReference } from '@/lib/leadReferenceOptions';
+import { isAllowedLeadReference } from '@/lib/orgPeople';
 import { getListParam } from '@/lib/listParam';
 
 const VALID_DOMAINS: DomainKey[] = ['av', 'robotics', 'ai', 'si', 'visitiq'];
@@ -90,7 +90,7 @@ export async function POST(request: NextRequest) {
   // Optional — '' (no reference) is always valid; only a non-blank value
   // outside the fixed list is refused.
   const reference = typeof body.reference === 'string' ? body.reference.trim() : '';
-  if (reference && !isLeadReference(reference)) {
+  if (reference && !(await isAllowedLeadReference(reference))) {
     return NextResponse.json({ error: 'That is not a recognised reference.' }, { status: 400 });
   }
   const cardImageUrl = typeof body.cardImageUrl === 'string' ? body.cardImageUrl : '';

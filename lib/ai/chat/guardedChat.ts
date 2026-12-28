@@ -25,6 +25,10 @@ export function chatProviderAllowed(
   settings: ApprovalSettings,
   env: Record<string, string | undefined> = process.env
 ): { allowed: boolean; reason: string } {
+  if (name === 'builtin') {
+    // Runs on this server and sends nothing. Staff only: it exists to read staff tools.
+    return dataClass === 'internal_chat' ? { allowed: true, reason: '' } : { allowed: false, reason: 'built-in answers are for staff chat only' };
+  }
   if (name === 'stub') {
     return stubProviderAllowed(env)
       ? { allowed: true, reason: '' }
@@ -98,6 +102,13 @@ export async function* guardedChatStream(
     if (!chatProviderAllowed(provider.name, dataClass, settings, env).allowed) continue;
     if (req.signal?.aborted) {
       yield { type: 'error', code: 'aborted' };
+      return;
+    }
+
+    // No outside call, so nothing to price, cap or count as usage.
+    if (provider.name === 'builtin') {
+      outcome.provider = provider.name;
+      yield* provider.stream(req);
       return;
     }
 

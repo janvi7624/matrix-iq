@@ -16,7 +16,6 @@ import { approvalNotice, CHAT_PROVIDER_LABEL, type ChatProviderKey, type ChatUse
 interface Data {
   providers: ChatProviderRow[];
   maxOutputTokens: number;
-  canEdit: boolean;
 }
 type Draft = { model: string; input: string; output: string };
 
@@ -83,7 +82,7 @@ export default function ChatProviderSection() {
     setLength(null);
   }
 
-  const locked = saving || !data?.canEdit;
+  const locked = saving || !data;
   return (
     <AiSection
       icon={Bot}
@@ -94,11 +93,6 @@ export default function ChatProviderSection() {
         failed ? <AiNotice tone="error">Could not load the chat providers.</AiNotice> : <SkeletonRows rows={3} />
       ) : (
         <>
-          {!data.canEdit && (
-            <div style={{ paddingTop: 14 }}>
-              <AiNotice>Only a superadmin can change this section.</AiNotice>
-            </div>
-          )}
           <AiRow label="Try first" help="The other one is used if the first fails, if it is approved too.">
             <Select aria-label="Try first" value={data.providers[0].name} disabled={locked} onChange={(e) => save({ order: e.target.value === 'openai' ? ['openai', 'anthropic'] : ['anthropic', 'openai'] })}>
               {(Object.keys(CHAT_PROVIDER_LABEL) as ChatProviderKey[]).map((p) => (
@@ -135,7 +129,7 @@ export default function ChatProviderSection() {
                 <AiRow label="Approved for staff chat" autoWidth>
                   <AiSwitch label={`${label} approved for staff chat`} checked={row.staffApproved} disabled={locked} onChange={(v) => approve(row.name, 'staff', v)} />
                 </AiRow>
-                <AiRow label="Approved for public chat" help="Public chat is not built yet." autoWidth>
+                <AiRow label="Approved for public chat" help="For AI answers on the website, before login. Also switch it on under Chatbot." autoWidth>
                   <AiSwitch label={`${label} approved for public chat`} checked={row.publicApproved} disabled={locked} onChange={(v) => approve(row.name, 'public', v)} />
                 </AiRow>
                 <AiRow label="Model" help={`The exact model ID from ${label}.`}>
@@ -147,7 +141,7 @@ export default function ChatProviderSection() {
                     <Input type="number" min={0} step="any" aria-label={`${label} output price`} placeholder="Output" value={draft.output} disabled={locked} onChange={(e) => edit({ output: e.target.value })} />
                   </div>
                 </AiRow>
-                {data.canEdit && dirty && (
+                {dirty && (
                   <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
                     <CommonButton variant="secondary" size="md" disabled={saving} onClick={() => setDrafts((d) => ({ ...d, [row.name]: undefined }))}>Cancel</CommonButton>
                     <CommonButton size="md" disabled={saving} onClick={() => saveDetails(row.name, draft)}>Save {label}</CommonButton>

@@ -5,7 +5,7 @@ import { logAudit } from '@/lib/auditLogStore';
 import { getClientIp } from '@/lib/requestIp';
 import { apiErrorResponse } from '@/lib/apiError';
 import { isLeadOrigin } from '@/lib/leadSources';
-import { isLeadReference } from '@/lib/leadReferenceOptions';
+import { isAllowedLeadReference } from '@/lib/orgPeople';
 import { DomainKey, LeadPriority, LeadRecord, LeadSource } from '@/lib/types';
 
 const VALID_DOMAINS: DomainKey[] = ['av', 'robotics', 'ai', 'si', 'visitiq'];
@@ -58,7 +58,8 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     // POST route — a typo should be reported, not silently dropped.
     if (typeof body.reference === 'string') {
       const reference = body.reference.trim();
-      if (reference && !isLeadReference(reference)) {
+      // An unchanged value stays valid even after that person has left.
+      if (reference && reference !== existing.reference && !(await isAllowedLeadReference(reference))) {
         return NextResponse.json({ error: 'That is not a recognised reference.' }, { status: 400 });
       }
       patch.reference = reference;

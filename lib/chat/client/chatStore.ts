@@ -34,7 +34,7 @@ export interface ChatSummary {
   last_message_at: string;
 }
 export interface ChatState {
-  status: { available: boolean; name: string; modules: string[] } | null;
+  status: { available: boolean; name: string; modules: string[]; /** Answers come from built-in rules, without AI. */ builtIn: boolean } | null;
   open: boolean;
   view: 'chat' | 'history';
   locale: ChatLocale;
@@ -83,7 +83,7 @@ export function loadChatStatus(): Promise<void> {
   return (statusRequest ??= (async () => {
     const body = await fetch('/api/chat/status').then((r) => (r.ok ? r.json() : null)).catch(() => null);
     if (mine !== epoch) return;
-    set({ status: { available: !!body?.available, name: body?.name ?? '', modules: body?.modules ?? [] } });
+    set({ status: { available: !!body?.available, name: body?.name ?? '', modules: body?.modules ?? [], builtIn: !!body?.builtIn } });
   })());
 }
 

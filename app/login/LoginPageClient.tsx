@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import Link from '@/components/ui/AppLink';
 import { Eye, EyeOff } from 'lucide-react';
 import base from '@/components/landing/landing.module.css';
+import PublicChat from '@/components/landing/PublicChat';
 import SiteHeader from '@/components/landing/SiteHeader';
 import { usePublicScene } from '@/components/landing/publicScene';
 import visualStyles from '@/components/auth/matrixLoginVisual.module.css';
@@ -146,6 +147,7 @@ function LoginForm({ branding }: { branding: OrgBranding }) {
         </form>
       </div>
       </div>
+      <PublicChat login />
     </div>
   );
 }

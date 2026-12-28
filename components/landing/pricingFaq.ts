@@ -29,7 +29,7 @@ export const PRICING_FAQ: { q: string; a: string }[] = [
   },
   {
     q: 'What happens if an invoice is not paid?',
-    a: 'After the due date there is a 7-day grace period with reminders. After that the workspace becomes read-only until payment is confirmed — your data is never deleted for non-payment.',
+    a: 'After the due date there is a 7-day grace period with daily reminders. After that the service is paused until payment is confirmed — your data is never deleted for non-payment.',
   },
   {
     q: 'Can we change plans later?',

@@ -6,7 +6,7 @@ import Link from '@/components/ui/AppLink';
 import { useSearchParams } from 'next/navigation';
 import { MapPin, Eye, FilePlus2, Plus, Trash2 } from 'lucide-react';
 import { SiteVisitRecord, UserRole, VisitStage } from '@/lib/types';
-import { TECHNICAL_TEAM, SALES_TEAM } from '@/lib/teamMembers';
+import { useOrgPicklists } from './ui/useOrgPicklists';
 import { DOMAIN_DISPLAY_NAME } from '@/lib/domainLabels';
 import { isReminderDue, STAGE_LABEL, STAGE_HINT } from '@/lib/siteVisitReminder';
 import AppShell from './AppShell';
@@ -98,6 +98,7 @@ function SiteVisitDetail({
   onClose: () => void;
 }) {
   const toast = useToast();
+  const { technicalTeam, salesTeam } = useOrgPicklists();
   const [actionPlan, setActionPlan] = useState(visit.action_plan);
   const [reminderDate, setReminderDate] = useState(visit.reminder_date);
   const [stage, setStage] = useState(visit.stage);
@@ -262,13 +263,13 @@ function SiteVisitDetail({
           <form onSubmit={handleAddUpdate} className={styles.formStack}>
             <TeamCheckboxes
               label="Technical team involved"
-              options={TECHNICAL_TEAM}
+              options={technicalTeam}
               selected={updateForm.teamTechnical}
               onChange={(next) => setUpdateForm((f) => ({ ...f, teamTechnical: next }))}
             />
             <TeamCheckboxes
               label="Sales team involved"
-              options={SALES_TEAM}
+              options={salesTeam}
               selected={updateForm.teamSales}
               onChange={(next) => setUpdateForm((f) => ({ ...f, teamSales: next }))}
             />

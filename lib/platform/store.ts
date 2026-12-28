@@ -213,6 +213,12 @@ export interface OrganizationProfile {
   contactName?: string;
   contactEmail?: string;
   contactPhone?: string;
+  /** Last day of the subscription, yyyy-mm-dd; absent = no end date (lib/platform/serviceLifecycle.ts). */
+  subscriptionEndsOn?: string;
+  /** What the admins were told about a trial or subscription that ended (ServiceNotice). */
+  serviceNotice?: unknown;
+  /** The status a paused organization goes back to when resumed. */
+  pausedFrom?: string;
   /** Set by "Delete organization" (softDeleteOrganization) — absent on failed sign-ups, which are also status 'deleted'. */
   deleted?: { at: string; by: string; slug: string };
 }
@@ -292,8 +298,22 @@ export async function insertOrganization(input: {
   return rows[0].id;
 }
 
-export async function setOrganizationStatus(id: string, status: OrgStatus): Promise<void> {
-  await exec('UPDATE organizations SET status = :status, updated_at = NOW() WHERE id = :id', { id, status });
+/**
+ * Pause or resume. A paused trial resumes as a trial, so pausing never turns
+ * it into an organization without an end date.
+ */
+export async function setOrganizationStatus(id: string, status: 'active' | 'suspended'): Promise<void> {
+  await exec(
+    status === 'suspended'
+      ? `UPDATE organizations SET status = 'suspended', updated_at = NOW(),
+           profile = COALESCE(profile, '{}'::jsonb) || jsonb_build_object('pausedFrom', status)
+         WHERE id = :id AND status <> 'suspended'`
+      : `UPDATE organizations SET updated_at = NOW(),
+           status = CASE WHEN status IN ('suspended', 'trial') AND COALESCE(profile->>'pausedFrom', status) = 'trial' THEN 'trial' ELSE 'active' END,
+           profile = COALESCE(profile, '{}'::jsonb) - 'pausedFrom'
+         WHERE id = :id`,
+    { id }
+  );
 }
 
 /**

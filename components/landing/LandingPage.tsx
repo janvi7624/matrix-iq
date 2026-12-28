@@ -31,6 +31,7 @@ import { CHAPTERS, CONNECTED, CONTROL, DEPARTMENTS, FINAL_CTA, FLOW, HERO, MODUL
 import styles from './landing.module.css';
 import LandingIntro from './LandingIntro';
 import ModuleExplorer from './ModuleExplorer';
+import PublicChat from './PublicChat';
 import { AnimatePresence, motion } from 'motion/react';
 
 
@@ -584,6 +585,7 @@ export default function LandingPage() {
 
 export function SiteFooter() {
   return (
+    <>
     <footer className={styles.footer}>
       <div className={`${styles.container} ${styles.footerGrid}`}>
         <div>
@@ -614,5 +616,8 @@ export function SiteFooter() {
       </div>
       <div className={`${styles.container} ${styles.copyright}`}>© {new Date().getFullYear()} {SITE.company}. All rights reserved.</div>
     </footer>
+    {/* Beside the footer, not in it: the footer sits below the page header. */}
+    <PublicChat />
+    </>
   );
 }

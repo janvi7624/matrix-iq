@@ -11,6 +11,8 @@ import { buildChatViewer, scopeFingerprint } from '@/lib/chat/user/chatViewer';
 import { refreshPermissionCaches } from '@/lib/chat/user/freshPermissions';
 import { offeredTools } from '@/lib/chat/user/savedAnswers';
 import { userChatGate } from '@/lib/chat/user/providers';
+import { createBuiltInChat } from '@/lib/chat/user/builtInAnswers';
+import { detectLanguage } from '@/lib/chat/user/language';
 import { USER_PROMPT_VERSION } from '@/lib/chat/user/systemPrompt';
 import { runUserLoop, type LoopResult } from '@/lib/chat/user/loop';
 import { openChatModules } from '@/lib/chat/user/tools/moduleGate';
@@ -32,7 +34,8 @@ import {
 
 // POST /api/chat/user — user-mode chat, streamed as Server-Sent Events.
 // Order of checks: same-origin → session → ChatViewer from the DB (every
-// message) → org context → flag → body → approved provider → conversation
+// message) → org context → flag → body → approved provider, else the built-in
+// answers (no AI, nothing sent) → conversation
 // ownership → per-user limits → one running response. Data class is
 // hard-coded internal_chat. Events: text, tool_status, records, error, done.
 
@@ -60,7 +63,8 @@ const logFailure = (what: string, error: unknown) => console.error(`[chat] ${wha
 
 export async function POST(request: NextRequest) {
   if (!isSameOriginRequest(request.headers)) return json(403, { error: 'Forbidden', code: 'cross_origin' });
-  const viewer = await buildChatViewer(await getSessionFromRequest(request));
+  const session = await getSessionFromRequest(request);
+  const viewer = await buildChatViewer(session);
   if (!viewer) return json(401, { error: 'Unauthorized' });
 
   return runAsOrg(viewer.orgId, async () => {
@@ -72,9 +76,9 @@ export async function POST(request: NextRequest) {
     if (!parsed.success) return json(400, { error: 'Invalid request', code: 'invalid' });
     const body = parsed.data;
 
-    const { providers, problems } = userChatGate(ai);
-    if (problems.includes('no_module')) return json(403, { error: 'Chat is not enabled', code: 'disabled' });
-    if (!providers.length) {
+    const gate = userChatGate(ai);
+    if (gate.problems.includes('no_module')) return json(403, { error: 'Chat is not enabled', code: 'disabled' });
+    if (!gate.open) {
       return json(503, { error: 'Chat is not enabled yet', code: 'no_approved_provider' });
     }
     const owned = body.conversationId ? await findOwnedConversation(body.conversationId, viewer.userId) : null;
@@ -113,6 +117,7 @@ export async function POST(request: NextRequest) {
       await saveUserMessage(conversationId, body.message);
 
       const today = istToday();
+      const providers = gate.builtIn ? [createBuiltInChat({ language: detectLanguage(body.message) ?? body.locale, open, today })] : gate.providers;
       const page = body.page ? await checkPageContext(viewer, body.page) : null;
       const { messages, fixedReply } = assembleReply({ name: viewer.name, today, message: body.message, locale: body.locale, open, turns, fingerprint, page });
 
@@ -139,7 +144,7 @@ export async function POST(request: NextRequest) {
                 settings: ai,
                 cost: { pricing: ai.chat.prices, ledger: new DbCostLedger(), ledgerKey: `${today}:user`, capUsd: ai.chat.userDailyCapUsd },
                 tools,
-                ctx: { viewer, today, asOf: istTimestamp() },
+                ctx: { viewer, today, asOf: istTimestamp(), session: { cookie: request.headers.get('cookie') ?? '', role: session?.role ?? '' } },
                 messages,
                 maxOutputTokens: ai.chat.maxOutputTokens,
                 deadline,

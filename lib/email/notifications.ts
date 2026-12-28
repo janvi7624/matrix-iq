@@ -3,6 +3,7 @@
 // surface as a failure of the feature that triggered it (see callers).
 // Future additions live here too: sendQuotationEmail(), sendDemoScheduledEmail(), sendGenericEmail().
 import { sendEmail } from './emailService';
+import { renderServiceEndingEmail, ServiceEndingEmailData } from './templates/serviceEnding';
 import { renderUserCreatedEmail, UserCreatedEmailData } from './templates/userCreated';
 import { renderAccountChangedEmail, AccountChangedEmailData } from './templates/accountChanged';
 import { renderPasswordChangedEmail, PasswordChangedEmailData } from './templates/passwordChanged';
@@ -87,6 +88,17 @@ export async function sendUserCreatedEmail(data: Omit<UserCreatedEmailData, 'log
       `[email] User "${data.username}" was created successfully but the welcome email could not be sent:`,
       error instanceof Error ? error.message : error
     );
+  }
+}
+
+export async function sendServiceEndingEmail(data: { email: string } & Omit<ServiceEndingEmailData, 'loginUrl'>): Promise<void> {
+  if (!data.email) return;
+
+  try {
+    const { subject, html, text } = await branded(() => renderServiceEndingEmail({ ...data, loginUrl: resolveLoginUrl() }));
+    await sendEmail({ to: data.email, subject, html, text });
+  } catch (error) {
+    console.error(`[email] The service-ending reminder for "${data.organizationName}" could not be sent:`, error instanceof Error ? error.message : error);
   }
 }
 

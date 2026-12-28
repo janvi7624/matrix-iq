@@ -38,7 +38,8 @@ export function buildHistory(turns: StoredTurn[], fingerprint: string, maxMessag
 export function latestReferences(turns: StoredTurn[], fingerprint: string): (ToolItemRef & { position: number })[] {
   const last = turns.filter((t) => t.role === 'assistant').at(-1);
   if (!last || last.scope !== fingerprint) return [];
-  return last.refs.map((r, i) => ({ position: i + 1, type: r.type, id: r.id }));
+  // A link to a screen is not a record the user can call "the second one".
+  return last.refs.filter((r) => r.type !== 'screen').map((r, i) => ({ position: i + 1, type: r.type, id: r.id }));
 }
 
 export const REFERENCES_PREFIX = 'Records shown in your previous answer, in order (use these ids for "the first one", "the second one"): ';

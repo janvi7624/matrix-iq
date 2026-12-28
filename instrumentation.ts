@@ -36,4 +36,8 @@ export async function register(): Promise<void> {
     console.error('[rate-limits]', (err as Error).message);
   }
   startRateLimitPrune();
+  // Daily reminders to the admins of an organization whose trial or
+  // subscription ended, then the stop (lib/platform/serviceEndSweep.ts).
+  const { startServiceEndSweep } = await import('./lib/platform/serviceEndSweep');
+  startServiceEndSweep();
 }

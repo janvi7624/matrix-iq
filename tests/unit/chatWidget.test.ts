@@ -55,7 +55,7 @@ describe('GET /api/chat/status', () => {
   it('is available with the modules open to this user', async () => {
     expect(await status()).toEqual({ available: true, name: 'Asha', modules: ['leads'] });
   });
-  it('is off, without a reason, when switched off, without an approved provider, or without a chat viewer', async () => {
+  it('is off, without a reason, when switched off, when it cannot answer, or without a chat viewer', async () => {
     state.userEnabled = false;
     expect(await status()).toEqual({ available: false });
     state.userEnabled = true;

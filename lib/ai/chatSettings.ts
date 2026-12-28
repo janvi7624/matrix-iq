@@ -1,3 +1,4 @@
+import { moduleSwitches, type ChatModuleSwitches } from '../chat/screens';
 import type { AIPricing, AIProviderName } from './types';
 
 // Chatbot switches, stored inside the AI Settings slice (app_config.aiSettings.chat).
@@ -9,14 +10,15 @@ import type { AIPricing, AIProviderName } from './types';
 export interface ChatSettings {
   publicEnabled: boolean;
   userEnabled: boolean;
-  modules: { tasks: boolean; leads: boolean; projects: boolean };
+  /** What staff chat may look up: tasks, leads, projects, and each screen in lib/chat/screens.ts. */
+  modules: ChatModuleSwitches;
   /** Try order among APPROVED providers. Unapproved entries are filtered out by guardedChatStream. */
   providerOrder: AIProviderName[];
   /** Model id per provider for chat. A provider with no model is not used. */
   models: Partial<Record<AIProviderName, string>>;
   /** USD per million tokens, per provider AND model. Separate from lead analysis (`ai.pricing`). No price, no call. */
   prices: Partial<Record<AIProviderName, Record<string, AIPricing>>>;
-  /** Longest answer, in tokens, for each call to the provider. Superadmin only. */
+  /** Longest answer, in tokens, for each call to the provider. Set under Chat provider. */
   maxOutputTokens: number;
   publicDailyCapUsd: number;
   userDailyCapUsd: number;
@@ -28,7 +30,7 @@ export interface ChatSettings {
 export const CHAT_SETTINGS_DEFAULTS: ChatSettings = {
   publicEnabled: false,
   userEnabled: false,
-  modules: { tasks: false, leads: false, projects: false },
+  modules: moduleSwitches(),
   providerOrder: [],
   models: {},
   prices: {},
@@ -78,7 +80,7 @@ export function normalizeChatSettings(raw: unknown): ChatSettings {
   return {
     publicEnabled: bool(s.publicEnabled, d.publicEnabled),
     userEnabled: bool(s.userEnabled, d.userEnabled),
-    modules: { tasks: bool(m.tasks, false), leads: bool(m.leads, false), projects: bool(m.projects, false) },
+    modules: moduleSwitches(m),
     providerOrder: Array.isArray(s.providerOrder)
       ? Array.from(new Set(s.providerOrder.filter((p): p is AIProviderName => typeof p === 'string' && PROVIDERS.includes(p))))
       : d.providerOrder,

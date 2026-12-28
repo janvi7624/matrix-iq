@@ -11,8 +11,11 @@ import type { AIProviderName } from '../types';
  */
 export type ChatRouteDataClass = 'public_chat' | 'internal_chat';
 
-/** 'stub' is the deterministic dev/UI-test provider; it refuses to run in production. */
-export type ChatProviderName = AIProviderName | 'stub';
+/**
+ * 'stub' is the deterministic dev/UI-test provider; it refuses to run in production.
+ * 'builtin' is staff chat without AI (lib/chat/user/builtInAnswers.ts): it runs on this server and sends nothing.
+ */
+export type ChatProviderName = AIProviderName | 'stub' | 'builtin';
 
 export interface ChatToolCall {
   id: string;

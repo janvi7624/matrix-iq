@@ -24,7 +24,7 @@ vi.mock('../../lib/db', () => ({
 
 import { GET, PATCH } from '../../app/api/admin/ai/chat/route';
 import { normalizeAiSettings } from '../../lib/ai/aiSettingsStore';
-import { userChatGate } from '../../lib/chat/user/providers';
+import { chatGate, userChatGate } from '../../lib/chat/user/providers';
 import { chatReadiness } from '../../lib/chat/adminChatSettings';
 
 const admin = { username: 'a', role: 'admin', isPrivileged: true };
@@ -74,7 +74,8 @@ describe('PATCH', () => {
   it('changes only the named switch and keeps every other setting', async () => {
     const before = normalizeAiSettings(state.stored);
     expect((await patch({ modules: { leads: false } })).status).toBe(200);
-    expect(state.stored).toEqual({ ...before, chat: { ...before.chat, modules: { tasks: true, leads: false, projects: true } } });
+    expect(state.stored).toEqual({ ...before, chat: { ...before.chat, modules: { ...before.chat.modules, leads: false } } });
+    expect(before.chat.modules).toMatchObject({ tasks: true, leads: true, projects: true, quotations: false, payments: false }); // a new module starts off
   });
   it('writes one readable audit line, and none when nothing changed', async () => {
     await patch({ userEnabled: true });
@@ -84,7 +85,9 @@ describe('PATCH', () => {
     expect(state.audit[0]).toMatchObject({ by: 'a', remarks: 'chat.userEnabled: true -> false; chat.userDailyCapUsd: 3 -> 5; chat.modules.tasks: true -> false' });
   });
   it.each([
-    { publicEnabled: true },
+    { publicEnabled: 'yes' },
+    { publicDailyCapUsd: -1 },
+    { publicChatApprovedProviders: ['anthropic'] },
     { providerOrder: ['groq'] },
     { models: { groq: 'x' } },
     { internalChatApprovedProviders: ['anthropic'] },
@@ -103,10 +106,11 @@ describe('PATCH', () => {
 });
 
 describe('GET', () => {
-  it('returns switches, readiness and totals, and nothing about providers or public chat', async () => {
+  it('returns switches, readiness and totals, and nothing about providers', async () => {
     const body = await (await get()).json();
-    expect(Object.keys(body).sort()).toEqual(['readiness', 'switches', 'today', 'usage', 'usdToInrRate']);
-    expect(Object.keys(body.switches).sort()).toEqual(['modules', 'userDailyCapUsd', 'userEnabled', 'userMessagesPerDay', 'userMessagesPerHour']);
+    expect(Object.keys(body).sort()).toEqual(['readiness', 'switches', 'today', 'usage', 'usdToInrRate', 'website']);
+    expect(body.website).toBe(false); // only the organization that runs the website
+    expect(Object.keys(body.switches).sort()).toEqual(['modules', 'userDailyCapUsd', 'userEnabled', 'userMessagesPerDay', 'userMessagesPerHour'].concat('publicDailyCapUsd', 'publicEnabled').sort());
     expect(body.usage).toEqual([{ day: '2026-12-26', calls: 4, refusals: 1, spentUsd: 0.25 }]);
   });
 });
@@ -117,32 +121,36 @@ describe('chatReadiness', () => {
   const approved = { internalChatApprovedProviders: ['anthropic'] };
   const dev = { NODE_ENV: 'development', CHAT_STUB_PROVIDER: 'true' };
 
-  it('no approved provider: the button is hidden', () => {
-    expect(chatReadiness(ai({}), {})).toEqual({ buttonShown: false, testOnly: false, problems: ['no_provider'] });
+  it('no approved provider: built-in answers, and what AI still needs', () => {
+    expect(chatReadiness(ai({}), {})).toMatchObject({ buttonShown: true, builtIn: true, testOnly: false, problems: ['no_provider'] });
   });
   it('test provider only: shown, marked as a test; never in production', () => {
-    expect(chatReadiness(ai({}), dev)).toEqual({ buttonShown: true, testOnly: true, problems: [] });
-    expect(chatReadiness(ai({}), { ...dev, NODE_ENV: 'production' }).buttonShown).toBe(false);
+    expect(chatReadiness(ai({}), dev)).toMatchObject({ buttonShown: true, testOnly: true, problems: [] });
+    expect(chatReadiness(ai({}), { ...dev, NODE_ENV: 'production' })).toMatchObject({ builtIn: true, testOnly: false });
   });
   it('approved provider: names what is still missing', () => {
     expect(chatReadiness(ai({ userDailyCapUsd: 0, models: {}, prices: {} }, approved), {}).problems).toEqual(['no_model', 'no_key', 'no_pricing', 'no_budget']);
-    expect(chatReadiness(ai({}, approved), { ANTHROPIC_API_KEY: 'test' })).toEqual({ buttonShown: true, testOnly: false, problems: [] });
+    expect(chatReadiness(ai({}, approved), { ANTHROPIC_API_KEY: 'test' })).toMatchObject({ buttonShown: true, builtIn: false, testOnly: false, problems: [] });
   });
   it('one provider must have everything: two half-ready providers are not usable', () => {
     const half = ai({ models: { anthropic: 'm', openai: 'n' }, prices: { openai: { n: PRICE } } }, { internalChatApprovedProviders: ['anthropic', 'openai'] });
     // Anthropic has the key, OpenAI has the price.
-    expect(chatReadiness(half, { ANTHROPIC_API_KEY: 'test' })).toEqual({ buttonShown: false, testOnly: false, problems: ['no_pricing'] });
+    expect(chatReadiness(half, { ANTHROPIC_API_KEY: 'test' })).toMatchObject({ builtIn: true, testOnly: false, problems: ['no_pricing'] });
   });
   it('a ready provider that is not approved does not count, and neither does a public-chat approval', () => {
     const ready = { publicChatApprovedProviders: ['anthropic'], realLeadDataApprovedProviders: ['anthropic'] };
     expect(chatReadiness(ai({}, ready), { ANTHROPIC_API_KEY: 'test' }).problems).toEqual(['no_provider']);
   });
-  it.each(['no_model', 'no_key', 'no_pricing', 'no_budget'])('missing only %s: hidden', (gap) => {
+  it.each(['no_model', 'no_key', 'no_pricing', 'no_budget'])('missing only %s: built-in answers', (gap) => {
     const s = ai({ ...(gap === 'no_model' && { models: {} }), ...(gap === 'no_pricing' && { prices: {} }), ...(gap === 'no_budget' && { userDailyCapUsd: 0 }) }, approved);
-    expect(chatReadiness(s, gap === 'no_key' ? {} : { ANTHROPIC_API_KEY: 'test' })).toEqual({ buttonShown: false, testOnly: false, problems: gap === 'no_model' ? ['no_model', 'no_pricing'] : [gap] }); // a price belongs to a model
+    expect(chatReadiness(s, gap === 'no_key' ? {} : { ANTHROPIC_API_KEY: 'test' })).toMatchObject({ buttonShown: true, builtIn: true, testOnly: false, problems: gap === 'no_model' ? ['no_model', 'no_pricing'] : [gap] }); // a price belongs to a model
   });
   it('no module on: hidden, even with a usable provider', () => {
     expect(chatReadiness(ai({ modules: {} }, approved), { ANTHROPIC_API_KEY: 'test' })).toMatchObject({ buttonShown: false, problems: ['no_module'] });
+  });
+  it('built-in answers never open the website assistant, and never when staff chat is off', () => {
+    expect(chatGate(ai({ publicEnabled: true }), 'public', {})).toMatchObject({ open: false, builtIn: false });
+    expect(userChatGate(ai({ userEnabled: false }), {})).toMatchObject({ open: false, builtIn: false });
   });
   it('unusable providers are never handed to the reply; the rest keep the try order', () => {
     const both = ai({ providerOrder: ['openai', 'anthropic'], models: { anthropic: 'm', openai: 'n' }, prices: { anthropic: { m: PRICE }, openai: { n: PRICE } } }, { internalChatApprovedProviders: ['anthropic', 'openai'] });
@@ -153,6 +161,14 @@ describe('chatReadiness', () => {
   it('no price for THIS model is no price; a lead analysis price does not count', () => {
     const priced = { ...approved, pricing: { anthropic: PRICE } };
     expect(chatReadiness(ai({ models: { anthropic: 'm-2' } }, priced), { ANTHROPIC_API_KEY: 'test' }).problems).toEqual(['no_pricing']);
+  });
+  it('website AI has its own switch, approval and limit', () => {
+    const key = { ANTHROPIC_API_KEY: 'test' };
+    const pub = { publicChatApprovedProviders: ['anthropic'] };
+    expect(chatReadiness(ai({ publicEnabled: true }, approved), key).publicProblems).toEqual(['no_provider']); // a staff approval does not count
+    expect(chatReadiness(ai({ publicEnabled: true, publicDailyCapUsd: 0 }, pub), key).publicProblems).toEqual(['no_budget']);
+    expect(chatReadiness(ai({}, pub), key).publicProblems).toEqual(['off']);
+    expect(chatReadiness(ai({ publicEnabled: true, userEnabled: false, modules: {} }, pub), key).publicProblems).toEqual([]);
   });
   it('off, with no module', () => {
     expect(chatReadiness(ai({ userEnabled: false, modules: {} }), dev)).toMatchObject({ buttonShown: false, problems: ['off', 'no_module'] });

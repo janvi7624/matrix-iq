@@ -141,15 +141,20 @@ describe('POST /api/chat/user guards', () => {
     expect((await res.json()).code).toBe('disabled');
   });
 
-  it('refusal path: no approved provider (today’s production state) → 503, nothing called', async () => {
-    const res = await POST(request({ message: 'hi' }));
-    expect(res.status).toBe(503);
-    expect((await res.json()).code).toBe('no_approved_provider');
+  it.each([[[]], [['anthropic']]])('no usable provider (approved: %j) → built-in answers, and no request leaves the server', async (approved) => {
+    const outside = vi.spyOn(globalThis, 'fetch');
+    state.ai = { ...(state.ai as object), internalChatApprovedProviders: approved } as never;
+    const res = await POST(request({ message: 'my tasks' }));
+    expect(res.status).toBe(200);
+    const text = await new Response(res.body).text();
+    expect(text).toMatch(/"name":"get_my_pending_tasks"/);
+    expect(text).toMatch(/"type":"done"/);
+    expect(text).not.toMatch(/\[stub\]/);
+    expect(outside).not.toHaveBeenCalled();
+    outside.mockRestore();
   });
 
-  it('approved but not usable (no key, price or budget) → 503; no module on → 403', async () => {
-    state.ai = { ...(state.ai as object), internalChatApprovedProviders: ['anthropic'] } as never;
-    expect((await POST(request({ message: 'hi' }))).status).toBe(503);
+  it('no module on → 403', async () => {
     process.env.CHAT_STUB_PROVIDER = 'true';
     state.ai = { ...(state.ai as object), chat: { ...AI_SETTINGS_DEFAULTS.chat, userEnabled: true } } as never;
     const res = await POST(request({ message: 'hi' }));
@@ -205,8 +210,11 @@ describe('static rules for lib/chat/user', () => {
   const userFiles = [...files(join(process.cwd(), 'lib/chat/user')), join(process.cwd(), 'app/api/chat/user/route.ts')];
 
   it('never uses getViewerContext, the token role or token isPrivileged', () => {
+    // One exception: look_up REFUSES when the token role is not the live one. It never grants anything from it.
+    const refusal = 'if (!ctx.session || ctx.session.role !== ctx.viewer.roleKey) return noAccess;';
+    expect(userFiles.filter((f) => readFileSync(f, 'utf8').includes(refusal))).toHaveLength(1);
     for (const f of userFiles) {
-      const src = readFileSync(f, 'utf8');
+      const src = readFileSync(f, 'utf8').replace(refusal, '');
       expect(src, f).not.toMatch(/getViewerContext\(|session\.role|session\.isPrivileged/);
     }
   });

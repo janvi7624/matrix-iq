@@ -4,8 +4,8 @@ import { applyOrgPrefix, orgUsernamePrefix, slugClashesWithNantaUsernames } from
 import { isValidOrgSlug, orgLoginUrl } from '../tenant/hostSlug';
 import { listRoles } from '../roleStore';
 import { listDepartments } from '../departmentStore';
-import { listModuleConfigs, setOrgScreens } from '../moduleConfigStore';
-import { addOrgOverride, listModules } from './entitlementStore';
+import { listModuleConfigs } from '../moduleConfigStore';
+import { applyNewOrgScreens } from './orgScreens';
 import { createUser } from '../userStore';
 import { DEFAULT_APP_CONFIG, updateAppConfig } from '../appConfigStore';
 import { generateTempPassword } from '../passwords';
@@ -34,10 +34,10 @@ export interface NewOrganizationInput {
   adminEmail: string;
   adminUsername: string;
   /**
-   * Modules picked on "Add organization", each with the screens to switch on.
-   * null = the plan's modules, every screen (the form before module picking).
+   * Screens picked on "Add organization" (lib/platform/screenPlan.ts).
+   * null = everything the plan includes.
    */
-  modules: { key: string; screens: string[] }[] | null;
+  screens: string[] | null;
 }
 
 export class OrganizationInputError extends Error {}
@@ -58,12 +58,7 @@ export function validateNewOrganization(raw: Record<string, unknown>): NewOrgani
     adminName: s('adminName'),
     adminEmail: s('adminEmail').toLowerCase(),
     adminUsername: '',
-    modules: Array.isArray(raw.modules)
-      ? (raw.modules as unknown[]).flatMap((m) => {
-          const r = m as { key?: unknown; screens?: unknown };
-          return typeof r?.key === 'string' ? [{ key: r.key.slice(0, 80), screens: Array.isArray(r.screens) ? r.screens.filter((x): x is string => typeof x === 'string').slice(0, 100) : [] }] : [];
-        }).slice(0, 200)
-      : null
+    screens: Array.isArray(raw.screens) ? raw.screens.filter((k): k is string => typeof k === 'string').slice(0, 300) : null
   };
   // The first admin signs in as "<short name>.<username>" (lib/tenant/orgUsername.ts);
   // the form may send either form.
@@ -97,31 +92,6 @@ export function orgAppConfigSeed(input: NewOrganizationInput) {
     quotationTerms: DEFAULT_APP_CONFIG.quotationTerms.map((t) => t.replace(/NANTA Technology/g, name)),
     dcNumberPrefix: `${input.slug.replace(/-/g, '').slice(0, 6).toUpperCase()}-DC-`
   };
-}
-
-/**
- * The modules picked on "Add organization", on top of the plan: a plan module
- * left out becomes a restriction (credited on the bill), an extra module an
- * assigned grant at its Module Master price, and each picked module gets
- * exactly the screens ticked. Same records as the Modules tab's switches.
- */
-async function applyModulePicks(orgId: string, planModules: string[], picks: { key: string; screens: string[] }[], by: string): Promise<void> {
-  const catalog = await listModules();
-  const byKey = new Map(catalog.map((m) => [m.key, m]));
-  const picked = new Map(picks.filter((p) => byKey.has(p.key)).map((p) => [p.key, p.screens]));
-  const reason = 'Chosen when the organization was created';
-  for (const key of planModules) {
-    if (!picked.has(key) && byKey.has(key)) await addOrgOverride(orgId, { moduleKey: key, source: 'restriction', startsAt: null, expiresAt: null, priceMonthly: null, reason }, by);
-  }
-  for (const [key, screens] of picked) {
-    const m = byKey.get(key)!;
-    if (!planModules.includes(key)) {
-      await addOrgOverride(orgId, { moduleKey: key, source: 'assigned', startsAt: null, expiresAt: null, priceMonthly: m.priceMonthly && m.priceMonthly > 0 ? m.priceMonthly : null, reason }, by);
-    }
-    const navKeys = [...new Set(m.navKeys)];
-    const on = screens.filter((s) => navKeys.includes(s));
-    if (navKeys.length && on.length && on.length < navKeys.length) await setOrgScreens(orgId, navKeys, on);
-  }
 }
 
 export async function createOrganization(
@@ -181,7 +151,7 @@ export async function createOrganization(
         loginUrl
       });
     });
-    if (input.modules) await applyModulePicks(orgId, plan.modules as string[], input.modules, actor.email);
+    if (input.screens) await applyNewOrgScreens(orgId, input.screens, actor.email);
   } catch (error) {
     await abandonOrganization(orgId).catch(() => {});
     throw error;
@@ -192,7 +162,7 @@ export async function createOrganization(
     actorEmail: actor.email,
     organizationId: orgId,
     action: 'Organization created',
-    details: { slug: input.slug, name: input.name, plan: input.plan, modules: input.modules, trialDays: input.trialDays, admin: input.adminUsername, adminEmail: input.adminEmail },
+    details: { slug: input.slug, name: input.name, plan: input.plan, screens: input.screens, trialDays: input.trialDays, admin: input.adminUsername, adminEmail: input.adminEmail },
     ip: actor.ip
   });
   return { id: orgId, loginUrl, adminUsername: input.adminUsername, tempPassword };

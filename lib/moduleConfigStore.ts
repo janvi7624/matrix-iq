@@ -1062,9 +1062,20 @@ async function ensureSeededAndReconciled(orgId: string): Promise<void> {
   if (missing.length) await db.ModuleConfig.bulkCreate(missing.map((m) => ({ ...m, organization_id: orgId })) as never);
 }
 
-/** Screen (tile) names by key, from the built-in seed list — for showing which screens a Platform module switches on. */
-export function seedTileLabels(): Record<string, string> {
-  return Object.fromEntries(SEED_MODULES.map((m) => [m.key, m.label]));
+/**
+ * One organization's menu layout — every built-in screen with its section,
+ * order and name as set in that organization's Module Manager. The Platform
+ * uses NANTA's to lay out every organization's screens. Screens the
+ * organization has no row for yet come from the built-in list.
+ */
+export async function listOrgModuleLayout(orgId: string): Promise<{ key: string; label: string; section: string; order: number; icon: string }[]> {
+  const pick = (m: { key: string; label: string; section: string; order: number; icon: string }) => ({ key: m.key, label: m.label, section: m.section, order: m.order, icon: m.icon });
+  const seeds = SEED_MODULES.map(pick);
+  if (!isUuid(orgId)) return seeds;
+  await ensureSeededAndReconciled(orgId);
+  const rows = (await db.ModuleConfig.findAll({ where: orgWhere(orgId, { isCustom: false }) })).map((r) => pick(toRecord(r)));
+  const have = new Set(rows.map((r) => r.key));
+  return [...rows, ...seeds.filter((s) => !have.has(s.key))];
 }
 
 /**

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Building2, MapPin, Package, Users, FileText, ClipboardList, CheckCircle2, Search, Clock, Monitor, ChevronLeft, ChevronRight, Plus } from 'lucide-react';
 import CommonButton from '@/components/ui/CommonButton';
 import { DomainKey, ProjectRecord, QuotationRecord, DemoScheduleRecord, SiteVisitRecord, VisitStage } from '@/lib/types';
-import { TECHNICAL_TEAM, SALES_TEAM } from '@/lib/teamMembers';
+import { useOrgPicklists } from './ui/useOrgPicklists';
 import PhoneInput from '@/components/ui/PhoneInput';
 import { DOMAIN_DISPLAY_NAME } from '@/lib/domainLabels';
 import { getDomainProducts } from '@/lib/domainProducts';
@@ -131,6 +131,7 @@ interface SiteVisitWizardProps {
 }
 
 export default function SiteVisitWizard({ visits, prefillProjectId, creating, onSubmit }: SiteVisitWizardProps) {
+  const { technicalTeam, salesTeam } = useOrgPicklists();
   const [step, setStep] = useState(0);
   const [form, setForm] = useState<SiteVisitWizardForm>(() => emptyForm(prefillProjectId));
   const [autofillNotice, setAutofillNotice] = useState('');
@@ -419,8 +420,8 @@ export default function SiteVisitWizard({ visits, prefillProjectId, creating, on
             <h2 className={historyStyles.wizardCardTitle}><Users size={20} /> Team Members</h2>
             <div className={historyStyles.wizardCardHint}>Who's attending or involved in this visit?</div>
             <div className={`${calcStyles.row} ${calcStyles.columns}`}>
-              <TeamCheckboxes label="Technical team" options={TECHNICAL_TEAM} selected={form.teamTechnical} onChange={(next) => setForm((f) => ({ ...f, teamTechnical: next }))} />
-              <TeamCheckboxes label="Sales team" options={SALES_TEAM} selected={form.teamSales} onChange={(next) => setForm((f) => ({ ...f, teamSales: next }))} />
+              <TeamCheckboxes label="Technical team" options={technicalTeam} selected={form.teamTechnical} onChange={(next) => setForm((f) => ({ ...f, teamTechnical: next }))} />
+              <TeamCheckboxes label="Sales team" options={salesTeam} selected={form.teamSales} onChange={(next) => setForm((f) => ({ ...f, teamSales: next }))} />
             </div>
           </>
         )}
