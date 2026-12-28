@@ -7,9 +7,9 @@ import { MaterialCategory, MaterialFileKind } from './materialCategories';
 //     Allbotix X200   → drive link
 //     Allbotix X300   → drive link
 //
-// A product with more than one document (an English and a Hindi datasheet,
-// say) is still ONE entry, with its documents listed underneath. That's the
-// whole reason grouping exists rather than just listing rows.
+// Grouping keeps a product's documents next to each other and in order. On
+// screen every document still gets its own row, through listFiles below: a
+// "3 files" row hid what the three files were.
 //
 // Pure: no DB. The API shapes its response with this and the tests exercise
 // it directly.
@@ -86,6 +86,41 @@ export function groupByProduct(materials: GroupableMaterial[]): ProductGroup[] {
   }
 
   return groups.sort(byProductName);
+}
+
+export interface FileEntry<D> {
+  id: string;
+  // What the row is called. Unique within its category.
+  name: string;
+  document: D;
+}
+
+// One entry per document, in product order.
+//
+// A product's only document goes by the product name. When there are several,
+// that name would repeat on every row, so each goes by its own title, with the
+// product in front unless the title already says it. Titles default to the
+// product name when left blank, so any that still clash are numbered.
+export function listFiles<D extends { id: string; title: string }>(
+  products: readonly { product: string; documents: readonly D[] }[]
+): FileEntry<D>[] {
+  return products.flatMap(({ product, documents }) => {
+    if (documents.length === 1) return [{ id: documents[0].id, name: product, document: documents[0] }];
+
+    const names = documents.map(({ title }) => {
+      const own = title.trim();
+      if (!own) return product;
+      return own.toLowerCase().includes(product.toLowerCase()) ? own : `${product} – ${own}`;
+    });
+    const seen = new Map<string, number>();
+    return documents.map((document, index) => {
+      const name = names[index];
+      const nth = (seen.get(name) ?? 0) + 1;
+      seen.set(name, nth);
+      const clashes = names.filter((other) => other === name).length > 1;
+      return { id: document.id, name: clashes ? `${name} (${nth})` : name, document };
+    });
+  });
 }
 
 // Categories keep MATERIAL_CATEGORIES order (Datasheet and Case Study first)

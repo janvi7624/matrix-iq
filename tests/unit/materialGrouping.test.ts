@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { groupByCategory, groupByProduct, GroupableMaterial } from '../../lib/materialGrouping';
+import { groupByCategory, groupByProduct, GroupableMaterial, listFiles } from '../../lib/materialGrouping';
 import { MATERIAL_CATEGORIES, MaterialCategory } from '../../lib/materialCategories';
 
 function material(overrides: Partial<GroupableMaterial> = {}): GroupableMaterial {
@@ -27,7 +27,7 @@ describe('groupByProduct', () => {
     ]);
 
     expect(groups.map((g) => g.product)).toEqual(['X200', 'X300']);
-    // Two documents, still one entry — the whole reason grouping exists.
+    // Two documents, one group — listFiles gives each its own row.
     expect(groups[0].documents.map((d) => d.id)).toEqual(['a', 'c']);
   });
 
@@ -90,6 +90,39 @@ describe('groupByProduct', () => {
 
   it('handles an empty library without inventing groups', () => {
     expect(groupByProduct([])).toEqual([]);
+  });
+});
+
+describe('listFiles', () => {
+  const names = (documents: GroupableMaterial[]) => listFiles(groupByProduct(documents)).map((f) => f.name);
+
+  it('gives every file its own row, named by its title', () => {
+    const files = listFiles(
+      groupByProduct([
+        material({ id: 'a', product: 'MatrixIQ', title: 'MatrixIQ Brochure (landscape)', webViewLink: 'https://x/a' }),
+        material({ id: 'b', product: 'MatrixIQ', title: 'Pocket leaflet', webViewLink: 'https://x/b' }),
+        material({ id: 'c', product: 'X200' })
+      ])
+    );
+
+    expect(files.map((f) => f.id)).toEqual(['a', 'b', 'c']);
+    expect(files.map((f) => f.name)).toEqual(['MatrixIQ Brochure (landscape)', 'MatrixIQ – Pocket leaflet', 'X200']);
+    // Each row opens its own file, not the product's first one.
+    expect(files.map((f) => f.document.webViewLink).slice(0, 2)).toEqual(['https://x/a', 'https://x/b']);
+  });
+
+  it('numbers files whose titles were left the same, so rows can be told apart', () => {
+    expect(
+      names([
+        material({ id: 'a', product: 'MatrixIQ', title: 'MatrixIQ' }),
+        material({ id: 'b', product: 'MatrixIQ', title: '' }),
+        material({ id: 'c', product: 'MatrixIQ', title: 'MatrixIQ deck' })
+      ])
+    ).toEqual(['MatrixIQ (1)', 'MatrixIQ (2)', 'MatrixIQ deck']);
+  });
+
+  it('handles an empty library', () => {
+    expect(names([])).toEqual([]);
   });
 });
 

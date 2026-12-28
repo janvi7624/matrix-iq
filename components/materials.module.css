@@ -140,10 +140,6 @@
     border-color: var(--mx-border-strong);
 }
 
-.chevronOpen {
-    transform: rotate(180deg);
-}
-
 /* ---- Category tabs -------------------------------------------------- */
 
 .tabRow {
@@ -348,16 +344,6 @@
     font-variant-numeric: tabular-nums;
 }
 
-.docPill {
-    border-radius: 999px;
-    background: var(--mx-info-subtle);
-    color: var(--mx-info);
-    font-weight: 700;
-    font-size: 10.5px;
-    letter-spacing: 0.02em;
-    padding: 2px 8px;
-}
-
 /* margin-top:auto pins the actions to the bottom, so Open sits on the same
    line across a row of cards however long the descriptions are. */
 .cardActions {
@@ -406,41 +392,6 @@
 .iconBtn:hover {
     color: var(--mx-ink);
     border-color: var(--mx-border-strong);
-}
-
-/* ---- A product's document list --------------------------------------- */
-
-.docList {
-    list-style: none;
-    margin: 4px 0 0;
-    padding: 10px 0 0;
-    border-top: 1px solid var(--mx-border);
-    display: flex;
-    flex-direction: column;
-    gap: 9px;
-}
-
-.docRow {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-    color: var(--mx-ink-faint);
-}
-
-.docLink {
-    flex: 1;
-    min-width: 0;
-    font-size: 12.5px;
-    color: var(--mx-brand);
-    text-decoration: none;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.docLink:hover {
-    text-decoration: underline;
 }
 
 /* ---- Form ------------------------------------------------------------ */
@@ -702,8 +653,7 @@
    overflowing or crushing their neighbours. No effect when they fit. */
 .categoryHeader,
 .cardTop,
-.cardActions,
-.docRow {
+.cardActions {
     flex-wrap: wrap;
     row-gap: 8px;
 }
