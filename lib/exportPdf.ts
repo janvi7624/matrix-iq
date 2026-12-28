@@ -5,6 +5,7 @@
 // No company name is printed, so there is no organization branding to apply —
 // only the "Powered by MatrixIQ" line every generated PDF carries.
 import { addPoweredByFooter } from './documentBranding';
+import { pdfText } from './format';
 
 export async function exportListToPdf(title: string, columns: string[], rows: (string | number)[][], filename: string): Promise<void> {
   const { jsPDF } = await import('jspdf');
@@ -16,7 +17,7 @@ export async function exportListToPdf(title: string, columns: string[], rows: (s
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(220, 38, 38);
   doc.setFontSize(16);
-  doc.text(title, 14, 16);
+  doc.text(pdfText(title), 14, 16);
 
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(107, 114, 128);
@@ -25,8 +26,8 @@ export async function exportListToPdf(title: string, columns: string[], rows: (s
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   (doc as any).autoTable({
-    head: [columns],
-    body: rows,
+    head: [columns.map(pdfText)],
+    body: rows.map((row) => row.map((cell) => (typeof cell === 'string' ? pdfText(cell) : cell))),
     startY: 26,
     styles: { fontSize: 8, cellPadding: 2 },
     headStyles: { fillColor: [220, 38, 38], textColor: [255, 255, 255] },

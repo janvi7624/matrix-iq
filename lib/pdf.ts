@@ -1,5 +1,5 @@
 import { LineItem, ProductGroup, Totals } from './types';
-import { formatMoneyPdf, formatNumberPdf, rupeeTextPdf } from './format';
+import { formatMoneyPdf, formatNumberPdf, pdfText } from './format';
 import { gstRows } from './gstRows';
 import { addPoweredByFooter, customLetterhead, docLogoSource, effectiveCompanyOverride, fitLogo, loadImageAsPng } from './documentBranding';
 import type { OrgBranding } from './orgBrandingShared';
@@ -15,7 +15,7 @@ function buildPdfTableRows(lineItems: LineItem[], productGroups: ProductGroup[],
   let sr = 1;
   const cols = withImages ? 7 : 6;
   const asRow = (item: LineItem): PdfCell[] => {
-    const row: PdfCell[] = [String(sr++), rupeeTextPdf(item.description), item.unit, String(item.qty), formatNumberPdf(item.rate), formatNumberPdf(item.amount)];
+    const row: PdfCell[] = [String(sr++), pdfText(item.description), item.unit, String(item.qty), formatNumberPdf(item.rate), formatNumberPdf(item.amount)];
     // A row with a picture is made tall enough to show it; the image itself is drawn in didDrawCell.
     if (withImages) row.push(item.imageUrl ? { content: '', imageUrl: item.imageUrl, styles: { minCellHeight: IMAGE_ROW_HEIGHT } } : '');
     return row;
@@ -30,7 +30,7 @@ function buildPdfTableRows(lineItems: LineItem[], productGroups: ProductGroup[],
     if (groups.length > 1) {
       rows.push([
         {
-          content: rupeeTextPdf(`Product ${gi + 1}: ${group.label}`),
+          content: pdfText(`Product ${gi + 1}: ${group.label}`),
           colSpan: cols,
           styles: { fillColor: [243, 244, 246], fontStyle: 'bold', textColor: [17, 24, 39], halign: 'left' }
         }
@@ -42,7 +42,7 @@ function buildPdfTableRows(lineItems: LineItem[], productGroups: ProductGroup[],
     if (group.remark && group.remark.trim()) {
       rows.push([
         {
-          content: rupeeTextPdf(`Remark: ${group.remark.trim()}`),
+          content: pdfText(`Remark: ${group.remark.trim()}`),
           colSpan: cols,
           styles: { fillColor: [255, 255, 255], fontStyle: 'italic', fontSize: 8.5, textColor: [107, 114, 128], halign: 'left' }
         }
@@ -386,7 +386,7 @@ export async function generateQuotationPdf(input: QuotationPdfInput): Promise<vo
     }
     return line;
   });
-  const allTerms = [...withOverrides, ...customTermLines].map((line, i) => rupeeTextPdf(`${i + 1}. ${line}`));
+  const allTerms = [...withOverrides, ...customTermLines].map((line, i) => pdfText(`${i + 1}. ${line}`));
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   (doc as any).autoTable({

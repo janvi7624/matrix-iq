@@ -103,7 +103,7 @@ export default function ApprovalQueue({ canApprove, onChange }: { canApprove: bo
               <CommonButton variant="link" size="sm" onClick={() => setOpen(open === it.id ? null : it.id)}>
                 {open === it.id ? 'Hide pitch' : 'Read pitch'}
               </CommonButton>
-              {canApprove && !it.mine && (
+              {(canApprove || it.mine) && (
                 <>
                   <CommonButton size="sm" variant="primary" leadingIcon={<CheckCircle2 size={14} />} disabled={busy} onClick={() => void run([it], 'approve')}>
                     Approve
@@ -122,7 +122,6 @@ export default function ApprovalQueue({ canApprove, onChange }: { canApprove: bo
                   </CommonButton>
                 </>
               )}
-              {it.mine && <span style={{ fontSize: 12, opacity: 0.7 }}>Your prospect — someone else approves</span>}
             </div>
             <div style={{ fontSize: 13, marginTop: 4 }}><strong>{it.subject}</strong></div>
             {open === it.id && <p style={{ fontSize: 13, whiteSpace: 'pre-wrap', margin: '6px 0 0' }}>{it.body}</p>}

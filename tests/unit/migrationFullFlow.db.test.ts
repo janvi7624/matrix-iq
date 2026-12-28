@@ -62,7 +62,8 @@ type Ctx = typeof import('../../lib/tenant/context');
 type Store = typeof import('../../lib/infrastructure/migration/migrationStore');
 type Runner = typeof import('../../lib/infrastructure/migration/runner');
 
-describe.skipIf(Boolean(refused))('moving an organization between two real databases', () => {
+// Each move copies and verifies every table, which can pass the default 5 seconds.
+describe.skipIf(Boolean(refused))('moving an organization between two real databases', { timeout: 30_000 }, () => {
   let dbm: Db;
   let ctx: Ctx;
   let store: Store;

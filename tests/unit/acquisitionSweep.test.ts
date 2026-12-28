@@ -31,7 +31,7 @@ beforeEach(() => {
     if (/ai_lock_until = now/.test(sql)) return [{ id: 'x' }];
     if (/FROM ai_runs WHERE/.test(sql)) return [{ n: String(st.runs) }];
     if (/array_agg/.test(sql)) return [{ n: st.waiting, oldest: st.waiting ? P : null }];
-    if (/FROM users u\s+WHERE/.test(sql)) return [{ id: 'm', username: 'qa_manager' }];
+    if (/FROM users u JOIN roles r ON r\.id = u\."roleId"\s+WHERE/.test(sql)) return [{ id: 'm', username: 'qa_manager' }];
     if (/FROM acquisition_prospects p LEFT JOIN users/.test(sql)) return [{ id: 'x', status: st.status, company_name: 'QA_TEST Co', website: '', industry: '', city: '', country: '', company_size: '', notes: '', source: 'manual' }];
     return [];
   });

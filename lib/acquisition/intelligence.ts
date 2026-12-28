@@ -379,8 +379,11 @@ export function pitchActionAllowed(
       return pitch.status === 'submitted' ? { ok: true } : { ok: false, reason: 'Only a submitted pitch can be withdrawn.' };
     case 'approve':
     case 'reject':
-      if (!actor.canApprove) return { ok: false, reason: 'You do not have approval rights.' };
-      if (pitch.createdById === actor.userId) return { ok: false, reason: 'The author cannot approve or reject their own pitch. Another approver must decide.' };
+      // The concerned sales person (the pitch's author — the prospect's owner)
+      // may decide their own pitch, as may any approver role. Changed on
+      // request, Dec 2026: the "someone else approves" rule left pitches
+      // waiting with nobody looking at them.
+      if (!actor.canApprove && pitch.createdById !== actor.userId) return { ok: false, reason: 'Only the sales person who owns this prospect, or a manager/admin, can approve it.' };
       return pitch.status === 'submitted' ? { ok: true } : { ok: false, reason: 'Only a submitted pitch can be decided.' };
     default:
       return { ok: false, reason: 'Unknown action.' };
