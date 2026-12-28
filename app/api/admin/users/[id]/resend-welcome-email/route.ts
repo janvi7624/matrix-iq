@@ -3,6 +3,8 @@ import { findUserById, updateUser } from '@/lib/userStore';
 import { generateTempPassword } from '@/lib/passwords';
 import { apiErrorResponse } from '@/lib/apiError';
 import { requireAdminAreaViewer } from '@/lib/adminRouteViewer';
+import { canViewRole } from '@/lib/permissions';
+import { canActOnRole, resolveUserAdminAuthority } from '@/lib/userAdminScope';
 
 // Base auth + admin/superadmin gating happens in proxy.ts (matcher:
 // /api/admin/:path*). There's no way to recover a user's original temp
@@ -17,9 +19,23 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const { id } = await params;
   try {
     const existing = await findUserById(id);
-    if (!existing) return NextResponse.json({ error: 'User not found' }, { status: 404 });
-    if (existing.role === 'superadmin' && viewer.role !== 'superadmin') {
-      return NextResponse.json({ error: 'Only a superadmin can resend credentials to a superadmin account' }, { status: 403 });
+    // Same rules as PATCH /api/admin/users/[id]: this resets a password and
+    // returns it, so it must reach nobody that route would refuse. All of it
+    // runs before a password is generated.
+    if (!existing || !canViewRole(viewer.role, existing.role)) {
+      return NextResponse.json({ error: 'User not found' }, { status: 404 });
+    }
+    const authority = await resolveUserAdminAuthority(viewer);
+    if (!authority.seesOrgWide && !authority.scopedUserIds!.includes(id)) {
+      return NextResponse.json({ error: 'Forbidden — outside your department' }, { status: 403 });
+    }
+    if (!authority.adminTier) {
+      if (existing.id === viewer.userId) {
+        return NextResponse.json({ error: 'Ask an Admin to reset your own account' }, { status: 403 });
+      }
+      if (!canActOnRole(authority, existing.role)) {
+        return NextResponse.json({ error: 'Only an Admin can reset an Admin or Manager account' }, { status: 403 });
+      }
     }
     if (!existing.email) {
       return NextResponse.json({ error: 'This user has no email address on file — add one first' }, { status: 400 });
