@@ -5,6 +5,8 @@ import { getPlatformViewerFromCookies, platformCan } from '@/lib/platform/viewer
 import { countOverridesByModule, listModules } from '@/lib/platform/entitlementStore';
 import { listPlatformPlans } from '@/lib/platform/planStore';
 import { listOrganizations } from '@/lib/platform/store';
+import { listOrgModuleLayout } from '@/lib/moduleConfigStore';
+import { NANTA_ORG_ID } from '@/lib/tenant/organizations';
 import { MODULE_AVAILABILITY_LABEL, MODULE_STATUS_LABEL, MODULE_TIER_LABEL, type ModuleStatus } from '@/lib/moduleCatalog';
 import { entitlementMode } from '@/lib/entitlements';
 import LinkRow from '@/components/platform/LinkRow';
@@ -23,7 +25,11 @@ const MODE_TEXT = {
 export default async function ModulesPage() {
   const viewer = await getPlatformViewerFromCookies();
   if (!viewer) redirect('/platform/login');
-  const [modules, plans, overrides, orgs] = await Promise.all([listModules(), listPlatformPlans(), countOverridesByModule(), listOrganizations()]);
+  const [modules, plans, overrides, orgs, layout] = await Promise.all([listModules(), listPlatformPlans(), countOverridesByModule(), listOrganizations(), listOrgModuleLayout(NANTA_ORG_ID)]);
+  // Each module's screens by the names the app's sidebar shows them under —
+  // a screen added to a module (e.g. HR → Hiring) appears here by name.
+  const screenLabel = new Map(layout.map((r) => [r.key, r.label]));
+  const screensOf = (navKeys: string[]) => navKeys.map((k) => screenLabel.get(k)).filter((x): x is string => Boolean(x));
   const canManage = platformCan(viewer, 'manageModules');
   const orgName = new Map(orgs.map((o) => [o.id, o.name]));
   const mode = entitlementMode();
@@ -44,17 +50,19 @@ export default async function ModulesPage() {
         <div className={styles.tableWrap}>
           <table className={styles.table}>
             <thead>
-              <tr><th>Module</th><th>Category</th><th>Tier</th><th>Availability</th><th>Status</th><th>Add-on price</th><th>In plans</th><th>Org overrides</th><th className={styles.actionsCell}>Actions</th></tr>
+              <tr><th>Module</th><th>Screens</th><th>Category</th><th>Tier</th><th>Availability</th><th>Status</th><th>Add-on price</th><th>In plans</th><th>Org overrides</th><th className={styles.actionsCell}>Actions</th></tr>
             </thead>
             <tbody>
               {modules.map((m) => {
                 const inPlans = plans.filter((p) => (p.modules as string[]).includes(m.key) && !p.archived_at);
+                const screens = screensOf(m.navKeys);
                 return (
                   <LinkRow key={m.key} href={`/platform/modules/${encodeURIComponent(m.key)}`} label={`${m.name} module`} canEdit={canManage}>
                     <td>
                       <strong>{m.name}</strong>
                       <div className={styles.muted}><span className={styles.code}>{m.key}</span> v{m.version}</div>
                     </td>
+                    <td className={styles.muted}>{screens.length ? screens.join(', ') : '—'}</td>
                     <td>{m.category}</td>
                     <td>{MODULE_TIER_LABEL[m.tier]}</td>
                     <td>

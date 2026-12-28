@@ -414,6 +414,31 @@ export function parseModuleInput(raw: Record<string, unknown>, isNew: boolean, e
 }
 
 /** Modules whose route prefixes overlap another module's exactly — two owners for one URL. Pure. */
+/**
+ * What each stored Module Master row is missing from the code's catalog: the
+ * navigation keys (sidebar screens) and route prefixes added to a default
+ * module after its row was first seeded. Without this a new sidebar screen
+ * stays unclaimed — the Platform lists it as "always on", leaves it out of
+ * the counts and cannot switch it off. Only additions: nothing the Platform
+ * edited is removed, and a key or route another row already owns (moved there
+ * on purpose) is left where it is. Pure — exported for tests.
+ */
+export function catalogAdditions(
+  catalog: readonly Pick<ModuleDefinition, 'key' | 'navKeys' | 'routePrefixes'>[],
+  stored: readonly Pick<ModuleDefinition, 'key' | 'navKeys' | 'routePrefixes'>[]
+): { key: string; navKeys: string[]; routePrefixes: string[] }[] {
+  const ownedNav = new Set(stored.flatMap((m) => m.navKeys));
+  const ownedRoutes = new Set(stored.flatMap((m) => m.routePrefixes));
+  const out: { key: string; navKeys: string[]; routePrefixes: string[] }[] = [];
+  for (const def of catalog) {
+    if (!stored.some((m) => m.key === def.key)) continue;
+    const navKeys = def.navKeys.filter((k) => !ownedNav.has(k));
+    const routePrefixes = def.routePrefixes.filter((r) => !ownedRoutes.has(r));
+    if (navKeys.length || routePrefixes.length) out.push({ key: def.key, navKeys, routePrefixes });
+  }
+  return out;
+}
+
 export function duplicateRoutePrefixes(modules: readonly Pick<ModuleDefinition, 'key' | 'routePrefixes'>[]): string[] {
   const seen = new Map<string, string>();
   const dupes: string[] = [];

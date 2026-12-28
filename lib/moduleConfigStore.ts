@@ -935,10 +935,25 @@ export function departmentAllowsModule(config: ModuleConfigRecord, department: s
   return !!department && config.visibleToDepartments.includes(department);
 }
 
-async function ensureSeededAndReconciled(orgId: string): Promise<void> {
+// One seed/reconcile pass per organization at a time. A page often loads an
+// organization's screens through several calls at once (Platform →
+// Organization → Modules does), and two first-time seeds racing each other
+// both inserted the same rows: SequelizeUniqueConstraintError.
+const seedingInFlight = new Map<string, Promise<void>>();
+
+function ensureSeededAndReconciled(orgId: string): Promise<void> {
+  const running = seedingInFlight.get(orgId);
+  if (running) return running;
+  const pass = seedAndReconcile(orgId).finally(() => seedingInFlight.delete(orgId));
+  seedingInFlight.set(orgId, pass);
+  return pass;
+}
+
+async function seedAndReconcile(orgId: string): Promise<void> {
   const count = await db.ModuleConfig.count({ where: orgWhere(orgId) });
   if (count === 0) {
-    await db.ModuleConfig.bulkCreate(SEED_MODULES.map((m) => ({ ...m, organization_id: orgId })) as never);
+    // ignoreDuplicates (ON CONFLICT DO NOTHING): another server process may be seeding the same organization.
+    await db.ModuleConfig.bulkCreate(SEED_MODULES.map((m) => ({ ...m, organization_id: orgId })) as never, { ignoreDuplicates: true });
     return;
   }
 
@@ -1064,7 +1079,7 @@ async function ensureSeededAndReconciled(orgId: string): Promise<void> {
   // table a second time — this function runs on every module-gated request
   // (see proxy.ts), so a redundant round trip here is paid constantly.
   const missing = SEED_MODULES.filter((m) => !existingKeys.has(m.key));
-  if (missing.length) await db.ModuleConfig.bulkCreate(missing.map((m) => ({ ...m, organization_id: orgId })) as never);
+  if (missing.length) await db.ModuleConfig.bulkCreate(missing.map((m) => ({ ...m, organization_id: orgId })) as never, { ignoreDuplicates: true });
 }
 
 /**

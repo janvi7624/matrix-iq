@@ -6,6 +6,7 @@ import {
   CORE_ROUTE_PREFIXES,
   DEFAULT_MODULE_CATALOG,
   ModuleInputError,
+  catalogAdditions,
   duplicateRoutePrefixes,
   moduleForNavKey,
   moduleForPath,
@@ -142,5 +143,33 @@ describe('parseModuleInput', () => {
     const owner = '11111111-1111-4111-8111-111111111111';
     expect(parseModuleInput({ ...base, availability: 'org_specific', ownerOrganizationId: owner }, true, existing).ownerOrganizationId).toBe(owner);
     expect(parseModuleInput({ ...base, availability: 'shared', ownerOrganizationId: owner }, true, existing).ownerOrganizationId).toBeNull();
+  });
+});
+
+describe('catalogAdditions (Module Master rows catch up with new sidebar screens)', () => {
+  const code = [
+    { key: 'attendance', navKeys: ['hr-assets', 'hr-hiring'], routePrefixes: ['/hr/assets', '/hr/hiring', '/api/hr/hiring'] },
+    { key: 'expenses', navKeys: ['travel-schedule'], routePrefixes: ['/travel-schedule'] },
+    { key: 'brandNew', navKeys: ['x'], routePrefixes: ['/x'] }
+  ];
+
+  it('adds screens and routes a stored row is missing', () => {
+    const stored = [
+      { key: 'attendance', navKeys: ['hr-assets'], routePrefixes: ['/hr/assets'] },
+      { key: 'expenses', navKeys: ['travel-schedule'], routePrefixes: ['/travel-schedule'] }
+    ];
+    expect(catalogAdditions(code, stored)).toEqual([{ key: 'attendance', navKeys: ['hr-hiring'], routePrefixes: ['/hr/hiring', '/api/hr/hiring'] }]);
+  });
+
+  it('leaves a key the Platform moved to another module, and rows not yet inserted, alone', () => {
+    const stored = [
+      { key: 'attendance', navKeys: ['hr-assets'], routePrefixes: ['/hr/assets'] },
+      { key: 'expenses', navKeys: ['travel-schedule', 'hr-hiring'], routePrefixes: ['/travel-schedule', '/hr/hiring'] }
+    ];
+    expect(catalogAdditions(code, stored)).toEqual([{ key: 'attendance', navKeys: [], routePrefixes: ['/api/hr/hiring'] }]);
+  });
+
+  it('is a no-op once rows match the code', () => {
+    expect(catalogAdditions(catalog, catalog)).toEqual([]);
   });
 });

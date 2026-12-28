@@ -28,6 +28,8 @@ vi.mock('../../lib/db', () => ({
     query: async (sql: string) => {
       if (sql.includes('INSERT INTO platform_modules')) return [];
       if (sql.startsWith('SELECT * FROM platform_modules')) return st.modules;
+      if (sql.startsWith('SELECT key, nav_keys, route_prefixes FROM platform_modules')) return st.modules;
+      if (sql.trimStart().startsWith('UPDATE platform_modules')) return [];
       if (sql.startsWith('SELECT profile FROM organizations')) return [{ profile: st.profile }];
       if (sql.startsWith('SELECT * FROM organization_module_entitlements')) return st.overrides;
       throw new Error(`unexpected SQL: ${sql.slice(0, 80)}`);

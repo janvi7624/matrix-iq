@@ -40,10 +40,9 @@ export default function ScreenSections({
     .map((s) => ({ ...s, items: s.items.filter(matches) }))
     .filter((s) => s.items.length > 0);
 
-  const countOf = (items: ScreenItem[]) => {
-    const switchable = items.filter((i) => i.moduleKey);
-    return { total: switchable.length, on: switchable.filter((i) => on.has(i.key)).length };
-  };
+  // Every screen the section shows in the sidebar: the switchable ones that
+  // are on, plus the core ones every organization always has (no moduleKey).
+  const countOf = (items: ScreenItem[]) => ({ total: items.length, on: items.filter((i) => !i.moduleKey || on.has(i.key)).length });
   const total = countOf(allItems(sections));
 
   const railItem = (key: string, name: string, Icon: typeof LayoutGrid, count: { on: number; total: number }, dirty: boolean) => {
@@ -123,13 +122,13 @@ export default function ScreenSections({
           const switchable = section.items.filter((i) => i.moduleKey);
           const always = section.items.filter((i) => !i.moduleKey);
           const count = countOf(section.items);
-          const allOn = count.total > 0 && count.on === count.total;
+          const allOn = switchable.length > 0 && switchable.every((i) => on.has(i.key));
           return (
             <section key={section.label} className={styles.group} aria-label={section.label}>
               <header className={styles.groupHead}>
                 <h3>{section.label}</h3>
                 {count.total > 0 && <span className={styles.groupCount}>{count.on} of {count.total} on</span>}
-                {count.total > 1 && (
+                {switchable.length > 1 && (
                   <button type="button" className={styles.allBtn} disabled={disabled} onClick={() => onSwitch(switchable.map((i) => i.key), !allOn, section.label)}>
                     {allOn ? 'Turn all off' : 'Turn all on'}
                   </button>

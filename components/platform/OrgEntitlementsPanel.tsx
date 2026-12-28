@@ -4,7 +4,6 @@ import { FormEvent, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Dropdown from '@/components/ui/Dropdown';
 import {
-  BLOCK_REASON_LABEL,
   OVERRIDE_SOURCES,
   SOURCE_LABEL,
   overrideIsLive,
@@ -83,7 +82,6 @@ export default function OrgEntitlementsPanel({
   const live = overrides.filter((o) => overrideIsLive(o, now));
   const upcoming = overrides.filter((o) => !o.revokedAt && new Date(o.startsAt).getTime() > now.getTime());
   const past = overrides.filter((o) => !live.includes(o) && !upcoming.includes(o));
-  const entitledCount = modules.filter((m) => m.entitled).length;
   const name = new Map(catalog.map((m) => [m.key, m.name]));
   // Modules built for another organization are never offered as a grant.
   const pickable = catalog.filter((m) => form.source === 'restriction' || m.availability !== 'org_specific' || m.ownerOrganizationId === orgId);
@@ -250,42 +248,6 @@ export default function OrgEntitlementsPanel({
             onSave={() => { setError(''); setSaving({ reason: '', prices: Object.fromEntries(extraModules.map((k) => [k, String(prices[k] ?? '')])) }); }}
           />
         )}
-      </section>
-
-      <section className={styles.card}>
-        <div className={styles.sectionHead}>
-          <div>
-            <h2 className={styles.sectionTitle}>What they are billed for ({entitledCount} of {modules.length})</h2>
-            <p className={styles.sectionDesc}>Plans and prices are set per package; each package covers one or more of the modules above.</p>
-          </div>
-        </div>
-        <div className={styles.tableWrap}>
-          <table className={styles.table}>
-            <thead><tr><th>Package</th><th>Covers</th><th>Access</th><th>Because of</th><th>Until</th><th>Price</th></tr></thead>
-            <tbody>
-              {modules.map((m) => (
-                <tr key={m.key}>
-                  <td><strong>{m.name}</strong></td>
-                  <td className={styles.muted}>{items.filter((i) => i.moduleKey === m.key).map((i) => i.label).join(', ') || '—'}</td>
-                  <td>
-                    <span className={`${styles.pill} ${m.entitled ? styles.pill_ok : m.sources.length ? styles.pill_error : styles.pill_warn}`}>
-                      {m.entitled ? 'Has it' : m.sources.length ? 'Blocked' : 'Not included'}
-                    </span>
-                    {m.blockedBy && m.sources.length > 0 && (
-                      <div className={styles.muted}>
-                        {BLOCK_REASON_LABEL[m.blockedBy]}
-                        {m.missingDependencies.length ? `: ${m.missingDependencies.map((d) => name.get(d) ?? d).join(', ')}` : ''}
-                      </div>
-                    )}
-                  </td>
-                  <td>{m.sources.length ? m.sources.map((s) => SOURCE_LABEL[s]).join(', ') : <span className={styles.muted}>—</span>}</td>
-                  <td>{m.entitled ? (m.expiresAt ? date(m.expiresAt) : 'No end') : <span className={styles.muted}>—</span>}</td>
-                  <td>{prices[m.key] ? `${inr(prices[m.key] ?? 0)}/mo` : <span className={styles.muted}>Not set</span>}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
       </section>
 
       {canEdit && (

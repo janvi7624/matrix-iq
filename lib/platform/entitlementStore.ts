@@ -1,6 +1,6 @@
 import { sequelize } from '../db';
 import { runUnscoped } from '../tenant/context';
-import { DEFAULT_MODULE_CATALOG, ModuleInputError, duplicateRoutePrefixes, type ModuleDefinition } from '../moduleCatalog';
+import { DEFAULT_MODULE_CATALOG, ModuleInputError, catalogAdditions, duplicateRoutePrefixes, type ModuleDefinition } from '../moduleCatalog';
 import { computeEntitlements, type EntitlementOverride, type OverrideInput, type ResolvedModule } from '../entitlementRules';
 import { CUSTOM_PLAN_ID, addOnModuleKey, readOrgBilling } from './pricingShared';
 import { getPlatformPlan } from './planStore';
@@ -55,7 +55,10 @@ function toModule(r: Row): ModuleDefinition {
 
 /**
  * Inserts any default module the table lacks. ON CONFLICT DO NOTHING: a row
- * the Platform has edited is never overwritten by a deploy. Once per process.
+ * the Platform has edited is never overwritten by a deploy. Then adds to
+ * existing rows the screens and routes the code's catalog gained since
+ * (catalogAdditions) — a screen added to the sidebar shows up in the Platform
+ * and in its counts without anyone editing the Module Master. Once per process.
  */
 async function seedMissingModules(): Promise<void> {
   if (globalThis.__mxModuleSeeded) return;
@@ -69,6 +72,20 @@ async function seedMissingModules(): Promise<void> {
         availability: m.availability, price: m.priceMonthly, dependsOn: JSON.stringify(m.dependsOn), navKeys: JSON.stringify(m.navKeys),
         routePrefixes: JSON.stringify(m.routePrefixes), sort: m.sort
       }
+    );
+  }
+  const stored = (await select('SELECT key, nav_keys, route_prefixes FROM platform_modules')).map((r) => ({
+    key: String(r.key),
+    navKeys: asList(r.nav_keys),
+    routePrefixes: asList(r.route_prefixes)
+  }));
+  for (const add of catalogAdditions(DEFAULT_MODULE_CATALOG, stored)) {
+    await exec(
+      `UPDATE platform_modules
+          SET nav_keys = COALESCE(nav_keys, '[]'::jsonb) || CAST(:navKeys AS jsonb),
+              route_prefixes = COALESCE(route_prefixes, '[]'::jsonb) || CAST(:routePrefixes AS jsonb)
+        WHERE key = :key`,
+      { key: add.key, navKeys: JSON.stringify(add.navKeys), routePrefixes: JSON.stringify(add.routePrefixes) }
     );
   }
   globalThis.__mxModuleSeeded = true;
