@@ -81,10 +81,11 @@ export async function applyScreenChange(orgId: string, input: ScreenChangeInput,
 
   // Screens first, so a module never opens with more than was picked. A
   // module being opened gets all its switches set: they may be left over from
-  // the last time it was on. One being closed keeps its switches.
+  // the last time it was on. One being closed has its switches turned off too,
+  // so a screen's own switch always says what the Platform shows.
   const byKey = new Map(items.map((i) => [i.key, i]));
   const opening = items.filter((i) => i.moduleKey && change.modulesOn.includes(i.moduleKey)).map((i) => i.key);
-  const touched = [...new Set([...change.on, ...change.off.filter((k) => !change.modulesOff.includes(byKey.get(k)?.moduleKey ?? '')), ...opening])].filter(isRealScreen);
+  const touched = [...new Set([...change.on, ...change.off, ...opening])].filter(isRealScreen);
   const withTabs = (keys: string[]) => keys.flatMap((k) => [k, ...(byKey.get(k)?.tabs.map((t) => t.key) ?? [])]);
   if (touched.length) await setOrgScreens(orgId, withTabs(touched), withTabs(touched.filter((k) => after.has(k))));
 

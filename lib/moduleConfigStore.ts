@@ -860,7 +860,7 @@ function toRecord(row: Model): ModuleConfigRecord {
  */
 export async function departmentBlockedPaths(viewer: { isPrivileged: boolean; department?: string | null; partnerId?: string | null }): Promise<string[]> {
   // Pages of modules the ORGANIZATION is not entitled to — for everyone,
-  // privileged or not (empty unless MODULE_ENTITLEMENTS=enforce).
+  // privileged or not.
   const notEntitled = await blockedPrefixesForOrg(await configOrgId('module entitlement'));
   if (viewer.isPrivileged || viewer.partnerId) return notEntitled;
   const all = await listModuleConfigs();

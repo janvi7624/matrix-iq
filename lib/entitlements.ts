@@ -16,6 +16,10 @@ import { configOrgId } from './tenant/configOrg';
 //   enforce            — deny. Also deny when entitlements cannot be read
 //                         (fail closed).
 //   off                — no checks at all.
+//
+// The mode covers the API request gate and background jobs only. What people
+// SEE — menu tiles, module checks and pages — always follows what is switched
+// on for the organization (Platform → Organization → Modules), in every mode.
 
 export type EntitlementMode = 'off' | 'observe' | 'enforce';
 
@@ -96,23 +100,31 @@ export async function checkPathEntitlement(orgId: string | null, path: string): 
   return decide(orgId, moduleForPath(path, catalog), path);
 }
 
-/** A module_config tile (nav item / module check), for the current organization. */
+/**
+ * A module_config tile (nav item / module check), for the current
+ * organization. Off for the organization = not allowed, whatever
+ * MODULE_ENTITLEMENTS says; the mode only decides what happens when the
+ * answer cannot be read.
+ */
 export async function checkNavKeyEntitlement(navKey: string, orgId?: string): Promise<EntitlementDecision> {
-  if (entitlementMode() === 'off') return ALLOW_CORE;
   const catalog = await catalogOrNull();
   if (!catalog) return { allowed: entitlementMode() !== 'enforce', moduleKey: null, entitled: false };
   const owner = moduleForNavKey(navKey, catalog);
   if (!owner) return ALLOW_CORE;
-  return decide(orgId ?? (await configOrgId('module entitlement')), owner, `tile ${navKey}`);
+  try {
+    const entitled = (await orgEntitledModuleKeys(orgId ?? (await configOrgId('module entitlement')))).has(owner.key);
+    return { allowed: entitled, moduleKey: owner.key, entitled };
+  } catch (error) {
+    logFailure(error);
+    return { allowed: entitlementMode() !== 'enforce', moduleKey: owner.key, entitled: false };
+  }
 }
 
 /**
  * Filters module_config tiles to those the organization is entitled to —
- * one resolution for the whole list (the sidebar). Observe mode keeps every
- * tile and only logs.
+ * one resolution for the whole list (the sidebar).
  */
 export async function filterEntitledTiles<T extends { key: string }>(tiles: T[], orgId?: string): Promise<T[]> {
-  if (entitlementMode() === 'off') return tiles;
   const out: T[] = [];
   for (const t of tiles) if ((await checkNavKeyEntitlement(t.key, orgId)).allowed) out.push(t);
   return out;
@@ -125,11 +137,9 @@ export async function jobEntitled(orgId: string, moduleKey: string, label: strin
 
 /**
  * Page/API prefixes the organization may not open — for the client-side
- * route gate (components/ModuleAccessGate.tsx via /api/sidebar). Empty unless
- * enforcing, so observe mode never changes what anyone sees.
+ * route gate (components/ModuleAccessGate.tsx via /api/sidebar).
  */
 export async function blockedPrefixesForOrg(orgId: string): Promise<string[]> {
-  if (entitlementMode() !== 'enforce') return [];
   const catalog = await catalogOrNull();
   if (!catalog) return [];
   let keys: Set<string>;

@@ -10,12 +10,15 @@
 // /api/profile/quick-actions, /api/modules (header breadcrumb) and
 // /api/auth/me (search). A page change should only load that page's data.
 //
-// Now the chrome data is fetched ONCE per login and reused:
+// Now the chrome data is fetched once and reused:
 //   - in memory across client-side navigations,
 //   - in sessionStorage across a full reload of the same tab,
 //   - concurrent callers share one in-flight request,
 //   - cleared on sign-out (via clearFetchCache) and on a successful login,
 //     so one person's menu can never be shown to the next.
+// The sidebar is re-requested in the background after a full reload and once
+// it is SIDEBAR_FRESH_MS old (on the next page change), so a module switched
+// off for the organization leaves an open tab without signing out.
 // Call refreshShellData() after a change that should be reflected in the
 // menu straight away (e.g. Module Manager saving visibility).
 
@@ -83,6 +86,9 @@ let sidebarInflight: Promise<SidebarPayload | null> | null = null;
 let quickInflight: Promise<QuickActionsPayload | null> | null = null;
 /** Bumped on clear so a request that left before sign-out can't store its answer afterwards. */
 let generation = 0;
+const SIDEBAR_FRESH_MS = 60_000;
+/** When this page last requested the sidebar; 0 = not since it was loaded. */
+let sidebarRequestedAt = 0;
 let hydrated = false;
 const listeners = new Set<() => void>();
 
@@ -147,19 +153,28 @@ function setState(patch: Partial<ShellState>) {
   emit();
 }
 
-/** Loads /api/sidebar once per login. Later calls return the cached payload without a request. */
+/** Loads /api/sidebar. A saved payload is returned at once; an old one is also re-requested in the background. */
 export function loadSidebarData(): Promise<SidebarPayload | null> {
   hydrate();
-  if (state.sidebar) return Promise.resolve(state.sidebar);
-  if (sidebarInflight) return sidebarInflight;
+  if (state.sidebar) {
+    if (!sidebarInflight && Date.now() - sidebarRequestedAt >= SIDEBAR_FRESH_MS) void requestSidebar();
+    return Promise.resolve(state.sidebar);
+  }
+  return sidebarInflight ?? requestSidebar();
+}
+
+function requestSidebar(): Promise<SidebarPayload | null> {
   const gen = generation;
+  sidebarRequestedAt = Date.now();
   sidebarInflight = fetch('/api/sidebar')
     .then((r) => (r.ok ? r.json() : null))
     .then((data) => {
       if (gen !== generation) return null;
       const payload: SidebarPayload | null = data
-        ? { modules: data.modules ?? [], viewer: data.viewer ?? null, badges: data.badges ?? {}, branding: data.branding ?? null }
+        ? { modules: data.modules ?? [], viewer: data.viewer ?? null, badges: data.badges ?? {}, blockedPaths: data.blockedPaths ?? [], branding: data.branding ?? null }
         : null;
+      // A failed background refresh keeps the menu already shown.
+      if (!payload && state.sidebar) return state.sidebar;
       // A failure is never cached, so the next mount retries.
       setState({ sidebar: payload, sidebarSettled: true });
       if (payload?.branding) rememberOrgBranding(payload.branding);

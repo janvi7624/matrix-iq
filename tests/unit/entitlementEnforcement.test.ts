@@ -30,7 +30,7 @@ vi.mock('../../lib/tenant/requestOrg', () => ({
 }));
 vi.mock('../../lib/db', () => ({ sequelize: { query: vi.fn(async () => [{ id: ORG_STARTER }, { id: ORG_FULL }]) }, db: {}, isUuid: () => true }));
 
-import { blockedPrefixesForOrg, checkNavKeyEntitlement, checkPathEntitlement, jobEntitled } from '../../lib/entitlements';
+import { blockedPrefixesForOrg, checkNavKeyEntitlement, checkPathEntitlement, filterEntitledTiles, jobEntitled } from '../../lib/entitlements';
 import { entitlementRequestGate } from '../../lib/entitlementGate';
 import { SESSION_COOKIE, createSessionToken, registerRequestGate, getSessionFromRequest, type SessionPayload } from '../../lib/auth';
 import { forEachJobOrganization } from '../../lib/tenant/jobs';
@@ -96,14 +96,27 @@ describe('decisions by mode', () => {
     expect((await checkNavKeyEntitlement('custom:visitors', ORG_STARTER)).allowed).toBe(false);
   });
 
-  it('the client route gate gets the pages of missing modules, only when enforcing', async () => {
+  it.each(['off', 'observe', 'enforce'])('a module off for the organization is hidden in mode %s', async (mode) => {
+    vi.stubEnv('MODULE_ENTITLEMENTS', mode);
+    const tiles = [{ key: 'leads' }, { key: 'interior-design' }, { key: 'interior-catalogue' }];
+    expect(await filterEntitledTiles(tiles, ORG_STARTER)).toEqual([{ key: 'leads' }]);
+    expect(await filterEntitledTiles(tiles, ORG_FULL)).toEqual(tiles);
+  });
+
+  it('keeps the menu when entitlements cannot be read, unless enforcing', async () => {
+    failing.value = true;
+    vi.stubEnv('MODULE_ENTITLEMENTS', 'observe');
+    expect((await checkNavKeyEntitlement('leads', ORG_FULL)).allowed).toBe(true);
     vi.stubEnv('MODULE_ENTITLEMENTS', 'enforce');
+    expect((await checkNavKeyEntitlement('leads', ORG_FULL)).allowed).toBe(false);
+  });
+
+  it.each(['observe', 'enforce'])('the client route gate gets the pages of missing modules in mode %s', async (mode) => {
+    vi.stubEnv('MODULE_ENTITLEMENTS', mode);
     const blocked = await blockedPrefixesForOrg(ORG_STARTER);
     expect(blocked).toContain('/tms');
     expect(blocked).not.toContain('/leads');
     expect(blocked.some((p) => p.startsWith('/api/'))).toBe(false);
-    vi.stubEnv('MODULE_ENTITLEMENTS', 'observe');
-    expect(await blockedPrefixesForOrg(ORG_STARTER)).toEqual([]);
   });
 });
 

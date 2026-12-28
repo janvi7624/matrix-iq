@@ -33,7 +33,7 @@ beforeEach(() => {
   fetchMock.mockReset();
 });
 
-describe('shellDataStore — sidebar fetched once per login', () => {
+describe('shellDataStore — sidebar fetched once and kept fresh', () => {
   it('concurrent callers share one request, later callers make none', async () => {
     const s = await freshStore();
     fetchMock.mockImplementation(() => ok(SIDEBAR));
@@ -46,14 +46,28 @@ describe('shellDataStore — sidebar fetched once per login', () => {
     expect(a?.badges.leads).toBe(3);
   });
 
-  it('survives a full reload of the tab via sessionStorage (no new request)', async () => {
+  it('shows the saved menu after a full reload, then updates it in the background', async () => {
     let s = await freshStore();
     fetchMock.mockImplementation(() => ok(SIDEBAR));
     await s.loadSidebarData();
     s = await freshStore(); // simulates a reload: new module instance, same sessionStorage
+    fetchMock.mockImplementation(() => ok({ ...SIDEBAR, modules: [], blockedPaths: ['/leads'] }));
     const again = await s.loadSidebarData();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(again?.viewer?.username).toBe('u');
+    expect(again?.modules).toHaveLength(1);
+    await vi.waitFor(async () => expect((await s.loadSidebarData())?.modules).toEqual([]));
+    expect((await s.loadSidebarData())?.blockedPaths).toEqual(['/leads']);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('a failed background refresh keeps the menu already shown', async () => {
+    let s = await freshStore();
+    fetchMock.mockImplementation(() => ok(SIDEBAR));
+    await s.loadSidebarData();
+    s = await freshStore();
+    fetchMock.mockImplementation(() => Promise.resolve({ ok: false, json: () => Promise.resolve(null) }));
+    await s.loadSidebarData();
+    await new Promise((r) => setTimeout(r, 0));
+    expect((await s.loadSidebarData())?.modules).toHaveLength(1);
   });
 
   it('does not cache a failure, so the next mount retries', async () => {
