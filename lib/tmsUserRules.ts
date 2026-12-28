@@ -1,0 +1,64 @@
+import { db } from './db';
+import { canViewRole } from './permissions';
+import { isPartnerRoleKey } from './partnerRoles';
+import { listRoles } from './roleStore';
+import type { UserRecord } from './types';
+
+// Who may be changed through PATCH /api/tms/users/[id].
+//
+// That route is open to Technical Managers, who are not admins, and it reaches
+// everyone in a technical department, including any admin or manager who
+// happens to sit there. Admin and superadmin keep what they had. Everyone
+// below admin:
+//
+//  - may change nothing on a superadmin, admin, manager, any role with admin
+//    access (isPrivileged) or a partner account, and cannot hand out such a role;
+//  - may not change the password, role, email or status of their own account or
+//    of any Technical Manager.
+
+const RESTRICTED = new Set(['superadmin', 'admin', 'manager']);
+
+export interface TmsUserPatch {
+  email?: unknown;
+  role?: unknown;
+  password?: unknown;
+  status?: unknown;
+}
+
+function changesSignIn(existing: Pick<UserRecord, 'email' | 'role' | 'status'>, patch: TmsUserPatch): boolean {
+  return (
+    (typeof patch.password === 'string' && !!patch.password) ||
+    (patch.role !== undefined && patch.role !== existing.role) ||
+    (typeof patch.email === 'string' && patch.email.trim() !== existing.email) ||
+    ((patch.status === 'active' || patch.status === 'inactive') && patch.status !== existing.status)
+  );
+}
+
+/** Why this change is refused, or null. Changes nothing. */
+export async function tmsUserEditRefusal(
+  viewer: { userId: string; role: string },
+  existing: Pick<UserRecord, 'id' | 'email' | 'role' | 'status'>,
+  patch: TmsUserPatch
+): Promise<{ status: 403 | 404; error: string } | null> {
+  // Superadmin accounts are invisible to everyone else, as in /api/admin/users/[id].
+  if (!canViewRole(viewer.role, existing.role)) return { status: 404, error: 'User not found' };
+  if (viewer.role === 'superadmin' || viewer.role === 'admin') return null;
+
+  const [roles, row] = await Promise.all([
+    listRoles(),
+    db.User.findOne({ where: { id: existing.id } as never, attributes: ['partnerId'] })
+  ]);
+  // An unknown role counts as protected.
+  const isProtected = (key: string) => RESTRICTED.has(key) || isPartnerRoleKey(key) || (roles.find((r) => r.key === key)?.isPrivileged ?? true);
+
+  if (!row || row.get('partnerId') || isProtected(existing.role)) {
+    return { status: 403, error: 'Only an Admin can change this account' };
+  }
+  if (typeof patch.role === 'string' && patch.role !== existing.role && isProtected(patch.role)) {
+    return { status: 403, error: 'Only an Admin can give this role' };
+  }
+  if ((existing.id === viewer.userId || existing.role === 'technical-manager') && changesSignIn(existing, patch)) {
+    return { status: 403, error: 'Only an Admin can change the password, role, email or status of a Technical Manager or of your own account' };
+  }
+  return null;
+}

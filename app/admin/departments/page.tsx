@@ -7,6 +7,7 @@ import AppShell from '@/components/AppShell';
 import CommonButton from '@/components/ui/CommonButton';
 import historyStyles from '@/components/quotationHistory.module.css';
 import calcStyles from '@/components/calculator.module.css';
+import { useShellData } from '@/lib/shellDataStore';
 import { useToast } from '@/components/ui/ToastProvider';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
 import pageStyles from './departmentsPage.module.css';
@@ -31,6 +32,9 @@ export default function DepartmentMasterPage() {
   const [rowError, setRowError] = useState<Record<string, string>>({});
   const [users, setUsers] = useState<{ id: string; username: string; name: string }[]>([]);
   const [featuresFor, setFeaturesFor] = useState<DepartmentRecord | null>(null);
+  // The server refuses it for everyone else.
+  const viewerRole = useShellData().sidebar?.viewer?.role;
+  const canSetManagers = viewerRole === 'admin' || viewerRole === 'superadmin';
   const toast = useToast();
   const confirm = useConfirm();
 
@@ -124,7 +128,7 @@ export default function DepartmentMasterPage() {
 
   async function saveEdit(id: string) {
     if (!editState) return;
-    const ok = await patch(id, { name: editState.name, description: editState.description, managerIds: editState.managerIds });
+    const ok = await patch(id, { name: editState.name, description: editState.description, ...(canSetManagers && { managerIds: editState.managerIds }) });
     if (ok) {
       setEditingId(null);
       setEditState(null);
@@ -248,7 +252,7 @@ export default function DepartmentMasterPage() {
                           <input className={calcStyles.formControl} value={editState.description} onChange={(e) => setEditState({ ...editState, description: e.target.value })} />
                         </td>
                         <td>
-                          <div className={pageStyles.managerPickerBox}>
+                          {!canSetManagers ? (d.managerNames.join(', ') || <span className={pageStyles.mutedNote55}>No manager set</span>) : <div className={pageStyles.managerPickerBox}>
                             {users.length === 0 && <div className={calcStyles.small}>No users available.</div>}
                             {users.map((u) => (
                               <label key={u.id} className={pageStyles.managerCheckboxRow}>
@@ -256,7 +260,7 @@ export default function DepartmentMasterPage() {
                                 {u.name || u.username}
                               </label>
                             ))}
-                          </div>
+                          </div>}
                         </td>
                         <td>{d.status === 'active' ? 'Active' : 'Inactive'}</td>
                         <td>

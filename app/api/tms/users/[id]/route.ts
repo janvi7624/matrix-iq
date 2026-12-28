@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getTmsViewer, requireTmsAction, TMS_DEPARTMENTS, TMS_ROLE_KEYS } from '@/lib/tmsAccess';
 import { findUserById, updateUser } from '@/lib/userStore';
+import { tmsUserEditRefusal } from '@/lib/tmsUserRules';
 import { apiErrorResponse } from '@/lib/apiError';
 
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -20,6 +21,9 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     if (!TMS_DEPARTMENTS.includes(existing.department as (typeof TMS_DEPARTMENTS)[number])) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
+
+    const refusal = await tmsUserEditRefusal(viewer, existing, body);
+    if (refusal) return NextResponse.json({ error: refusal.error }, { status: refusal.status });
 
     if (body.role !== undefined && !TMS_ROLE_KEYS.includes(body.role)) {
       return NextResponse.json({ error: 'Role must be one of Technical Manager, Team Lead, Engineer, or Technician' }, { status: 400 });
