@@ -1,11 +1,15 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { buildQuotationsCsv } from '@/lib/quotationStore';
 import { apiErrorResponse } from '@/lib/apiError';
+import { requireAdminAreaViewer } from '@/lib/adminRouteViewer';
 
-// Auth is enforced by middleware.ts (matcher: /api/admin/quotations/:path*).
-export async function GET() {
+// proxy.ts gates the admin area by token; this re-checks the live user and
+// limits rows to the viewer's visibility scope.
+export async function GET(request: NextRequest) {
+  const viewer = await requireAdminAreaViewer(request);
+  if (viewer instanceof NextResponse) return viewer;
   try {
-    const csv = await buildQuotationsCsv();
+    const csv = await buildQuotationsCsv(viewer.username);
     return new NextResponse(csv, {
       status: 200,
       headers: {

@@ -1,4 +1,6 @@
-import { db } from '../db';
+import { normalizeChatSettings } from './chatSettings';
+import type { Transaction } from 'sequelize';
+import { db, sequelize } from '../db';
 import { AI_SETTINGS_DEFAULTS, AIPricing, AIProviderName, AiSettings, isAIProviderName } from './types';
 import { configOrgId } from '../tenant/configOrg';
 
@@ -81,6 +83,13 @@ export function normalizeAiSettings(stored: unknown): AiSettings {
     realLeadDataApprovedProviders: Array.isArray(s.realLeadDataApprovedProviders)
       ? asProviderList(s.realLeadDataApprovedProviders)
       : d.realLeadDataApprovedProviders,
+    publicChatApprovedProviders: Array.isArray(s.publicChatApprovedProviders)
+      ? asProviderList(s.publicChatApprovedProviders)
+      : d.publicChatApprovedProviders,
+    internalChatApprovedProviders: Array.isArray(s.internalChatApprovedProviders)
+      ? asProviderList(s.internalChatApprovedProviders)
+      : d.internalChatApprovedProviders,
+    chat: normalizeChatSettings(s.chat),
     evalPaidProvidersEnabled: asBool(s.evalPaidProvidersEnabled, d.evalPaidProvidersEnabled),
     usdToInrRate: asPositiveNumber(s.usdToInrRate, d.usdToInrRate)
   };
@@ -92,9 +101,10 @@ export function normalizeAiSettings(stored: unknown): AiSettings {
  * (NANTA's), so every other organisation silently ran on NANTA's AI switch,
  * provider and rates.
  */
-async function configRow() {
+async function configRow(transaction?: Transaction) {
   const orgId = await configOrgId();
-  return db.AppConfig.findOne({ where: { organization_id: orgId } as never, order: [['createdAt', 'ASC']] });
+  const lock = transaction ? { transaction, lock: transaction.LOCK.UPDATE } : {};
+  return db.AppConfig.findOne({ where: { organization_id: orgId } as never, order: [['createdAt', 'ASC']], ...lock });
 }
 
 export async function getAiSettings(): Promise<AiSettings> {
@@ -114,11 +124,26 @@ export async function getAiSettings(): Promise<AiSettings> {
  * provider list gets emptied by somebody editing the retention window.
  */
 export async function updateAiSettings(patch: Partial<AiSettings>): Promise<AiSettings> {
-  const row = await configRow();
-  if (!row) throw new Error('app_config has no row to patch');
+  return (await changeAiSettings(() => patch)).after;
+}
 
-  const current = normalizeAiSettings(row.get('aiSettings'));
-  const merged = normalizeAiSettings({ ...current, ...patch });
-  await row.update({ aiSettings: merged } as never);
-  return merged;
+/**
+ * Same, for a change that depends on the current value. The row is locked, so
+ * two admins saving at once cannot undo each other: without it, one saving a
+ * chat limit could bring back a provider approval another had just removed.
+ * `audit` runs in the same transaction: if it throws, nothing is saved.
+ */
+export async function changeAiSettings(
+  change: (current: AiSettings) => Partial<AiSettings>,
+  audit?: (before: AiSettings, after: AiSettings, transaction: Transaction) => Promise<void>
+): Promise<{ before: AiSettings; after: AiSettings }> {
+  return sequelize.transaction(async (transaction) => {
+    const row = await configRow(transaction);
+    if (!row) throw new Error('app_config has no row to patch');
+    const before = normalizeAiSettings(row.get('aiSettings'));
+    const after = normalizeAiSettings({ ...before, ...change(before) });
+    await row.update({ aiSettings: after } as never, { transaction });
+    await audit?.(before, after, transaction);
+    return { before, after };
+  });
 }

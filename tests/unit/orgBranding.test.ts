@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('../../lib/db', () => ({ sequelize: { query: async () => [] }, db: {} }));
 vi.mock('../../lib/tenant/requestOrg', () => ({ requestOrgId: async () => null }));
 
-import { NANTA_LETTERHEAD, resolveBranding } from '../../lib/orgBranding';
+import { getCurrentOrgBranding, getOrgBranding, NANTA_LETTERHEAD, resolveBranding } from '../../lib/orgBranding';
 import { BRAND } from '../../lib/branding';
 import { NANTA_ORG_ID } from '../../lib/tenant/organizations';
 import { orgLogoUrl, POWERED_BY } from '../../lib/orgBrandingShared';
@@ -38,6 +38,20 @@ describe('resolveBranding', () => {
     expect(b.logoUrl).toBe(orgLogoUrl(ACME, 'orgs/x/uploads/branding/logo.png'));
     expect(b.primaryColor).toBe('#123456');
     expect(b.emailSenderName).toBe('Acme Robotics');
+  });
+});
+
+// The sign-in and change-password pages name the organization themselves.
+describe('with TENANT_SCOPING=enforce and no session', () => {
+  it('reads a named organization, each under its own cache entry', async () => {
+    vi.stubEnv('TENANT_SCOPING', 'enforce');
+    try {
+      expect((await getOrgBranding(NANTA_ORG_ID)).displayName).toBe(BRAND.companyName);
+      expect((await getOrgBranding(ACME)).orgId).toBe(ACME);
+      await expect(getCurrentOrgBranding()).rejects.toThrow(/Tenant scope missing/);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
 

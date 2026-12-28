@@ -1,6 +1,6 @@
-import { Model, Op } from 'sequelize';
+import { Model, Op, type Transaction } from 'sequelize';
 import { AuditLogEntry, UserRole } from './types';
-import { db } from './db';
+import { db, isUuid } from './db';
 
 function isoOrEmpty(value: unknown): string {
   if (!value) return '';
@@ -50,25 +50,40 @@ function fit(value: string): string {
   return `${value.slice(0, FIELD_MAX - 1)}…`;
 }
 
+// audit_logs.entity_id is a UUID column. Some callers have no row id and pass a
+// label instead ('ai-settings', 'options', '2026-12'): Postgres rejected those
+// INSERTs and the writers below swallowed the error, so the entry was lost.
+// The label is kept in the remarks instead.
+function auditRow(input: LogAuditInput, actorId: unknown, at: Date) {
+  const label = input.entityId && !isUuid(input.entityId) ? input.entityId : '';
+  return {
+    at,
+    by: input.by,
+    actor_id: actorId ?? null,
+    role: input.role,
+    entity_type: input.entityType,
+    entity_id: label ? null : input.entityId || null,
+    action: fit(input.action),
+    previous_status: fit(input.previousStatus),
+    new_status: fit(input.newStatus),
+    remarks: [input.remarks, label && `[${label}]`].filter(Boolean).join(' '),
+    ip: input.ip || ''
+  };
+}
+
+/** For a change that must not happen without its audit entry: throws, and joins the caller's transaction. */
+export async function logAuditOrThrow(input: LogAuditInput, transaction: Transaction): Promise<void> {
+  const actor = await db.User.findOne({ where: { username: input.by } as never, attributes: ['id'], transaction });
+  await db.AuditLog.create(auditRow(input, actor?.get('id'), new Date()) as never, { transaction });
+}
+
 // Fire-and-forget style append used by every status-changing route in the
 // Back Office workflow (demo approvals, DC lifecycle) — never throws, so a
 // logging hiccup can't block the actual workflow action.
 export async function logAudit(input: LogAuditInput): Promise<void> {
   try {
     const actor = await db.User.findOne({ where: { username: input.by } as never });
-    await db.AuditLog.create({
-      at: new Date(),
-      by: input.by,
-      actor_id: actor ? actor.get('id') : null,
-      role: input.role,
-      entity_type: input.entityType,
-      entity_id: input.entityId || null,
-      action: fit(input.action),
-      previous_status: fit(input.previousStatus),
-      new_status: fit(input.newStatus),
-      remarks: input.remarks || '',
-      ip: input.ip || ''
-    } as never);
+    await db.AuditLog.create(auditRow(input, actor?.get('id'), new Date()) as never);
   } catch {
     // never let audit logging break the actual workflow action
   }
@@ -88,19 +103,7 @@ export async function logAuditMany(entries: LogAuditInput[]): Promise<void> {
     }
     const at = new Date();
     await db.AuditLog.bulkCreate(
-      entries.map((input) => ({
-        at,
-        by: input.by,
-        actor_id: actors.get(input.by) ?? null,
-        role: input.role,
-        entity_type: input.entityType,
-        entity_id: input.entityId || null,
-        action: fit(input.action),
-        previous_status: fit(input.previousStatus),
-        new_status: fit(input.newStatus),
-        remarks: input.remarks || '',
-        ip: input.ip || ''
-      })) as never
+      entries.map((input) => auditRow(input, actors.get(input.by), at)) as never
     );
   } catch {
     // never let audit logging break the actual workflow action

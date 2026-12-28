@@ -1,10 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { deleteProduct, findProductById, updateProduct } from '@/lib/productStore';
 import { apiErrorResponse } from '@/lib/apiError';
+import { requireAdminAreaViewer } from '@/lib/adminRouteViewer';
 
 // Base auth + admin/superadmin/manager gating happens in proxy.ts (matcher: /api/admin/:path*),
 // including a blanket "DELETE under /api/admin requires superadmin" rule.
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const viewer = await requireAdminAreaViewer(request);
+  if (viewer instanceof NextResponse) return viewer;
   const { id } = await params;
   const body = await request.json().catch(() => null);
   if (!body) return NextResponse.json({ error: 'Invalid request body' }, { status: 400 });
@@ -36,6 +39,8 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
 }
 
 export async function DELETE(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const viewer = await requireAdminAreaViewer(request, { superadminOnly: true });
+  if (viewer instanceof NextResponse) return viewer;
   try {
     const { id } = await params;
     const deleted = await deleteProduct(id);

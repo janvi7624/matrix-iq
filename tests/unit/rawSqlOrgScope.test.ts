@@ -17,7 +17,9 @@ import { NANTA_ORG_ID } from '../../lib/tenant/organizations';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const migration = require('../../db/migrations/20261205100000-create-organizations-and-tenant-columns.js') as { TENANT_TABLES: string[] };
-const TENANT = new Set(migration.TENANT_TABLES);
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { LATER_TENANT_TABLES } = require('../../db/tenantTablesLater.js') as { LATER_TENANT_TABLES: string[] };
+const TENANT = new Set([...migration.TENANT_TABLES, ...LATER_TENANT_TABLES]);
 
 const ROOT = join(__dirname, '../..');
 

@@ -241,8 +241,8 @@ const SEED_MODULES: Omit<ModuleConfigRecord, 'id'>[] = [
   // admin/superadmin, see PRODUCT_MANAGER_ADMIN_RESTRICTED_KEYS below.
   // AI Sales Agent. Enabled now that the pages exist — they were seeded
   // disabled while only the APIs did, because a tile that 404s is worse than
-  // no tile. Two tiles cover four screens: these are the entry points, and
-  // AiAdminTabs moves between Settings / Scoring Rules / Run Log / Knowledge
+  // no tile. Two tiles cover five screens: these are the entry points, and
+  // AiAdminTabs moves between Settings / Chatbot / Scoring Rules / Run Log / Knowledge
   // once you are inside. Four tiles for one job would make the
   // Administration section longer without making anything easier to find.
   { key: 'ai-sales-agent', label: 'AI Settings', desc: 'Provider, spend policy, data approval and the per-department pilot switch.', icon: 'settings', href: '/admin/ai/settings', section: 'Administration', order: 94, enabled: true, isCustom: false, visibleToRoles: ['superadmin', 'admin'] },
@@ -1060,6 +1060,35 @@ async function ensureSeededAndReconciled(orgId: string): Promise<void> {
   // (see proxy.ts), so a redundant round trip here is paid constantly.
   const missing = SEED_MODULES.filter((m) => !existingKeys.has(m.key));
   if (missing.length) await db.ModuleConfig.bulkCreate(missing.map((m) => ({ ...m, organization_id: orgId })) as never);
+}
+
+/** Screen (tile) names by key, from the built-in seed list — for showing which screens a Platform module switches on. */
+export function seedTileLabels(): Record<string, string> {
+  return Object.fromEntries(SEED_MODULES.map((m) => [m.key, m.label]));
+}
+
+/**
+ * Platform → Organization → Modules: which of a module's screens are on for
+ * one organization (module_config.enabled, the same switch that org's own
+ * Module Manager uses). Takes the organization explicitly — the Platform acts
+ * on other organizations, never through the request's own org.
+ */
+export async function getOrgScreenStates(orgId: string): Promise<Record<string, boolean>> {
+  if (!isUuid(orgId)) return {};
+  await ensureSeededAndReconciled(orgId);
+  const rows = await db.ModuleConfig.findAll({ where: orgWhere(orgId), attributes: ['key', 'enabled'] });
+  return Object.fromEntries(rows.map((r) => [r.get('key') as string, !!r.get('enabled')]));
+}
+
+/** Turns exactly `onKeys` on and the rest of `moduleKeys` off for one organization. */
+export async function setOrgScreens(orgId: string, moduleKeys: string[], onKeys: string[]): Promise<void> {
+  if (!isUuid(orgId) || !moduleKeys.length) return;
+  await ensureSeededAndReconciled(orgId);
+  const on = moduleKeys.filter((k) => onKeys.includes(k));
+  const off = moduleKeys.filter((k) => !onKeys.includes(k));
+  if (on.length) await db.ModuleConfig.update({ enabled: true } as never, { where: orgWhere(orgId, { key: on }) });
+  if (off.length) await db.ModuleConfig.update({ enabled: false } as never, { where: orgWhere(orgId, { key: off }) });
+  invalidateCache(MODULES_CACHE_PREFIX + orgId);
 }
 
 export async function listModuleConfigs(): Promise<ModuleConfigRecord[]> {

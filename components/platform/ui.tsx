@@ -23,6 +23,13 @@ export function PageHeader({
 }) {
   return (
     <header className={styles.pageHead}>
+      {back && (
+        <div className={styles.crumbRow}>
+          <Link href={back.href} className={styles.crumb}>
+            <ChevronLeft size={14} aria-hidden="true" /> {back.label}
+          </Link>
+        </div>
+      )}
       <div className={styles.pageHeadMain}>
         {Icon && (
           <span className={styles.pageIcon} aria-hidden="true">
@@ -30,11 +37,6 @@ export function PageHeader({
           </span>
         )}
         <div>
-          {back && (
-            <Link href={back.href} className={styles.crumb}>
-              <ChevronLeft size={14} /> {back.label}
-            </Link>
-          )}
           <h1 className={styles.title}>{title}</h1>
           {description && <p className={styles.sub}>{description}</p>}
         </div>

@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getSessionFromRequest } from '@/lib/auth';
 import { getAppConfig, updateAppConfig } from '@/lib/appConfigStore';
 import { apiErrorResponse } from '@/lib/apiError';
+import { requireAdminAreaViewer } from '@/lib/adminRouteViewer';
 
 // Base auth + admin/superadmin/manager gating happens in proxy.ts (matcher: /api/admin/:path*).
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const viewer = await requireAdminAreaViewer(request);
+  if (viewer instanceof NextResponse) return viewer;
   try {
     const config = await getAppConfig();
     return NextResponse.json(config);
@@ -14,14 +16,14 @@ export async function GET() {
 }
 
 export async function PATCH(request: NextRequest) {
-  const session = await getSessionFromRequest(request);
-  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const viewer = await requireAdminAreaViewer(request);
+  if (viewer instanceof NextResponse) return viewer;
 
   const body = await request.json().catch(() => null);
   if (!body) return NextResponse.json({ error: 'Invalid request body' }, { status: 400 });
 
   try {
-    const updated = await updateAppConfig(body, session.username);
+    const updated = await updateAppConfig(body, viewer.username);
     return NextResponse.json(updated);
   } catch (error) {
     return apiErrorResponse(error);

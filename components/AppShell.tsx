@@ -3,6 +3,7 @@ import PortalHeader from './PortalHeader';
 import SessionTimeoutWatcher from './SessionTimeoutWatcher';
 import FilterModuleWatcher from './FilterModuleWatcher';
 import Sidebar from './Sidebar';
+import ChatWidget from './chat/ChatWidget';
 import ModuleAccessGate from './ModuleAccessGate';
 import type { CommonHeaderAction, CommonHeaderMenuItem } from './ui/CommonHeader';
 import historyStyles from './quotationHistory.module.css';
@@ -50,6 +51,8 @@ export default function AppShell({ title, subtitle, headerActions, headerMenu, f
           </main>
         </div>
       </div>
+      {/* Assistant; renders nothing where chat is switched off. */}
+      <ChatWidget />
     </div>
   );
 }

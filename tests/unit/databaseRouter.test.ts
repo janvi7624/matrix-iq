@@ -128,6 +128,16 @@ describe('resolveBundle', () => {
     expect(() => runAsOrg(ORG_A, resolveBundle)).toThrow(DatabaseUnavailableError);
   });
 
+  it('refuses an organisation database that has every migration except the chatbot one', async () => {
+    const { resolveBundle, ensureRoutingSnapshot } = await router([{ ...targetA, schemaVersion: '20270103100000-acquisition-self-approval.js' }]);
+    await ensureRoutingSnapshot();
+    expect(() => runAsOrg(ORG_A, resolveBundle)).toThrow(DatabaseUnavailableError);
+
+    const after = await router([{ ...targetA, schemaVersion: '20270104100000-chatbot-foundation.js' }]);
+    await after.ensureRoutingSnapshot();
+    expect(runAsOrg(ORG_A, after.resolveBundle)).toBe(dedicatedA);
+  });
+
   it('keeps the previous snapshot when a refresh fails', async () => {
     const mod = await import('../../lib/infrastructure/databaseRouter');
     let calls = 0;

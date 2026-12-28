@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getSessionFromRequest } from '@/lib/auth';
 import { createUser, findUserByUsername, listUsers } from '@/lib/userStore';
 import { listActiveRoles } from '@/lib/roleStore';
 import { UserRole } from '@/lib/types';
 import { apiErrorResponse } from '@/lib/apiError';
 import { resolveUserAdminAuthority } from '@/lib/userAdminScope';
 import { canViewRole } from '@/lib/permissions';
+import { requireAdminAreaViewer } from '@/lib/adminRouteViewer';
 
 // Base auth + admin/superadmin gating happens in proxy.ts (matcher:
 // /api/admin/:path*) — that only checks isPrivileged (a capability), not
@@ -14,23 +14,23 @@ import { canViewRole } from '@/lib/permissions';
 // managed department's people, same as every other admin per-user report —
 // see lib/departmentScope.ts.
 export async function GET(request: NextRequest) {
-  const session = await getSessionFromRequest(request);
-  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const viewer = await requireAdminAreaViewer(request, { departmentHead: true });
+  if (viewer instanceof NextResponse) return viewer;
 
   try {
-    const [users, authority] = await Promise.all([listUsers(), resolveUserAdminAuthority(session)]);
+    const [users, authority] = await Promise.all([listUsers(), resolveUserAdminAuthority(viewer)]);
     // Department-only for everyone below admin: the departments they manage,
     // not personal direct reports elsewhere (see resolveDepartmentOnlyScope).
     const visible = authority.seesOrgWide ? users : users.filter((u) => authority.scopedUserIds!.includes(u.id));
-    return NextResponse.json(visible.filter((u) => canViewRole(session.role, u.role)));
+    return NextResponse.json(visible.filter((u) => canViewRole(viewer.role, u.role)));
   } catch (error) {
     return apiErrorResponse(error);
   }
 }
 
 export async function POST(request: NextRequest) {
-  const session = await getSessionFromRequest(request);
-  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const viewer = await requireAdminAreaViewer(request, { departmentHead: true });
+  if (viewer instanceof NextResponse) return viewer;
 
   const body = await request.json().catch(() => null);
   const username = typeof body?.username === 'string' ? body.username.trim() : '';
@@ -45,13 +45,13 @@ export async function POST(request: NextRequest) {
 
   // Only a superadmin may create another superadmin — an "admin" account
   // can create/edit users but must not be able to mint itself a superuser.
-  if (requestedRole === 'superadmin' && session.role !== 'superadmin') {
+  if (requestedRole === 'superadmin' && viewer.role !== 'superadmin') {
     return NextResponse.json({ error: 'Only a superadmin can create a superadmin account' }, { status: 403 });
   }
 
   // Below admin (manager-role accounts and department heads): non-admin roles
   // only, and only into a department they manage — lib/userAdminScope.ts.
-  const authority = await resolveUserAdminAuthority(session);
+  const authority = await resolveUserAdminAuthority(viewer);
   let department = typeof body?.department === 'string' ? body.department.trim() : '';
   if (!authority.adminTier) {
     if (!authority.managedDepartmentNames.length) {

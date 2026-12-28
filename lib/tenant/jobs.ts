@@ -9,14 +9,14 @@ import { orgWriteLock } from '../infrastructure/writeLocks';
 // context (docs/platform-multi-tenancy-design.md §6 "Jobs"). One org failing
 // is logged and never stops the others.
 
-/** Organizations whose jobs should run: everything not suspended/cancelled/deleted. */
-export async function listJobOrganizationIds(): Promise<string[]> {
+/** Organizations whose jobs should run: everything not suspended/cancelled/deleted, or with `everyStatus` all of them. */
+export async function listJobOrganizationIds(everyStatus = false): Promise<string[]> {
   // Before the migration (scoping off) there is no organizations table to
   // ask — and only NANTA exists.
   if (tenantScopingMode() === 'off') return [NANTA_ORG_ID];
   try {
     const rows = (await runUnscoped(() =>
-      sequelize.query("SELECT id FROM organizations WHERE status IN ('trial', 'active', 'past_due') ORDER BY created_at", { type: 'SELECT' })
+      sequelize.query(`SELECT id FROM organizations ${everyStatus ? '' : "WHERE status IN ('trial', 'active', 'past_due') "}ORDER BY created_at`, { type: 'SELECT' })
     )) as { id: string }[];
     return rows.length ? rows.map((r) => r.id) : [NANTA_ORG_ID];
   } catch (error) {
@@ -41,6 +41,8 @@ export interface JobOptions {
    * belong to the platform itself.
    */
   module?: string;
+  /** Also run for suspended, cancelled and deleted organizations: for deleting old data, which must not wait for them to return. */
+  everyStatus?: boolean;
 }
 
 /** Runs `job` for every active organization, sequentially, isolating failures. */
@@ -50,7 +52,7 @@ export async function forEachJobOrganization<T>(label: string, job: () => Promis
   // any. If the snapshot can't load, each organization's queries refuse to
   // run (and are reported as failed) rather than reaching the wrong database.
   await ensureRoutingSnapshot().catch((error) => console.error(`[${label}] database routing unavailable.`, error));
-  for (const orgId of await listJobOrganizationIds()) {
+  for (const orgId of await listJobOrganizationIds(options.everyStatus)) {
     // Data being moved to another database (docs/enterprise-saas-audit.md §14):
     // its writes are refused anyway, so the job waits for the next run.
     if ((await orgWriteLock(orgId).catch(() => null)) === 'migrating') {

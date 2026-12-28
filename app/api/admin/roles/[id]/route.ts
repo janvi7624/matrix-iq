@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getSessionFromRequest } from '@/lib/auth';
 import { deleteRole, findRoleById, updateRole } from '@/lib/roleStore';
 import { RolePermissions } from '@/lib/types';
 import { apiErrorResponse } from '@/lib/apiError';
+import { requireAdminAreaViewer } from '@/lib/adminRouteViewer';
 
 function parsePermissions(body: unknown): RolePermissions | undefined {
   if (!body || typeof body !== 'object') return undefined;
@@ -32,8 +32,8 @@ function parsePermissions(body: unknown): RolePermissions | undefined {
 // Base auth + admin-area gating happens in proxy.ts (matcher: /api/admin/:path*),
 // including a blanket "DELETE under /api/admin requires superadmin" rule.
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const session = await getSessionFromRequest(request);
-  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const viewer = await requireAdminAreaViewer(request);
+  if (viewer instanceof NextResponse) return viewer;
 
   const { id } = await params;
   const body = await request.json().catch(() => null);
@@ -59,7 +59,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     const permissions = parsePermissions(body.permissions);
     if (permissions) patch.permissions = permissions;
 
-    const updated = await updateRole(id, patch, session.username);
+    const updated = await updateRole(id, patch, viewer.username);
     return NextResponse.json(updated);
   } catch (error) {
     return apiErrorResponse(error);
@@ -67,6 +67,8 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
 }
 
 export async function DELETE(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const viewer = await requireAdminAreaViewer(request, { superadminOnly: true });
+  if (viewer instanceof NextResponse) return viewer;
   try {
     const { id } = await params;
     const result = await deleteRole(id);

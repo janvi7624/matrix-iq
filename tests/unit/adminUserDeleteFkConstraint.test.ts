@@ -14,6 +14,8 @@ vi.mock('@/lib/userStore', () => ({
   updateUser: vi.fn()
 }));
 
+vi.mock('@/lib/viewerContext', () => ({ getViewerContext: vi.fn(async () => ({ userId: 'u0', username: 'sa', name: 'SA', role: 'superadmin', isPrivileged: true, partnerId: '' })) }));
+
 import { deleteUser } from '@/lib/userStore';
 import { DELETE } from '@/app/api/admin/users/[id]/route';
 

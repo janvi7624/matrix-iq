@@ -5,7 +5,8 @@ import { createPortal } from 'react-dom';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import styles from './calendarPicker.module.css';
 
-// One calendar for every <input type="date"> in the app.
+// One calendar for every <input type="date"> — and <input type="month">,
+// which opens straight on the month grid and writes yyyy-mm — in the app.
 //
 // Mounted once from AppProviders, like ResponsiveTables / AutoGrowTextareas:
 // it listens for clicks on ANY date input and opens this calendar under it,
@@ -154,7 +155,7 @@ function longLabel(iso: string): string {
 }
 
 function isDateInput(el: EventTarget | null): el is HTMLInputElement {
-  return el instanceof HTMLInputElement && el.type === 'date' && !el.hasAttribute('data-native-picker');
+  return el instanceof HTMLInputElement && (el.type === 'date' || el.type === 'month') && !el.hasAttribute('data-native-picker');
 }
 
 /** Writes through React's tracked value so controlled inputs see the change. */
@@ -180,10 +181,11 @@ export default function CalendarPicker() {
 
   const open = useCallback((el: HTMLInputElement) => {
     if (el.disabled || el.readOnly) return;
-    const start = parseIso(el.value) || parseIso(todayIso())!;
+    const monthField = el.type === 'month';
+    const start = parseIso(monthField && el.value ? `${el.value}-01` : el.value) || parseIso(todayIso())!;
     setView({ y: start.y, m: start.m });
     setFocusIso(el.value || todayIso());
-    setMode('days');
+    setMode(monthField ? 'months' : 'days');
     setTarget(el);
   }, []);
 
@@ -259,11 +261,12 @@ export default function CalendarPicker() {
   useEffect(() => {
     if (!target) return;
     const sync = () => {
-      const p = parseIso(target.value);
+      const monthField = target.type === 'month';
+      const p = parseIso(monthField ? `${target.value}-01` : target.value);
       if (!p) return;
       setView({ y: p.y, m: p.m });
       setFocusIso(target.value);
-      setMode('days');
+      setMode(monthField ? 'months' : 'days');
     };
     target.addEventListener('input', sync);
     return () => target.removeEventListener('input', sync);
@@ -303,6 +306,10 @@ export default function CalendarPicker() {
   const selected = target.value;
   const today = todayIso();
   const outOfRange = (iso: string) => (min && iso < min) || (max && iso > max);
+  // A month field (yyyy-mm): month grid only, a pick writes yyyy-mm.
+  const monthField = target.type === 'month';
+  const ym = (y: number, m: number) => `${y}-${pad(m + 1)}`;
+  const thisMonth = today.slice(0, 7);
 
   function pick(iso: string) {
     if (!target || outOfRange(iso)) return;
@@ -341,7 +348,7 @@ export default function CalendarPicker() {
     }
   }
 
-  const todayDisabled = !!outOfRange(today);
+  const todayDisabled = monthField ? !!outOfRange(thisMonth) : !!outOfRange(today);
 
   const quick = [
     { label: 'Today', q: 'today' },
@@ -352,7 +359,15 @@ export default function CalendarPicker() {
     { label: 'End of month', q: 'eom' }
   ]
     .map((x) => ({ ...x, iso: parseTypedDate(x.q)! }))
-    .filter((x) => x.iso && !outOfRange(x.iso));
+    .filter((x) => x.iso && !outOfRange(x.iso) && !monthField);
+  const shifted = (delta: number) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() + delta); return ym(d.getFullYear(), d.getMonth()); };
+  const monthQuick = monthField
+    ? [
+        { label: 'This month', v: thisMonth },
+        { label: 'Last month', v: shifted(-1) },
+        { label: 'Next month', v: shifted(1) }
+      ].filter((x) => !outOfRange(x.v))
+    : [];
 
   return createPortal(
     <div
@@ -360,11 +375,20 @@ export default function CalendarPicker() {
       className={styles.panel}
       style={pos ? { top: pos.top, left: pos.left } : { top: -9999, left: -9999 }}
       role="dialog"
-      aria-label="Choose a date"
+      aria-label={monthField ? 'Choose a month' : 'Choose a date'}
       // Keep focus in the input while clicking around the calendar, so the
       // date can still be typed into the field itself.
       onMouseDown={(e) => e.preventDefault()}
     >
+      {monthQuick.length > 0 && (
+        <div className={styles.quick}>
+          {monthQuick.map((x) => (
+            <button key={x.label} type="button" className={`${styles.quickChip} ${x.v === selected ? styles.quickChipOn : ''}`} onClick={() => pick(x.v)}>
+              {x.label}
+            </button>
+          ))}
+        </div>
+      )}
       {quick.length > 0 && (
         <div className={styles.quick}>
           {quick.map((x) => (
@@ -379,7 +403,7 @@ export default function CalendarPicker() {
         <button type="button" className={styles.navBtn} aria-label={mode === 'days' ? 'Previous month' : 'Previous year'} onClick={() => (mode === 'days' ? shiftMonth(-1) : setView((v) => ({ ...v, y: v.y - 1 })))}>
           <ChevronLeft size={16} />
         </button>
-        <button type="button" className={styles.title} onClick={() => setMode((m) => (m === 'days' ? 'months' : 'days'))} aria-label="Choose month and year">
+        <button type="button" className={styles.title} onClick={() => !monthField && setMode((m) => (m === 'days' ? 'months' : 'days'))} aria-label={monthField ? `Year ${view.y}` : 'Choose month and year'}>
           {mode === 'days' ? `${MONTHS[view.m]} ${view.y}` : view.y}
         </button>
         <button type="button" className={styles.navBtn} aria-label={mode === 'days' ? 'Next month' : 'Next year'} onClick={() => (mode === 'days' ? shiftMonth(1) : setView((v) => ({ ...v, y: v.y + 1 })))}>
@@ -427,14 +451,17 @@ export default function CalendarPicker() {
           {MONTHS.map((name, i) => {
             const lastIso = toIso(view.y, i, new Date(view.y, i + 1, 0).getDate());
             const firstIso = toIso(view.y, i, 1);
-            const disabled = (min && lastIso < min) || (max && firstIso > max);
+            const disabled = monthField ? !!outOfRange(ym(view.y, i)) : (min && lastIso < min) || (max && firstIso > max);
+            const active = monthField ? ym(view.y, i) === selected : i === view.m;
             return (
               <button
                 key={name}
                 type="button"
                 disabled={!!disabled}
-                className={`${styles.month} ${i === view.m ? styles.monthActive : ''}`}
+                className={`${styles.month} ${active ? styles.monthActive : ''} ${monthField && ym(view.y, i) === thisMonth ? styles.dayToday : ''}`}
+                aria-pressed={monthField ? active : undefined}
                 onClick={() => {
+                  if (monthField) return pick(ym(view.y, i));
                   setView((v) => ({ ...v, m: i }));
                   setMode('days');
                 }}
@@ -452,8 +479,8 @@ export default function CalendarPicker() {
             Clear
           </button>
         ) : <span />}
-        <button type="button" className={styles.todayBtn} disabled={todayDisabled} onClick={() => pick(today)}>
-          Today
+        <button type="button" className={styles.todayBtn} disabled={todayDisabled} onClick={() => pick(monthField ? thisMonth : today)}>
+          {monthField ? 'This month' : 'Today'}
         </button>
       </div>
     </div>,

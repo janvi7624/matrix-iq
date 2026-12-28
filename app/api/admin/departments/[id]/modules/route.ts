@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getSessionFromRequest } from '@/lib/auth';
 import { findDepartmentById, listDepartments } from '@/lib/departmentStore';
 import { listModuleConfigs, setDepartmentModules } from '@/lib/moduleConfigStore';
 import { apiErrorResponse } from '@/lib/apiError';
 import { logAudit } from '@/lib/auditLogStore';
 import { getClientIp } from '@/lib/requestIp';
+import { requireAdminAreaViewer } from '@/lib/adminRouteViewer';
 
 // Department Master → "Features": which modules this department's employees
 // can see. The same visibleToDepartments list Module Manager edits per
@@ -12,8 +12,8 @@ import { getClientIp } from '@/lib/requestIp';
 // happens in proxy.ts (matcher: /api/admin/:path*).
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const session = await getSessionFromRequest(request);
-  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const viewer = await requireAdminAreaViewer(request);
+  if (viewer instanceof NextResponse) return viewer;
   const { id } = await params;
   try {
     const department = await findDepartmentById(id);
@@ -33,8 +33,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 }
 
 export async function PUT(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const session = await getSessionFromRequest(request);
-  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const viewer = await requireAdminAreaViewer(request);
+  if (viewer instanceof NextResponse) return viewer;
   const { id } = await params;
   const body = await request.json().catch(() => null);
   if (!body || !Array.isArray(body.keys) || !body.keys.every((k: unknown) => typeof k === 'string')) {
@@ -48,8 +48,8 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     const allDepartments = (await listDepartments()).map((d) => d.name);
     const result = await setDepartmentModules(department.name, keys, allDepartments);
     await logAudit({
-      by: session.username,
-      role: session.role,
+      by: viewer.username,
+      role: viewer.role,
       entityType: 'department',
       entityId: department.id,
       action: `Features for ${department.name} updated (${keys.length} visible)`,

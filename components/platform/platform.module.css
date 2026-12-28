@@ -28,7 +28,7 @@
 
 /* ---------- Sidebar ---------- */
 .sidebar {
-  position: sticky; top: 0; height: 100vh; overflow-y: auto;
+  position: sticky; top: 0; height: 100vh; box-sizing: border-box; overflow: hidden;
   display: flex; flex-direction: column; gap: 18px;
   background: linear-gradient(180deg, #0b1220 0%, #111a2e 100%);
   color: #fff; padding: 20px 14px;
@@ -36,7 +36,15 @@
 .sideBrand { display: flex; align-items: center; gap: 10px; font-weight: 900; font-size: 17px; padding: 4px 8px 14px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
 .sideLogo { display: block; flex-shrink: 0; box-sizing: content-box; padding: 6px 10px; background: #fff; border-radius: 10px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25); }
 .sideBrand span { display: block; color: rgba(255, 255, 255, 0.55); font-size: 10.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.16em; margin-top: 1px; }
-.sideNav { display: flex; flex-direction: column; gap: 16px; flex: 1; }
+/* Only the menu scrolls, with the app's slim menu scrollbar (globals.css). It
+   reaches the sidebar's edges so the active item's marker is not cut off; the
+   scrollbar's own 8px makes up the rest of the right padding. */
+.sideNav {
+  composes: mx-menu-scroll from global;
+  display: flex; flex-direction: column; gap: 16px; flex: 1; min-height: 0;
+  overflow-x: hidden; overflow-y: auto; margin: 0 -14px; padding: 0 6px 0 14px;
+}
+.sideBrand, .sideFoot { flex-shrink: 0; }
 .sideGroup { display: flex; flex-direction: column; gap: 2px; }
 .sideGroupTitle { font-size: 10.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.14em; color: rgba(255, 255, 255, 0.4); padding: 0 12px 6px; }
 .sideItem {
@@ -79,7 +87,7 @@
 
 /* ---------- Page header (ui.tsx PageHeader) ---------- */
 .head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
-.pageHead { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding-bottom: 2px; }
+.pageHead { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; align-content: flex-start; padding-bottom: 2px; }
 .pageHeadMain { display: flex; align-items: flex-start; gap: 14px; min-width: 0; }
 .pageIcon {
   display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
@@ -87,6 +95,9 @@
 }
 .pageActions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .crumb { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--pf-muted, #64748b); text-decoration: none; margin-bottom: 4px; font-weight: 600; }
+/* The back link on its own line, so the icon lines up with the title. */
+.crumbRow { flex: 0 0 100%; margin-bottom: -6px; }
+.crumbRow .crumb { margin-bottom: 0; }
 .crumb:hover { color: var(--mx-brand-text); }
 .title { margin: 0; font-size: 24px; line-height: 1.2; font-weight: 800; letter-spacing: -0.01em; color: var(--pf-ink, #0f172a); }
 .sub { margin: 4px 0 0; color: var(--pf-muted, #64748b); font-size: 14px; line-height: 1.5; max-width: 760px; }
@@ -325,7 +336,7 @@ a.listRow:hover { background: #fafbfd; }
 @media (max-width: 900px) {
   .frame { grid-template-columns: 1fr; }
   .sidebar { position: static; height: auto; padding: 14px; }
-  .sideNav { flex-direction: row; flex-wrap: wrap; gap: 10px; }
+  .sideNav { flex-direction: row; flex-wrap: wrap; gap: 10px; overflow: visible; margin: 0; padding: 0; }
   .sideGroup { flex-direction: row; flex-wrap: wrap; }
   .sideGroupTitle { display: none; }
   .sideItemActive::before { display: none; }
@@ -460,3 +471,36 @@ a.listRow:hover { background: #fafbfd; }
   .shell, .main, .frame, .frameMain { display: block !important; padding: 0 !important; margin: 0 !important; background: #fff !important; }
   .docSheet { border: none; padding: 0; max-width: none; }
 }
+
+/* On/Off switch on the organization Modules tab */
+.switch { position: relative; width: 42px; height: 24px; border-radius: 999px; border: none; background: #d1d5db; cursor: pointer; padding: 0; transition: background 0.15s; }
+.switch:disabled { opacity: 0.5; cursor: progress; }
+.switch:focus-visible { outline: 2px solid #dc2626; outline-offset: 2px; }
+.switchOn { background: #16a34a; }
+.switchKnob { position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,0.25); transition: transform 0.15s; }
+.switchOn .switchKnob { transform: translateX(18px); }
+
+/* Modules tab: module name row and its screens as chips */
+.modHead { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.modPrice { font-size: 12px; color: #64748b; }
+.modScreens { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 6px; max-width: 520px; }
+.modCount { font-size: 11px; font-weight: 700; color: #475569; text-transform: uppercase; letter-spacing: 0.04em; margin-right: 2px; }
+.screenChip { font-size: 11.5px; line-height: 1; padding: 4px 8px; border-radius: 999px; background: #f1f5f9; color: #334155; border: 1px solid #e2e8f0; white-space: nowrap; }
+.screenChipOff { background: transparent; color: #94a3b8; text-decoration: line-through; border-style: dashed; }
+.modEdit { font-size: 12px; font-weight: 600; color: #dc2626; background: none; border: none; padding: 2px 6px; cursor: pointer; border-radius: 6px; }
+.modEdit:hover { background: #fef2f2; }
+.modEdit:disabled { opacity: 0.5; cursor: progress; }
+
+/* Screen picker in the module on/off dialog */
+.pickBox { margin: 14px 0 18px; }
+.pickHead { display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: #475569; margin-bottom: 8px; }
+.pickHead strong { color: #0f172a; }
+.pickGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; max-height: 280px; overflow-y: auto; padding: 2px; }
+.pickCard { position: relative; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; font-size: 13.5px; color: #334155; cursor: pointer; transition: border-color 0.12s, background 0.12s, box-shadow 0.12s; }
+.pickCard:hover { border-color: #cbd5e1; box-shadow: 0 1px 3px rgba(15,23,42,0.06); }
+.pickCardOn { border-color: #16a34a; background: #f0fdf4; color: #14532d; font-weight: 600; }
+.pickInput { position: absolute; opacity: 0; pointer-events: none; }
+.pickCard:has(.pickInput:focus-visible) { outline: 2px solid #16a34a; outline-offset: 2px; }
+.pickTick { flex: none; width: 18px; height: 18px; border-radius: 5px; border: 1.5px solid #cbd5e1; display: grid; place-items: center; font-size: 12px; line-height: 1; color: #fff; background: #fff; }
+.pickCardOn .pickTick { background: #16a34a; border-color: #16a34a; }
+.pickWarn { margin-top: 8px; font-size: 12.5px; color: #b45309; }

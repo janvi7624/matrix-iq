@@ -25,6 +25,7 @@ export const PAGE_ROUTES: readonly string[] = [
   '/admin-expenses',
   '/admin-expenses/[batchId]/edit',
   '/admin-expenses/new',
+  '/admin/ai/chat',
   '/admin/ai/runs',
   '/admin/ai/score-rules',
   '/admin/ai/settings',

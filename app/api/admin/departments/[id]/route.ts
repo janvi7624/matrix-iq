@@ -1,15 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getSessionFromRequest } from '@/lib/auth';
 import { deleteDepartment, findDepartmentById, updateDepartment } from '@/lib/departmentStore';
 import { apiErrorResponse } from '@/lib/apiError';
 import { logAudit } from '@/lib/auditLogStore';
 import { getClientIp } from '@/lib/requestIp';
+import { requireAdminAreaViewer } from '@/lib/adminRouteViewer';
 
 // Base auth + admin-area gating happens in proxy.ts (matcher: /api/admin/:path*),
 // including a blanket "DELETE under /api/admin requires superadmin" rule.
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const session = await getSessionFromRequest(request);
-  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const viewer = await requireAdminAreaViewer(request);
+  if (viewer instanceof NextResponse) return viewer;
 
   const { id } = await params;
   const body = await request.json().catch(() => null);
@@ -25,7 +25,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     if (body.status === 'active' || body.status === 'inactive') patch.status = body.status;
     if (Array.isArray(body.managerIds) && body.managerIds.every((x: unknown) => typeof x === 'string')) patch.managerIds = body.managerIds;
 
-    const updated = await updateDepartment(id, patch, session.username);
+    const updated = await updateDepartment(id, patch, viewer.username);
 
     if (patch.managerIds && updated) {
       const before = new Set(existing.managerNames);
@@ -33,8 +33,8 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       const changed = before.size !== after.size || [...before].some((n) => !after.has(n));
       if (changed) {
         await logAudit({
-          by: session.username,
-          role: session.role,
+          by: viewer.username,
+          role: viewer.role,
           entityType: 'department',
           entityId: id,
           action: existing.managerIds.length ? 'Department manager changed' : 'Department manager assigned',
@@ -53,6 +53,8 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
 }
 
 export async function DELETE(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const viewer = await requireAdminAreaViewer(request, { superadminOnly: true });
+  if (viewer instanceof NextResponse) return viewer;
   try {
     const { id } = await params;
     const result = await deleteDepartment(id);

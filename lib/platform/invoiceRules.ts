@@ -94,6 +94,30 @@ export interface PricedGrant {
   source: string;
 }
 
+/**
+ * A module the plan includes but the Platform turned OFF for this
+ * organization (a live restriction): credited at its Module Master price,
+ * decided Dec 2026 — turning a plan module off really lowers the bill.
+ */
+export interface ModuleCredit {
+  moduleKey: string;
+  moduleName: string;
+  priceMonthly: number;
+}
+
+/** Credit lines for plan modules turned off, never more in total than the plan price. Pure. */
+export function moduleCreditLines(credits: readonly ModuleCredit[], planPrice: number): InvoiceLineInput[] {
+  let room = Math.max(0, planPrice);
+  const out: InvoiceLineInput[] = [];
+  for (const c of credits) {
+    const amount = Math.min(Math.max(0, c.priceMonthly), room);
+    if (!(amount > 0)) continue;
+    room -= amount;
+    out.push({ kind: 'module', description: `Module turned off: ${c.moduleName}`, quantity: 1, unitPrice: -amount, recurring: true, sourceRef: `module-off:${c.moduleKey}` });
+  }
+  return out;
+}
+
 /** A customization with an explicitly agreed recurring fee. */
 export interface RecurringCustomizationFee {
   requestId: string;
@@ -128,6 +152,8 @@ export function subscriptionLines(input: {
   notBilled?: ReadonlyMap<string, string>;
   /** Module keys whose priced grants are not billed this month (see notBilledGrants). */
   notBilledGrants?: ReadonlyMap<string, string>;
+  /** Plan modules turned off (credited). */
+  moduleCredits?: readonly ModuleCredit[];
 }): InvoiceLine[] {
   const lines: InvoiceLineInput[] = [];
   const { bill } = input;
@@ -163,6 +189,7 @@ export function subscriptionLines(input: {
     if (!(g.priceMonthly > 0) || billedByCustomization.has(g.moduleKey) || billedAsAddOn.has(g.moduleKey) || input.notBilledGrants?.has(g.moduleKey)) continue;
     lines.push({ kind: 'module', description: `Module: ${g.moduleName}`, quantity: 1, unitPrice: g.priceMonthly, recurring: true, sourceRef: `module:${g.moduleKey}` });
   }
+  if (!bill.quoted && input.moduleCredits?.length) lines.push(...moduleCreditLines(input.moduleCredits, bill.planPrice ?? 0));
   return lines.map(normalizeLine);
 }
 

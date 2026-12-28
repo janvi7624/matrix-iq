@@ -1,15 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { readUploadFormData, UploadTooLargeError } from '@/lib/uploadRequest';
-import { getSessionFromRequest } from '@/lib/auth';
 import { parseEmployeeXlsxBuffer, processEmployeeImport } from '@/lib/userImportStore';
 import { apiErrorResponse } from '@/lib/apiError';
+import { requireAdminAreaViewer } from '@/lib/adminRouteViewer';
 
 // Admin/superadmin only — a Manager is privileged everywhere else in the app
 // (proxy.ts) but must NOT reach bulk employee import or credentials.
 export async function POST(request: NextRequest) {
-  const session = await getSessionFromRequest(request);
-  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  if (session.role !== 'admin' && session.role !== 'superadmin') {
+  const viewer = await requireAdminAreaViewer(request);
+  if (viewer instanceof NextResponse) return viewer;
+  if (viewer.role !== 'admin' && viewer.role !== 'superadmin') {
     return NextResponse.json({ error: 'Forbidden — Admin or Super Admin only' }, { status: 403 });
   }
 
@@ -27,8 +27,8 @@ export async function POST(request: NextRequest) {
 
     const result = await processEmployeeImport(rawRows, {
       dryRun: true,
-      importedBy: session.username,
-      importedByRole: session.role,
+      importedBy: viewer.username,
+      importedByRole: viewer.role,
       fileName: file.name
     });
     return NextResponse.json(result);

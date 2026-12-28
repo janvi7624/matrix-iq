@@ -1,3 +1,8 @@
+// Rendered per request: the branding is the signed-in organization's. Prerendered
+// at build time there is no session, so every organization got NANTA's card
+// (and the build failed under TENANT_SCOPING=enforce).
+export const dynamic = 'force-dynamic';
+
 import ChangePasswordClient from './ChangePasswordClient';
 import { getCurrentOrgBranding, getOrgBranding } from '@/lib/orgBranding';
 import { NANTA_ORG_ID } from '@/lib/tenant/organizations';

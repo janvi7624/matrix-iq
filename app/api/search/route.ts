@@ -25,8 +25,8 @@ function matches(query: string, ...fields: (string | undefined)[]): boolean {
 // header/sidebar, so this route existing doesn't change their experience.
 // Quotations already have a dedicated search query (searchQuotations);
 // Projects/Leads/Site Visits don't have one at the store layer, so this
-// route does the text match server-side against the already-org-wide-scoped
-// list (privileged=true) rather than shipping the raw list to the client.
+// route does the text match server-side against the viewer-scoped
+// lists (resolveVisibilityScope) rather than shipping the raw list to the client.
 export async function GET(request: NextRequest) {
   const viewer = await getViewerContext(request);
   if (!viewer) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -40,7 +40,7 @@ export async function GET(request: NextRequest) {
   try {
     const [projects, quotations, leads, siteVisits] = await Promise.all([
       projectStore.listLight(viewer.username, true),
-      searchQuotations(query),
+      searchQuotations(query, viewer.username),
       leadStore.list(viewer.username, true),
       siteVisitStore.list(viewer.username, true)
     ]);

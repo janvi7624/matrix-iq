@@ -15,6 +15,9 @@
 //   DATABASE_URL in .env.production  (+ its DATABASE_SSL_MODE / _SSL_CA / _SCHEMA)
 // Target (overwritten): DATABASE_URL in .env.local, or SYNC_TARGET_DATABASE_URL
 //   (+ DATABASE_SSL_MODE / DATABASE_SSL_CA / DATABASE_SCHEMA of .env.local)
+// The target's database name must contain the word "dev" (matrixiq_dev) and not
+// "prod". Anything else is refused, even with --yes, so swapped URLs do not
+// overwrite a production database.
 //
 // How it works
 // - Dev keeps its own SCHEMA (tables, columns, indexes, migrations); only the
@@ -227,12 +230,18 @@ async function copyTable(src, dst, srcSchema, dstSchema, { table, cols, overridi
   return total;
 }
 
+// "dev" as a whole word: matrixiq_dev, dev-copy, myapp_development. Not "devices".
+const isDevName = (name) => /(^|[^a-z])dev(elopment)?([^a-z]|$)/i.test(name) && !/prod/i.test(name);
+
 async function main() {
   const source = endpoint('prod', 'SYNC_SOURCE_DATABASE_URL', prodEnv());
   const target = endpoint('dev', 'SYNC_TARGET_DATABASE_URL', { source: '.env.local (DATABASE_URL)', env: readEnvFile('.env.local') });
 
   if (source.host === target.host && source.port === target.port && source.database === target.database) {
     fail(`Source and target are the same database (${source.display}). Refusing.`);
+  }
+  if (!isDevName(target.database)) {
+    fail(`The target ${target.display} is not named as a dev database, and this would erase it. Refusing. Check that the prod and dev URLs are not swapped.`);
   }
 
   console.log(`Source (prod, read only): ${source.display}`);

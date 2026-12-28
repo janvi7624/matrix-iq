@@ -660,8 +660,11 @@ async function attachPartnerShareState(records: QuotationRecord[]): Promise<Quot
   });
 }
 
-export async function searchQuotations(query?: string): Promise<QuotationRecord[]> {
-  return searchQuotationsFiltered({ query });
+// viewerUsername: when given, rows are limited to what that viewer may see
+// (resolveVisibilityScope; only viewAllDepartments sees everything). Omitted,
+// the result is unscoped as before, for callers that do their own checks.
+export async function searchQuotations(query?: string, viewerUsername?: string): Promise<QuotationRecord[]> {
+  return searchQuotationsFiltered({ query, viewerUsername });
 }
 
 // Lightweight count for the Dashboard KPI row — avoids loading every
@@ -715,8 +718,8 @@ function csvEscape(value: unknown): string {
   return str;
 }
 
-export async function buildQuotationsCsv(): Promise<string> {
-  const records = await searchQuotations();
+export async function buildQuotationsCsv(viewerUsername?: string): Promise<string> {
+  const records = await searchQuotations(undefined, viewerUsername);
   const header = CSV_COLUMNS.map((c) => csvEscape(c.header)).join(',');
   const rows = records.map((r) => CSV_COLUMNS.map((c) => csvEscape(r[c.key])).join(','));
   return [header, ...rows].join('\r\n') + '\r\n';

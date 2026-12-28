@@ -247,7 +247,7 @@ async function readAllLight(): Promise<ProjectRecord[]> {
 // A project's Lead / Mentor (project_lead_id) sees it too — being named the
 // lead is what puts a project in their own Project Dashboard, on top of the
 // ones they own. Same shape as the assigned technical person branch above.
-async function resolveOwnerWhere(viewerUsername: string): Promise<Record<string, unknown>> {
+export async function projectOwnerWhere(viewerUsername: string): Promise<Record<string, unknown>> {
   const scope = await resolveVisibilityScope(viewerUsername);
   if (!scope.scopedUserIds) return {};
   // assigned_technical_person_id only ever covers the PRIMARY (first-assigned)
@@ -271,13 +271,13 @@ async function resolveOwnerWhere(viewerUsername: string): Promise<Record<string,
 }
 
 async function list(viewerUsername: string): Promise<ProjectRecord[]> {
-  const where = await resolveOwnerWhere(viewerUsername);
+  const where = await projectOwnerWhere(viewerUsername);
   const rows = await db.Project.findAll({ where: where as never, include: allIncludes, order: [['created_at', 'DESC']] });
   return rows.map(toRecord);
 }
 
 async function listLight(viewerUsername: string): Promise<ProjectRecord[]> {
-  const where = await resolveOwnerWhere(viewerUsername);
+  const where = await projectOwnerWhere(viewerUsername);
   const rows = await db.Project.findAll({ where: where as never, include: lightIncludes, order: [['created_at', 'DESC']] });
   return rows.map(toRecord);
 }
@@ -314,7 +314,7 @@ const DASHBOARD_ATTRIBUTES = ['id', 'created_by', 'status', 'stage', 'lead_confi
  * This keeps the exact same logic, over far fewer columns and joins.
  */
 async function listLightForDashboard(viewerUsername: string): Promise<ProjectRecord[]> {
-  const where = await resolveOwnerWhere(viewerUsername);
+  const where = await projectOwnerWhere(viewerUsername);
   const rows = await db.Project.findAll({
     where: where as never,
     include: [creatorInclude],
@@ -385,7 +385,7 @@ async function buildProjectWhere(
   query: ProjectListQuery,
   options: { includeStatus: boolean }
 ): Promise<Record<string | symbol, unknown>> {
-  const and: Record<string | symbol, unknown>[] = [await resolveOwnerWhere(viewerUsername)];
+  const and: Record<string | symbol, unknown>[] = [await projectOwnerWhere(viewerUsername)];
 
   const search = (query.search || '').trim();
   if (search) {
@@ -563,7 +563,7 @@ async function getProjectFacets(viewerUsername: string, viewerUserId: string, qu
     if (plain.status !== 'won' && plain.status !== 'lost') openValue += value;
   }
 
-  const grandTotal = await db.Project.count({ where: (await resolveOwnerWhere(viewerUsername)) as never });
+  const grandTotal = await db.Project.count({ where: (await projectOwnerWhere(viewerUsername)) as never });
 
   return { statusCounts, hiddenClosedCount, totalValue, openValue, total, grandTotal };
 }
@@ -581,7 +581,7 @@ export interface ProjectFilterOptions {
  * used to derive from the full `projects` array before pagination existed.
  */
 async function listProjectFilterOptions(viewerUsername: string): Promise<ProjectFilterOptions> {
-  const where = await resolveOwnerWhere(viewerUsername);
+  const where = await projectOwnerWhere(viewerUsername);
   const rows = await db.Project.findAll({ where: where as never, attributes: ['sales_person', 'source'], group: ['sales_person', 'source'] });
   const usernames = new Set<string>();
   const sources = new Set<string>();
@@ -622,7 +622,7 @@ export interface ProjectDirectoryEntry {
  * project for the same client copies who they are, never the previous deal.
  */
 async function listClientDirectory(viewerUsername: string): Promise<ProjectDirectoryEntry[]> {
-  const where = await resolveOwnerWhere(viewerUsername);
+  const where = await projectOwnerWhere(viewerUsername);
   const rows = await db.Project.findAll({
     where: where as never,
     attributes: ['id', 'client_name', 'company', 'contact_person', 'phone', 'alt_contact_phone', 'email', 'address', 'state', 'city'],
@@ -1010,7 +1010,7 @@ export async function resolveProjectDeadlineTier(viewer: { username: string; rol
 // list/listLight keep accepting viewerIsPrivileged for call-site
 // compatibility (every route still has it handy from getViewerContext) but
 // no longer use it directly — visibility is resolved from the viewer's
-// department scope instead (see resolveOwnerWhere/resolveVisibilityScope).
+// department scope instead (see projectOwnerWhere/resolveVisibilityScope).
 // remove() below still keys deletion rights off viewerIsPrivileged, which is
 // a capability check, not a visibility one, and stays exactly as it was.
 export const projectStore = {
