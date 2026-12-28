@@ -298,7 +298,7 @@ export const CORE_NAV_KEYS: readonly string[] = [
  * longer module prefixes above take their sub-paths.
  */
 export const CORE_ROUTE_PREFIXES: readonly string[] = [
-  '/', '/login', '/change-password', '/profile', '/features', '/pricing', '/request-demo', '/about', '/contact', '/terms', '/robots.txt', '/.well-known', '/feedback', '/feedback-forms', '/employee-exit',
+  '/', '/login', '/change-password', '/profile', '/features', '/pricing', '/request-demo', '/feedback', '/feedback-forms', '/employee-exit',
   '/admin', '/hr', '/platform', '/settings',
   '/api/auth', '/api/chat', '/api/config', '/api/countries', '/api/dashboard', '/api/departments', '/api/health', '/api/modules', '/api/notifications',
   '/api/profile', '/api/search', '/api/sidebar', '/api/uploads', '/api/user-admin', '/api/users', '/api/announcements', '/api/cron',

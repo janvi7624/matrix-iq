@@ -20,7 +20,7 @@ export default function NotFound() {
         <h2 className={styles.errorHeading}>Page not found</h2>
         <p className={styles.errorBody}>The page you&apos;re looking for doesn&apos;t exist or may have moved.</p>
         <CommonButton href="/" variant="primary" leadingIcon={<LayoutDashboard />}>
-          Go to home
+          Go to Dashboard
         </CommonButton>
       </main>
     </div>

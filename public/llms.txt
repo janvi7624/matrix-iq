@@ -26,13 +26,13 @@ MatrixIQ is offered to organizations as a hosted, multi-user web application tha
 
 ## Product pages
 
-- [Features overview](https://matrix-iq.nantatech.com/features): Every MatrixIQ feature area
-- [CRM & lead management](https://matrix-iq.nantatech.com/features/crm): Lead capture, assignment and follow-ups
-- [Quotation management](https://matrix-iq.nantatech.com/features/quotation-management): Estimators, versions and branded quotations
-- [Project & task management](https://matrix-iq.nantatech.com/features/project-management): Phases, tasks and deadlines
-- [BOM & procurement](https://matrix-iq.nantatech.com/features/procurement): Bill of materials approvals and purchasing
-- [Partner portal](https://matrix-iq.nantatech.com/features/partner-portal): Partner leads, quotations, demos and support
-- [Workflow automation](https://matrix-iq.nantatech.com/features/workflow-automation): Approvals, reminders and records created automatically
+- Features overview: https://matrix-iq.nantatech.com/features
+- CRM & lead management: https://matrix-iq.nantatech.com/features/crm
+- Quotation management: https://matrix-iq.nantatech.com/features/quotation-management
+- Project & task management: https://matrix-iq.nantatech.com/features/project-management
+- BOM & procurement: https://matrix-iq.nantatech.com/features/procurement
+- Partner portal: https://matrix-iq.nantatech.com/features/partner-portal
+- Workflow automation: https://matrix-iq.nantatech.com/features/workflow-automation
 
 ## How work flows
 
@@ -45,21 +45,11 @@ Lead → Project → Demo → Quotation → Purchase order → Delivery → Bill
 
 ## Official links
 
-- [MatrixIQ website](https://matrix-iq.nantatech.com/): Home page
-- [Pricing](https://matrix-iq.nantatech.com/pricing): Plans, prices and billing questions
-- [Request a demo](https://matrix-iq.nantatech.com/request-demo): Form for a 30-minute walkthrough
-- [About](https://matrix-iq.nantatech.com/about): What MatrixIQ is and who makes it
-- [Contact](https://matrix-iq.nantatech.com/contact): Phone, email and office address
-- [Terms](https://matrix-iq.nantatech.com/terms): Terms for using this website
-
-## For AI agents
-
-Every page above is also available as Markdown: send the header `Accept: text/markdown`.
-
-- [MCP server card](https://matrix-iq.nantatech.com/.well-known/mcp/server-card.json): Read-only MCP server with overview, features, pricing and contact tools
+- Website: https://matrix-iq.nantatech.com/
+- Pricing: https://matrix-iq.nantatech.com/pricing
+- Request a demo: https://matrix-iq.nantatech.com/request-demo
+- Contact: contact@nantatech.com, +91 99090 41679
 
 ## Company
 
 NANTA TECH LIMITED, 204–207, 2nd Floor, 'F' Block, Shivalik Sharda Harmony, Panjarapole Crossroads, Ambawadi, Ahmedabad 380015, Gujarat, India.
-
-Email contact@nantatech.com, phone +91 99090 41679.

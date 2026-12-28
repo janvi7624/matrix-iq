@@ -1,7 +1,0 @@
-/* About, Contact and Terms — inside landing.module.css's .page (--l-* tokens). */
-.sections { max-width: 760px; margin-top: 44px; }
-.sections section { padding: 24px 0; border-top: 1px solid var(--l-line); }
-.sections h2 { margin: 0 0 10px; font-size: 20px; font-weight: 700; letter-spacing: -0.01em; }
-.sections p { margin: 0 0 10px; font-size: 16px; line-height: 1.65; color: var(--l-muted); }
-.sections ul { display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 0; padding: 0; list-style: none; }
-.sections li a { display: inline-block; padding: 4px 0; font-size: 16px; font-weight: 600; color: var(--l-red); text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
