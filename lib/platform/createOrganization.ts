@@ -89,7 +89,8 @@ export function orgAppConfigSeed(input: NewOrganizationInput) {
 
 export async function createOrganization(
   input: NewOrganizationInput,
-  actor: { id: string; email: string; ip: string }
+  // id is null when a script creates the organization (scripts/create-organization.ts).
+  actor: { id: string | null; email: string; ip: string }
 ): Promise<{ id: string; loginUrl: string; adminUsername: string; tempPassword: string }> {
   if (tenantScopingMode() === 'off') {
     // With scoping off nothing stamps organization_id, so the new org's admin
