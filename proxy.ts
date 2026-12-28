@@ -8,6 +8,9 @@ import { PARTNER_HOME, isPartnerPath, isPartnerPortalArea } from '@/lib/partnerR
 import { mayReachAdminArea } from '@/lib/adminAreaAccess';
 // Web Crypto only, no imports of its own.
 import { trustedOrgHeaders } from '@/lib/tenant/orgHeader';
+// Pure, no imports of their own.
+import { isPrivateAppPath } from '@/lib/appSections';
+import { prefersMarkdown } from '@/lib/publicSite/accept';
 // Pure, no imports of its own (shared with next.config.ts).
 import { nonceCspHeader } from '@/lib/security/contentSecurityPolicy.js';
 
@@ -83,7 +86,7 @@ const PUBLIC_PATHS = new Set([
 const PUBLIC_PREFIXES = ['/api/public/', '/share/design/', '/careers/'];
 // Reachable without a session, but still run through the normal gates for a
 // signed-in user (so '/' keeps the mustChangePassword / partner redirects).
-const LOGGED_OUT_PUBLIC_PATHS = new Set(['/', '/pricing', '/request-demo', '/sitemap.xml', '/robots.txt', '/llms.txt', '/opengraph-image', '/twitter-image']);
+const LOGGED_OUT_PUBLIC_PATHS = new Set(['/', '/pricing', '/request-demo', '/about', '/contact', '/terms', '/.well-known/mcp/server-card.json', '/.well-known/ai-catalog.json', '/sitemap.xml', '/robots.txt', '/llms.txt', '/opengraph-image', '/twitter-image']);
 // Reachable even while a bulk-imported account is force-locked to changing
 // its temporary password — see the mustChangePassword gate below.
 const CHANGE_PASSWORD_ALLOWED_PATHS = new Set(['/change-password', '/api/auth/change-password', '/api/auth/change-password/skip', '/api/auth/me', '/api/auth/heartbeat']);
@@ -110,8 +113,17 @@ export async function proxy(request: NextRequest) {
     // with no session (app/page.tsx decides — a signed-in user gets the
     // dashboard there), plus pricing, the demo form and the SEO files. Its
     // submit API sits under /api/public/ above.
-    if (LOGGED_OUT_PUBLIC_PATHS.has(pathname) || isPublicFeaturePath(pathname)) return passThrough(request, null);
+    if (LOGGED_OUT_PUBLIC_PATHS.has(pathname) || isPublicFeaturePath(pathname)) {
+      // An agent that asks for Markdown gets the page's Markdown copy.
+      if (isPublicPage(pathname) && prefersMarkdown(request.headers.get('accept'))) {
+        return passThrough(request, null, `/api/public/markdown${pathname === '/' ? '' : pathname}`);
+      }
+      return passThrough(request, null);
+    }
     if (isApi) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    // Nothing lives here: a real 404, not a login page. Sent to an address that
+    // can never have a page, so a section missing from the list stays closed.
+    if (!isPrivateAppPath(pathname)) return passThrough(request, null, '/_no-such-page');
     const loginUrl = new URL('/login', request.url);
     loginUrl.searchParams.set('next', pathname);
     return NextResponse.redirect(loginUrl);
@@ -186,11 +198,11 @@ export async function proxy(request: NextRequest) {
 // With CSP_SCRIPT_NONCE on (fixed at build time, next.config.ts), every page
 // request also gets a fresh nonce: the policy goes on the request, where Next
 // reads the nonce and puts it on its own scripts, and on the response.
-async function passThrough(request: NextRequest, orgId: string | null): Promise<NextResponse> {
+async function passThrough(request: NextRequest, orgId: string | null, rewriteTo?: string): Promise<NextResponse> {
   const headers = await trustedOrgHeaders(request.headers, orgId, process.env.ADMIN_SESSION_SECRET);
   const csp = request.nextUrl.pathname.startsWith('/api/') ? null : pageCsp();
   if (csp) headers.set(csp.key, csp.value);
-  const response = NextResponse.next({ request: { headers } });
+  const response = rewriteTo ? NextResponse.rewrite(new URL(rewriteTo, request.url), { request: { headers } }) : NextResponse.next({ request: { headers } });
   if (csp) response.headers.set(csp.key, csp.value);
   return response;
 }
@@ -209,6 +221,13 @@ function createNonce(): string {
 // Public product pages (app/features). Segment-bounded so '/featuresX' is not public.
 function isPublicFeaturePath(pathname: string): boolean {
   return pathname === '/features' || pathname.startsWith('/features/');
+}
+
+const PUBLIC_PAGES = new Set(['/', '/pricing', '/request-demo', '/about', '/contact', '/terms']);
+
+/** The public pages that also exist as Markdown (lib/publicSite/markdown.ts). */
+function isPublicPage(pathname: string): boolean {
+  return PUBLIC_PAGES.has(pathname) || isPublicFeaturePath(pathname);
 }
 
 const PLATFORM_PUBLIC_PATHS = new Set(['/platform/login', '/api/platform/auth/login', '/api/platform/auth/verify', '/api/platform/auth/logout']);
