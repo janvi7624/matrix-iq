@@ -15,7 +15,7 @@ import ProjectLeadField from './ProjectLeadField';
 import OpportunityTypeField from './OpportunityTypeField';
 import ProjectDepartmentField from './ProjectDepartmentField';
 import { useProjectLeads } from './useProjectLeads';
-import { OpportunityType, nextLeadOnTypeChange } from '@/lib/projectLeadOptions';
+import { OpportunityType, nextLeadOnTypeChange, projectLeadHint } from '@/lib/projectLeadOptions';
 import { DepartmentAmounts, ProjectDepartment, sumDepartmentAmounts } from '@/lib/projectDepartmentOptions';
 import { departmentProductsError, type DepartmentProducts } from '@/lib/projectDepartmentProducts';
 import { useToast } from './ToastProvider';
@@ -112,7 +112,7 @@ function LeadFields({ form, setForm }: { form: QuickCreateForm; setForm: React.D
       <div className={calcStyles.field}>
         <label className={calcStyles.label}>Project Lead / Mentor *</label>
         <ProjectLeadField required value={form.projectLeadId} onChange={(v) => { setLeadTouched(true); setForm((f) => ({ ...f, projectLeadId: v })); }} />
-        <span className={calcStyles.lockedHint}>Pre-filled from the type (Distribution: Manoj Menon, Project: Pankaj Sharma) — change if needed.</span>
+        <span className={calcStyles.lockedHint}>{projectLeadHint(leads)}</span>
       </div>
     </>
   );

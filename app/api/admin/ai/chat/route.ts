@@ -8,6 +8,8 @@ import { changeAiSettings, getAiSettings } from '@/lib/ai/aiSettingsStore';
 import type { AiSettings } from '@/lib/ai/types';
 import { ChatSwitchPatch, chatReadiness, chatSwitches, chatUsageSince, describeChatChanges, mergeChatSwitches } from '@/lib/chat/adminChatSettings';
 import { istToday } from '@/lib/chat/user/tools/types';
+import { configOrgId } from '@/lib/tenant/configOrg';
+import { NANTA_ORG_ID } from '@/lib/tenant/organizations';
 
 // /api/admin/ai/chat — the chatbot's switches, limits and usage totals.
 // Same strict role list as the other AI admin screens (canAdministerAi, not
@@ -33,7 +35,7 @@ export async function GET(request: NextRequest) {
     const today = istToday();
     const from = new Date(Date.parse(`${today}T00:00:00Z`) - (USAGE_DAYS - 1) * 86_400_000).toISOString().slice(0, 10);
     const [ai, usage] = await Promise.all([getAiSettings(), chatUsageSince(from)]);
-    return NextResponse.json({ ...view(ai), today, usage });
+    return NextResponse.json({ ...view(ai), today, usage, website: (await configOrgId('chatbot settings')) === NANTA_ORG_ID });
   } catch (error) {
     return apiErrorResponse(error);
   }

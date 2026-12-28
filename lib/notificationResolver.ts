@@ -53,6 +53,8 @@ const RESOLVERS: Record<string, EntityResolver> = {
   // the appreciated employee cannot open that page, so theirs uses its own
   // type and opens their profile, where approved appreciations are listed.
   employee_appreciation: { href: () => '/hr/appreciation', exists: appreciationExists },
+  // Trial or subscription ended (lib/platform/serviceEndSweep.ts): the dashboard shows the notice.
+  service_ending: { href: () => '/', exists: async () => true },
   vendor_assessment: { href: (id) => `/vendor-assessment?open=${id}`, exists: async () => true },
   // HR → Hiring: new analysed application / interview assigned (lib/hiring/notify.ts).
   // Opening it re-checks the viewer's Hiring access, so a stale link shows "not found", not data.

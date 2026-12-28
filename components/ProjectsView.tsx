@@ -56,7 +56,7 @@ import OpportunityTypeField from './ui/OpportunityTypeField';
 import ProjectDepartmentField from './ui/ProjectDepartmentField';
 import PersonPicker, { PersonPickerOption } from './ui/PersonPicker';
 import { useProjectLeads } from './ui/useProjectLeads';
-import { OPPORTUNITY_TYPES, OPPORTUNITY_TYPE_LABEL, OpportunityType, nextLeadOnTypeChange } from '@/lib/projectLeadOptions';
+import { OPPORTUNITY_TYPES, OPPORTUNITY_TYPE_LABEL, OpportunityType, nextLeadOnTypeChange, projectLeadHint } from '@/lib/projectLeadOptions';
 import ProjectIntakeFields, { EMPTY_PROJECT_INTAKE, ProjectLocationFields } from './ui/ProjectIntakeFields';
 import { fetchCached, invalidateProjectCaches } from '@/lib/fetchCached';
 import { setListParam } from '@/lib/listParam';
@@ -1497,7 +1497,7 @@ export default function ProjectsView({ currentUser, newClient = null }: Projects
               </Field>
               <Field label="Project Lead / Mentor *">
                 <ProjectLeadField required value={form.projectLeadId} onChange={(v) => { setLeadTouched(true); setForm((f) => ({ ...f, projectLeadId: v })); }} />
-                <span className={calcStyles.lockedHint}>Pre-filled from the opportunity type (Distribution: Manoj Menon, Project: Pankaj Sharma) — change it if needed.</span>
+                <span className={calcStyles.lockedHint}>{projectLeadHint(leadsLoaded)}</span>
               </Field>
               <Field label="Source *">
                 <ProjectSourceField required value={form.source} onChange={(v) => setForm((f) => ({ ...f, source: v }))} />

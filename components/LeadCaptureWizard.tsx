@@ -3,7 +3,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { DomainKey, LeadHandoverOutcome, LeadHandoverRecipient, LeadOrigin, LeadPriority, LeadRecord } from '@/lib/types';
 import { LEAD_ORIGIN_OPTIONS } from '@/lib/leadSources';
-import { LEAD_REFERENCE_OPTIONS, LeadReference } from '@/lib/leadReferenceOptions';
+import { LeadReference } from '@/lib/leadReferenceOptions';
+import { useOrgPicklists } from './ui/useOrgPicklists';
+import { withCurrent } from '@/lib/orgPicklists';
 import { LEAD_DOMAIN_TILES, LEAD_SUB_INTERESTS, LEAD_FOLLOW_UP_ACTIONS, LEAD_BUDGET_OPTIONS, LEAD_PRIORITY_META } from '@/lib/leadInterestOptions';
 import { preprocessCardImage, scanBusinessCard } from '@/lib/cardOcr';
 import { Camera, User, Target, Flame, StickyNote, CheckCircle2, RefreshCw, Images, PenLine, Send, UserCheck, ChevronLeft, ChevronRight } from 'lucide-react';
@@ -66,6 +68,7 @@ interface LeadCaptureWizardProps {
 }
 
 export default function LeadCaptureWizard({ creating, onSubmit, onViewAllLeads }: LeadCaptureWizardProps) {
+  const { referrers } = useOrgPicklists();
   const [step, setStep] = useState(0);
   const [form, setForm] = useState<LeadForm>(emptyForm());
   const [scanning, setScanning] = useState(false);
@@ -431,7 +434,7 @@ export default function LeadCaptureWizard({ creating, onSubmit, onViewAllLeads }
                 onChange={(e) => setForm((f) => ({ ...f, reference: e.target.value as LeadReference }))}
               >
                 <option value="">— None —</option>
-                {LEAD_REFERENCE_OPTIONS.map((name) => (
+                {withCurrent(referrers, form.reference).map((name) => (
                   <option key={name} value={name}>{name}</option>
                 ))}
               </Select>

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { ChevronDown, ExternalLink, FileText, FolderOpen } from 'lucide-react';
+import { ExternalLink, FileText, FolderOpen } from 'lucide-react';
 import { PartnerRecord } from '@/lib/types';
 import {
   MATERIAL_CATEGORIES,
@@ -10,7 +10,7 @@ import {
   MaterialCategory,
   MaterialFileKind
 } from '@/lib/materialCategories';
-import { groupByCategory } from '@/lib/materialGrouping';
+import { groupByCategory, listFiles } from '@/lib/materialGrouping';
 import { MATERIAL_CONFIDENTIALITY_NOTICE } from '@/lib/materialConfidentiality';
 import { usePersistentFilter } from '@/lib/persistentFilter';
 import { CATEGORY_ICON, KIND_ICON, formatWhen } from './materialIcons';
@@ -73,7 +73,6 @@ export default function PartnerMaterialsView({ partner }: { partner: PartnerReco
   const [search, setSearch] = usePersistentFilter('partner.materials.search', '');
   const [category, setCategory] = usePersistentFilter<'all' | MaterialCategory>('partner.materials.category', 'all');
   const [folderId, setFolderId] = useState<string | null>(null);
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
   // Async IIFE with a cancelled guard, matching components/MaterialsView.tsx.
   // Calling a synchronous loader straight out of the effect body sets state
@@ -102,15 +101,6 @@ export default function PartnerMaterialsView({ partner }: { partner: PartnerReco
   // collateral is useful. Fire-and-forget — the link opens either way.
   function open(material: { id: string }) {
     void fetch(`/api/partner/materials/${material.id}/open`, { method: 'POST' }).catch(() => undefined);
-  }
-
-  function toggleExpanded(key: string) {
-    setExpanded((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
   }
 
   const childFolders = useMemo(() => folders.filter((f) => f.parentId === folderId), [folders, folderId]);
@@ -262,32 +252,28 @@ export default function PartnerMaterialsView({ partner }: { partner: PartnerReco
               <CategoryIcon size={15} className={styles.categoryIcon} aria-hidden />
               <h2 className={styles.categoryTitle}>{MATERIAL_CATEGORY_LABEL[group.category]}</h2>
               <span className={styles.categoryCount}>
-                {group.products.length} {group.products.length === 1 ? 'product' : 'products'}
+                {group.documentCount} {group.documentCount === 1 ? 'file' : 'files'}
               </span>
               {category !== 'all' && <span className={styles.categoryHint}>{MATERIAL_CATEGORY_HINT[group.category]}</span>}
             </header>
 
             <div className={styles.grid}>
-              {group.products.map((product) => {
-                const key = `${group.category}|${product.product}`;
-                const isOpen = expanded.has(key);
-                const multiple = product.documents.length > 1;
-                const Icon = KIND_ICON[product.fileKind] ?? FileText;
+              {listFiles(group.products).map(({ id, name, document }) => {
+                const Icon = KIND_ICON[document.fileKind] ?? FileText;
 
                 return (
-                  <article key={key} className={styles.card}>
+                  <article key={id} className={styles.card}>
                     <div className={styles.cardTop}>
-                      <span className={`${styles.kindTile} ${product.isFolder ? styles.kindTileFolder : ''}`} aria-hidden>
+                      <span className={`${styles.kindTile} ${document.isFolder ? styles.kindTileFolder : ''}`} aria-hidden>
                         <Icon size={18} />
                       </span>
                     </div>
 
-                    <h3 className={styles.cardTitle}>{product.product}</h3>
-                    {product.description && <p className={styles.cardDesc}>{product.description}</p>}
+                    <h3 className={styles.cardTitle}>{name}</h3>
+                    {document.description && <p className={styles.cardDesc}>{document.description}</p>}
 
                     <div className={styles.cardMeta}>
-                      {multiple && <span className={styles.docPill}>{product.documents.length} documents</span>}
-                      {product.updatedAt && <span>Updated {formatWhen(product.updatedAt)}</span>}
+                      {document.updatedAt && <span>Updated {formatWhen(document.updatedAt)}</span>}
                     </div>
 
                     <div className={styles.cardActions}>
@@ -296,47 +282,14 @@ export default function PartnerMaterialsView({ partner }: { partner: PartnerReco
                         variant="primary"
                         size="sm"
                         leadingIcon={<ExternalLink size={14} />}
-                        href={safeHref(product.primaryLink)}
+                        href={safeHref(document.webViewLink)}
                         target="_blank"
                         rel="noopener noreferrer"
-                        onClick={() => open(product.documents[0])}
+                        onClick={() => open(document)}
                       >
-                        {product.isFolder ? 'Open folder' : 'Open'}
+                        {document.isFolder ? 'Open folder' : 'Open'}
                       </CommonButton>
-                      {multiple && (
-                        <CommonButton
-                          variant="ghost"
-                          size="sm"
-                          leadingIcon={<ChevronDown size={14} className={isOpen ? styles.chevronOpen : undefined} />}
-                          onClick={() => toggleExpanded(key)}
-                          aria-expanded={isOpen}
-                        >
-                          {isOpen ? 'Hide' : 'All files'}
-                        </CommonButton>
-                      )}
                     </div>
-
-                    {multiple && isOpen && (
-                      <ul className={styles.docList}>
-                        {product.documents.map((document) => {
-                          const DocIcon = KIND_ICON[document.fileKind] ?? FileText;
-                          return (
-                            <li key={document.id} className={styles.docRow}>
-                              <DocIcon size={14} />
-                              <a
-                                className={styles.docLink}
-                                href={safeHref(document.webViewLink)}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                onClick={() => open(document)}
-                              >
-                                {document.title || document.product}
-                              </a>
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    )}
                   </article>
                 );
               })}

@@ -1,0 +1,10 @@
+/* Organization → Overview → "Service period" (ServicePeriodCard.tsx). */
+.state { display: flex; gap: 10px; align-items: flex-start; font-size: 13.5px; line-height: 1.5; color: #334155; }
+.state svg { flex-shrink: 0; margin-top: 2px; }
+.grace, .stopped { border-radius: 12px; padding: 12px 14px; border: 1px solid; }
+.grace { background: #fffbeb; border-color: #fde68a; color: #92400e; }
+.stopped { background: #fef2f2; border-color: #fecaca; color: #991b1b; }
+.form { display: flex; flex-direction: column; gap: 16px; }
+.kinds { border: 0; margin: 0; padding: 0; display: flex; gap: 20px; flex-wrap: wrap; font-size: 14px; }
+.kinds legend { font-size: 13px; font-weight: 700; color: #1e293b; margin-bottom: 8px; padding: 0; }
+.kinds label, .check { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 14px; }

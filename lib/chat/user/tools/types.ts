@@ -1,6 +1,7 @@
 import type { z } from 'zod';
 import type { ChatViewer } from '../chatViewer';
 import { prepareFreeText } from '../../../ai/chat/redact';
+import { CHAT_SCREENS, isChatScreen } from '../../screens';
 
 export interface ToolContext {
   viewer: ChatViewer;
@@ -8,10 +9,13 @@ export interface ToolContext {
   today: string;
   /** Asia/Kolkata timestamp with offset (istTimestamp). */
   asOf: string;
+  /** This request's own cookie and the role in it, for look_up: it reads each screen as this person. */
+  session?: { cookie: string; role: string };
 }
 
 export interface ToolItemRef {
-  type: 'general_task' | 'tms_task' | 'lead' | 'sales_project';
+  type: 'general_task' | 'tms_task' | 'lead' | 'sales_project' | 'screen';
+  /** The record's id; for 'screen', its key in lib/chat/screens.ts. */
   id: string;
 }
 
@@ -35,9 +39,12 @@ export interface ToolResult {
 export interface ChatTool<S extends z.ZodObject = z.ZodObject> {
   name: string;
   description: string;
-  module: 'tasks' | 'leads' | 'projects';
+  /** 'screens' = look_up, which has one switch per screen. */
+  module: 'tasks' | 'leads' | 'projects' | 'screens';
   /** Offered only when one of these openChatModules() keys is open to the user. run() still checks for itself. */
   opensWith: readonly string[];
+  /** Names this tool saves with an answer, when not its own name. */
+  covers?: readonly string[];
   schema: S;
   run(ctx: ToolContext, input: z.infer<S>): Promise<ToolResult>;
 }
@@ -48,7 +55,8 @@ export const HREF = {
   team_task: () => `/team-tasks`,
   tms_task: (id: string) => `/tms/tasks/${id}`,
   lead: (id: string) => `/leads?focus=${id}`,
-  sales_project: (id: string) => `/projects/${id}`
+  sales_project: (id: string) => `/projects/${id}`,
+  screen: (id: string) => (isChatScreen(id) ? CHAT_SCREENS[id].href : '/')
 };
 
 export function recordCard(type: ToolItemRef['type'], id: string, title: string, sourceModule?: string): ChatRecord {

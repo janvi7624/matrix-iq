@@ -80,7 +80,7 @@ export async function GET(request: NextRequest) {
 
     // Tab counts are over the WHOLE library — every folder — so they mean
     // the same thing wherever you're standing and don't change as you
-    // navigate. Counted in PRODUCTS, because that's what a tab will show.
+    // navigate. Counted in DOCUMENTS, because a tab shows one row for each.
     //
     // Scoped, and that matters: an unscoped count is a count of documents the
     // viewer cannot open, so the tabs would advertise restricted material and
@@ -89,7 +89,7 @@ export async function GET(request: NextRequest) {
     const unfilteredGroups = groupByCategory(unfiltered, MATERIAL_CATEGORIES);
     const countByCategory: Record<string, number> = {};
     for (const category of MATERIAL_CATEGORIES) countByCategory[category] = 0;
-    for (const group of unfilteredGroups) countByCategory[group.category] = group.products.length;
+    for (const group of unfilteredGroups) countByCategory[group.category] = group.documentCount;
 
     return NextResponse.json({
       categories,
@@ -97,7 +97,7 @@ export async function GET(request: NextRequest) {
       breadcrumb,
       folderId,
       flatMode,
-      matchCount: categories.reduce((total, group) => total + group.products.length, 0),
+      matchCount: materials.length,
       totalProducts: unfilteredGroups.reduce((total, group) => total + group.products.length, 0),
       totalDocuments: unfiltered.length,
       countByCategory,

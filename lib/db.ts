@@ -91,6 +91,15 @@ if (dedicatedDatabasesEnabled()) {
 // every data-touching route loads this file and proxy.ts never does — so
 // lib/auth.ts itself stays database-free. Imported lazily: entitlementGate
 // reaches lib/db through its own imports.
+// Paused, deleted or stopped organizations (lib/tenant/orgStatus.ts): also
+// covers the routes that read the session without getViewerContext. Logging
+// out always works.
+registerRequestGate('organization-service', async (request, session) => {
+  if (!session.orgId || request.nextUrl?.pathname === '/api/auth/logout') return true;
+  const { getOrgStatus, orgIsBlocked } = await import('./tenant/orgStatus');
+  return !orgIsBlocked(await getOrgStatus(session.orgId));
+});
+
 registerRequestGate('module-entitlements', async (request, session) => {
   const { entitlementRequestGate } = await import('./entitlementGate');
   return entitlementRequestGate(request, session);

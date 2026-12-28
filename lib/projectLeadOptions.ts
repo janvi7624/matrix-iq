@@ -38,6 +38,18 @@ export function parseOpportunityType(value: unknown): OpportunityType | null {
   return typeof value === 'string' && (OPPORTUNITY_TYPES as readonly string[]).includes(value) ? (value as OpportunityType) : null;
 }
 
+// The hint under the Project Lead dropdown. Names the defaults only when those
+// people are on this organization's own list (they are NANTA's).
+export function projectLeadHint(leads: ProjectLeadOption[] | null): string {
+  const named = OPPORTUNITY_TYPES.map((t) => {
+    const lead = (leads ?? []).find((l) => l.username === DEFAULT_LEAD_USERNAME_BY_OPPORTUNITY[t]);
+    return lead ? `${OPPORTUNITY_TYPE_LABEL[t]}: ${lead.name}` : '';
+  }).filter(Boolean);
+  if (named.length) return `Pre-filled from the opportunity type (${named.join(', ')}) — change it if needed.`;
+  if (leads && !leads.length) return 'Nobody to pick yet — add an admin, manager or department manager in User Management.';
+  return "Your organization's admins, managers and department managers.";
+}
+
 export function defaultLeadIdFor(type: OpportunityType | '', leads: ProjectLeadOption[]): string {
   if (!type) return '';
   return leads.find((l) => l.username === DEFAULT_LEAD_USERNAME_BY_OPPORTUNITY[type])?.id ?? '';

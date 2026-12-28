@@ -18,8 +18,9 @@ export async function GET(request: NextRequest) {
   if (!viewer) return NextResponse.json({ available: false });
   return runAsOrg(viewer.orgId, async () => {
     const ai = await getAiSettings();
-    if (!userChatGate(ai).open) return NextResponse.json({ available: false });
+    const gate = userChatGate(ai);
+    if (!gate.open) return NextResponse.json({ available: false });
     refreshPermissionCaches(viewer.orgId);
-    return NextResponse.json({ available: true, name: viewer.name, modules: await openChatModules(viewer, ai.chat.modules) });
+    return NextResponse.json({ available: true, builtIn: gate.builtIn, name: viewer.name, modules: await openChatModules(viewer, ai.chat.modules) });
   });
 }

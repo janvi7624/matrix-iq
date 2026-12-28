@@ -136,7 +136,7 @@ const SEEDS: Seed[] = [
     description: 'Phases, BOM approvals, procurement and deadline extensions.',
     dependsOn: [],
     navKeys: ['tms-projects', 'tms-dashboard', 'tms-tasks', 'tms-bom-requests', 'tms-procurement', 'tms-users', 'tms-tab-access', 'my-sold-projects', 'tms-completed-projects'],
-    routePrefixes: ['/tms', '/api/tms', '/api/technical-roster']
+    routePrefixes: ['/tms', '/api/tms']
   },
   {
     key: 'fieldOps',
@@ -303,8 +303,19 @@ export const CORE_ROUTE_PREFIXES: readonly string[] = [
   '/api/auth', '/api/chat', '/api/config', '/api/countries', '/api/dashboard', '/api/departments', '/api/health', '/api/modules', '/api/notifications',
   '/api/profile', '/api/search', '/api/sidebar', '/api/uploads', '/api/user-admin', '/api/users', '/api/announcements', '/api/cron',
   '/api/public', '/share', '/careers', '/api/platform', '/api/integrations', '/api/feedback', '/api/feedback-forms', '/api/employee-exit', '/api/hr-dashboard',
-  '/api/admin', '/api/hr', '/api/settings'
+  '/api/admin', '/api/hr', '/api/settings', '/api/technical-roster'
 ];
+
+/**
+ * People pickers several modules share: core even when a Module Master row
+ * still lists them. /api/technical-roster picks the technical person for
+ * demos, site visits, projects and quotations, so an organization without TMS
+ * needs it too.
+ */
+const SHARED_LOOKUP_PREFIXES: readonly string[] = ['/api/technical-roster'];
+
+/** Tiles added after the Module Master was seeded, so its stored rows may not list them. Used only when no row does. */
+const LATE_TILE_OWNERS: Record<string, string> = { 'tms-completed-projects': 'tms', 'partner-workspace': 'partnerPortal' };
 
 function normalizePath(path: string): string {
   const clean = (path.split('?')[0] || '/').replace(/\/+$/, '');
@@ -320,6 +331,7 @@ export function pathUnder(path: string, prefix: string): boolean {
 
 /** The module that owns a URL path (longest matching prefix wins), or null when the path is core. */
 export function moduleForPath<T extends Pick<ModuleDefinition, 'key' | 'routePrefixes'>>(path: string, modules: readonly T[]): T | null {
+  if (SHARED_LOOKUP_PREFIXES.some((prefix) => pathUnder(path, prefix))) return null;
   let best: T | null = null;
   let bestLength = -1;
   for (const m of modules) {
@@ -336,7 +348,7 @@ export function moduleForPath<T extends Pick<ModuleDefinition, 'key' | 'routePre
 /** The module that owns a module_config tile key, or null when the tile is core. */
 export function moduleForNavKey<T extends Pick<ModuleDefinition, 'key' | 'navKeys'>>(navKey: string, modules: readonly T[]): T | null {
   if (navKey.startsWith(CUSTOM_TILE_PREFIX)) return modules.find((m) => m.key === CUSTOM_RECORD_MODULE_KEY) ?? null;
-  return modules.find((m) => m.navKeys.includes(navKey)) ?? null;
+  return modules.find((m) => m.navKeys.includes(navKey)) ?? modules.find((m) => m.key === LATE_TILE_OWNERS[navKey]) ?? null;
 }
 
 /** Shape check for a module key typed in the Platform (matches the platform_modules CHECK constraint). */

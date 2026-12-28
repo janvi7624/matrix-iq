@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { defaultLeadIdFor, nextLeadOnTypeChange, parseOpportunityType, ProjectLeadOption } from '../../lib/projectLeadOptions';
+import { defaultLeadIdFor, nextLeadOnTypeChange, parseOpportunityType, projectLeadHint, ProjectLeadOption } from '../../lib/projectLeadOptions';
 
 const MANOJ: ProjectLeadOption = { id: 'id-manoj', username: 'manoj', name: 'Manoj Menon' };
 const PANKAJ: ProjectLeadOption = { id: 'id-pankaj', username: 'pankaj', name: 'Pankaj Sharma' };
@@ -12,6 +12,16 @@ describe('parseOpportunityType', () => {
   });
   it('rejects anything else, blank and non-strings included', () => {
     for (const bad of ['', 'Distribution', 'projects', ' project', null, undefined, 1, {}]) expect(parseOpportunityType(bad)).toBeNull();
+  });
+});
+
+describe('projectLeadHint', () => {
+  it('names the defaults only when they are on this organization\'s list', () => {
+    expect(projectLeadHint(LEADS)).toContain('Distribution: Manoj Menon, Project: Pankaj Sharma');
+    const other = [{ id: 'x', username: 'acme.kunal', name: 'Kunal Shah' }];
+    expect(projectLeadHint(other)).not.toMatch(/Manoj|Pankaj/);
+    expect(defaultLeadIdFor('project', other)).toBe('');
+    expect(projectLeadHint([])).toMatch(/User Management/);
   });
 });
 

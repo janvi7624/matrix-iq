@@ -51,11 +51,10 @@ it('nothing is approved or filled in by default', () => {
 });
 
 describe('who', () => {
-  it.each([['superadmin', 200, 200], ['admin', 200, 403], ['manager', 403, 403], ['user', 403, 403], [null, 401, 401]])('%s: view %i, change %i', async (role, view, change) => {
+  it.each([['superadmin', 200, 200], ['admin', 200, 200], ['manager', 403, 403], ['user', 403, 403], [null, 401, 401]])('%s: view %i, change %i', async (role, view, change) => {
     state.role = role;
     const res = await get();
     expect(res.status).toBe(view);
-    if (view === 200) expect((await res.json()).canEdit).toBe(role === 'superadmin');
     expect((await patch({ provider: 'openai', staffApproved: true, confirmed: 'staff' })).status).toBe(change);
     expect(saved().internalChatApprovedProviders).toEqual(change === 200 ? ['openai'] : []);
   });
@@ -143,15 +142,18 @@ describe('PATCH', () => {
     expect(saved().pricing).toEqual(lead);
   });
 
-  it('maximum answer length: superadmin only, within limits, audited', async () => {
+  it('maximum answer length: admin or superadmin, within limits, audited', async () => {
     for (const bad of [99, 8001, 500.5, '900']) expect((await patch({ maxOutputTokens: bad })).status).toBe(400);
     expect((await patch({ maxOutputTokens: 900 })).status).toBe(200);
     expect(saved().chat).toMatchObject({ maxOutputTokens: 900, userEnabled: true });
     expect(state.audit).toEqual(['maximum answer length (tokens): 1500 -> 900']);
     expect((await (await get()).json()).maxOutputTokens).toBe(900);
-    state.role = 'admin';
+    state.role = 'manager';
     expect((await patch({ maxOutputTokens: 200 })).status).toBe(403);
     expect(saved().chat.maxOutputTokens).toBe(900);
+    state.role = 'admin';
+    expect((await patch({ maxOutputTokens: 200 })).status).toBe(200);
+    expect(saved().chat.maxOutputTokens).toBe(200);
   });
 
   it('no audit entry, no change', async () => {
@@ -170,5 +172,5 @@ it('keys: only found or missing, never the value', async () => {
 
 it('the notice names the provider and the data', () => {
   expect(approvalNotice('openai', 'staff')).toMatch(/OpenAI.*exactly as typed.*leads.*project values/);
-  expect(approvalNotice('anthropic', 'public')).toMatch(/visitors.*Anthropic/);
+  expect(approvalNotice('anthropic', 'public')).toMatch(/visitors.*Anthropic.*No MatrixIQ records are sent/);
 });

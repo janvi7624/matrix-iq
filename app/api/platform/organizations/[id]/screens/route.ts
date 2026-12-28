@@ -3,13 +3,14 @@ import { isUuid } from '@/lib/db';
 import { getClientIp } from '@/lib/requestIp';
 import { getPlatformViewer, platformCan } from '@/lib/platform/viewer';
 import { findOrganization, logPlatformAction } from '@/lib/platform/store';
-import { listModules } from '@/lib/platform/entitlementStore';
-import { setOrgScreens } from '@/lib/moduleConfigStore';
+import { applyScreenChange, parseScreenChange } from '@/lib/platform/orgScreens';
+import { EntitlementInputError } from '@/lib/entitlementRules';
+import { ModuleInputError } from '@/lib/moduleCatalog';
 
-// POST { moduleKey, screens: navKey[] } — which of a module's screens are on
-// for this organization (Platform → Organizations → Modules). Only the
-// module's own screens can be touched; the module itself is switched on/off
-// through ../entitlements.
+// POST { on: screen[], off: screen[], reason, prices: { [module]: number } } —
+// switches screens for this organization (Platform → Organizations → Modules).
+// Needed screens and the modules behind them follow on the server
+// (lib/platform/orgScreens.ts).
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const viewer = await getPlatformViewer(request);
   if (!viewer) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -18,17 +19,18 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const org = isUuid(id) ? await findOrganization(id) : null;
   if (!org) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   if (org.status === 'deleted') return NextResponse.json({ error: 'Deleted organizations are read-only.' }, { status: 409 });
-  const body = (await request.json().catch(() => null)) as { moduleKey?: unknown; screens?: unknown } | null;
-  const module = (await listModules()).find((m) => m.key === body?.moduleKey);
-  if (!module) return NextResponse.json({ error: 'Pick a module from the Module Master.' }, { status: 400 });
-  const screens = Array.isArray(body?.screens) ? body.screens.filter((s): s is string => typeof s === 'string' && module.navKeys.includes(s)) : [];
-  if (module.navKeys.length && !screens.length) return NextResponse.json({ error: 'Pick at least one screen, or turn the module off instead.' }, { status: 400 });
-  await setOrgScreens(id, module.navKeys, screens);
-  await logPlatformAction({
-    actorId: viewer.id, actorEmail: viewer.email, organizationId: id,
-    action: 'Module screens set',
-    details: { module: module.key, on: screens, off: module.navKeys.filter((k) => !screens.includes(k)) },
-    ip: getClientIp(request)
-  });
-  return NextResponse.json({ ok: true });
+  try {
+    const input = parseScreenChange(((await request.json().catch(() => null)) ?? {}) as Record<string, unknown>);
+    const change = await applyScreenChange(id, input, viewer.email);
+    await logPlatformAction({
+      actorId: viewer.id, actorEmail: viewer.email, organizationId: id,
+      action: 'Modules changed',
+      details: { ...change, prices: input.prices, reason: input.reason },
+      ip: getClientIp(request)
+    });
+    return NextResponse.json({ ok: true, ...change });
+  } catch (error) {
+    if (error instanceof EntitlementInputError || error instanceof ModuleInputError) return NextResponse.json({ error: error.message }, { status: 400 });
+    throw error;
+  }
 }

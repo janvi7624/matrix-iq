@@ -35,6 +35,7 @@ import { listModules, listOrgOverrides, resolveOrgEntitlements } from './entitle
 import { overrideIsLive } from '../entitlementRules';
 import { infrastructureCharges, type InfraBilling, type InfraCharges } from './infraBillingRules';
 import { getInfraBilling, infraUsageFor } from './infraBilling';
+import { extendServiceForPaidInvoice } from './servicePeriod';
 
 // Billing (docs/enterprise-saas-audit.md §5.2; tables from migrations
 // 20261207130000 and 20261218100000). Control plane: raw SQL, unscoped,
@@ -49,9 +50,10 @@ import { getInfraBilling, infraUsageFor } from './infraBilling';
 //             verify their own); a verified payment gets a receipt number
 //             and moves the invoice to partly paid / paid.
 //
-// A payment that never arrives changes nothing else: no module is removed
-// and no data is touched (the organization lifecycle and suspension rules
-// are unchanged and stay manual).
+// A payment that never arrives removes no module and touches no data. A paid
+// subscription invoice moves the organization's service end date to the end of
+// its period (extendServiceForPaidInvoice); when that date passes, service
+// stops after 7 days (lib/platform/serviceLifecycle.ts).
 
 export { canTransition, INVOICE_STATUSES, InvoiceInputError };
 export type { InvoiceStatus };
@@ -418,6 +420,7 @@ async function recomputeInvoicePaid(invoiceId: string, t: Transaction, paymentRe
     { invoiceId, amountPaid, status, ref: (paymentRef ?? '').slice(0, 120) },
     t
   );
+  if (status === 'paid' && invoice.kind === 'subscription' && invoice.period_end) await extendServiceForPaidInvoice(invoice.organization_id, invoice.period_end, t);
 }
 
 /* ------------------------------ subscription ------------------------------ */

@@ -6,7 +6,9 @@ import { useSearchParams } from 'next/navigation';
 import { DomainKey, LeadCallOutcome, LeadHandoverOutcome, LeadOrigin, LeadPriority, LeadRecord, LeadSource, UserRole, LEAD_CALL_OUTCOMES } from '@/lib/types';
 import type { LeadPersonStats } from '@/lib/leadStore';
 import { LEAD_ORIGIN_OPTIONS, LEAD_ORIGIN_UNSET_LABEL, leadOriginLabel } from '@/lib/leadSources';
-import { LEAD_REFERENCE_OPTIONS, LeadReference } from '@/lib/leadReferenceOptions';
+import { LeadReference } from '@/lib/leadReferenceOptions';
+import { useOrgPicklists } from './ui/useOrgPicklists';
+import { withCurrent } from '@/lib/orgPicklists';
 import { LEAD_DOMAIN_TILES, LEAD_SUB_INTERESTS, LEAD_FOLLOW_UP_ACTIONS, LEAD_BUDGET_OPTIONS, LEAD_PRIORITY_META } from '@/lib/leadInterestOptions';
 import { FILTER_UNASSIGNED, FILTER_MINE, FILTER_UNSET } from '@/lib/leadFilters';
 import { setListParam } from '@/lib/listParam';
@@ -240,6 +242,7 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
   const [convertLeadTouched, setConvertLeadTouched] = useState(false);
   const [converting, setConverting] = useState(false);
   const projectLeads = useProjectLeads();
+  const { referrers } = useOrgPicklists();
   const [q, setQ] = usePersistentFilter('leads.list.search', '');
   // Filtering moved server-side (see loadLeads below) — a request per
   // keystroke would be a network round-trip where the old in-browser
@@ -1899,7 +1902,7 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
             <Field label="Reference (optional)">
               <Select value={editForm.reference} onChange={(e) => setEditForm((f) => ({ ...f, reference: e.target.value as LeadReference }))}>
                 <option value="">— None —</option>
-                {LEAD_REFERENCE_OPTIONS.map((name) => (
+                {withCurrent(referrers, editForm.reference).map((name) => (
                   <option key={name} value={name}>{name}</option>
                 ))}
               </Select>

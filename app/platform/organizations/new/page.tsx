@@ -4,7 +4,7 @@ import { getPlatformViewerFromCookies, platformCan } from '@/lib/platform/viewer
 import { DEFAULT_TRIAL_DAYS } from '@/lib/platform/plans';
 import { listPlatformPlans } from '@/lib/platform/planStore';
 import { listModules } from '@/lib/platform/entitlementStore';
-import { seedTileLabels } from '@/lib/moduleConfigStore';
+import { loadScreenSections } from '@/lib/platform/orgScreens';
 import { platformBaseDomain } from '@/lib/tenant/hostSlug';
 import NewOrganizationForm from '@/components/platform/NewOrganizationForm';
 import styles from '@/components/platform/platform.module.css';
@@ -24,13 +24,8 @@ export default async function NewOrganizationPage() {
       </div>
       <NewOrganizationForm
         plans={(await listPlatformPlans()).filter((p) => p.is_active).map((p) => ({ id: p.id, name: p.name, priceMonthly: p.price_monthly, modules: p.modules as string[] }))}
-        modules={await (async () => {
-          const labels = seedTileLabels();
-          // Modules built for one organization are never offered to a new one.
-          return (await listModules())
-            .filter((m) => m.availability !== 'org_specific' && m.status === 'active')
-            .map((m) => ({ key: m.key, name: m.name, category: m.category, priceMonthly: m.priceMonthly, screens: [...new Set(m.navKeys)].map((k) => ({ key: k, label: labels[k] ?? k })) }));
-        })()}
+        modules={(await listModules()).map((m) => ({ key: m.key, name: m.name, priceMonthly: m.priceMonthly }))}
+        sections={await loadScreenSections(null)}
         defaultTrialDays={DEFAULT_TRIAL_DAYS}
         baseDomain={platformBaseDomain()}
       />

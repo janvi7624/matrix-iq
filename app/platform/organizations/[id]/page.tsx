@@ -13,7 +13,7 @@ import OrgBillingControl from '@/components/platform/OrgBillingControl';
 import OrgDetailsCard from '@/components/platform/OrgDetailsCard';
 import OrgAdminsCard from '@/components/platform/OrgAdminsCard';
 import OrgEntitlementsPanel from '@/components/platform/OrgEntitlementsPanel';
-import { getOrgScreenStates, seedTileLabels } from '@/lib/moduleConfigStore';
+import { loadOrgScreens } from '@/lib/platform/orgScreens';
 import { getPlatformPlan } from '@/lib/platform/planStore';
 import { moduleBillAdjustments } from '@/lib/platform/billing';
 import OrgInfrastructurePanel from '@/components/platform/OrgInfrastructurePanel';
@@ -26,7 +26,10 @@ import { storageSetup } from '@/lib/infrastructure/storageSetup';
 import { getDatabaseConfig, listHealthChecks } from '@/lib/infrastructure/databaseConfigStore';
 import { dedicatedDatabasesEnabled } from '@/lib/infrastructure/databaseRouter';
 import { EXPECTED_SCHEMA_VERSION } from '@/lib/infrastructure/schemaVersion';
-import { listModules, listOrgOverrides, resolveOrgEntitlements } from '@/lib/platform/entitlementStore';
+import { listModules, listOrgOverrides } from '@/lib/platform/entitlementStore';
+import { serviceLabel, serviceState, type ServiceOrg } from '@/lib/platform/serviceLifecycle';
+import { formatIstDate } from '@/lib/dailyReportTime';
+import ServicePeriodCard from '@/components/platform/ServicePeriodCard';
 import { listPlatformPlans } from '@/lib/platform/planStore';
 import { getAddOns, getPricingRules } from '@/lib/platform/pricing';
 import { listSubscriptionHistory } from '@/lib/platform/subscriptionStore';
@@ -36,11 +39,8 @@ import { OrgLogo, PageHeader, Section, StatCard, StatGrid, StatusBadge } from '@
 import { CalendarDays, Clock, Receipt, Tags, Trash2, Users } from 'lucide-react';
 import styles from '@/components/platform/platform.module.css';
 
-/** Days until the trial ends (negative once it has), or null when not on a trial. Reads the clock, so outside the component. */
-function trialDaysLeft(trialEndsAt: string | null): number | null {
-  if (!trialEndsAt) return null;
-  return Math.ceil((new Date(trialEndsAt).getTime() - Date.now()) / 86_400_000);
-}
+/** Reads the clock, so outside the component. */
+const serviceStateNow = (org: ServiceOrg) => serviceState(org, new Date());
 
 const TABS = [
   { key: 'overview', label: 'Overview' },
@@ -85,7 +85,8 @@ export default async function OrganizationDetailPage({
     .map((x) => ({ id: x.id, name: x.name, price_monthly: x.price_monthly, included_users: x.included_users, extra_user_price: x.extra_user_price, modules: x.modules }));
   const billing = readOrgBilling(p);
   const planName = p.plan === CUSTOM_PLAN_ID ? 'Custom' : allPlans.find((x) => x.id === p.plan)?.name || p.plan || '—';
-  const trialDays = trialDaysLeft(org.trial_ends_at);
+  const service = serviceStateNow(org);
+  const serviceEnding = service.phase === 'grace' || service.phase === 'stopped';
 
   return (
     <>
@@ -101,6 +102,7 @@ export default async function OrganizationDetailPage({
           <span className={styles.inlineRow}>
             <StatusBadge status={org.status} />
             {p.plan && <span className={styles.chip}>{planName} plan</span>}
+            {serviceEnding && <span className={`${styles.badge} ${service.phase === 'stopped' ? styles.badge_cancelled : styles.badge_past_due}`}>{serviceLabel(service)}</span>}
             {isDeleted ? (
               <span className={styles.chip}>{shortName}</span>
             ) : (
@@ -137,13 +139,17 @@ export default async function OrganizationDetailPage({
             <StatCard icon={Tags} tone="brand" label="Plan" value={planName} hint={billing.addOns.length ? `+ ${billing.addOns.length} add-on feature${billing.addOns.length === 1 ? '' : 's'}` : undefined} />
             <StatCard
               icon={Clock}
-              tone={trialDays !== null && trialDays <= 7 ? 'amber' : 'blue'}
-              label="Trial"
-              value={trialDays === null ? '—' : trialDays < 0 ? 'Ended' : `${trialDays} day${trialDays === 1 ? '' : 's'} left`}
-              hint={org.trial_ends_at ? `Ends ${new Date(org.trial_ends_at).toLocaleDateString('en-IN', { dateStyle: 'medium' })}` : 'Not on a trial'}
+              tone={service.phase === 'stopped' ? 'red' : serviceEnding || (service.daysLeft !== null && service.daysLeft <= 7) ? 'amber' : 'blue'}
+              label={service.kind === 'trial' ? 'Trial' : 'Subscription'}
+              value={!service.endsOn ? 'No end date' : service.phase === 'stopped' ? 'Stopped' : service.phase === 'grace' ? 'Ended' : service.daysLeft === 0 ? 'Ends today' : `${service.daysLeft} day${service.daysLeft === 1 ? '' : 's'} left`}
+              hint={service.endsOn ? `${serviceEnding ? 'Ended' : 'Ends'} ${formatIstDate(service.endsOn)}` : undefined}
             />
             <StatCard icon={CalendarDays} tone="slate" label="Customer since" value={new Date(org.created_at).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })} />
           </StatGrid>
+
+          {org.id !== NANTA_ORG_ID && !isDeleted && (
+            <ServicePeriodCard orgId={org.id} orgName={org.name} state={service} paused={org.status === 'suspended'} canEdit={canManage} />
+          )}
 
           <div className={styles.twoCol}>
             <OrgDetailsCard
@@ -231,14 +237,14 @@ export default async function OrganizationDetailPage({
         <OrgEntitlementsPanel
           orgId={org.id}
           canEdit={canManage}
-          modules={[...(await resolveOrgEntitlements(org.id)).values()]}
           overrides={await listOrgOverrides(org.id)}
           catalog={(await listModules()).map((m) => ({ key: m.key, name: m.name, category: m.category, availability: m.availability, ownerOrganizationId: m.ownerOrganizationId }))}
           {...await (async () => {
-            const labels = seedTileLabels();
-            const [catalogModules, states, plan] = await Promise.all([listModules(), getOrgScreenStates(org.id), p.plan && p.plan !== CUSTOM_PLAN_ID ? getPlatformPlan(String(p.plan)).catch(() => null) : Promise.resolve(null)]);
+            const [catalogModules, screens, plan] = await Promise.all([listModules(), loadOrgScreens(org.id), p.plan && p.plan !== CUSTOM_PLAN_ID ? getPlatformPlan(String(p.plan)).catch(() => null) : Promise.resolve(null)]);
             return {
-              screens: Object.fromEntries(catalogModules.map((m) => [m.key, m.navKeys.filter((k, i, all) => all.indexOf(k) === i).map((k) => ({ key: k, label: labels[k] ?? k, on: states[k] ?? true }))])),
+              modules: screens.resolved,
+              sections: screens.sections,
+              screensOn: screens.on,
               prices: Object.fromEntries(catalogModules.map((m) => [m.key, m.priceMonthly])),
               planModules: (billing.custom?.modules ?? plan?.modules ?? []) as string[]
             };

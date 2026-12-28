@@ -1,5 +1,6 @@
 import { sequelize } from '../db';
 import { runUnscoped } from '../tenant/context';
+import { invalidateOrgStatus } from '../tenant/orgStatus';
 import { ALL_MODULES, PLANS, TRIAL_DAYS, type ModuleKey } from '../plans';
 import { invalidateEntitlements } from './entitlementCache';
 import { quotePrice, type OrgAddOn, type OrgCustomPlan, type PricingModel } from './pricingShared';
@@ -246,6 +247,7 @@ export async function setOrganizationPlan(orgId: string, planId: string, trialDa
     )
   );
   invalidateEntitlements(orgId);
+  invalidateOrgStatus(orgId);
 }
 
 /** Saves an organization's custom plan (null clears it) and add-on features in its profile. */

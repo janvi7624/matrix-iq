@@ -1,4 +1,5 @@
 import { FOLLOW_UP_SHEET_MODULE_KEY } from '../../salesFollowUpSheet';
+import { CHAT_SCREENS } from '../screens';
 import type { ChatLanguage as Locale } from './language';
 
 // What chat may talk about for ONE user: the module keys openChatModules()
@@ -12,17 +13,29 @@ const LABELS: Record<string, Record<Locale, string>> = {
   'tms-tasks': { en: 'TMS tasks', gu: 'TMS કામ', hi: 'TMS काम' },
   leads: { en: 'leads', gu: 'લીડ', hi: 'लीड' },
   [FOLLOW_UP_SHEET_MODULE_KEY]: { en: 'follow-ups', gu: 'ફોલો-અપ', hi: 'फॉलो-अप' },
-  projects: { en: 'sales projects', gu: 'સેલ્સ પ્રોજેક્ટ', hi: 'सेल्स प्रोजेक्ट' }
+  projects: { en: 'sales projects', gu: 'સેલ્સ પ્રોજેક્ટ', hi: 'सेल्स प्रोजेक्ट' },
+  ...Object.fromEntries(Object.entries(CHAT_SCREENS).map(([key, s]) => [key, s.topic]))
 };
 const asLocale = (l: string): Locale => (l === 'gu' || l === 'hi' ? l : 'en');
 
 export function chatTopics(open: string[], locale: string): string {
-  return Object.keys(LABELS).filter((k) => open.includes(k)).map((k) => LABELS[k][asLocale(locale)]).join(', ');
+  return topicNames(open, locale).join(', ');
+}
+
+const topicNames = (open: string[], locale: string) => Object.keys(LABELS).filter((k) => open.includes(k)).map((k) => LABELS[k][asLocale(locale)]);
+
+const TOPICS_NAMED = 8;
+/** For replies: an admin can have over 30 topics, so only the first ones are named. */
+export function shortTopics(open: string[], locale: string): string {
+  const all = topicNames(open, locale);
+  const more = all.length - TOPICS_NAMED;
+  if (more <= 0) return all.join(', ');
+  return all.slice(0, TOPICS_NAMED).join(', ') + { en: ` and ${more} more`, hi: ` और ${more} अन्य`, gu: ` અને બીજા ${more}` }[asLocale(locale)];
 }
 
 /** The one reply for anything outside `open`. */
 export function outOfScopeReply(open: string[], locale: string): string {
-  const topics = chatTopics(open, locale);
+  const topics = shortTopics(open, locale);
   switch (asLocale(locale)) {
     case 'gu':
       return `હું અહીં આમાં મદદ કરી શકતો નથી.${topics ? ` હું આમાં મદદ કરી શકું છું: ${topics}.` : ''} જો તમારી પાસે તેની ઍક્સેસ હોય, તો MatrixIQ માં તે સ્ક્રીન ખોલો.`;
@@ -43,7 +56,7 @@ export function smallTalkReply(message: string, open: string[], locale: Locale):
   const m = message.toLowerCase().replace(/[^\p{L}\p{M}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
   const kind = HELLO.test(m) ? 'hello' : THANKS.test(m) ? 'thanks' : ABILITY.test(m) ? 'ability' : null;
   if (!kind) return null;
-  const topics = chatTopics(open, locale);
+  const topics = shortTopics(open, locale);
   const first = { hello: { en: 'Hello! ', hi: 'नमस्ते! ', gu: 'નમસ્તે! ' }, thanks: { en: "You're welcome! ", hi: 'आपका स्वागत है! ', gu: 'તમારું સ્વાગત છે! ' }, ability: { en: '', hi: '', gu: '' } }[kind][locale];
   if (!topics) return first + { en: 'No topics are open to you in chat right now.', hi: 'अभी चैट में आपके लिए कोई विषय खुला नहीं है।', gu: 'હાલ ચેટમાં તમારા માટે કોઈ વિષય ખુલ્લો નથી.' }[locale];
   return first + { en: `You can ask me about: ${topics}.`, hi: `आप मुझसे इनके बारे में पूछ सकते हैं: ${topics}.`, gu: `તમે મને આના વિશે પૂછી શકો છો: ${topics}.` }[locale];

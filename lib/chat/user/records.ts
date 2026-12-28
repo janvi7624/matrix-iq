@@ -8,7 +8,8 @@ import { requireTeamTasksModule } from '../../teamTasksAccess';
 import { requireTmsAction } from '../../tmsAccess';
 import { FOLLOW_UP_SHEET_MODULE_KEY } from '../../salesFollowUpSheet';
 import { asTmsViewer, asViewerContext, type ChatViewer } from './chatViewer';
-import { mayUseModule } from './tools/moduleGate';
+import { CHAT_SCREENS, isChatScreen } from '../screens';
+import { mayOpenScreen, mayUseModule } from './tools/moduleGate';
 import { leadTitle, projectTitle, recordCard, recordKey, type ChatRecord, type ToolItemRef } from './tools/types';
 
 // Saved references → cards, for GET /api/chat/conversations/:id. Only {type,
@@ -53,6 +54,11 @@ const LOADERS: Record<ToolItemRef['type'], (v: ChatViewer, ids: string[]) => Pro
     if (!any.length) return [];
     const rows = await db.Project.findAll({ where: both({ [Op.or]: any }, ids), attributes: ['id', 'project_name', 'company', 'client_name'] });
     return plain(rows).map((r) => recordCard('sales_project', r.id, projectTitle(r)));
+  },
+  async screen(v, ids) {
+    const out: ChatRecord[] = [];
+    for (const id of ids) if (isChatScreen(id) && (await mayOpenScreen(v, id))) out.push(recordCard('screen', id, `Open ${CHAT_SCREENS[id].label}`));
+    return out;
   }
 };
 

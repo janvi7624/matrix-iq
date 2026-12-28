@@ -2,20 +2,19 @@ import { redirect } from 'next/navigation';
 import { AlertTriangle, BarChart3, Building2, CheckCircle2, Clock, CreditCard, HeartPulse, IndianRupee, PauseCircle, Plus, Tags, Users } from 'lucide-react';
 import Link from '@/components/ui/AppLink';
 import { getPlatformViewerFromCookies } from '@/lib/platform/viewer';
+import { serviceLabel, serviceState } from '@/lib/platform/serviceLifecycle';
 import { listOrganizations, listPlatformAudit, type OrganizationRow } from '@/lib/platform/store';
 import { Avatar, EmptyState, Section, StatCard, StatGrid, StatusBadge } from '@/components/platform/ui';
 import styles from '@/components/platform/platform.module.css';
 
-const DAY = 86_400_000;
-
-/** Organizations that want a look: trial ending within 7 days, suspended, past due, or nobody active. Reads the clock, so it lives outside the component. */
+/** Organizations that want a look: trial or subscription ending within 7 days or ended, suspended, past due, or nobody active. Reads the clock, so it lives outside the component. */
 function needingAttention(orgs: OrganizationRow[]): { org: OrganizationRow; reason: string }[] {
-  const now = Date.now();
+  const now = new Date();
   const out: { org: OrganizationRow; reason: string }[] = [];
   for (const o of orgs) {
-    if (o.status === 'trial' && o.trial_ends_at) {
-      const days = Math.ceil((new Date(o.trial_ends_at).getTime() - now) / DAY);
-      if (days <= 7) out.push({ org: o, reason: days < 0 ? 'Trial ended' : days === 0 ? 'Trial ends today' : `Trial ends in ${days} day${days === 1 ? '' : 's'}` });
+    const state = serviceState(o, now);
+    if (state.phase === 'grace' || state.phase === 'stopped' || (state.phase === 'current' && (state.daysLeft ?? 0) <= 7)) {
+      out.push({ org: o, reason: serviceLabel(state) ?? '' });
       continue;
     }
     if (o.status === 'suspended') out.push({ org: o, reason: 'Suspended' });
@@ -67,7 +66,7 @@ export default async function PlatformDashboardPage() {
       <StatGrid>
         <StatCard icon={Building2} tone="brand" label="Organizations" value={orgs.length} hint="All customers on the platform" />
         <StatCard icon={CheckCircle2} tone="green" label="Active" value={count('active')} hint="Paying / on contract" />
-        <StatCard icon={Clock} tone="blue" label="On trial" value={count('trial')} hint={`${attention.filter((a) => a.reason.startsWith('Trial')).length} ending within 7 days`} />
+        <StatCard icon={Clock} tone="blue" label="On trial" value={count('trial')} hint={`${attention.filter((a) => a.reason.startsWith('Trial')).length} ending or ended`} />
         <StatCard icon={PauseCircle} tone="amber" label="Suspended" value={count('suspended')} />
         <StatCard icon={Users} tone="violet" label="Active employees" value={employees} hint="Across every organization" />
       </StatGrid>
@@ -85,7 +84,7 @@ export default async function PlatformDashboardPage() {
       </div>
 
       <div className={styles.twoCol}>
-        <Section title="Needs attention" icon={AlertTriangle} description="Trials about to end, suspended or overdue customers, and organizations nobody uses yet." flush>
+        <Section title="Needs attention" icon={AlertTriangle} description="Trials and subscriptions ending or ended, suspended or overdue customers, and organizations nobody uses yet." flush>
           {attention.length === 0 ? (
             <EmptyState icon={CheckCircle2} title="All good" text="No organization needs a look right now." />
           ) : (

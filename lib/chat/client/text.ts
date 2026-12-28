@@ -1,3 +1,5 @@
+import type { ChatScreenKey } from '../screens';
+
 // Words shown by the chat widget. Pure, client-safe.
 
 export type ChatLocale = 'en' | 'hi' | 'gu';
@@ -13,13 +15,23 @@ export const GREETING: Record<ChatLocale, (name: string) => string> = {
   gu: (n) => `નમસ્તે ${n}, તમે શું જોવા માંગો છો?`
 };
 
+const screen = (module: ChatScreenKey, en: string, hi: string, gu: string) => ({ module, text: { en, hi, gu } });
 const SUGGESTIONS: { module: string; text: Record<ChatLocale, string> }[] = [
   { module: 'follow-ups', text: { en: 'What should I follow up on today?', hi: 'आज मुझे किन लोगों से फॉलो-अप करना है?', gu: 'આજે મારે કોનું ફોલો-અપ કરવાનું છે?' } },
   { module: 'leads', text: { en: 'Show my newest leads', hi: 'मेरी नई लीड दिखाओ', gu: 'મારી નવી લીડ બતાવો' } },
   { module: 'projects', text: { en: 'Show my open sales projects', hi: 'मेरे खुले सेल्स प्रोजेक्ट दिखाओ', gu: 'મારા ખુલ્લા સેલ્સ પ્રોજેક્ટ બતાવો' } },
   { module: 'my-tasks', text: { en: 'What are my pending tasks?', hi: 'मेरे कौन से काम बाकी हैं?', gu: 'મારા કયા કામ બાકી છે?' } },
   { module: 'tms-tasks', text: { en: 'Show open TMS tasks', hi: 'खुले TMS टास्क दिखाओ', gu: 'ખુલ્લા TMS ટાસ્ક બતાવો' } },
-  { module: 'team-tasks', text: { en: 'Which team tasks are open?', hi: 'टीम के कौन से काम बाकी हैं? (team tasks)', gu: 'ટીમના કયા કામ બાકી છે? (team tasks)' } }
+  { module: 'team-tasks', text: { en: 'Which team tasks are open?', hi: 'टीम के कौन से काम बाकी हैं? (team tasks)', gu: 'ટીમના કયા કામ બાકી છે? (team tasks)' } },
+  screen('payments', 'Which payments are waiting?', 'कौन से पेमेंट बाकी हैं?', 'કયા પેમેન્ટ બાકી છે?'),
+  screen('quotations', 'Show my quotations from this month', 'इस महीने की मेरी कोटेशन दिखाओ', 'આ મહિનાનાં મારાં ક્વોટેશન બતાવો'),
+  screen('support_tickets', 'Which support tickets are open?', 'कौन से सपोर्ट टिकट खुले हैं?', 'કયા સપોર્ટ ટિકિટ ખુલ્લા છે?'),
+  screen('marketing_requests', 'Show open marketing requests', 'खुले मार्केटिंग रिक्वेस्ट दिखाओ', 'ખુલ્લી માર્કેટિંગ રિક્વેસ્ટ બતાવો'),
+  screen('tms_projects', 'Which technical projects are running?', 'कौन से टेक्निकल प्रोजेक्ट चल रहे हैं?', 'કયા ટેકનિકલ પ્રોજેક્ટ ચાલુ છે?'),
+  screen('po_register', 'Which purchase orders are pending?', 'कौन से परचेज़ ऑर्डर बाकी हैं?', 'કયા પરચેઝ ઓર્ડર બાકી છે?'),
+  screen('team_daily_reports', 'Who has not filed a daily report today?', 'आज किसने डेली रिपोर्ट नहीं भरी?', 'આજે કોણે ડેઇલી રિપોર્ટ નથી ભર્યો?'),
+  screen('reimbursements', 'What is my reimbursement total this month?', 'इस महीने मेरा रीइम्बर्समेंट कितना है?', 'આ મહિને મારું રીઇમ્બર્સમેન્ટ કેટલું છે?'),
+  screen('travel', 'Show my travel requests', 'मेरी ट्रैवल रिक्वेस्ट दिखाओ', 'મારી ટ્રાવેલ રિક્વેસ્ટ બતાવો')
 ];
 
 export function suggestionsFor(modules: string[], locale: ChatLocale, max = 4): string[] {
@@ -36,7 +48,8 @@ const TOOL_LABEL: Record<string, string> = {
   get_my_follow_ups: 'your follow-ups',
   get_team_follow_ups: 'team follow-ups',
   search_sales_projects: 'sales projects',
-  get_sales_project: 'the sales project'
+  get_sales_project: 'the sales project',
+  look_up: 'MatrixIQ'
 };
 export function toolStatusText(name: string, state: 'running' | 'done' | 'failed'): string {
   const what = TOOL_LABEL[name] ?? 'your records';
@@ -51,7 +64,7 @@ export function answerNote(m: { incomplete: boolean; cutOff: boolean }, stopped:
   return m.incomplete ? 'This answer may be incomplete.' : null;
 }
 
-export const RECORD_LABEL: Record<string, string> = { general_task: 'Task', tms_task: 'TMS task', lead: 'Lead', sales_project: 'Sales project' };
+export const RECORD_LABEL: Record<string, string> = { general_task: 'Task', tms_task: 'TMS task', lead: 'Lead', sales_project: 'Sales project', screen: 'Screen' };
 
 export interface ChatProblem {
   text: string;

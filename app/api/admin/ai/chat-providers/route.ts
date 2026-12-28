@@ -9,19 +9,18 @@ import type { AiSettings } from '@/lib/ai/types';
 import { applyChatProviderPatch, ChatProviderPatch, chatProviderRows, describeChatProviderChanges, priceWithoutModel } from '@/lib/chat/adminChatProviders';
 
 // /api/admin/ai/chat-providers — which AI provider may receive chat data.
-// Admin and superadmin may look; only a superadmin may change anything. The
-// change and its audit entry are saved together or not at all.
+// Admin and superadmin only (live role), to look and to change. The change and its audit entry are saved together or not at all.
 
 export const dynamic = 'force-dynamic';
 
-const view = (ai: AiSettings, role: string) => ({ providers: chatProviderRows(ai), maxOutputTokens: ai.chat.maxOutputTokens, canEdit: role === 'superadmin' });
+const view = (ai: AiSettings) => ({ providers: chatProviderRows(ai), maxOutputTokens: ai.chat.maxOutputTokens });
 
 export async function GET(request: NextRequest) {
   const viewer = await getViewerContext(request);
   if (!viewer) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   if (!canAdministerAi(viewer.role)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   try {
-    return NextResponse.json(view(await getAiSettings(), viewer.role));
+    return NextResponse.json(view(await getAiSettings()));
   } catch (error) {
     return apiErrorResponse(error);
   }
@@ -30,7 +29,7 @@ export async function GET(request: NextRequest) {
 export async function PATCH(request: NextRequest) {
   const viewer = await getViewerContext(request);
   if (!viewer) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  if (viewer.role !== 'superadmin') return NextResponse.json({ error: 'Only a superadmin can change chat providers' }, { status: 403 });
+  if (!canAdministerAi(viewer.role)) return NextResponse.json({ error: 'Only an admin or superadmin can change chat providers' }, { status: 403 });
   const patch = ChatProviderPatch.safeParse(await request.json().catch(() => null));
   if (!patch.success) return NextResponse.json({ error: 'Invalid chat provider setting' }, { status: 400 });
 
@@ -58,7 +57,7 @@ export async function PATCH(request: NextRequest) {
         );
       }
     );
-    return NextResponse.json(view(after, viewer.role));
+    return NextResponse.json(view(after));
   } catch (error) {
     return apiErrorResponse(error);
   }

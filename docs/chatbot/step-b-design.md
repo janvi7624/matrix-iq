@@ -588,16 +588,16 @@ None. Both are decided in 0.12.
 - The AI is offered only tools whose screen is open to this user (`opensWith` + `openChatModules`). Each tool still checks access again when it runs.
 - Any other topic gets one fixed reply (`lib/chat/user/scope.ts`): what chat can help with, and "if you have access to it, open that screen". It is the same for "not in chat yet", "not open to you" and "does not exist", so it reveals nothing.
 - Nothing open: the server sends that reply itself and calls no provider.
-- The wording for off-topic questions comes from the prompt (user-v6), so it must be re-tested with the real provider once one is approved. Data access does not depend on it.
+- The wording for off-topic questions comes from the prompt (user-v7), so it must be re-tested with the real provider once one is approved. Data access does not depend on it.
 
 ## 15. Chat provider setup
 
-- AI Settings > Chat provider; API `/api/admin/ai/chat-providers`. Admin may view, only a superadmin may change (live role). `/api/admin/ai/settings` cannot change any chat setting.
+- AI Settings > Chat provider; API `/api/admin/ai/chat-providers`. Admin and superadmin may view and change (live role); nobody else. `/api/admin/ai/settings` cannot change any chat setting.
 - Anthropic and OpenAI only. Groq is refused by the API, and by `providerPolicy.ts` whatever is stored.
 - Approving needs `confirmed` for that same use. The notice text is in `lib/chat/providerDisclosure.ts`: update it when a tool returns a new kind of field.
 - The change and its audit entry are one transaction. Keys are reported only as found or missing.
 - Prices are chat's own (`ai.chat.prices`), one per provider **and model**. A model without a price is not called. Lead analysis keeps `ai.pricing`.
-- Maximum answer length (`ai.chat.maxOutputTokens`, 100–8000 tokens) is set there too, superadmin only. A cut-off answer says so, live and in the saved chat.
+- Maximum answer length (`ai.chat.maxOutputTokens`, 100–8000 tokens) is set there too. A cut-off answer says so, live and in the saved chat.
 
 ## 16. Reply rules
 
@@ -609,3 +609,27 @@ None. Both are decided in 0.12.
 ## 17. Cleanup job
 
 `/api/cron/chat-cleanup`, hourly, for every organization whatever its status. See `docs/enterprise/api.md`.
+
+## 18. All MatrixIQ screens
+
+- `lib/chat/screens.ts` lists the 31 screens chat can read, besides tasks, leads and projects. Each has its own switch in AI Settings > Chatbot, and every switch starts off.
+- One tool, `look_up` (`lib/chat/user/tools/lookUp.ts`), is built per person: its screen list holds only the screens that person can open.
+- `lib/chat/user/tools/screenReaders.ts` calls the screen's own GET route with the person's own session, so chat shows the same rows as the screen. Marketing requests use the store with the same scope rule, because that GET route also changes data.
+- Only the fields listed in `screenReaders.ts` go to the AI. Phone, email, address, GST, PAN, bank details, cost price, budget and reward amount are left out.
+- Left out on purpose: users, roles, module access, audit log, settings, trash, employee exit, analytics and performance review.
+- To add a screen: add it to `screens.ts` and `screenReaders.ts`, and update the notice in `lib/chat/providerDisclosure.ts`.
+
+## 19. Website assistant (before login)
+
+- Shown beside the footer on the public pages, and on `/login`, where it also helps with sign-in. API: `POST /api/public/chat`, same-origin only.
+- **Replaces decision 0.1(1):** without AI it answers from the site's own published text (features, plans, FAQ) in `lib/chat/public/siteGuide.ts`, not from knowledge entries. It links to the demo form instead of having its own contact form.
+- It never reads customer or staff data, and it stores no messages.
+- AI is used only when the website switch is on, a provider is approved for public chat, and the public daily limit is above 0. If any of these is missing, or the AI fails, the published text is used.
+- AI limits: 20 questions an hour per visitor, 300 an hour in total.
+
+## 20. Staff chat without AI
+
+- When staff chat and at least one module are on but no AI provider is usable, `lib/chat/user/builtInAnswers.ts` answers. An approved, ready provider replaces it automatically.
+- Plain rules find one topic, plus dates, a status and names (English, Hindi, Gujarati). It then calls the same tools an AI would get, so access checks and field lists are the same.
+- It runs on this server: no outside request, no cost, no `ai_runs` row. The website assistant can never use it.
+- It cannot summarise, compare or combine topics. For a new screen, add its words to `TOPIC_WORDS`; `tests/unit/chatBuiltIn.test.ts` fails if they are missing.

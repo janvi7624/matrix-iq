@@ -1,12 +1,13 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, ArrowLeft, Check, CheckSquare, Contact, Copy, FolderKanban, History, LoaderCircle, RotateCcw, SendHorizontal, Sparkles, Square, SquarePen, Trash2, Wrench, X } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Check, CheckSquare, Contact, Copy, FolderKanban, History, LoaderCircle, RotateCcw, SendHorizontal, Square, SquarePen, Trash2, Wrench, X } from 'lucide-react';
 import CommonButton from '../ui/CommonButton';
 import Link from '../ui/AppLink';
 import { useConfirm } from '../ui/ConfirmDialog';
 import { useToast } from '../ui/ToastProvider';
 import ChatAnswer from './ChatAnswer';
+import { ChatAvatar, ChatTitle } from './ChatLauncher';
 import {
   deleteConversation, newChat, openConversation, retryLast, sendMessage, setChatLocale, setChatOpen, showChat, showHistory, stopReply, useChat,
   type ChatCard, type ChatItem
@@ -82,7 +83,7 @@ function Answer({ m, live, last }: { m: ChatItem; live: boolean; last: boolean }
         </div>
       ))}
       {live && !text && !m.tools.some((t) => t.state === 'running') && <div className={styles.tool}><LoaderCircle size={13} className={styles.spin} aria-hidden />Thinking…</div>}
-      {text && <div className={styles.markdown}><ChatAnswer text={text} /></div>}
+      {text && <div className={`${styles.markdown} ${styles.bubble}`}><ChatAnswer text={text} /></div>}
       <Cards records={m.records} />
       {note && <p className={styles.note}><AlertTriangle size={13} aria-hidden />{note}</p>}
       {problem && <p className={styles.problem} role="alert"><AlertTriangle size={15} aria-hidden />{problem.text}</p>}
@@ -152,8 +153,8 @@ export default function ChatPanel() {
   return (
     <div ref={panel} className={styles.panel} role="dialog" aria-label="MatrixIQ assistant" onKeyDown={onKeyDown}>
       <header className={styles.header}>
-        {inHistory ? <CommonButton variant="ghost" size="sm" iconOnly leadingIcon={<ArrowLeft />} onClick={showChat} aria-label="Back to chat" /> : <Sparkles size={18} className={styles.logo} aria-hidden />}
-        <h2 className={styles.title}>{inHistory ? 'Your chats' : 'MatrixIQ Assistant'}</h2>
+        {inHistory ? <CommonButton variant="ghost" size="sm" iconOnly leadingIcon={<ArrowLeft />} onClick={showChat} aria-label="Back to chat" /> : <ChatAvatar large />}
+        {inHistory ? <h2 className={`${styles.titleBox} ${styles.title}`}>Your chats</h2> : <ChatTitle>MatrixIQ Assistant</ChatTitle>}
         {!inHistory && (
           <>
             <CommonButton variant="ghost" size="sm" iconOnly leadingIcon={<SquarePen />} onClick={newChat} aria-label="New chat" title="New chat" />
@@ -202,7 +203,10 @@ export default function ChatPanel() {
             {chat.loading && <p className={styles.muted}>Loading…</p>}
             {!chat.loading && !chat.items.length && (
               <div className={styles.welcome}>
-                <p className={styles.greeting}>{GREETING[chat.locale](status.name.split(' ')[0])}</p>
+                <div className={styles.answerRow}>
+                  <ChatAvatar />
+                  <p className={styles.bubble}>{GREETING[chat.locale](status.name.split(' ')[0])}</p>
+                </div>
                 <div className={styles.suggestions}>
                   {suggestionsFor(status.modules, chat.locale).map((s) => (
                     <button key={s} type="button" className={styles.suggestion} onClick={() => send(s)}>{s}</button>
@@ -211,7 +215,12 @@ export default function ChatPanel() {
               </div>
             )}
             {chat.items.map((m, i) =>
-              m.role === 'user' ? <div key={m.key} className={styles.question}>{m.content}</div> : <Answer key={m.key} m={m} last={i === chat.items.length - 1} live={chat.running && i === chat.items.length - 1} />
+              m.role === 'user' ? <div key={m.key} className={styles.question}>{m.content}</div> : (
+                <div key={m.key} className={styles.answerRow}>
+                  <ChatAvatar />
+                  <Answer m={m} last={i === chat.items.length - 1} live={chat.running && i === chat.items.length - 1} />
+                </div>
+              )
             )}
           </div>
           <form
@@ -227,7 +236,7 @@ export default function ChatPanel() {
               rows={1}
               maxLength={MAX_LENGTH}
               value={draft}
-              placeholder="Ask a question"
+              placeholder="Type your question…"
               aria-label="Message"
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={(e) => {
@@ -245,7 +254,7 @@ export default function ChatPanel() {
             )}
           </form>
           <footer className={styles.footer}>
-            <span>Uses only data you can already see.</span>
+            <span>{status.builtIn ? 'Only data you can already see. No AI used.' : 'Uses only data you can already see.'}</span>
             <div role="group" aria-label="Reply language when a message does not make it clear" className={styles.locales}>
               {LOCALES.map((l) => (
                 <button key={l.key} type="button" className={styles.locale} aria-pressed={chat.locale === l.key} aria-label={l.name} onClick={() => setChatLocale(l.key)}>{l.label}</button>

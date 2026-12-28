@@ -2,13 +2,17 @@ import { redirect } from 'next/navigation';
 import { Building2, CheckCircle2, Clock, Plus, Users } from 'lucide-react';
 import Link from '@/components/ui/AppLink';
 import { getPlatformViewerFromCookies, platformCan } from '@/lib/platform/viewer';
-import { listOrganizations, originalSlug } from '@/lib/platform/store';
+import { listOrganizations, originalSlug, type OrganizationRow } from '@/lib/platform/store';
+import { serviceLabel, serviceState } from '@/lib/platform/serviceLifecycle';
 import { platformOrgLogoUrl } from '@/lib/platform/orgLogo';
 import { NANTA_ORG_ID } from '@/lib/tenant/organizations';
 import { orgLoginUrl } from '@/lib/tenant/hostSlug';
 import { PageHeader, StatCard, StatGrid } from '@/components/platform/ui';
 import OrganizationsTable from '@/components/platform/OrganizationsTable';
 import styles from '@/components/platform/platform.module.css';
+
+/** Reads the clock, so outside the component. */
+const serviceSummary = (org: OrganizationRow) => serviceLabel(serviceState(org, new Date()));
 
 export default async function PlatformOrganizationsPage() {
   const viewer = await getPlatformViewerFromCookies();
@@ -43,7 +47,7 @@ export default async function PlatformOrganizationsPage() {
           users: o.user_count,
           loginUrl: orgLoginUrl(o.slug),
           createdAt: o.created_at,
-          trialEndsAt: o.trial_ends_at,
+          service: serviceSummary(o),
           logoUrl: platformOrgLogoUrl(o),
           isHome: o.id === NANTA_ORG_ID,
           deletedAt: o.status === 'deleted' ? o.profile?.deleted?.at ?? null : null,

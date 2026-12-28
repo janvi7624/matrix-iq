@@ -2,7 +2,8 @@
 
 import { useState } from 'react';
 import calcStyles from '../calculator.module.css';
-import { PROJECT_SOURCE_OPTIONS } from '@/lib/projectSourceOptions';
+import { PROJECT_SOURCE_CHANNELS } from '@/lib/projectSourceOptions';
+import { useOrgPicklists } from './useOrgPicklists';
 import Select from './Select';
 
 interface ProjectSourceFieldProps {
@@ -12,13 +13,18 @@ interface ProjectSourceFieldProps {
   required?: boolean;
 }
 
-// Fixed dropdown (lib/projectSourceOptions.ts) with an "Other" escape hatch
+// The organization's own people first, then the fixed channels
+// (lib/projectSourceOptions.ts), with an "Other" escape hatch
 // that preserves free text. Project.source predates this dropdown, so
 // existing values that don't match an option exactly (e.g. "Mayank Sir",
 // "India Mart", "GeM" typed by hand) land on "Other" with their original
 // text intact rather than being silently dropped.
 export default function ProjectSourceField({ value, onChange, required }: ProjectSourceFieldProps) {
-  const isKnown = value === '' || (PROJECT_SOURCE_OPTIONS as readonly string[]).includes(value);
+  const { referrers, loaded } = useOrgPicklists();
+  const options = [...referrers, ...PROJECT_SOURCE_CHANNELS.filter((c) => !referrers.includes(c))];
+  // Until the names load, a saved value is shown as it is instead of jumping to "Other".
+  if (!loaded && value && !options.includes(value)) options.unshift(value);
+  const isKnown = value === '' || options.includes(value);
   const [forceOther, setForceOther] = useState(false);
   const showOther = forceOther || (!isKnown && value !== '');
   const selectValue = showOther ? 'Other' : value;
@@ -35,7 +41,7 @@ export default function ProjectSourceField({ value, onChange, required }: Projec
         }}
       >
         <option value="">— Select source —</option>
-        {PROJECT_SOURCE_OPTIONS.map((o) => <option key={o} value={o}>{o}</option>)}
+        {options.map((o) => <option key={o} value={o}>{o}</option>)}
       </Select>
       {showOther && (
         <input

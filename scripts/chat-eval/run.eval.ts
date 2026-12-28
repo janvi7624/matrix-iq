@@ -24,7 +24,7 @@ vi.mock('../../lib/ai/chat/guardedChat', async (original) => {
   return {
     ...(await original<typeof import('../../lib/ai/chat/guardedChat')>()),
     async *guardedChatStream(_class: Args[0], [provider]: Args[1], req: Args[2], settings: Args[3]) {
-      if (provider.name !== 'stub' && !providerAllowedForDataClass(provider.name, 'fixture', settings).allowed) throw new Error('provider not allowed for fixtures');
+      if (provider.name === 'builtin' || (provider.name !== 'stub' && !providerAllowedForDataClass(provider.name, 'fixture', settings).allowed)) throw new Error('provider not allowed for fixtures');
       const prices = { [provider.name]: { [provider.model]: PRICE } };
       const worst = reservationUsd(provider.name, provider.model, prices, estimatePromptTokens(req.messages, req.tools), req.maxOutputTokens) ?? 0;
       if (PAID && spent.usd + worst > LIMIT) throw new Error('SPENDING LIMIT REACHED');

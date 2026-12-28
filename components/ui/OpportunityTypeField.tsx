@@ -10,7 +10,7 @@ interface OpportunityTypeFieldProps {
   disabled?: boolean;
 }
 
-// Distribution vs Project. Picking one pre-fills the Project Lead (Distribution
+// Distribution vs Project. In NANTA, picking one pre-fills the Project Lead (Distribution
 // -> Manoj Menon, Project -> Pankaj Sharma) — the parent form does that with
 // nextLeadOnTypeChange (lib/projectLeadOptions.ts) so a lead chosen on purpose
 // isn't overwritten; the lead stays editable either way.
