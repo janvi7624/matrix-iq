@@ -34,6 +34,19 @@ function changesSignIn(existing: Pick<UserRecord, 'email' | 'role' | 'status'>, 
   );
 }
 
+/**
+ * What counts as protected below admin: a superadmin, admin, manager, any role
+ * with admin access, an unknown role, or a partner role or account.
+ */
+export async function protectionOf(existing: Pick<UserRecord, 'id' | 'role'>): Promise<{ account: boolean; role: (key: string) => boolean }> {
+  const [roles, row] = await Promise.all([
+    listRoles(),
+    db.User.findOne({ where: { id: existing.id } as never, attributes: ['partnerId'] })
+  ]);
+  const role = (key: string) => RESTRICTED.has(key) || isPartnerRoleKey(key) || (roles.find((r) => r.key === key)?.isPrivileged ?? true);
+  return { account: !row || !!row.get('partnerId') || role(existing.role), role };
+}
+
 /** Why this change is refused, or null. Changes nothing. */
 export async function tmsUserEditRefusal(
   viewer: { userId: string; role: string },
@@ -44,17 +57,11 @@ export async function tmsUserEditRefusal(
   if (!canViewRole(viewer.role, existing.role)) return { status: 404, error: 'User not found' };
   if (viewer.role === 'superadmin' || viewer.role === 'admin') return null;
 
-  const [roles, row] = await Promise.all([
-    listRoles(),
-    db.User.findOne({ where: { id: existing.id } as never, attributes: ['partnerId'] })
-  ]);
-  // An unknown role counts as protected.
-  const isProtected = (key: string) => RESTRICTED.has(key) || isPartnerRoleKey(key) || (roles.find((r) => r.key === key)?.isPrivileged ?? true);
-
-  if (!row || row.get('partnerId') || isProtected(existing.role)) {
+  const isProtected = await protectionOf(existing);
+  if (isProtected.account) {
     return { status: 403, error: 'Only an Admin can change this account' };
   }
-  if (typeof patch.role === 'string' && patch.role !== existing.role && isProtected(patch.role)) {
+  if (typeof patch.role === 'string' && patch.role !== existing.role && isProtected.role(patch.role)) {
     return { status: 403, error: 'Only an Admin can give this role' };
   }
   if ((existing.id === viewer.userId || existing.role === 'technical-manager') && changesSignIn(existing, patch)) {
