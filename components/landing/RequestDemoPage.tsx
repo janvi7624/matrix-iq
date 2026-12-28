@@ -28,6 +28,14 @@ const EMPTY = {
   website: '' // honeypot
 };
 
+// WebMCP: an agent in the visitor's browser can fill in this form. It is never
+// sent automatically (no toolautosubmit), and the consent box is left out, so a
+// person agrees and presses the button.
+const AGENT_FORM = {
+  toolname: 'fill_demo_request',
+  tooldescription: 'Fill in the MatrixIQ demo request form. The visitor reviews it, agrees to be contacted and sends it.'
+};
+
 export default function RequestDemoPage({ quote = null }: { quote?: { selection: QuoteRequestSelection; summary: QuoteRequestSummary } | null }) {
   usePublicScene('request-demo');
   const [form, setForm] = useState(EMPTY);
@@ -70,6 +78,7 @@ export default function RequestDemoPage({ quote = null }: { quote?: { selection:
     <label className={styles.field}>
       <span>{label}{opts.required && <em> *</em>}</span>
       <input
+        name={k}
         type={opts.type || 'text'}
         autoComplete={opts.auto}
         placeholder={opts.placeholder}
@@ -117,7 +126,7 @@ export default function RequestDemoPage({ quote = null }: { quote?: { selection:
                 </div>
               </div>
             ) : (
-              <form onSubmit={submit} noValidate>
+              <form onSubmit={submit} noValidate {...AGENT_FORM}>
                 <h2 className={styles.formTitle}>{quote ? 'Request a quotation' : 'Request a demo'}</h2>
                 {quote && (
                   <div className={styles.quoteBox}>
@@ -142,21 +151,21 @@ export default function RequestDemoPage({ quote = null }: { quote?: { selection:
                   {field('city', 'City', { auto: 'address-level2' })}
                   <label className={styles.field}>
                     <span>Industry</span>
-                    <Select value={form.industry} onChange={(e) => set('industry', e.target.value)}>
+                    <Select name="industry" value={form.industry} onChange={(e) => set('industry', e.target.value)}>
                       <option value="">Select…</option>
                       {INDUSTRY_OPTIONS.map((i) => <option key={i} value={i}>{i}</option>)}
                     </Select>
                   </label>
                   <label className={styles.field}>
                     <span>Team size</span>
-                    <Select value={form.teamSize} onChange={(e) => set('teamSize', e.target.value)}>
+                    <Select name="teamSize" value={form.teamSize} onChange={(e) => set('teamSize', e.target.value)}>
                       <option value="">Select…</option>
                       {TEAM_SIZE_OPTIONS.map((t) => <option key={t} value={t}>{t} people</option>)}
                     </Select>
                   </label>
                   <label className={styles.field}>
                     <span>Preferred demo date</span>
-                    <input type="date" value={form.preferredDate} min={new Date().toISOString().slice(0, 10)} onChange={(e) => set('preferredDate', e.target.value)} />
+                    <input name="preferredDate" type="date" value={form.preferredDate} min={new Date().toISOString().slice(0, 10)} onChange={(e) => set('preferredDate', e.target.value)} />
                   </label>
                 </div>
 
@@ -177,7 +186,7 @@ export default function RequestDemoPage({ quote = null }: { quote?: { selection:
 
                 <label className={styles.field}>
                   <span>Anything we should know?</span>
-                  <textarea rows={3} value={form.message} onChange={(e) => set('message', e.target.value)} placeholder="Your current tools, team structure, what slows you down…" />
+                  <textarea name="message" rows={3} value={form.message} onChange={(e) => set('message', e.target.value)} placeholder="Your current tools, team structure, what slows you down…" />
                 </label>
 
                 {/* Honeypot — hidden from people, filled by bots. */}

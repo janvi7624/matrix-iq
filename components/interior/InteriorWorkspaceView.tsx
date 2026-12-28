@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from '../ui/AppLink';
-import { Copy, Plus, Save, Trash2, History, FileText, Share2, Link2Off } from 'lucide-react';
+import { Copy, FileUp, Plus, Save, Trash2, History, FileText, Share2, Link2Off } from 'lucide-react';
 import type { ShareLink } from '@/lib/imd/shareStore';
 import { useOrgBranding } from '@/lib/shellDataStore';
 import { FileDown } from 'lucide-react';
@@ -17,6 +17,7 @@ import type { ImdCatalogItem, ImdCategory, ImdFamily, ImdMaterial, ImdPriceList 
 import type { DesignRecord, DesignRoom, DesignRoomItem, DesignVersion } from '@/lib/imd/designStore';
 import { priceDesign, type MaterialRole, type PricingRoomItem } from '@/lib/imd/pricing';
 import { STATUS_TONE } from './InteriorDesignsView';
+import CadImportModal, { type CadPick } from './CadImportModal';
 import styles from './imd.module.css';
 
 const inr = (n: number) => `₹${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -50,6 +51,7 @@ export default function InteriorWorkspaceView({ designId }: { designId: string }
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [picker, setPicker] = useState<string | null>(null); // room id
+  const [cadOpen, setCadOpen] = useState(false);
   const [pickQuery, setPickQuery] = useState('');
   const [pickCategory, setPickCategory] = useState('');
   const [pickFamily, setPickFamily] = useState('');
@@ -112,21 +114,59 @@ export default function InteriorWorkspaceView({ designId }: { designId: string }
     mutate((d) => ({ ...d, rooms: [...d.rooms, { id: tmpId(), name: ROOM_TYPES[0], room_type: 'kitchen', length_mm: null, width_mm: null, height_mm: null, notes: '', items: [] }] }));
   }
 
-  function addItem(roomId: string, c: ImdCatalogItem) {
+  /** A new line for a catalogue item, with its own size and default choices. */
+  function newItem(c: ImdCatalogItem, qty = 1): DesignRoomItem {
     const defaults: Record<string, string | null> = {};
     for (const r of ROLES) {
       const m = cat!.materials.find((x) => r.kinds.includes(x.kind));
       if (c.pricing_method === 'panel' && m && r.role !== 'back' && r.role !== 'finish') defaults[r.role] = m.id;
     }
     if (c.pricing_method === 'panel' && c.construction?.back) defaults.back = defaults.carcass ?? null;
-    const item: DesignRoomItem = {
+    return {
       id: tmpId(), catalog_item_id: c.id, name: c.name, width_mm: c.width_mm ?? null, height_mm: c.height_mm ?? null, depth_mm: c.depth_mm ?? null,
-      qty: 1, materials: defaults, rate_override: null, discount_percent: 0, gst_percent: null, notes: '',
+      qty, materials: defaults, rate_override: null, discount_percent: 0, gst_percent: null, notes: '',
       options: Object.fromEntries((c.option_groups || []).filter((g) => g.required && g.choices[0]).map((g) => [g.key, g.choices[0].key]))
     };
+  }
+
+  function addItem(roomId: string, c: ImdCatalogItem) {
+    const item = newItem(c);
     mutate((d) => ({ ...d, rooms: d.rooms.map((r) => (r.id === roomId ? { ...r, items: [...r.items, item] } : r)) }));
     setPicker(null);
     setPickQuery('');
+  }
+
+  /** What one piece costs in this design before GST: price list, margin and default options included. */
+  function cadPrice(c: ImdCatalogItem): number {
+    if (!design || !cat) return 0;
+    const it = newItem(c);
+    return priceDesign([{ ...it, room: '', catalogItem: c }], cat.materials, { ...design.settings, installationPercent: 0 }, overridesFor(cat.priceLists, design.price_list_id)).totals.taxable;
+  }
+
+  // Accepted CAD items go to the room of the same name, or a new one. Like any
+  // other edit they are saved with the Save button.
+  function addFromCad(picks: CadPick[]) {
+    mutate((d) => {
+      const rooms = d.rooms.map((r) => ({ ...r, items: [...r.items] }));
+      const added = new Set<string>();
+      for (const p of picks) {
+        let room = rooms.find((r) => r.name.trim().toLowerCase() === p.room.name.toLowerCase());
+        if (!room) {
+          room = { id: tmpId(), name: p.room.name, room_type: p.room.type, length_mm: p.room.length_mm, width_mm: p.room.width_mm, height_mm: null, notes: '', items: [] };
+          rooms.push(room);
+        }
+        else if (!room.length_mm && !room.width_mm) Object.assign(room, { length_mm: p.room.length_mm, width_mm: p.room.width_mm });
+        // Two blocks matched to one module (a chair, and a table changed to a chair) are one line.
+        const same = room.items.find((i) => added.has(i.id) && i.catalog_item_id === p.module.id);
+        if (same) { same.qty += p.qty; continue; }
+        const item = newItem(p.module, p.qty);
+        added.add(item.id);
+        room.items.push(item);
+      }
+      return { ...d, rooms };
+    });
+    setCadOpen(false);
+    toast.success('Added from the drawing. Check the rooms, then press Save.');
   }
 
   async function save(): Promise<boolean> {
@@ -252,6 +292,7 @@ export default function InteriorWorkspaceView({ designId }: { designId: string }
         <Link href={`/projects/${design.project_id}`} className={styles.muted}>Open project →</Link>
         {dirty && <span className={styles.dirty}>Unsaved changes</span>}
         <div className={styles.grow} />
+        {!locked && <CommonButton variant="outlined" leadingIcon={<FileUp size={16} />} onClick={() => setCadOpen(true)}>Import CAD</CommonButton>}
         {!locked && <CommonButton variant="outlined" leadingIcon={<Plus size={16} />} onClick={addRoom}>Add room</CommonButton>}
       </div>
 
@@ -259,7 +300,7 @@ export default function InteriorWorkspaceView({ designId }: { designId: string }
         <div className={styles.rooms}>
           {design.rooms.length === 0 && (
             <div className={styles.card}>
-              <p>No rooms yet. Add a room, then add modules from the catalogue.</p>
+              <p>No rooms yet. Import a CAD drawing, or add a room and then modules from the catalogue.</p>
               {cat.items.length === 0 && <p className={styles.warn}>The interior catalogue is empty. <Link href="/interior/catalogue">Add items first</Link>.</p>}
             </div>
           )}
@@ -512,6 +553,7 @@ export default function InteriorWorkspaceView({ designId }: { designId: string }
           <label className={styles.field}>Label (optional)<input value={versionLabel} onChange={(e) => setVersionLabel(e.target.value)} placeholder={`Version ${design.current_version + 1}`} /></label>
         </Modal>
       )}
+      {cadOpen && <CadImportModal designId={designId} items={cat.items} priceOf={cadPrice} onAdd={addFromCad} onClose={() => setCadOpen(false)} />}
     </AppShell>
   );
 }

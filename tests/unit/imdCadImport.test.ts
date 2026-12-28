@@ -1,0 +1,141 @@
+import fs from 'fs';
+import { describe, expect, it } from 'vitest';
+import { DxfError, decodeDxf, guessUnit, mmPerUnit, parseDxf, plainText } from '../../lib/imd/dxf';
+import { NO_ROOM, groupObjects, matchModule, roomName, sizeMatch, tokens, type CadModule } from '../../lib/imd/cadMatch';
+import { MAX_CAD_GROUPS, cadMatchBlocks, cleanCadGroups, sanitizeCadMatch } from '../../lib/imd/cadMatchAi';
+import seed from '../../db/seeders/20261228110000-arcedior-interior-modules.js';
+
+const { ITEMS, FAMILIES } = seed as unknown as { ITEMS: [string, string, string, string, number, number, number, number, string, string][]; FAMILIES: [string, string][] };
+const modules: CadModule[] = [
+  ...ITEMS.map(([code, family, name, , , w, , d, , block]) => ({ id: code, code, name, category: FAMILIES.find((f) => f[1] === family)![0], cad_block_name: block, width_mm: w, depth_mm: d })),
+  { id: 'TV-2400', code: 'TV-2400', name: 'TV unit 2400 mm with fluted back panel', category: 'Living', cad_block_name: '', width_mm: 2400, depth_mm: 400 },
+  { id: 'BD-KNG', code: 'BD-KNG', name: 'King bed with hydraulic storage', category: 'Bedroom', cad_block_name: '', width_mm: 1950, depth_mm: 2150 },
+  { id: 'WH-3D', code: 'WH-3D', name: 'Hinged wardrobe 3-door', category: 'Wardrobes', cad_block_name: '', width_mm: 1500, depth_mm: 600 }
+];
+
+const dxf = (entities: (string | number)[], blocks: (string | number)[] = [], header: (string | number)[] = [], tables: (string | number)[] = []) =>
+  [0, 'SECTION', 2, 'HEADER', ...header, 0, 'ENDSEC', 0, 'SECTION', 2, 'TABLES', ...tables, 0, 'ENDSEC', 0, 'SECTION', 2, 'BLOCKS', ...blocks, 0, 'ENDSEC', 0, 'SECTION', 2, 'ENTITIES', ...entities, 0, 'ENDSEC', 0, 'EOF'].join('\n');
+const box = (w: number, h: number) => [0, 'LWPOLYLINE', 8, '0', 90, 4, 70, 1, 10, 0, 20, 0, 10, w, 20, 0, 10, w, 20, h, 10, 0, 20, h];
+const block = (name: string, body: (string | number)[]) => [0, 'BLOCK', 8, '0', 2, name, 10, 0, 20, 0, ...body, 0, 'ENDBLK'];
+const insert = (name: string, x: number, y: number, extra: (string | number)[] = []) => [0, 'INSERT', 8, 'F', 2, name, 10, x, 20, y, ...extra];
+
+describe('reading a DXF', () => {
+  it('measures a block along its own axes whatever its rotation and scale', () => {
+    const d = parseDxf(dxf(insert('T', 1000, 1000, [41, 2, 42, 1, 50, 90]), block('T', box(900, 600))));
+    const [o] = d.objects;
+    expect([Math.round(o.w), Math.round(o.d), Math.round(o.rotation)]).toEqual([1800, 600, 90]);
+    expect([Math.round(o.x), Math.round(o.y)]).toEqual([700, 1900]);
+  });
+  it('places a mirrored block where it is drawn', () => {
+    const [o] = parseDxf(dxf(insert('T', -1000, 0, [230, -1]), block('T', box(900, 600)))).objects;
+    expect(Math.round(o.x)).toBe(550);
+  });
+  it('counts every copy of a block grid', () => {
+    expect(parseDxf(dxf(insert('C', 0, 0, [70, 3, 71, 2, 44, 700, 45, 900]), block('C', box(450, 500)))).objects).toHaveLength(6);
+  });
+  it('gives a dynamic block the name the designer picked', () => {
+    const tables = [0, 'BLOCK_RECORD', 5, '1A', 2, 'SOFA_3S', 0, 'BLOCK_RECORD', 5, '2B', 2, '*U7', 1001, 'AcDbBlockRepBTag', 1070, 1, 1005, '1A'];
+    expect(parseDxf(dxf(insert('*U7', 0, 0), block('*U7', box(2100, 900)), [], tables)).objects[0].block).toBe('SOFA_3S');
+  });
+  it('opens a whole floor saved as one block, but keeps a table drawn with its chairs whole', () => {
+    const blocks = [...block('C', box(450, 500)), ...block('FLOOR', [...box(9000, 8000), ...insert('C', 100, 100), ...insert('C', 900, 100)]), ...block('SET', [...box(1800, 900), ...insert('C', 100, 950)])];
+    expect(parseDxf(dxf(insert('FLOOR', 0, 0), blocks)).objects.map((o) => o.block)).toEqual(['C', 'C']);
+    expect(parseDxf(dxf([...insert('SET', 0, 0), ...box(9000, 9000)], blocks)).objects.map((o) => o.block)).toEqual(['SET']);
+  });
+  it('leaves out hidden layers and paper space', () => {
+    const tables = [0, 'LAYER', 2, 'OFF', 70, 0, 62, -7, 0, 'LAYER', 2, 'FROZEN', 70, 1, 62, 7];
+    const e = [...box(1000, 1000), 0, 'INSERT', 8, 'OFF', 2, 'C', 10, 0, 20, 0, 0, 'INSERT', 8, 'FROZEN', 2, 'C', 10, 0, 20, 0, 0, 'INSERT', 8, 'F', 67, 1, 2, 'C', 10, 0, 20, 0];
+    expect(parseDxf(dxf(e, block('C', box(450, 500)), [], tables)).objects).toHaveLength(0);
+  });
+  it('reads old-style polylines and arcs in polylines', () => {
+    const old = [0, 'POLYLINE', 8, '0', 70, 1, 10, 0, 20, 0, 0, 'VERTEX', 8, '0', 10, 5, 20, 5, 0, 'VERTEX', 8, '0', 10, 9, 20, 5, 0, 'VERTEX', 8, '0', 10, 9, 20, 9, 0, 'SEQEND'];
+    const d = parseDxf(dxf(old));
+    expect(d.bounds).toMatchObject({ minX: 5, minY: 5, maxX: 9, maxY: 9 });
+    expect(d.closed).toHaveLength(1);
+    const half = parseDxf(dxf([0, 'LWPOLYLINE', 8, '0', 70, 0, 10, 0, 20, 0, 42, 1, 10, 10, 20, 0]));
+    expect(half.bounds.minY).toBeCloseTo(-5, 1);
+  });
+  it('uses the stated unit, or guesses it from the size of the plan', () => {
+    expect(guessUnit(parseDxf(dxf(box(400, 300), [], [9, '$INSUNITS', 70, 1])))).toEqual({ unit: 'in', stated: true });
+    for (const [w, unit] of [[11000, 'mm'], [430, 'in'], [11, 'm']] as const) expect(guessUnit(parseDxf(dxf(box(w, w))))).toEqual({ unit, stated: false });
+  });
+  it('explains the files people upload by mistake', () => {
+    const bytes = (s: string) => new TextEncoder().encode(s);
+    expect(() => decodeDxf(bytes('AC1032 binary'))).toThrow(/DWG/);
+    expect(() => decodeDxf(bytes('AutoCAD Binary DXF\r\n'))).toThrow(/ASCII/);
+    expect(() => decodeDxf(bytes('%PDF-1.7'))).toThrow(/PDF/);
+    expect(() => parseDxf('hello\nworld')).toThrow(DxfError);
+    expect(() => parseDxf(dxf([]))).toThrow(/empty/);
+    expect(decodeDxf(new Uint8Array([0x43, 0x61, 0x66, 0xe9]))).toBe('Café');
+  });
+  it('shows text without its formatting codes', () => {
+    expect(plainText('{\\fArial|b0;LIVING\\PROOM}')).toBe('LIVING ROOM');
+    expect(plainText('\\U+0041 %%c20')).toBe('A Ø20');
+  });
+});
+
+describe('matching blocks to modules', () => {
+  const m = (name: string, w: number, d: number, room = '') => matchModule(name, w, d, room, modules);
+  it('takes the catalogue\'s own CAD name first', () => {
+    expect(m('sofa-3s', 2100, 900)).toMatchObject({ moduleId: 'SF-3S', level: 'good' });
+    expect(m('SOFA_3S', 900, 400)).toMatchObject({ moduleId: 'SF-3S', level: 'check' });
+  });
+  it('understands drafters\' abbreviations', () => {
+    expect(m('ALMIRAH_4D', 2000, 600)).toMatchObject({ moduleId: 'WH-4D' });
+    expect(m('NIGHTSTAND', 450, 400)).toMatchObject({ moduleId: 'BS-450' });
+    expect(m('CENTRE_TBL', 1100, 600)).toMatchObject({ moduleId: 'CT-1100' });
+    expect(m('CHR-01', 450, 500, 'Dining')).toMatchObject({ moduleId: 'DC-01' });
+  });
+  it('never suggests another kind of furniture, and says nothing for a meaningless name', () => {
+    expect(m('BLOCK_17', 1200, 600)).toEqual({ moduleId: null, level: 'none', reason: '' });
+    expect(m('A$C2F41', 1200, 600).moduleId).toBeNull();
+    const chair = m('CHAIR', 1800, 900).moduleId;
+    expect(modules.find((x) => x.id === chair)?.name).toMatch(/chair/i);
+  });
+  it('compares footprints either way round', () => {
+    expect(sizeMatch(900, 1800, { width_mm: 1800, depth_mm: 900 })).toBe(1);
+    expect(sizeMatch(900, 1800, { width_mm: null, depth_mm: 900 })).toBeNull();
+    expect(tokens('DINING_TABLE_6S')).toEqual(['dining', 'table', '6']);
+  });
+  it('cleans room names', () => {
+    expect(roomName('LIVING ROOM 16\'0" x 12\'0"')).toBe('Living Room');
+    expect(roomName('BEDROOM 2')).toBe('Bedroom 2');
+  });
+});
+
+describe('the sample drawing', () => {
+  const d = parseDxf(decodeDxf(new Uint8Array(fs.readFileSync('public/samples/interior-2bhk-sample.dxf'))));
+  const { groups, rooms, leftOut } = groupObjects(d, mmPerUnit(guessUnit(d).unit), modules);
+  it('finds the rooms with their sizes', () => {
+    expect(rooms.map((r) => r.name)).toEqual(['Living Room', 'Dining', 'Kitchen', 'Master Bedroom', 'Bedroom 2', 'Toilet']);
+    expect(rooms[0]).toMatchObject({ type: 'living', length_mm: 4800, width_mm: 3600 });
+  });
+  it('puts each piece in its room with the right module and quantity', () => {
+    const got = Object.fromEntries(groups.map((g) => [`${g.room}/${g.block}`, [g.qty, g.moduleId, g.level]]));
+    expect(got).toMatchObject({
+      'Living Room/SOFA_3S': [1, 'SF-3S', 'good'], 'Living Room/ARMCHAIR': [2, 'AR-01', 'good'], 'Living Room/CENTRE_TBL': [1, 'CT-1100', 'good'],
+      'Living Room/TV UNIT 8FT': [1, 'TV-2400', 'good'], 'Dining/DINING_TABLE_6S': [1, 'DT-6S', 'good'], 'Dining/CHAIR_01': [6, 'DC-01', 'good'],
+      'Master Bedroom/KING_BED': [1, 'BD-KNG', 'good'], 'Master Bedroom/NIGHTSTAND': [2, 'BS-450', 'good'], 'Master Bedroom/ALMIRAH_4D': [1, 'WH-4D', 'good'],
+      'Bedroom 2/BED-DBL': [1, 'BD-QUN', 'good'], 'Bedroom 2/WARDROBE_3D': [1, 'WH-3D', 'good'], 'Bedroom 2/BLOCK_17': [1, null, 'none'], 'Toilet/BASIN': [1, null, 'none']
+    });
+    expect(groups.some((g) => g.room === NO_ROOM)).toBe(false);
+    expect(leftOut).toBe(4);
+  });
+});
+
+describe('asking the AI', () => {
+  const groups = cleanCadGroups([{ id: 'g1', block: 'BLOCK_17', layer: 'F', width_mm: 1200, depth_mm: 600, qty: 1, room: 'Mr Shah Bedroom' }, { id: 'x', block: 'a' }, null]);
+  it('sends names and sizes only, with the drawing\'s text marked as untrusted', () => {
+    expect(groups).toEqual([{ id: 'g1', block: 'BLOCK_17', layer: 'F', width_mm: 1200, depth_mm: 600, qty: 1 }]);
+    const [list, drawn] = cadMatchBlocks(groups, modules);
+    expect(drawn.untrusted).toBe(true);
+    expect(list.content + drawn.content).not.toContain('Shah');
+    expect(cleanCadGroups(Array.from({ length: 500 }, (_, i) => ({ id: `g${i}`, block: 'x' })))).toHaveLength(MAX_CAD_GROUPS);
+  });
+  it('drops modules and blocks the AI made up', () => {
+    const clean = sanitizeCadMatch(groups, modules);
+    expect(clean({ matches: [{ id: 'g1', module: 'M1', confidence: 900 }, { id: 'g1', module: 'M2' }, { id: 'g99', module: 'M1' }] })).toEqual({ matches: [{ id: 'g1', moduleId: modules[0].id, confidence: 100 }] });
+    expect(clean({ matches: [{ id: 'g1', module: 'M999', confidence: 90 }] })).toEqual({ matches: [{ id: 'g1', moduleId: null, confidence: 90 }] });
+    expect(clean('no')).toBeNull();
+  });
+});

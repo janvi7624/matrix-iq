@@ -30,7 +30,7 @@ const LINK = {
 
 const rupees = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
 
-function planLines(catalog: PublicPricingCatalog): string {
+export function planLines(catalog: PublicPricingCatalog): string {
   return catalog.plans
     .map((p) => `- ${p.name}: ${p.monthlyPrice === null ? 'custom quotation' : `${rupees(p.monthlyPrice)} per month`}, ${p.includedUsers === null ? 'unlimited users' : `up to ${p.includedUsers} users`}${p.storageGb === null ? '' : `, ${p.storageGb} GB storage`}`)
     .join('\n');

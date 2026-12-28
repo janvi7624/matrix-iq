@@ -9,7 +9,10 @@ export const PUBLIC_SEO_PAGES = [
   { path: '/', name: 'Home', changeFrequency: 'weekly', priority: 1 },
   { path: '/pricing', name: 'Pricing', changeFrequency: 'monthly', priority: 0.9 },
   { path: '/request-demo', name: 'Request a demo', changeFrequency: 'monthly', priority: 0.8 },
-  { path: '/features', name: 'Features', changeFrequency: 'monthly', priority: 0.9 }
+  { path: '/features', name: 'Features', changeFrequency: 'monthly', priority: 0.9 },
+  { path: '/about', name: 'About', changeFrequency: 'yearly', priority: 0.5 },
+  { path: '/contact', name: 'Contact', changeFrequency: 'yearly', priority: 0.5 },
+  { path: '/terms', name: 'Terms', changeFrequency: 'yearly', priority: 0.2 }
 ] as const;
 
 /**
@@ -17,7 +20,7 @@ export const PUBLIC_SEO_PAGES = [
  * must be a real edit date, not "now" on every request (search engines learn
  * to ignore a lastmod that always changes).
  */
-export const PUBLIC_CONTENT_UPDATED = '2026-12-10';
+export const PUBLIC_CONTENT_UPDATED = '2026-12-28';
 
 export const INDEXABLE = { index: true, follow: true, googleBot: { index: true, follow: true, 'max-image-preview': 'large' as const, 'max-snippet': -1 } };
 

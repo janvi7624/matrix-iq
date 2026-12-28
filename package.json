@@ -24,6 +24,8 @@
     "db:seed:allbotix:undo": "sequelize-cli db:seed:undo --seed 20261215100000-allbotix-demo-data.js",
     "db:seed:arcedior": "sequelize-cli db:seed --seed 20261226100000-arcedior-demo-data.js",
     "db:seed:arcedior:undo": "sequelize-cli db:seed:undo --seed 20261226100000-arcedior-demo-data.js",
+    "db:seed:arcedior:interior": "sequelize-cli db:seed --seed 20261228110000-arcedior-interior-modules.js",
+    "db:seed:arcedior:interior:undo": "sequelize-cli db:seed:undo --seed 20261228110000-arcedior-interior-modules.js",
     "db:seed:arcedior:prod": "cross-env DOTENV_CONFIG_PATH=.env.production NODE_OPTIONS=\"--require dotenv/config\" sequelize-cli db:seed --seed 20261226100000-arcedior-demo-data.js",
     "db:seed:arcedior:undo:prod": "cross-env DOTENV_CONFIG_PATH=.env.production NODE_OPTIONS=\"--require dotenv/config\" sequelize-cli db:seed:undo --seed 20261226100000-arcedior-demo-data.js",
     "platform:create-owner": "node scripts/platform-create-owner.js"

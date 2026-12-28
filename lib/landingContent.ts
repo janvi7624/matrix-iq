@@ -16,6 +16,15 @@ export const SITE = {
   phoneDisplay: '+91 99090 41679',
   phoneHref: 'tel:+919909041679',
   email: 'contact@nantatech.com',
+  companyUrl: 'https://nantatech.com',
+  // The company's own profiles, as linked from nantatech.com (checked Dec 2026).
+  profiles: [
+    { label: 'LinkedIn', url: 'https://www.linkedin.com/company/nanta-technologies' },
+    { label: 'YouTube', url: 'https://www.youtube.com/@NantaTechLimited' },
+    { label: 'Instagram', url: 'https://www.instagram.com/nantatechlimited/' },
+    { label: 'Facebook', url: 'https://www.facebook.com/profile.php?id=61584788514109' },
+    { label: 'X', url: 'https://x.com/Nanta_Tech' }
+  ],
   mapsUrl:
     'https://www.google.com/maps/search/?api=1&query=Shivalik+Sharda+Harmony+Panjarapole+Crossroads+Ambawadi+Ahmedabad+380015',
   seoTitle: 'MatrixIQ — AI-powered business platform | Every process, connected',
