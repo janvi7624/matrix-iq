@@ -65,8 +65,8 @@ function rowToUpdateEntry(plain: Record<string, unknown>): SiteVisitUpdateEntry 
   };
 }
 
-const creatorInclude = { model: db.User, as: 'creator', attributes: ['id', 'username'] };
-const updatesInclude = { model: db.SiteVisitUpdate, as: 'updates' };
+const creatorInclude = { get model() { return db.User; }, as: 'creator', attributes: ['id', 'username'] };
+const updatesInclude = { get model() { return db.SiteVisitUpdate; }, as: 'updates' };
 
 function toRecord(row: Model): SiteVisitRecord {
   const plain = row.get({ plain: true }) as Record<string, unknown>;

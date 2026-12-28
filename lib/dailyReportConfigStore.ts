@@ -93,7 +93,7 @@ export const DEFAULT_DAILY_REPORT_CONFIG: Omit<DailyReportConfigRecord, 'id' | '
   exempt_employee_ids: []
 };
 
-const updaterInclude = { model: db.User, as: 'updater', attributes: ['id', 'username', 'name'] };
+const updaterInclude = { get model() { return db.User; }, as: 'updater', attributes: ['id', 'username', 'name'] };
 
 function toRecord(row: Model): DailyReportConfigRecord {
   const plain = row.get({ plain: true }) as Record<string, unknown>;

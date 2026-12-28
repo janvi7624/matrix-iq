@@ -59,7 +59,9 @@ function toField(raw: unknown, kind: FieldKind): unknown {
 const creatorInclude = () => ({ model: db.User, as: 'creator', attributes: ['id', 'username'] });
 
 export function createRecordStore<T extends { id: string; created_at: string; created_by: string }>(
-  model: ModelStatic<Model>,
+  // A function, not the model: which database it belongs to is decided per
+  // call (lib/infrastructure/databaseRouter.ts), never when the file loads.
+  model: () => ModelStatic<Model>,
   fields: FieldSpec[],
   options: { departmentScoped?: boolean } = {}
 ) {
@@ -77,7 +79,7 @@ export function createRecordStore<T extends { id: string; created_at: string; cr
   }
 
   async function readAll(): Promise<T[]> {
-    const rows = await model.findAll({ include: [creatorInclude()], order: [['created_at', 'DESC']] });
+    const rows = await model().findAll({ include: [creatorInclude()], order: [['created_at', 'DESC']] });
     return rows.map(toRecord);
   }
 
@@ -96,7 +98,7 @@ export function createRecordStore<T extends { id: string; created_at: string; cr
       const user = await db.User.findOne({ where: { username: viewerUsername } as never });
       where.created_by = user ? user.get('id') : '00000000-0000-0000-0000-000000000000';
     }
-    const rows = await model.findAll({ where: where as never, include: [creatorInclude()], order: [['created_at', 'DESC']] });
+    const rows = await model().findAll({ where: where as never, include: [creatorInclude()], order: [['created_at', 'DESC']] });
     return rows.map(toRecord);
   }
 
@@ -109,7 +111,7 @@ export function createRecordStore<T extends { id: string; created_at: string; cr
   async function listOwnedBy(username: string): Promise<T[]> {
     const userId = await userIdByUsername(username);
     const where = { created_by: userId ?? '00000000-0000-0000-0000-000000000000' };
-    const rows = await model.findAll({ where: where as never, include: [creatorInclude()], order: [['created_at', 'DESC']] });
+    const rows = await model().findAll({ where: where as never, include: [creatorInclude()], order: [['created_at', 'DESC']] });
     return rows.map(toRecord);
   }
 
@@ -119,14 +121,14 @@ export function createRecordStore<T extends { id: string; created_at: string; cr
       attrs[column] = toAttr((record as unknown as Record<string, unknown>)[name], kind);
     }
     const creator = await db.User.findOne({ where: { username: record.created_by } as never });
-    const row = await model.create({ ...attrs, created_by: creator ? creator.get('id') : null } as never);
-    const withCreator = await model.findByPk(row.get('id') as string, { include: [creatorInclude()] });
+    const row = await model().create({ ...attrs, created_by: creator ? creator.get('id') : null } as never);
+    const withCreator = await model().findByPk(row.get('id') as string, { include: [creatorInclude()] });
     return toRecord(withCreator as Model);
   }
 
   async function update(id: string, patch: Partial<T>): Promise<T | null> {
     if (!isUuid(id)) return null;
-    const row = await model.findByPk(id);
+    const row = await model().findByPk(id);
     if (!row) return null;
     const attrs: Record<string, unknown> = {};
     const patchObj = patch as unknown as Record<string, unknown>;
@@ -134,7 +136,7 @@ export function createRecordStore<T extends { id: string; created_at: string; cr
       if (name in patchObj) attrs[column] = toAttr(patchObj[name], kind);
     }
     await row.update(attrs as never);
-    const withCreator = await model.findByPk(id, { include: [creatorInclude()] });
+    const withCreator = await model().findByPk(id, { include: [creatorInclude()] });
     return toRecord(withCreator as Model);
   }
 
@@ -143,7 +145,7 @@ export function createRecordStore<T extends { id: string; created_at: string; cr
   async function remove(id: string, viewerUsername: string, viewerIsPrivileged: boolean): Promise<boolean> {
     if (!viewerIsPrivileged) return false;
     if (!isUuid(id)) return false;
-    const row = await model.findByPk(id);
+    const row = await model().findByPk(id);
     if (!row) return false;
     await row.destroy();
     return true;

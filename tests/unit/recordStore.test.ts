@@ -46,7 +46,7 @@ beforeEach(() => {
 
 describe('toRecord', () => {
   function buildStore(model: ModelStatic<Model> = fakeModel()) {
-    return createRecordStore<TestRecord>(model, FIELDS);
+    return createRecordStore<TestRecord>(() => model, FIELDS);
   }
 
   it('derives id, created_at, created_by from base plain fields', async () => {
@@ -159,7 +159,7 @@ describe('create', () => {
     const model = fakeModel({ createResult: createdRow, findByPkResult: reReadRow });
     userFindOneMock.mockResolvedValue(fakeUser('user-1', 'alice') as never);
 
-    const store = createRecordStore<TestRecord>(model, FIELDS);
+    const store = createRecordStore<TestRecord>(() => model, FIELDS);
     const result = await store.create({ id: '', created_at: '', created_by: 'alice', title: 'Hello', optional: '', scheduled_at: '', amount: 5, tags: null, updated_at: '' });
 
     expect(result.id).toBe('new-id');
@@ -173,7 +173,7 @@ describe('create', () => {
     const model = fakeModel({ createResult: fakeRow({ id: 'x' }), findByPkResult: fakeRow({ id: 'x' }) });
     userFindOneMock.mockResolvedValue(null);
 
-    const store = createRecordStore<TestRecord>(model, FIELDS);
+    const store = createRecordStore<TestRecord>(() => model, FIELDS);
     await store.create({ id: '', created_at: '', created_by: 'unknown', title: '', optional: '', scheduled_at: '', amount: 0, tags: null, updated_at: '' });
 
     const attrs = vi.mocked(model.create).mock.calls[0][0] as Record<string, unknown>;
@@ -186,7 +186,7 @@ describe('create', () => {
     const model = fakeModel({ createResult: fakeRow({ id: 'x' }), findByPkResult: fakeRow({ id: 'x' }) });
     userFindOneMock.mockResolvedValue(null);
 
-    const store = createRecordStore<TestRecord>(model, FIELDS);
+    const store = createRecordStore<TestRecord>(() => model, FIELDS);
     await store.create({ id: '', created_at: '', created_by: 'ghost', title: 'A', optional: '', scheduled_at: '', amount: 0, tags: null, updated_at: '' });
 
     const attrs = vi.mocked(model.create).mock.calls[0][0] as Record<string, unknown>;
@@ -198,7 +198,7 @@ describe('create', () => {
     const model = fakeModel({ createResult: fakeRow({ id: 'x' }), findByPkResult: reReadRow });
     userFindOneMock.mockResolvedValue(fakeUser('u1', 'alice') as never);
 
-    const store = createRecordStore<TestRecord>(model, FIELDS);
+    const store = createRecordStore<TestRecord>(() => model, FIELDS);
     const result = await store.create({ id: '', created_at: '', created_by: 'alice', title: 'A', optional: '', scheduled_at: '', amount: 0, tags: null, updated_at: '' });
     expect(result.created_by).toBe('someone-else');
   });
@@ -206,7 +206,7 @@ describe('create', () => {
   it('does not write fields absent from the FieldSpec list', async () => {
     const model = fakeModel({ createResult: fakeRow({ id: 'x' }), findByPkResult: fakeRow({ id: 'x' }) });
     userFindOneMock.mockResolvedValue(null);
-    const store = createRecordStore<TestRecord>(model, FIELDS);
+    const store = createRecordStore<TestRecord>(() => model, FIELDS);
     await store.create({ id: '', created_at: '', created_by: '', title: 'A', optional: '', scheduled_at: '', amount: 0, tags: null, updated_at: '' } as TestRecord);
     const attrs = vi.mocked(model.create).mock.calls[0][0] as Record<string, unknown>;
     expect(Object.keys(attrs).sort()).toEqual(['amount', 'created_by', 'optional', 'scheduled_at', 'tags', 'title', 'updatedAt'].sort());
@@ -216,7 +216,7 @@ describe('create', () => {
 describe('update', () => {
   it('non-UUID id -> null, and findByPk is never called', async () => {
     const model = fakeModel();
-    const store = createRecordStore<TestRecord>(model, FIELDS);
+    const store = createRecordStore<TestRecord>(() => model, FIELDS);
     const result = await store.update('not-a-uuid', { title: 'x' });
     expect(result).toBeNull();
     expect(model.findByPk).not.toHaveBeenCalled();
@@ -224,7 +224,7 @@ describe('update', () => {
 
   it('missing row -> null, row.update is never called', async () => {
     const model = fakeModel({ findByPkResult: null });
-    const store = createRecordStore<TestRecord>(model, FIELDS);
+    const store = createRecordStore<TestRecord>(() => model, FIELDS);
     const result = await store.update(VALID_UUID, { title: 'x' });
     expect(result).toBeNull();
   });
@@ -232,7 +232,7 @@ describe('update', () => {
   it('only patch-present keys are written', async () => {
     const row = fakeRow({ id: VALID_UUID });
     const model = fakeModel({ findByPkResult: row });
-    const store = createRecordStore<TestRecord>(model, FIELDS);
+    const store = createRecordStore<TestRecord>(() => model, FIELDS);
     await store.update(VALID_UUID, { title: 'New title' });
     const attrs = vi.mocked(row.update).mock.calls[0][0] as Record<string, unknown>;
     expect(Object.keys(attrs)).toEqual(['title']);
@@ -241,7 +241,7 @@ describe('update', () => {
   it('an explicit undefined value for a nullable field IS written, as null', async () => {
     const row = fakeRow({ id: VALID_UUID });
     const model = fakeModel({ findByPkResult: row });
-    const store = createRecordStore<TestRecord>(model, FIELDS);
+    const store = createRecordStore<TestRecord>(() => model, FIELDS);
     await store.update(VALID_UUID, { optional: undefined });
     const attrs = vi.mocked(row.update).mock.calls[0][0] as Record<string, unknown>;
     expect('optional' in attrs).toBe(true);
@@ -251,7 +251,7 @@ describe('update', () => {
   it('"" coerces to null for nullable/date fields but stays "" for string fields', async () => {
     const row = fakeRow({ id: VALID_UUID });
     const model = fakeModel({ findByPkResult: row });
-    const store = createRecordStore<TestRecord>(model, FIELDS);
+    const store = createRecordStore<TestRecord>(() => model, FIELDS);
     await store.update(VALID_UUID, { title: '', optional: '', scheduled_at: '' });
     const attrs = vi.mocked(row.update).mock.calls[0][0] as Record<string, unknown>;
     expect(attrs.title).toBe('');
@@ -262,7 +262,7 @@ describe('update', () => {
   it('patch keys are translated through the column alias', async () => {
     const row = fakeRow({ id: VALID_UUID });
     const model = fakeModel({ findByPkResult: row });
-    const store = createRecordStore<TestRecord>(model, FIELDS);
+    const store = createRecordStore<TestRecord>(() => model, FIELDS);
     await store.update(VALID_UUID, { updated_at: '2024-01-01T00:00:00.000Z' });
     const attrs = vi.mocked(row.update).mock.calls[0][0] as Record<string, unknown>;
     expect(attrs.updatedAt).toBe('2024-01-01T00:00:00.000Z');
@@ -280,7 +280,7 @@ describe('update', () => {
       call += 1;
       return call === 1 ? row : reReadRow;
     });
-    const store = createRecordStore<TestRecord>(model, FIELDS);
+    const store = createRecordStore<TestRecord>(() => model, FIELDS);
     const result = await store.update(VALID_UUID, { title: 'Updated' });
     expect(result?.title).toBe('Updated');
     expect(result?.created_by).toBe('bob');
@@ -290,7 +290,7 @@ describe('update', () => {
 describe('remove', () => {
   it('not privileged -> false, findByPk never called', async () => {
     const model = fakeModel();
-    const store = createRecordStore<TestRecord>(model, FIELDS);
+    const store = createRecordStore<TestRecord>(() => model, FIELDS);
     const result = await store.remove(VALID_UUID, 'alice', false);
     expect(result).toBe(false);
     expect(model.findByPk).not.toHaveBeenCalled();
@@ -298,14 +298,14 @@ describe('remove', () => {
 
   it('privileged + non-UUID id -> false', async () => {
     const model = fakeModel();
-    const store = createRecordStore<TestRecord>(model, FIELDS);
+    const store = createRecordStore<TestRecord>(() => model, FIELDS);
     const result = await store.remove('not-a-uuid', 'alice', true);
     expect(result).toBe(false);
   });
 
   it('privileged + missing row -> false, destroy never called', async () => {
     const model = fakeModel({ findByPkResult: null });
-    const store = createRecordStore<TestRecord>(model, FIELDS);
+    const store = createRecordStore<TestRecord>(() => model, FIELDS);
     const result = await store.remove(VALID_UUID, 'alice', true);
     expect(result).toBe(false);
   });
@@ -313,7 +313,7 @@ describe('remove', () => {
   it('privileged + row exists -> destroy is called once, returns true', async () => {
     const row = fakeRow({ id: VALID_UUID });
     const model = fakeModel({ findByPkResult: row });
-    const store = createRecordStore<TestRecord>(model, FIELDS);
+    const store = createRecordStore<TestRecord>(() => model, FIELDS);
     const result = await store.remove(VALID_UUID, 'alice', true);
     expect(result).toBe(true);
     expect(row.destroy).toHaveBeenCalledTimes(1);
@@ -322,7 +322,7 @@ describe('remove', () => {
   it('viewerUsername has zero effect on the outcome (flagged finding)', async () => {
     const row = fakeRow({ id: VALID_UUID });
     const model = fakeModel({ findByPkResult: row });
-    const store = createRecordStore<TestRecord>(model, FIELDS);
+    const store = createRecordStore<TestRecord>(() => model, FIELDS);
     const result = await store.remove(VALID_UUID, 'anyone-at-all', true);
     expect(result).toBe(true);
   });
@@ -332,7 +332,7 @@ describe('list', () => {
   it('departmentScoped + org-wide scope (scopedUserIds null) -> no created_by filter', async () => {
     resolveVisibilityScopeMock.mockResolvedValue({ seesOrgWide: true, scopedUserIds: null });
     const model = fakeModel({ findAllResult: [] });
-    const store = createRecordStore<TestRecord>(model, FIELDS, { departmentScoped: true });
+    const store = createRecordStore<TestRecord>(() => model, FIELDS, { departmentScoped: true });
     await store.list('alice', false);
     const call = vi.mocked(model.findAll).mock.calls[0][0] as { where: Record<string, unknown> };
     expect(call.where).toEqual({});
@@ -341,7 +341,7 @@ describe('list', () => {
   it('departmentScoped + explicit scopedUserIds -> where.created_by uses Op.in', async () => {
     resolveVisibilityScopeMock.mockResolvedValue({ seesOrgWide: false, scopedUserIds: ['a', 'b'] });
     const model = fakeModel({ findAllResult: [] });
-    const store = createRecordStore<TestRecord>(model, FIELDS, { departmentScoped: true });
+    const store = createRecordStore<TestRecord>(() => model, FIELDS, { departmentScoped: true });
     await store.list('alice', false);
     const call = vi.mocked(model.findAll).mock.calls[0][0] as { where: Record<string, unknown> };
     expect(call.where).toEqual({ created_by: { [Op.in]: ['a', 'b'] } });
@@ -349,7 +349,7 @@ describe('list', () => {
 
   it('not departmentScoped + privileged -> no filter, db.User.findOne not called', async () => {
     const model = fakeModel({ findAllResult: [] });
-    const store = createRecordStore<TestRecord>(model, FIELDS);
+    const store = createRecordStore<TestRecord>(() => model, FIELDS);
     await store.list('alice', true);
     const call = vi.mocked(model.findAll).mock.calls[0][0] as { where: Record<string, unknown> };
     expect(call.where).toEqual({});
@@ -359,7 +359,7 @@ describe('list', () => {
   it('not departmentScoped + not privileged -> filtered to the viewer\'s own id', async () => {
     userFindOneMock.mockResolvedValue(fakeUser('user-1', 'alice') as never);
     const model = fakeModel({ findAllResult: [] });
-    const store = createRecordStore<TestRecord>(model, FIELDS);
+    const store = createRecordStore<TestRecord>(() => model, FIELDS);
     await store.list('alice', false);
     const call = vi.mocked(model.findAll).mock.calls[0][0] as { where: Record<string, unknown> };
     expect(call.where).toEqual({ created_by: 'user-1' });
@@ -368,7 +368,7 @@ describe('list', () => {
   it('not departmentScoped + not privileged + unknown username -> sentinel id', async () => {
     userFindOneMock.mockResolvedValue(null);
     const model = fakeModel({ findAllResult: [] });
-    const store = createRecordStore<TestRecord>(model, FIELDS);
+    const store = createRecordStore<TestRecord>(() => model, FIELDS);
     await store.list('ghost', false);
     const call = vi.mocked(model.findAll).mock.calls[0][0] as { where: Record<string, unknown> };
     expect(call.where).toEqual({ created_by: SENTINEL });
@@ -376,7 +376,7 @@ describe('list', () => {
 
   it('every call includes the creator join and orders by created_at DESC', async () => {
     const model = fakeModel({ findAllResult: [] });
-    const store = createRecordStore<TestRecord>(model, FIELDS);
+    const store = createRecordStore<TestRecord>(() => model, FIELDS);
     await store.list('alice', true);
     const call = vi.mocked(model.findAll).mock.calls[0][0] as { include: unknown[]; order: unknown[] };
     expect(call.include).toEqual([{ model: db.User, as: 'creator', attributes: ['id', 'username'] }]);
@@ -388,7 +388,7 @@ describe('listOwnedBy', () => {
   it('filters strictly to the given username\'s own records', async () => {
     userFindOneMock.mockResolvedValue(fakeUser('user-1', 'alice') as never);
     const model = fakeModel({ findAllResult: [] });
-    const store = createRecordStore<TestRecord>(model, FIELDS, { departmentScoped: true });
+    const store = createRecordStore<TestRecord>(() => model, FIELDS, { departmentScoped: true });
     await store.listOwnedBy('alice');
     const call = vi.mocked(model.findAll).mock.calls[0][0] as { where: Record<string, unknown> };
     expect(call.where).toEqual({ created_by: 'user-1' });
@@ -398,7 +398,7 @@ describe('listOwnedBy', () => {
   it('unknown username -> sentinel id', async () => {
     userFindOneMock.mockResolvedValue(null);
     const model = fakeModel({ findAllResult: [] });
-    const store = createRecordStore<TestRecord>(model, FIELDS);
+    const store = createRecordStore<TestRecord>(() => model, FIELDS);
     await store.listOwnedBy('ghost');
     const call = vi.mocked(model.findAll).mock.calls[0][0] as { where: Record<string, unknown> };
     expect(call.where).toEqual({ created_by: SENTINEL });
@@ -407,7 +407,7 @@ describe('listOwnedBy', () => {
   it('uses attributes:["id"] on the user lookup', async () => {
     userFindOneMock.mockResolvedValue(fakeUser('user-1', 'alice') as never);
     const model = fakeModel({ findAllResult: [] });
-    const store = createRecordStore<TestRecord>(model, FIELDS);
+    const store = createRecordStore<TestRecord>(() => model, FIELDS);
     await store.listOwnedBy('alice');
     const userCall = userFindOneMock.mock.calls[0][0] as { attributes: string[] };
     expect(userCall.attributes).toEqual(['id']);
@@ -417,7 +417,7 @@ describe('listOwnedBy', () => {
 describe('readAll', () => {
   it('applies no where filter, includes creator, orders by created_at DESC', async () => {
     const model = fakeModel({ findAllResult: [] });
-    const store = createRecordStore<TestRecord>(model, FIELDS);
+    const store = createRecordStore<TestRecord>(() => model, FIELDS);
     await store.readAll();
     const call = vi.mocked(model.findAll).mock.calls[0][0] as { where?: unknown; include: unknown[]; order: unknown[] };
     expect(call.where).toBeUndefined();

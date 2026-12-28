@@ -1,5 +1,5 @@
 import { Model } from 'sequelize';
-import { db } from './db';
+import { db, sharedDb } from './db';
 import { DOMAIN_DISPLAY_NAME } from './domainLabels';
 import { resolveVisibilityScope } from './departmentScope';
 import { clientDirectoryKey } from './clientSimilarity';
@@ -8,7 +8,7 @@ import { ClientContact, ClientOwner, ClientProductHandler, ClientProject, Client
 // Sourced from db.Sequelize (the exact class the connection/models were built
 // from) rather than a top-level `import { Op } from 'sequelize'` — see
 // app/api/users/list/route.ts for the two-copies-of-sequelize reason.
-const { Op } = db.Sequelize as unknown as { Op: Record<string, symbol> };
+const { Op } = sharedDb.Sequelize as unknown as { Op: Record<string, symbol> };
 
 // A directory row is either a real customer (has at least one Project) or a
 // prospect (captured lead that hasn't earned a project yet — see

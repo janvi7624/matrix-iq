@@ -61,7 +61,7 @@ const LEAD_FIELDS = [
   { name: 'callback_at', kind: 'nullable' as const }
 ];
 
-const base = createRecordStore<LeadRecord>(db.Lead, LEAD_FIELDS, { departmentScoped: true });
+const base = createRecordStore<LeadRecord>(() => db.Lead, LEAD_FIELDS, { departmentScoped: true });
 
 // Leads read through their own include set rather than createRecordStore's
 // creator-only one, because a lead now carries two more people: the assignee

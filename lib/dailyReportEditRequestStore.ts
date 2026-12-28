@@ -27,9 +27,9 @@ export const EDIT_GRANT_HOURS = 24;
 const LIVE_STATUSES: DailyReportEditRequestStatus[] = ['PENDING', 'APPROVED'];
 
 const INCLUDES = [
-  { model: db.User, as: 'employee', attributes: ['id', 'username', 'name'] },
-  { model: db.Department, as: 'department', attributes: ['id', 'name'] },
-  { model: db.User, as: 'decider', attributes: ['id', 'username', 'name'] }
+  { get model() { return db.User; }, as: 'employee', attributes: ['id', 'username', 'name'] },
+  { get model() { return db.Department; }, as: 'department', attributes: ['id', 'name'] },
+  { get model() { return db.User; }, as: 'decider', attributes: ['id', 'username', 'name'] }
 ];
 
 function isoOrEmpty(value: unknown): string {

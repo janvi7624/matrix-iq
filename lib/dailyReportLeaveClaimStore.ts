@@ -31,9 +31,9 @@ function dateOnly(value: unknown): string {
 }
 
 const INCLUDES = [
-  { model: db.User, as: 'employee', attributes: ['id', 'username', 'name'] },
-  { model: db.Department, as: 'department', attributes: ['id', 'name'] },
-  { model: db.User, as: 'reviewer', attributes: ['id', 'username', 'name'] }
+  { get model() { return db.User; }, as: 'employee', attributes: ['id', 'username', 'name'] },
+  { get model() { return db.Department; }, as: 'department', attributes: ['id', 'name'] },
+  { get model() { return db.User; }, as: 'reviewer', attributes: ['id', 'username', 'name'] }
 ];
 
 function toRecord(row: Model): DailyReportLeaveClaimRecord {

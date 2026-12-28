@@ -8,7 +8,7 @@ function isoOrEmpty(value: unknown): string {
   return value instanceof Date ? value.toISOString() : String(value);
 }
 
-const creatorInclude = { model: db.User, as: 'creator', attributes: ['id', 'username'] };
+const creatorInclude = { get model() { return db.User; }, as: 'creator', attributes: ['id', 'username'] };
 
 function toRecord(row: Model): CustomModuleRecord {
   const plain = row.get({ plain: true }) as Record<string, unknown>;

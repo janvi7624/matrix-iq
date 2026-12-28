@@ -3,8 +3,8 @@ import { db, isUuid } from './db';
 import { AttendanceRecordEntry, AttendanceStatus } from './types';
 
 const INCLUDES = [
-  { model: db.User, as: 'user', attributes: ['id', 'username', 'name'] },
-  { model: db.User, as: 'markedBy', attributes: ['id', 'username', 'name'] }
+  { get model() { return db.User; }, as: 'user', attributes: ['id', 'username', 'name'] },
+  { get model() { return db.User; }, as: 'markedBy', attributes: ['id', 'username', 'name'] }
 ];
 
 function toRecord(row: Model): AttendanceRecordEntry {

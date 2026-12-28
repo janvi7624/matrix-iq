@@ -33,7 +33,7 @@ function toRecord(row: Model, companionMap?: Map<string, string>): Reimbursement
 
 // paranoid: false — users are soft-deleted (Exit employee → Delete account).
 // Their past expenses must still show who they were, not "Unknown".
-const INCLUDE_CREATOR = [{ model: db.User, as: 'creator', paranoid: false, attributes: ['id', 'username', 'name'] }];
+const INCLUDE_CREATOR = [{ get model() { return db.User; }, as: 'creator', paranoid: false, attributes: ['id', 'username', 'name'] }];
 
 async function resolveEmployeeNames(records: ReimbursementRecord[]): Promise<void> {
   const allIds = new Set<string>();

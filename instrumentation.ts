@@ -7,20 +7,21 @@
 // to press "Run Live Sweep". See lib/dailyReportAutoSweep.ts for why an
 // in-process timer is acceptable for this particular job.
 //
-// Nothing here is awaited on the critical path: the import is dynamic so the
-// edge runtime never pulls in Sequelize, and startDailyReportAutoSweep only
-// sets a timer and returns. register() blocking would delay every boot.
+// Imports are dynamic so the edge runtime never pulls in Sequelize, and the
+// timers only get set. The one thing awaited is the dedicated-database routing
+// snapshot: no request can be served correctly before it (15 s at most).
 export async function register(): Promise<void> {
   if (process.env.NEXT_RUNTIME !== 'nodejs') return;
-  const { startDailyReportAutoSweep } = await import('./lib/dailyReportAutoSweep');
-  startDailyReportAutoSweep();
   // Dedicated databases (DEDICATED_DATABASES): load which organizations have
-  // one before the first request, in the background. Until it has loaded,
-  // organization queries refuse to run instead of guessing the database.
+  // one before the first request. Until it has loaded, organization queries
+  // refuse to run instead of guessing the database. A failure is logged and
+  // the next request tries again.
   const { dedicatedDatabasesEnabled, ensureRoutingSnapshot } = await import('./lib/infrastructure/databaseRouter');
   if (dedicatedDatabasesEnabled()) {
-    ensureRoutingSnapshot().catch((err) => console.error('[db-router] initial routing snapshot failed:', (err as Error)?.message));
+    await ensureRoutingSnapshot().catch((err) => console.error('[db-router] initial routing snapshot failed:', (err as Error)?.message));
   }
+  const { startDailyReportAutoSweep } = await import('./lib/dailyReportAutoSweep');
+  startDailyReportAutoSweep();
   // The Platform audit chain's head, written to the server log daily: a copy
   // outside the database, so entries cut off the end can be detected
   // (lib/platform/auditCheckpoint.ts). Only sets a timer.

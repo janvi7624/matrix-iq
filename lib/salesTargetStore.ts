@@ -45,7 +45,7 @@ export interface UpdateSalesTargetInput {
   updatedBy: string; // updater's user id
 }
 
-const INCLUDE_EMPLOYEE = [{ model: db.User, as: 'employee', attributes: ['id', 'username', 'name'] }];
+const INCLUDE_EMPLOYEE = [{ get model() { return db.User; }, as: 'employee', attributes: ['id', 'username', 'name'] }];
 
 function isoOrEmpty(value: unknown): string {
   if (!value) return '';

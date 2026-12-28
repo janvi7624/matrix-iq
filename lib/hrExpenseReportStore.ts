@@ -179,11 +179,11 @@ export interface ExpenseEntry {
 // Their past expenses must still show who they were, not "Unknown".
 const CREATOR_INCLUDE = [
   {
-    model: db.User,
+    get model() { return db.User; },
     as: 'creator',
     paranoid: false,
     attributes: ['id', 'username', 'name', 'employeeId', 'department'],
-    include: [{ model: db.Department, as: 'departmentRef', attributes: ['name'], paranoid: false }]
+    include: [{ get model() { return db.Department; }, as: 'departmentRef', attributes: ['name'], paranoid: false }]
   }
 ];
 

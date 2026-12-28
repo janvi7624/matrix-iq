@@ -32,8 +32,8 @@ function isoOrEmpty(value: unknown): string {
 }
 
 const INCLUDES = [
-  { model: db.User, as: 'submitter', attributes: ['id', 'username', 'name'] },
-  { model: db.User, as: 'reviewer', attributes: ['id', 'username', 'name'] }
+  { get model() { return db.User; }, as: 'submitter', attributes: ['id', 'username', 'name'] },
+  { get model() { return db.User; }, as: 'reviewer', attributes: ['id', 'username', 'name'] }
 ];
 
 function toRecord(row: Model): PartnerDocumentRecord {

@@ -63,13 +63,13 @@ function rowToComment(plain: Record<string, unknown>): MarketingRequestComment {
   };
 }
 
-const creatorInclude = { model: db.User, as: 'creator', attributes: ['id', 'username', 'name'] };
-const assigneeInclude = { model: db.User, as: 'assignee', attributes: ['id', 'username', 'name'] };
-const technicalMemberInclude = { model: db.User, as: 'technicalMember', attributes: ['id', 'username', 'name'] };
-const commentsInclude = { model: db.MarketingRequestComment, as: 'comments' };
+const creatorInclude = { get model() { return db.User; }, as: 'creator', attributes: ['id', 'username', 'name'] };
+const assigneeInclude = { get model() { return db.User; }, as: 'assignee', attributes: ['id', 'username', 'name'] };
+const technicalMemberInclude = { get model() { return db.User; }, as: 'technicalMember', attributes: ['id', 'username', 'name'] };
+const commentsInclude = { get model() { return db.MarketingRequestComment; }, as: 'comments' };
 // Required:false — an internal request has no partner row, and a required
 // join would silently drop every internal request from every list.
-const partnerInclude = { model: db.Partner, as: 'partner', attributes: ['id', 'partner_code', 'company_name'], required: false };
+const partnerInclude = { get model() { return db.Partner; }, as: 'partner', attributes: ['id', 'partner_code', 'company_name'], required: false };
 const ALL_INCLUDES = [creatorInclude, assigneeInclude, technicalMemberInclude, commentsInclude, partnerInclude];
 
 function toRecord(row: Model): MarketingRequestRecord {

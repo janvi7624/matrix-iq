@@ -48,7 +48,7 @@ export interface MaterialRecord {
   visibleToRoles: string[];
 }
 
-const INCLUDE_PEOPLE = [{ model: db.User, as: 'creator', attributes: ['id', 'name', 'username'] }];
+const INCLUDE_PEOPLE = [{ get model() { return db.User; }, as: 'creator', attributes: ['id', 'name', 'username'] }];
 
 function isoOrEmpty(value: unknown): string {
   if (!value) return '';

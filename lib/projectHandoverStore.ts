@@ -23,9 +23,9 @@ function toRecord(row: any): ProjectHandoverRecord {
 }
 
 const ALL_INCLUDES = [
-  { model: db.User, as: 'fromUser', attributes: ['id', 'username', 'name'] },
-  { model: db.User, as: 'toUser', attributes: ['id', 'username', 'name'] },
-  { model: db.Project, as: 'project', attributes: ['id', 'client_name', 'company'] }
+  { get model() { return db.User; }, as: 'fromUser', attributes: ['id', 'username', 'name'] },
+  { get model() { return db.User; }, as: 'toUser', attributes: ['id', 'username', 'name'] },
+  { get model() { return db.Project; }, as: 'project', attributes: ['id', 'client_name', 'company'] }
 ];
 
 export const projectHandoverStore = {

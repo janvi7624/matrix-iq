@@ -29,8 +29,8 @@ function isoOrEmpty(value: unknown): string {
   return value instanceof Date ? value.toISOString() : String(value);
 }
 
-const roleInclude = { model: db.Role, as: 'role', attributes: ['id', 'key'] };
-const deptInclude = { model: db.Department, as: 'departmentRef', attributes: ['id', 'name'] };
+const roleInclude = { get model() { return db.Role; }, as: 'role', attributes: ['id', 'key'] };
+const deptInclude = { get model() { return db.Department; }, as: 'departmentRef', attributes: ['id', 'name'] };
 
 function toUserRecord(row: Model): UserRecord {
   const plain = row.get({ plain: true }) as Record<string, unknown>;

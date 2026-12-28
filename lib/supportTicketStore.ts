@@ -101,9 +101,9 @@ async function policiesByPriority(): Promise<Map<string, SlaPolicy>> {
 }
 
 const ticketIncludes = [
-  { model: db.Partner, as: 'partner', attributes: ['id', 'company_name', 'partner_code'], required: false },
-  { model: db.User, as: 'assignee', attributes: ['id', 'name', 'username'], required: false },
-  { model: db.User, as: 'creator', attributes: ['id', 'name', 'username'], required: false }
+  { get model() { return db.Partner; }, as: 'partner', attributes: ['id', 'company_name', 'partner_code'], required: false },
+  { get model() { return db.User; }, as: 'assignee', attributes: ['id', 'name', 'username'], required: false },
+  { get model() { return db.User; }, as: 'creator', attributes: ['id', 'name', 'username'], required: false }
 ];
 
 function toView(plain: Record<string, unknown>, sla: SlaAssessment | null, forPartner: boolean): SupportTicketView {

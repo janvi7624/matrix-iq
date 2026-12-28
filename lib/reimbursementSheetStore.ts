@@ -8,10 +8,10 @@ const MONTH_NAMES = ['', 'January', 'February', 'March', 'April', 'May', 'June',
 
 const INCLUDE_USERS = [
   // paranoid: false — an exited (soft-deleted) employee's sheets keep their name.
-  { model: db.User, as: 'creator', paranoid: false, attributes: ['id', 'username', 'name', 'employeeId', 'department', 'designation'] },
-  { model: db.User, as: 'manager', attributes: ['id', 'username', 'name'] },
-  { model: db.User, as: 'hrReviewer', attributes: ['id', 'username', 'name'] },
-  { model: db.User, as: 'accountsHandler', attributes: ['id', 'username', 'name'] },
+  { get model() { return db.User; }, as: 'creator', paranoid: false, attributes: ['id', 'username', 'name', 'employeeId', 'department', 'designation'] },
+  { get model() { return db.User; }, as: 'manager', attributes: ['id', 'username', 'name'] },
+  { get model() { return db.User; }, as: 'hrReviewer', attributes: ['id', 'username', 'name'] },
+  { get model() { return db.User; }, as: 'accountsHandler', attributes: ['id', 'username', 'name'] },
 ];
 
 function userName(assoc: Record<string, unknown> | undefined | null): string | null {

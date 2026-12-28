@@ -61,13 +61,13 @@ function rowToItem(plain: Record<string, unknown>): DcLineItem {
   };
 }
 
-const creatorInclude = { model: db.User, as: 'creator', attributes: ['id', 'username'] };
-const itemsInclude = { model: db.DeliveryChallanItem, as: 'items' };
+const creatorInclude = { get model() { return db.User; }, as: 'creator', attributes: ['id', 'username'] };
+const itemsInclude = { get model() { return db.DeliveryChallanItem; }, as: 'items' };
 // The `attributes` list is mandatory, not tidiness: the Project model
 // declares around sixty columns, and omitting it would pull every one of
 // them into each DC row to render a single label.
 const projectInclude = {
-  model: db.Project,
+  get model() { return db.Project; },
   as: 'project',
   attributes: ['id', 'project_name', 'company', 'client_name']
 };

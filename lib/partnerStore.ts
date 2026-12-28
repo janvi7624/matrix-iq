@@ -58,10 +58,10 @@ function toRecord(row: Model): PartnerRecord {
   };
 }
 
-const rmInclude = { model: db.User, as: 'relationshipManager', attributes: ['id', 'name', 'username'] };
+const rmInclude = { get model() { return db.User; }, as: 'relationshipManager', attributes: ['id', 'name', 'username'] };
 // Needed for created_by_name — the onboarding screens name the person who
 // created the account, because they are the one who approves its documents.
-const creatorInclude = { model: db.User, as: 'creator', attributes: ['id', 'name', 'username'] };
+const creatorInclude = { get model() { return db.User; }, as: 'creator', attributes: ['id', 'name', 'username'] };
 
 export async function findPartnerById(id: string): Promise<PartnerRecord | undefined> {
   if (!isUuid(id)) return undefined;

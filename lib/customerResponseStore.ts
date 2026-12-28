@@ -2,7 +2,7 @@ import { CustomerResponseRecord } from './types';
 import { createRecordStore } from './recordStore';
 import { db } from './db';
 
-export const customerResponseStore = createRecordStore<CustomerResponseRecord>(db.CustomerResponse, [
+export const customerResponseStore = createRecordStore<CustomerResponseRecord>(() => db.CustomerResponse, [
   { name: 'project_id', kind: 'nullable' },
   { name: 'demo_id', kind: 'nullable' },
   { name: 'feedback' },

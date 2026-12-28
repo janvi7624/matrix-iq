@@ -43,11 +43,11 @@ function toAttr(value: unknown, kind: string): unknown {
   return value;
 }
 
-const creatorInclude = { model: db.User, as: 'creator', attributes: ['id', 'username', 'name'] };
-const productLinesInclude = { model: db.DemoProductLine, as: 'productLines' };
+const creatorInclude = { get model() { return db.User; }, as: 'creator', attributes: ['id', 'username', 'name'] };
+const productLinesInclude = { get model() { return db.DemoProductLine; }, as: 'productLines' };
 // Narrow attributes: this join now runs on every demo list read and the
 // partner row carries address/notes/contact detail no list view wants.
-const demoPartnerInclude = { model: db.Partner, as: 'partner', attributes: ['id', 'company_name', 'partner_code'], required: false };
+const demoPartnerInclude = { get model() { return db.Partner; }, as: 'partner', attributes: ['id', 'company_name', 'partner_code'], required: false };
 
 function toRecord(row: Model): DemoScheduleRecord {
   const plain = row.get({ plain: true }) as Record<string, unknown>;

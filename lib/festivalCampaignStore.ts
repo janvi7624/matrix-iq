@@ -110,9 +110,9 @@ export interface FestivalCampaignOverviewRow {
 }
 
 const campaignIncludes = [
-  { model: db.Festival, as: 'festival' },
-  { model: db.MarketingRequest, as: 'marketingRequest', attributes: ['id', 'status', 'assigned_to_id'], include: [{ model: db.User, as: 'assignee', attributes: ['id', 'username', 'name'] }] },
-  { model: db.User, as: 'approver', attributes: ['id', 'username', 'name'] }
+  { get model() { return db.Festival; }, as: 'festival' },
+  { get model() { return db.MarketingRequest; }, as: 'marketingRequest', attributes: ['id', 'status', 'assigned_to_id'], include: [{ get model() { return db.User; }, as: 'assignee', attributes: ['id', 'username', 'name'] }] },
+  { get model() { return db.User; }, as: 'approver', attributes: ['id', 'username', 'name'] }
 ];
 
 function iso(value: unknown): string {

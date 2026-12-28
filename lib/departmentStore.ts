@@ -46,8 +46,8 @@ async function ensureSeeded(): Promise<void> {
   }
 }
 
-const creatorInclude = { model: db.User, as: 'creator', attributes: ['id', 'username'] };
-const updaterInclude = { model: db.User, as: 'updater', attributes: ['id', 'username'] };
+const creatorInclude = { get model() { return db.User; }, as: 'creator', attributes: ['id', 'username'] };
+const updaterInclude = { get model() { return db.User; }, as: 'updater', attributes: ['id', 'username'] };
 
 function toRecord(row: Model, managerNamesById: Map<string, string>): DepartmentRecord {
   const plain = row.get({ plain: true }) as Record<string, unknown>;

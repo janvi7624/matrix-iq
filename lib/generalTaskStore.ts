@@ -32,12 +32,12 @@ function isoOrEmpty(value: unknown): string {
 }
 
 const ALL_INCLUDES = [
-  { model: db.User, as: 'creator', attributes: ['id', 'username'] },
-  { model: db.User, as: 'assignee', attributes: ['id', 'username', 'name'] },
-  { model: db.User, as: 'reviewer', attributes: ['id', 'username', 'name'] },
-  { model: db.Department, as: 'department', attributes: ['id', 'name'] },
-  { model: db.Project, as: 'project', attributes: ['id', 'project_name', 'client_name', 'company'] },
-  { model: db.TmsProject, as: 'tmsProject', attributes: ['id', 'name'] }
+  { get model() { return db.User; }, as: 'creator', attributes: ['id', 'username'] },
+  { get model() { return db.User; }, as: 'assignee', attributes: ['id', 'username', 'name'] },
+  { get model() { return db.User; }, as: 'reviewer', attributes: ['id', 'username', 'name'] },
+  { get model() { return db.Department; }, as: 'department', attributes: ['id', 'name'] },
+  { get model() { return db.Project; }, as: 'project', attributes: ['id', 'project_name', 'client_name', 'company'] },
+  { get model() { return db.TmsProject; }, as: 'tmsProject', attributes: ['id', 'name'] }
 ];
 
 function toRecord(row: Model): GeneralTaskRecord {

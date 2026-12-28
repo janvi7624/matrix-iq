@@ -292,7 +292,7 @@ export async function listAllProductManagerRollups(): Promise<ProductManagerRoll
   return rollups.filter((r): r is ProductManagerRollup => Boolean(r)).sort((a, b) => b.pending_value + b.won_value - (a.pending_value + a.won_value));
 }
 
-const authorInclude = { model: db.User, as: 'author', attributes: ['id', 'username', 'name'] };
+const authorInclude = { get model() { return db.User; }, as: 'author', attributes: ['id', 'username', 'name'] };
 
 function toNoteRecord(row: Model): ProductManagerNoteRecord {
   const plain = row.get({ plain: true }) as Record<string, unknown>;

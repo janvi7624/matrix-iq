@@ -2,7 +2,7 @@ import { Model } from 'sequelize';
 import { db, isUuid } from './db';
 import { GeneralTaskDeadlineChangeRecord } from './types';
 
-const INCLUDE_CHANGED_BY = [{ model: db.User, as: 'changedBy', attributes: ['id', 'username', 'name'] }];
+const INCLUDE_CHANGED_BY = [{ get model() { return db.User; }, as: 'changedBy', attributes: ['id', 'username', 'name'] }];
 
 function isoOrEmpty(value: unknown): string {
   if (!value) return '';

@@ -78,10 +78,10 @@ function dateOnly(value: unknown): string {
 }
 
 const REPORT_INCLUDES = [
-  { model: db.User, as: 'employee', attributes: ['id', 'username', 'name'] },
-  { model: db.Department, as: 'department', attributes: ['id', 'name'] },
-  { model: db.User, as: 'filedBy', attributes: ['id', 'username', 'name'] },
-  { model: db.DailyReportEntry, as: 'entries', attributes: ['id', 'position', 'data'], required: false }
+  { get model() { return db.User; }, as: 'employee', attributes: ['id', 'username', 'name'] },
+  { get model() { return db.Department; }, as: 'department', attributes: ['id', 'name'] },
+  { get model() { return db.User; }, as: 'filedBy', attributes: ['id', 'username', 'name'] },
+  { get model() { return db.DailyReportEntry; }, as: 'entries', attributes: ['id', 'position', 'data'], required: false }
 ];
 
 function personName(value: unknown): string {

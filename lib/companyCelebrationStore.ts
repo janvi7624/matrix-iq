@@ -170,7 +170,7 @@ export interface CelebrationItemRecord {
   createdAt: string;
 }
 
-const INCLUDE_CREATOR = [{ model: db.User, as: 'creator', attributes: ['id', 'name', 'username'] }];
+const INCLUDE_CREATOR = [{ get model() { return db.User; }, as: 'creator', attributes: ['id', 'name', 'username'] }];
 
 function isoOrEmpty(value: unknown): string {
   if (!value) return '';

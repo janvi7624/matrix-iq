@@ -2,7 +2,7 @@ import { NegotiationRecord } from './types';
 import { createRecordStore } from './recordStore';
 import { db } from './db';
 
-export const negotiationStore = createRecordStore<NegotiationRecord>(db.Negotiation, [
+export const negotiationStore = createRecordStore<NegotiationRecord>(() => db.Negotiation, [
   { name: 'project_id', kind: 'nullable' },
   { name: 'discussion_date', kind: 'nullable' },
   { name: 'person' },

@@ -5,8 +5,8 @@ import { DeadlineExtensionReason, ProjectDeadlineExtensionRecord } from './types
 export type DeadlineApprovalTier = 'plain' | 'manager' | 'admin';
 
 const INCLUDES = [
-  { model: db.User, as: 'requestedBy', attributes: ['id', 'username', 'name'] },
-  { model: db.User, as: 'approvedBy', attributes: ['id', 'username', 'name'] }
+  { get model() { return db.User; }, as: 'requestedBy', attributes: ['id', 'username', 'name'] },
+  { get model() { return db.User; }, as: 'approvedBy', attributes: ['id', 'username', 'name'] }
 ];
 
 function isoOrEmpty(value: unknown): string {

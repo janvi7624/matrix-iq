@@ -18,11 +18,11 @@ function isoOrEmpty(value: unknown): string {
 }
 
 const QUOTATION_INCLUDE = [
-  { model: db.User, as: 'creator', attributes: ['id', 'username'] },
+  { get model() { return db.User; }, as: 'creator', attributes: ['id', 'username'] },
   {
-    model: db.QuotationFollowUp,
+    get model() { return db.QuotationFollowUp; },
     as: 'followUps',
-    include: [{ model: db.User, as: 'creator', attributes: ['username'] }],
+    include: [{ get model() { return db.User; }, as: 'creator', attributes: ['username'] }],
     separate: true,
     order: [['created_at', 'ASC']]
   }

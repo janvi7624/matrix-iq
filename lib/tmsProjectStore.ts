@@ -43,10 +43,10 @@ function toAttr(value: unknown, kind: string): unknown {
 
 // paranoid: false on display includes — users are soft-deleted (Exit employee → Delete account);
 // their projects stay as they were, with their name (same as lib/reimbursementStore.ts).
-const creatorInclude = { model: db.User, as: 'creator', paranoid: false, attributes: ['id', 'username'] };
-const managerInclude = { model: db.User, as: 'projectManager', paranoid: false, attributes: ['id', 'name'] };
-const deptInclude = { model: db.Department, as: 'department', attributes: ['id', 'name'] };
-const departmentsInclude = { model: db.Department, as: 'departments', attributes: ['id', 'name'], through: { attributes: [] } };
+const creatorInclude = { get model() { return db.User; }, as: 'creator', paranoid: false, attributes: ['id', 'username'] };
+const managerInclude = { get model() { return db.User; }, as: 'projectManager', paranoid: false, attributes: ['id', 'name'] };
+const deptInclude = { get model() { return db.Department; }, as: 'department', attributes: ['id', 'name'] };
+const departmentsInclude = { get model() { return db.Department; }, as: 'departments', attributes: ['id', 'name'], through: { attributes: [] } };
 const ALL_INCLUDES = [creatorInclude, managerInclude, deptInclude, departmentsInclude];
 
 // team_member_ids is a plain JSONB array of user ids (see db/models/tmsProject.js's

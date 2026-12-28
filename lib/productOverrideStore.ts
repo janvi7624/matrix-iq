@@ -24,7 +24,7 @@ function toRecord(row: Model): ProductCatalogOverrideRecord {
   };
 }
 
-const updaterInclude = { model: db.User, as: 'updater', attributes: ['id', 'username'] };
+const updaterInclude = { get model() { return db.User; }, as: 'updater', attributes: ['id', 'username'] };
 
 export async function listOverrides(catalog?: string): Promise<ProductCatalogOverrideRecord[]> {
   const where = catalog ? ({ catalog } as never) : undefined;

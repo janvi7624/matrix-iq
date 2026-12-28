@@ -60,7 +60,7 @@ function toRow(row: Model, departmentName: string): TemplateAssignmentRow {
   };
 }
 
-const updaterInclude = { model: db.User, as: 'updater', attributes: ['id', 'username', 'name'] };
+const updaterInclude = { get model() { return db.User; }, as: 'updater', attributes: ['id', 'username', 'name'] };
 
 /**
  * Creates the missing rows for any active department that has none yet,

@@ -11,11 +11,11 @@ function isoOrEmpty(value: unknown): string {
   return value instanceof Date ? value.toISOString() : String(value);
 }
 
-const creatorInclude = { model: db.User, as: 'creator', attributes: ['id', 'username'] };
-const managerInclude = { model: db.User, as: 'manager', attributes: ['id', 'username', 'name'] };
+const creatorInclude = { get model() { return db.User; }, as: 'creator', attributes: ['id', 'username'] };
+const managerInclude = { get model() { return db.User; }, as: 'manager', attributes: ['id', 'username', 'name'] };
 // required: false — a product with no department, or one pointing at a
 // department since retired, must still be listed, not silently dropped.
-const departmentInclude = { model: db.Department, as: 'department', attributes: ['id', 'name'], required: false };
+const departmentInclude = { get model() { return db.Department; }, as: 'department', attributes: ['id', 'name'], required: false };
 const productIncludes = [creatorInclude, managerInclude, departmentInclude];
 
 function toRecord(row: Model): ProductRecord {

@@ -42,10 +42,10 @@ function toAttr(value: unknown, kind: string): unknown {
   return value;
 }
 
-const creatorInclude = { model: db.User, as: 'creator', paranoid: false, attributes: ['id', 'username'] };
-const projectInclude = { model: db.TmsProject, as: 'project', attributes: ['id', 'name'] };
-const bomRequestInclude = { model: db.TmsBomRequest, as: 'bomRequest', attributes: ['id', 'bom_request_code'] };
-const paymentMarkerInclude = { model: db.User, as: 'paymentMarker', paranoid: false, attributes: ['id', 'username', 'name'] };
+const creatorInclude = { get model() { return db.User; }, as: 'creator', paranoid: false, attributes: ['id', 'username'] };
+const projectInclude = { get model() { return db.TmsProject; }, as: 'project', attributes: ['id', 'name'] };
+const bomRequestInclude = { get model() { return db.TmsBomRequest; }, as: 'bomRequest', attributes: ['id', 'bom_request_code'] };
+const paymentMarkerInclude = { get model() { return db.User; }, as: 'paymentMarker', paranoid: false, attributes: ['id', 'username', 'name'] };
 const ALL_INCLUDES = [creatorInclude, projectInclude, bomRequestInclude, paymentMarkerInclude];
 
 function toRecord(row: Model): TmsProcurementRecord {

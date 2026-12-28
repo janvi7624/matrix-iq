@@ -2,7 +2,7 @@ import { Model } from 'sequelize';
 import { db, isUuid } from './db';
 import { ProductFeedbackFormRecord, ProductFeedbackQuestion, ProductFeedbackResponseRecord } from './types';
 
-const ownerInclude = { model: db.User, as: 'owner', attributes: ['id', 'username', 'name'] };
+const ownerInclude = { get model() { return db.User; }, as: 'owner', attributes: ['id', 'username', 'name'] };
 
 function toFormRecord(row: Model, responseCount: number): ProductFeedbackFormRecord {
   const plain = row.get({ plain: true }) as Record<string, unknown>;

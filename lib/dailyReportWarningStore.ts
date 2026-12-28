@@ -32,9 +32,9 @@ function dateOnly(value: unknown): string {
 }
 
 const INCLUDES = [
-  { model: db.User, as: 'employee', attributes: ['id', 'username', 'name'] },
-  { model: db.Department, as: 'department', attributes: ['id', 'name'] },
-  { model: db.User, as: 'waivedBy', attributes: ['id', 'username', 'name'] }
+  { get model() { return db.User; }, as: 'employee', attributes: ['id', 'username', 'name'] },
+  { get model() { return db.Department; }, as: 'department', attributes: ['id', 'name'] },
+  { get model() { return db.User; }, as: 'waivedBy', attributes: ['id', 'username', 'name'] }
 ];
 
 function toRecord(row: Model): DailyReportWarningRecord {
@@ -258,7 +258,7 @@ function toEscalation(row: Model): EscalationRecord {
   };
 }
 
-const acknowledgedByInclude = { model: db.User, as: 'acknowledgedBy', attributes: ['id', 'username', 'name'] };
+const acknowledgedByInclude = { get model() { return db.User; }, as: 'acknowledgedBy', attributes: ['id', 'username', 'name'] };
 
 export class DailyReportEscalationError extends Error {}
 

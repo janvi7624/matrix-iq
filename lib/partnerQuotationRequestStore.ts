@@ -94,15 +94,15 @@ export interface InternalQuotationRequest extends PartnerVisibleQuotationRequest
 }
 
 const INCLUDES = [
-  { model: db.Partner, as: 'partner', attributes: ['id', 'company_name', 'partner_code'] },
+  { get model() { return db.Partner; }, as: 'partner', attributes: ['id', 'company_name', 'partner_code'] },
   {
-    model: db.Project,
+    get model() { return db.Project; },
     as: 'project',
     attributes: ['id', 'project_name', 'client_name', 'company', 'sales_person', 'partner_id']
   },
-  { model: db.User, as: 'requester', attributes: ['id', 'username', 'name'] },
-  { model: db.User, as: 'handler', attributes: ['id', 'username', 'name'] },
-  { model: db.Quotation, as: 'quotation', attributes: ['id', 'quotation_number'], required: false }
+  { get model() { return db.User; }, as: 'requester', attributes: ['id', 'username', 'name'] },
+  { get model() { return db.User; }, as: 'handler', attributes: ['id', 'username', 'name'] },
+  { get model() { return db.Quotation; }, as: 'quotation', attributes: ['id', 'quotation_number'], required: false }
 ];
 
 function projectLabel(project: { project_name?: string; client_name?: string; company?: string } | null): string {

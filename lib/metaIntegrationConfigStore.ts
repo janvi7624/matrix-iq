@@ -15,9 +15,9 @@ function isoOrEmpty(value: unknown): string {
 }
 
 const includes = [
-  { model: db.Department, as: 'defaultDepartment', attributes: ['id', 'name'] },
-  { model: db.User, as: 'defaultOwner', attributes: ['id', 'username'] },
-  { model: db.User, as: 'updatedBy', attributes: ['id', 'username'] }
+  { get model() { return db.Department; }, as: 'defaultDepartment', attributes: ['id', 'name'] },
+  { get model() { return db.User; }, as: 'defaultOwner', attributes: ['id', 'username'] },
+  { get model() { return db.User; }, as: 'updatedBy', attributes: ['id', 'username'] }
 ];
 
 function toRecord(row: import('sequelize').Model): MetaIntegrationConfigRecord {

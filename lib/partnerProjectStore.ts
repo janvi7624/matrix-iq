@@ -173,9 +173,9 @@ export async function submitPartnerProject(
 }
 
 const partnerProjectIncludes = [
-  { model: db.ProjectNote, as: 'notes' },
-  { model: db.ProjectTimelineEvent, as: 'timeline' },
-  { model: db.User, as: 'creator', attributes: ['id', 'username', 'name'] }
+  { get model() { return db.ProjectNote; }, as: 'notes' },
+  { get model() { return db.ProjectTimelineEvent; }, as: 'timeline' },
+  { get model() { return db.User; }, as: 'creator', attributes: ['id', 'username', 'name'] }
 ];
 
 function plainToProjectRecord(row: Model): ProjectRecord {

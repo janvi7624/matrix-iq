@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getViewerContext } from '@/lib/viewerContext';
-import { db } from '@/lib/db';
+import { db, sharedDb } from '@/lib/db';
 import { Model } from 'sequelize';
 import { canViewRole } from '@/lib/permissions';
 import { SALES_DEPARTMENTS } from '@/lib/technicalRoles';
@@ -13,7 +13,7 @@ import { SALES_DEPARTMENTS } from '@/lib/technicalRoles';
 // recognized by the query generator built from the other one.
 // `Sequelize.Op` is a real runtime static (sequelize/lib/sequelize.js sets
 // it), just missing from the package's own .d.ts — hence the cast.
-const { Op } = db.Sequelize as unknown as { Op: Record<string, symbol> };
+const { Op } = sharedDb.Sequelize as unknown as { Op: Record<string, symbol> };
 
 // Lightweight user list for dropdowns (handover, assignment, etc.)
 // ?scope=handover  → returns only users the viewer is allowed to hand projects to:

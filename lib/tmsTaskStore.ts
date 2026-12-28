@@ -44,10 +44,10 @@ function toAttr(value: unknown, kind: string): unknown {
   return value;
 }
 
-const creatorInclude = { model: db.User, as: 'creator', paranoid: false, attributes: ['id', 'username'] };
-const assigneeInclude = { model: db.User, as: 'assignee', paranoid: false, attributes: ['id', 'name'] };
-const deptInclude = { model: db.Department, as: 'department', attributes: ['id', 'name'] };
-const projectInclude = { model: db.TmsProject, as: 'project', attributes: ['id', 'name'] };
+const creatorInclude = { get model() { return db.User; }, as: 'creator', paranoid: false, attributes: ['id', 'username'] };
+const assigneeInclude = { get model() { return db.User; }, as: 'assignee', paranoid: false, attributes: ['id', 'name'] };
+const deptInclude = { get model() { return db.Department; }, as: 'department', attributes: ['id', 'name'] };
+const projectInclude = { get model() { return db.TmsProject; }, as: 'project', attributes: ['id', 'name'] };
 const ALL_INCLUDES = [creatorInclude, assigneeInclude, deptInclude, projectInclude];
 
 function toRecord(row: Model): TmsTaskRecord {

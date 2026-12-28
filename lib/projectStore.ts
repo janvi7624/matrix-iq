@@ -160,15 +160,15 @@ function rowToTimelineEvent(plain: Record<string, unknown>): ProjectTimelineEven
 
 // 'name' added alongside 'username' so sales_person_name below can resolve a
 // real display name without a second query — see toRecord.
-const creatorInclude = { model: db.User, as: 'creator', attributes: ['id', 'username', 'name'] };
-const assignedTechnicalPersonInclude = { model: db.User, as: 'assignedTechnicalPersonRef', attributes: ['id', 'name'] };
-const projectLeadInclude = { model: db.User, as: 'projectLeadRef', attributes: ['id', 'name'] };
-const notesInclude = { model: db.ProjectNote, as: 'notes' };
-const timelineInclude = { model: db.ProjectTimelineEvent, as: 'timeline' };
+const creatorInclude = { get model() { return db.User; }, as: 'creator', attributes: ['id', 'username', 'name'] };
+const assignedTechnicalPersonInclude = { get model() { return db.User; }, as: 'assignedTechnicalPersonRef', attributes: ['id', 'name'] };
+const projectLeadInclude = { get model() { return db.User; }, as: 'projectLeadRef', attributes: ['id', 'name'] };
+const notesInclude = { get model() { return db.ProjectNote; }, as: 'notes' };
+const timelineInclude = { get model() { return db.ProjectTimelineEvent; }, as: 'timeline' };
 // attributes narrowed to the two fields the badge needs — this join now runs
 // on every Projects list read, and the partner row carries address, notes and
 // contact details that no list view wants.
-const partnerInclude = { model: db.Partner, as: 'partner', attributes: ['id', 'company_name', 'partner_code'], required: false };
+const partnerInclude = { get model() { return db.Partner; }, as: 'partner', attributes: ['id', 'company_name', 'partner_code'], required: false };
 const allIncludes = [creatorInclude, assignedTechnicalPersonInclude, projectLeadInclude, notesInclude, timelineInclude, partnerInclude];
 // List views (Dashboard, Projects table, KPIs, search) only ever read the
 // plain project fields — never .notes/.timeline, which for a project with a
