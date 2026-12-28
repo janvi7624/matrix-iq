@@ -57,3 +57,6 @@ next-env.d.ts
 # Generated SoP PDFs — rebuilt by scripts/generate-sop-library.ts from the
 # live configuration, so a committed copy would be a stale one.
 .sop-out/
+
+# Real-AI test results (scripts/chat-eval)
+/chat-eval-results/

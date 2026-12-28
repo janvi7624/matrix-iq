@@ -9,15 +9,13 @@ import { acquireRunLock, releaseRunLock } from '@/lib/chat/runLock';
 import { clipAssistantAnswer, USER_MESSAGE_MAX } from '@/lib/chat/messageLimits';
 import { buildChatViewer, scopeFingerprint } from '@/lib/chat/user/chatViewer';
 import { refreshPermissionCaches } from '@/lib/chat/user/freshPermissions';
-import { detectLanguage } from '@/lib/chat/user/language';
-import { outOfScopeReply, smallTalkReply } from '@/lib/chat/user/scope';
 import { offeredTools } from '@/lib/chat/user/savedAnswers';
 import { userChatGate } from '@/lib/chat/user/providers';
-import { userSystemPrompt, USER_PROMPT_VERSION } from '@/lib/chat/user/systemPrompt';
+import { USER_PROMPT_VERSION } from '@/lib/chat/user/systemPrompt';
 import { runUserLoop, type LoopResult } from '@/lib/chat/user/loop';
 import { openChatModules } from '@/lib/chat/user/tools/moduleGate';
 import { startDeadline } from '@/lib/chat/user/deadline';
-import { buildHistory, latestReferences, referencesMessage } from '@/lib/chat/user/history';
+import { assembleReply } from '@/lib/chat/user/assemble';
 import { takeUserChatSlots } from '@/lib/chat/user/limits';
 import { istTimestamp, istToday } from '@/lib/chat/user/tools/types';
 import { checkPageContext } from '@/lib/chat/user/pageContext';
@@ -31,7 +29,6 @@ import {
   toStoredTurns,
   updateFingerprint
 } from '@/lib/chat/user/conversationStore';
-import type { ChatMessage } from '@/lib/ai/chat/types';
 
 // POST /api/chat/user — user-mode chat, streamed as Server-Sent Events.
 // Order of checks: same-origin → session → ChatViewer from the DB (every
@@ -115,19 +112,9 @@ export async function POST(request: NextRequest) {
       if ((conversation.get('scope_fingerprint') as string) !== fingerprint) await updateFingerprint(conversationId, fingerprint);
       await saveUserMessage(conversationId, body.message);
 
-      // The language button only decides when the message itself does not.
-      const language = detectLanguage(body.message);
-      const replyIn = language ?? body.locale;
-      const fixedReply = smallTalkReply(body.message, open, replyIn) ?? (tools.length ? null : outOfScopeReply(open, replyIn));
       const today = istToday();
       const page = body.page ? await checkPageContext(viewer, body.page) : null;
-      const messages: ChatMessage[] = [
-        { role: 'system', content: userSystemPrompt({ name: viewer.name, today, language, locale: body.locale, open }) },
-        ...(page ? [{ role: 'system' as const, content: `The user is viewing ${page.type} ${page.id}.` }] : []),
-        ...referencesMessage(latestReferences(turns, fingerprint)),
-        ...buildHistory(turns, fingerprint),
-        { role: 'user', content: body.message }
-      ];
+      const { messages, fixedReply } = assembleReply({ name: viewer.name, today, message: body.message, locale: body.locale, open, turns, fingerprint, page });
 
       if (request.signal.aborted) deadline.cancel();
       else request.signal.addEventListener('abort', () => deadline.cancel(), { once: true });
