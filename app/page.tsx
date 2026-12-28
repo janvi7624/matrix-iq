@@ -1,6 +1,6 @@
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
-import { SESSION_COOKIE, verifySessionToken } from '@/lib/auth';
+import { SESSION_COOKIE, isSessionEpochCurrent, verifySessionToken } from '@/lib/auth';
 import { findUserById, findUserStatusById } from '@/lib/userStore';
 import { resolveIsPrivileged } from '@/lib/permissions';
 import Dashboard from '@/components/Dashboard';
@@ -76,6 +76,9 @@ export default async function Home() {
   // now also costs the (discarded) binding read, which is the rare path.
   const [user, binding] = await Promise.all([findUserById(session.sub), findUserStatusById(session.sub)]);
   if (!user) redirect('/login');
+  // Same rule as getViewerContext: signed out or password changed elsewhere,
+  // or deactivated. Without it the dashboard opens and all its data is refused.
+  if (!binding || binding.status === 'inactive' || !isSessionEpochCurrent(session, binding.sessionEpoch)) redirect('/login');
 
   // A partner landing on '/' belongs in the portal, not on the internal
   // dashboard.
