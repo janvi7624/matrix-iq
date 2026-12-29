@@ -25,7 +25,8 @@ async function exec(sql: string, replacements: Record<string, unknown> = {}): Pr
 }
 
 declare global {
-  var __mxModuleSeeded: boolean | undefined;
+  /** Signature of the catalog last seeded (CATALOG_SIGNATURE); a change seeds again. */
+  var __mxModuleSeeded: string | boolean | undefined;
   var __mxModuleCache: { at: number; modules: ModuleDefinition[] } | undefined;
 }
 
@@ -53,6 +54,13 @@ function toModule(r: Row): ModuleDefinition {
   };
 }
 
+const CATALOG_SIGNATURE = JSON.stringify(DEFAULT_MODULE_CATALOG.map((m) => [m.key, m.navKeys, m.routePrefixes]));
+
+/** TMS → Projects started inside the 'tms' module and now has its own ('tmsProjects'). */
+const CATALOG_MOVES: { from: string; navKeys: string[]; routePrefixes: string[] }[] = [
+  { from: 'tms', navKeys: ['tms-workspace'], routePrefixes: ['/tms/workspace'] }
+];
+
 /**
  * Inserts any default module the table lacks. ON CONFLICT DO NOTHING: a row
  * the Platform has edited is never overwritten by a deploy. Then adds to
@@ -61,7 +69,11 @@ function toModule(r: Row): ModuleDefinition {
  * and in its counts without anyone editing the Module Master. Once per process.
  */
 async function seedMissingModules(): Promise<void> {
-  if (globalThis.__mxModuleSeeded) return;
+  // Keyed on the catalog itself, not a plain "done" flag: globalThis outlives
+  // hot reloads in development, so a module added to the code would otherwise
+  // not reach the table until the server restarted (and the Platform would
+  // list its screen as "Always included").
+  if (globalThis.__mxModuleSeeded === CATALOG_SIGNATURE) return;
   for (const m of DEFAULT_MODULE_CATALOG) {
     await exec(
       `INSERT INTO platform_modules (key, name, description, category, version, status, tier, availability, price_monthly, depends_on, nav_keys, route_prefixes, sort, updated_by)
@@ -72,6 +84,18 @@ async function seedMissingModules(): Promise<void> {
         availability: m.availability, price: m.priceMonthly, dependsOn: JSON.stringify(m.dependsOn), navKeys: JSON.stringify(m.navKeys),
         routePrefixes: JSON.stringify(m.routePrefixes), sort: m.sort
       }
+    );
+  }
+  // Screens moved from one default module to another: drop them from the old
+  // row first, or that row would keep claiming them (a key or route is owned
+  // by one module only).
+  for (const move of CATALOG_MOVES) {
+    await exec(
+      `UPDATE platform_modules
+          SET nav_keys = COALESCE(nav_keys, '[]'::jsonb) - CAST(:navKeys AS text[]),
+              route_prefixes = COALESCE(route_prefixes, '[]'::jsonb) - CAST(:routePrefixes AS text[])
+        WHERE key = :key AND (nav_keys ?| CAST(:navKeys AS text[]) OR route_prefixes ?| CAST(:routePrefixes AS text[]))`,
+      { key: move.from, navKeys: `{${move.navKeys.join(',')}}`, routePrefixes: `{${move.routePrefixes.join(',')}}` }
     );
   }
   const stored = (await select('SELECT key, nav_keys, route_prefixes FROM platform_modules')).map((r) => ({
@@ -88,14 +112,16 @@ async function seedMissingModules(): Promise<void> {
       { key: add.key, navKeys: JSON.stringify(add.navKeys), routePrefixes: JSON.stringify(add.routePrefixes) }
     );
   }
-  globalThis.__mxModuleSeeded = true;
+  globalThis.__mxModuleSeeded = CATALOG_SIGNATURE;
+  globalThis.__mxModuleCache = undefined;
 }
 
 /** The whole Module Master, every status. Cached briefly; writes below drop the cache. */
 export async function listModules(): Promise<ModuleDefinition[]> {
+  // Seeding first (a no-op once done for this catalog) so a cached list never hides a newly added module.
+  await seedMissingModules();
   const hit = globalThis.__mxModuleCache;
   if (hit && Date.now() - hit.at < MODULE_TTL_MS) return hit.modules;
-  await seedMissingModules();
   const modules = (await select('SELECT * FROM platform_modules ORDER BY sort, name')).map(toModule);
   globalThis.__mxModuleCache = { at: Date.now(), modules };
   return modules;

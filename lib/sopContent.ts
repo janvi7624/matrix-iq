@@ -268,6 +268,13 @@ export const MODULE_SOP: Record<string, ModuleSop> = {
     ],
     rules: ['There is no time-tracking, hours or billable field anywhere in TMS, by explicit decision. Do not look for one.']
   },
+  'tms-projects-workspace': {
+    steps: [
+      'Open Projects under TMS for project workspaces: a dashboard of every project, then each project\'s overview, tasks, board, list, timeline, team and activity.',
+      'Create tasks with an assignee, dates, priority and status; move them across the board as work progresses. Progress is worked out from completed tasks.'
+    ],
+    rules: ['This screen is a demo: its projects and tasks are sample data kept only in your browser, not shared with anyone and not part of Technical Projects.']
+  },
   'tms-tasks': {
     steps: [
       'Open Tasks to see technical work items.',

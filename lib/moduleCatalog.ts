@@ -271,6 +271,18 @@ const SEEDS: Seed[] = [
     dependsOn: [],
     navKeys: ['audit-log'],
     routePrefixes: ['/admin/audit-log', '/api/admin/audit-log']
+  },
+  {
+    // TMS → Projects (a browser-only demo for now). Its own module so the
+    // Platform decides which organizations get it; no plan includes it and its
+    // screen is seeded switched off (lib/moduleConfigStore.ts).
+    key: 'tmsProjects',
+    name: 'Projects workspace (TMS)',
+    category: 'Projects & operations',
+    description: 'Project dashboards and workspaces under TMS: tasks, Kanban board, list, timeline, team and activity.',
+    dependsOn: [],
+    navKeys: ['tms-projects-workspace'],
+    routePrefixes: ['/tms/workspace']
   }
 ];
 

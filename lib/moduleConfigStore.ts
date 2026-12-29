@@ -523,7 +523,8 @@ const SEED_MODULES: Omit<ModuleConfigRecord, 'id'>[] = [
   // (unlike 'my-sold-projects' right above) precisely BECAUSE it wants the
   // TMS-staff gating — department list and TMS role tiers — that
   // isModuleAccessAllowed applies to any key starting with 'tms'.
-  { key: 'tms-completed-projects', label: 'Completed Projects', desc: 'Every technical project delivered and handed over — products, installation, warranty, serial numbers and handover contacts.', icon: 'package-check', href: '/tms/completed-projects', section: 'TMS', order: 9, enabled: true, isCustom: false, visibleToRoles: TMS_ALL_ROLES, visibleToDepartments: TMS_DEPARTMENT_LIST }
+  { key: 'tms-completed-projects', label: 'Completed Projects', desc: 'Every technical project delivered and handed over — products, installation, warranty, serial numbers and handover contacts.', icon: 'package-check', href: '/tms/completed-projects', section: 'TMS', order: 9, enabled: true, isCustom: false, visibleToRoles: TMS_ALL_ROLES, visibleToDepartments: TMS_DEPARTMENT_LIST },
+  { key: 'tms-projects-workspace', label: 'Projects', desc: 'Project workspaces with tasks, Kanban board, list, timeline, team and activity (demo data kept in this browser).', icon: 'folder-kanban', href: '/tms/workspace', section: 'TMS', order: 10, enabled: false, isCustom: false, visibleToRoles: TMS_ALL_ROLES, visibleToDepartments: TMS_DEPARTMENT_LIST }
 ];
 
 // Icon values above changed from free-typed emoji to curated icon keys
@@ -595,7 +596,10 @@ const OLD_STAGE_ONE_LABELS: Record<string, string> = { quotation: 'New Quotation
 // moved onto the main dashboard (components/CelebrationsSection.tsx). Strip
 // them from any already-persisted config instead of leaving a dead tile
 // pointing at a removed page.
-const RETIRED_KEYS = new Set(['crm', 'hr-attendance', 'hr-leave', 'leave', 'hr-settings', 'hr-dashboard', 'hr-tasks']);
+// 'tms-workspace': TMS → Projects' first key, seeded switched on. It is now
+// 'tms-projects-workspace', its own Module Master module, seeded OFF — the
+// Platform turns it on per organization.
+const RETIRED_KEYS = new Set(['crm', 'hr-attendance', 'hr-leave', 'leave', 'hr-settings', 'hr-dashboard', 'hr-tasks', 'tms-workspace']);
 
 // The Dashboard section these modules used to be grouped under was literally
 // named "CRM" — renamed to "Sales Pipeline" now that CRM itself is gone, so

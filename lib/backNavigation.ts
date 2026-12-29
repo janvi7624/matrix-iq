@@ -190,6 +190,8 @@ export const PAGE_ROUTES: readonly string[] = [
   '/tms/tasks',
   '/tms/tasks/[id]',
   '/tms/team',
+  '/tms/workspace',
+  '/tms/workspace/[id]',
   '/travel-schedule',
   '/travel-schedule/[id]',
   '/vendor-assessment'

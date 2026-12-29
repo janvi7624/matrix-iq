@@ -25,7 +25,10 @@ export interface TmsPageViewer {
 // link) so a blocked department's user genuinely cannot reach the page by
 // typing the URL — proxy.ts can't do this check itself since it must never
 // import anything that touches Sequelize/pg (see proxy.ts's own comment).
-export async function requireTmsPage(moduleKey: TmsModuleKey): Promise<TmsPageViewer> {
+// 'tms-projects-workspace' = TMS → Projects, a browser-only demo screen with no API
+// of its own, so it is gated here like every other TMS page but is not one of
+// the TMS tab-access keys.
+export async function requireTmsPage(moduleKey: TmsModuleKey | 'tms-projects-workspace'): Promise<TmsPageViewer> {
   const cookieStore = await cookies();
   const session = await verifySessionToken(cookieStore.get(SESSION_COOKIE)?.value);
   if (!session) redirect('/login');
