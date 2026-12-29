@@ -4,7 +4,7 @@ import dynamic from 'next/dynamic';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Copy, Download, FileUp, Maximize2, Minus, Plus, Redo2, RotateCcw, RotateCw, Sparkles, Trash2, Undo2, X } from 'lucide-react';
 import type { ImdCatalogItem } from '@/lib/imd/catalogStore';
-import { NO_ROOM, groupObjects, roomFinder, roomTypeOf, sizeMatch, type CadRoom } from '@/lib/imd/cadMatch';
+import { NO_ROOM, blockLabel, groupObjects, roomFinder, roomTypeOf, sizeMatch, type CadRoom } from '@/lib/imd/cadMatch';
 import type { BoqLine } from '@/lib/imd/pricing';
 import { lineFinder } from '@/lib/imd/plan3d';
 import { MAX_CAD_GROUPS } from '@/lib/imd/cadMatchAi';
@@ -48,7 +48,7 @@ const Piece = memo(function Piece({ p, lines, mm, selected }: { p: PlanPiece; li
   const look = p.state === 'open' ? (p.moduleId ? 'open' : 'none') : p.state;
   return (
     <g data-piece={p.id} transform={`translate(${p.x} ${-p.y}) rotate(${-p.rot})`} className={`${styles.object} ${styles[look]} ${selected ? styles.selected : ''}`}>
-      <title>{[p.block, p.name].filter(Boolean).join(': ')}</title>
+      <title>{[blockLabel(p.block), p.name].filter(Boolean).join(': ')}</title>
       <rect x={-w / 2} y={-h / 2} width={w} height={h} className={styles.box} />
       <path d={lines} className={styles.lines} />
     </g>
@@ -192,9 +192,10 @@ export default function FloorPlanModal({ designId, items, priceOf, lines, curren
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ groups: open.map(({ pieces: [p, ...more] }, i) => ({ id: `g${i}`, block: p.block, layer: layers.get(p.id) ?? '', width_mm: p.w, depth_mm: p.d, qty: more.length + 1 })) })
       });
-      const json = await res.json();
+      const json = await res.json().catch(() => null);
       if (asked.current !== run) return;
-      if (!res.ok) throw new Error(json.error || 'AI suggestions are not available.');
+      if (res.status === 401) throw new Error('You are signed out. Sign in again in another tab, then press Try again.');
+      if (!res.ok || !json) throw new Error(json?.error || 'AI suggestions are not available.');
       const found = new Map<string, { item: ImdCatalogItem; confidence: number }>();
       for (const m of json.matches as { id: string; moduleId: string | null; confidence: number }[]) {
         const item = m.moduleId ? byId.get(m.moduleId) : undefined;
@@ -515,7 +516,7 @@ export default function FloorPlanModal({ designId, items, priceOf, lines, curren
               <span className={styles.toolName}>Click on the plan to place: {placing.name}</span>
               <button type="button" className={styles.tool} onClick={() => setPlacing(null)}><Check size={14} /> Done</button>
             </> : now ? <>
-              <span className={styles.toolName}>{now.name || now.block}<small>{Math.round(now.w)} × {Math.round(now.d)} mm · {now.room}</small></span>
+              <span className={styles.toolName}>{now.name || blockLabel(now.block)}<small>{Math.round(now.w)} × {Math.round(now.d)} mm · {now.room}</small></span>
               {!readOnly && <>
                 {row && row.pieces.length > 1 && (
                   <select aria-label="Apply changes to" value={alike ? 'all' : 'one'} onChange={(e) => setAlike(e.target.value === 'all')}>
@@ -603,17 +604,22 @@ export default function FloorPlanModal({ designId, items, priceOf, lines, curren
                 {ai.busy && <span className={styles.ai} role="status"><Sparkles size={14} aria-hidden="true" /> AI is checking the rest…</span>}
               </div>
             )}
-            {ai.note && <p className={styles.warn}>AI suggestions: {ai.note} You can still choose modules yourself.</p>}
+            {ai.note && (
+              <p className={styles.warn}>AI suggestions: {ai.note} You can still choose modules yourself.{' '}
+                {!readOnly && <button type="button" className={styles.link} onClick={() => void askAi(pieces, drawing, ++asked.current)}>Try again</button>}
+              </p>
+            )}
             {drawing.truncated && <p className={styles.warn}>This drawing is very detailed, so only part of it is shown.</p>}
             {!modules.length && <p className={styles.warn}>The interior catalogue is empty. Add modules there first.</p>}
             {!rows.length && (
               <p className={styles.warn}>No furniture blocks were found. Furniture drawn as loose lines cannot be recognised: use “Add furniture” to place items on the plan, or in AutoCAD turn each piece into a block with a clear name.</p>
             )}
+            {rows.some((r) => r.pieces[0].src) && <p className={styles.muted}>Names are as written in the drawing file. The small picture shows how each piece is drawn.</p>}
             <div className={styles.list} ref={listRef}>
               {rows.map((r, i) => {
                 const [p] = r.pieces;
                 const m = p.moduleId ? byId.get(p.moduleId) : undefined;
-                const label = p.block || p.name;
+                const label = blockLabel(p.block) || p.name;
                 const on = r === row;
                 return (
                   <div key={r.key}>
@@ -621,6 +627,7 @@ export default function FloorPlanModal({ designId, items, priceOf, lines, curren
                     <div data-selected={on ? '' : undefined} className={`${styles.row} ${on ? styles.rowSelected : ''} ${p.state === 'declined' || p.state === 'removed' ? styles.rowDeclined : ''}`}
                       onClick={(e) => { if (!on && !(e.target as Element).closest('button, select')) { setSelected(p.id); setAlike(r.pieces.length > 1); } }}>
                       <div className={styles.rowTop}>
+                        <svg className={styles.thumb} viewBox={`${-p.w / mm / 2} ${-p.d / mm / 2} ${p.w / mm} ${p.d / mm}`} aria-hidden="true"><path d={linesOf(p)} /></svg>
                         <span className={styles.block}>{label}{r.pieces.length > 1 && <b> × {r.pieces.length}</b>}</span>
                         <span className={styles.muted}>{Math.round(p.w)} × {Math.round(p.d)} mm</span>
                       </div>

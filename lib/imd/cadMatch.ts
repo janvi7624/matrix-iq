@@ -1,4 +1,4 @@
-import type { DxfDrawing, Path, Pt } from './dxf';
+import type { DxfDrawing, DxfObject, Path, Pt } from './dxf';
 
 // Turns a parsed floor plan into rows to review: the same block in the same
 // room is one row, matched to a catalogue module by name and size. Pure, so
@@ -148,6 +148,53 @@ export function roomFinder(d: DxfDrawing, mm: number): { rooms: CadRoom[]; roomA
   return { rooms: rooms.map((r) => r.room), roomAt };
 }
 
+/** The name to show for a block. AutoCAD calls an unnamed one *U2, which tells the reader nothing. */
+export const blockLabel = (name: string) => (/^\*U\d*$/i.test(name) ? 'Unnamed block' : name);
+
+/** The arcs in a line: points that keep to one circle, with the angle they sweep. */
+function arcsIn(path: Path): { c: Pt; r: number; a: Pt; b: Pt; sweep: number }[] {
+  const found = [];
+  for (let i = 0; i + 3 < path.length; i++) {
+    const [[x1, y1], [x2, y2], [x3, y3]] = [path[i], path[i + 1], path[i + 2]];
+    const k = 2 * ((x2 - x1) * (y3 - y1) - (x3 - x1) * (y2 - y1));
+    if (!k) continue;
+    const [p, q] = [(x2 - x1) ** 2 + (y2 - y1) ** 2, (x3 - x1) ** 2 + (y3 - y1) ** 2];
+    const c: Pt = [x1 + (p * (y3 - y1) - q * (y2 - y1)) / k, y1 + (q * (x2 - x1) - p * (x3 - x1)) / k];
+    const r = Math.hypot(x1 - c[0], y1 - c[1]);
+    let end = i + 2;
+    while (end + 1 < path.length && Math.abs(Math.hypot(path[end + 1][0] - c[0], path[end + 1][1] - c[1]) - r) < r * 0.02) end++;
+    if (end < i + 3) continue;
+    let sweep = 0;
+    for (let j = i; j < end; j++) {
+      const turn = Math.atan2(path[j + 1][1] - c[1], path[j + 1][0] - c[0]) - Math.atan2(path[j][1] - c[1], path[j][0] - c[0]);
+      sweep += Math.atan2(Math.sin(turn), Math.cos(turn));
+    }
+    found.push({ c, r, a: path[i], b: path[end], sweep: Math.abs(sweep) });
+    i = end - 1;
+  }
+  return found;
+}
+
+const offLine = ([x, y]: Pt, [ax, ay]: Pt, [bx, by]: Pt) => {
+  const len = (bx - ax) ** 2 + (by - ay) ** 2;
+  const t = len ? Math.min(1, Math.max(0, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / len)) : 0;
+  return Math.hypot(x - ax - t * (bx - ax), y - ay - t * (by - ay));
+};
+
+/**
+ * A swing door, whatever its block is called: a quarter circle as wide as a
+ * door, with a leaf from the hinge to one end of it. A quarter-round table or
+ * a corner shower has a line to both ends.
+ */
+function isSwingDoor(o: DxfObject, mm: number): boolean {
+  const near = (p: Pt, r: number) => o.paths.some((path) => path.some((q, i) => i > 0 && offLine(p, path[i - 1], q) < r * 0.1));
+  return o.paths.some((path) => arcsIn(path).some(({ c, r, a, b, sweep }) => {
+    if (r * mm < 450 || r * mm > 1600 || r < Math.max(o.w, o.d) * 0.4 || sweep < 1.2 || sweep > 1.9) return false;
+    const middle = (p: Pt): Pt => [(c[0] + p[0]) / 2, (c[1] + p[1]) / 2];
+    return near(middle(a), r) !== near(middle(b), r);
+  }));
+}
+
 export function groupObjects(d: DxfDrawing, mm: number, modules: CadModule[]): { groups: CadGroup[]; rooms: CadRoom[]; leftOut: number } {
   const { rooms, roomAt } = roomFinder(d, mm);
   const map = new Map<string, CadGroup>();
@@ -156,10 +203,13 @@ export function groupObjects(d: DxfDrawing, mm: number, modules: CadModule[]): {
     const [w, dep] = [Math.round(o.w * mm), Math.round(o.d * mm)];
     if (NOT_FURNITURE.test(o.block.replace(/_/g, ' ')) || Math.max(w, dep) < 200) { leftOut++; continue; }
     const room = roomAt(o);
+    const match = matchModule(o.block, w, dep, room, modules);
+    // Only when the name says nothing: a block called "corner table" is a table.
+    if (!match.moduleId && !head(tokens(o.block)) && isSwingDoor(o, mm)) { leftOut++; continue; }
     const key = [o.block.toUpperCase(), room, Math.round(w / 50), Math.round(dep / 50)].join('|');
     const g = map.get(key);
     if (g) { g.qty++; g.objectIds.push(o.id); continue; }
-    map.set(key, { id: `g${map.size + 1}`, block: o.block, layer: o.layer, room, qty: 1, width_mm: w, depth_mm: dep, objectIds: [o.id], ...matchModule(o.block, w, dep, room, modules) });
+    map.set(key, { id: `g${map.size + 1}`, block: o.block, layer: o.layer, room, qty: 1, width_mm: w, depth_mm: dep, objectIds: [o.id], ...match });
   }
   const order = new Map(rooms.map((r, i) => [r.name, i]));
   const groups = [...map.values()].sort((a, b) => (order.get(a.room) ?? 999) - (order.get(b.room) ?? 999));

@@ -70,7 +70,11 @@
 .rowSelected, .rowSelected:hover { border-color: var(--mx-brand); box-shadow: 0 0 0 1px var(--mx-brand); }
 .rowDeclined { background: var(--mx-gray-50); }
 .rowDeclined .block { color: var(--mx-slate-500); text-decoration: line-through; }
-.rowTop { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.rowTop { display: flex; align-items: center; gap: 8px; }
+.rowTop .block { flex: 1; }
+.rowTop .muted { white-space: nowrap; }
+.thumb { flex: none; width: 44px; height: 44px; padding: 4px; border: 1px solid var(--mx-border); border-radius: 7px; background: #fff; }
+.thumb path { fill: none; stroke: var(--mx-slate-600); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .block { min-width: 0; overflow-wrap: anywhere; font-size: 13px; font-weight: 600; color: var(--mx-slate-900); }
 .row select { width: 100%; min-width: 0; }
 .rowActions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }

@@ -1,7 +1,7 @@
 import fs from 'fs';
 import { describe, expect, it } from 'vitest';
 import { DxfError, decodeDxf, guessUnit, mmPerUnit, parseDxf, plainText } from '../../lib/imd/dxf';
-import { NO_ROOM, groupObjects, matchModule, roomName, sizeMatch, tokens, type CadModule } from '../../lib/imd/cadMatch';
+import { NO_ROOM, blockLabel, groupObjects, matchModule, roomName, sizeMatch, tokens, type CadModule } from '../../lib/imd/cadMatch';
 import { MAX_CAD_GROUPS, cadMatchBlocks, cleanCadGroups, sanitizeCadMatch } from '../../lib/imd/cadMatchAi';
 import seed from '../../db/seeders/20261228110000-arcedior-interior-modules.js';
 
@@ -100,6 +100,32 @@ describe('matching blocks to modules', () => {
   it('cleans room names', () => {
     expect(roomName('LIVING ROOM 16\'0" x 12\'0"')).toBe('Living Room');
     expect(roomName('BEDROOM 2')).toBe('Bedroom 2');
+  });
+});
+
+describe('doors without a door name', () => {
+  // A 900 mm quarter circle around the hinge at 0,0.
+  const swing = [0, 'ARC', 8, '0', 10, 0, 20, 0, 40, 900, 50, 0, 51, 90];
+  const line = (x: number, y: number) => [0, 'LINE', 8, '0', 10, 0, 20, 0, 11, x, 21, y];
+  const read = (name: string, body: (string | number)[], extra: (string | number)[] = []) =>
+    groupObjects(parseDxf(dxf([...box(9000, 9000), ...insert(name, 3000, 3000, extra)], block(name, body))), 1, modules);
+  it('leaves out a swing door however it is turned or mirrored', () => {
+    for (const extra of [[], [50, 37], [41, -1]]) expect(read('*U2', [...swing, ...line(0, 900)], extra)).toMatchObject({ groups: [], leftOut: 1 });
+  });
+  it('knows a door drawn as one polyline, and a double door', () => {
+    const bulge = Math.tan(Math.PI / 8);
+    expect(read('xyz', [0, 'LWPOLYLINE', 8, '0', 70, 0, 10, 0, 20, 0, 10, 0, 20, 900, 42, -bulge, 10, 900, 20, 0]).leftOut).toBe(1);
+    const other = [0, 'ARC', 8, '0', 10, 1800, 20, 0, 40, 900, 50, 90, 51, 180, 0, 'LINE', 8, '0', 10, 1800, 20, 0, 11, 1800, 21, 900];
+    expect(read('xyz', [...swing, ...line(0, 900), ...other]).leftOut).toBe(1);
+  });
+  it('keeps furniture with round parts', () => {
+    expect(read('xyz', [...swing, ...line(0, 900), ...line(900, 0)]).groups).toHaveLength(1);
+    expect(read('CORNER TABLE', [...swing, ...line(0, 900)]).groups).toHaveLength(1);
+    expect(read('xyz', [0, 'CIRCLE', 8, '0', 10, 0, 20, 0, 40, 600]).groups).toHaveLength(1);
+    expect(read('xyz', [...box(2000, 1600), 0, 'ARC', 8, '0', 10, 0, 20, 0, 40, 500, 50, 0, 51, 90]).groups).toHaveLength(1);
+  });
+  it('does not show the name AutoCAD makes up', () => {
+    expect([blockLabel('*U2'), blockLabel('nmhjk'), blockLabel('')]).toEqual(['Unnamed block', 'nmhjk', '']);
   });
 });
 
