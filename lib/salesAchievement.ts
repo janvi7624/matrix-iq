@@ -4,6 +4,7 @@ import { sqlOrgId } from './tenant/scoping';
 import { periodEndExclusive, periodContainingDate, TargetPeriodType } from './targetPeriod';
 import { findSalesTarget } from './salesTargetStore';
 import { istInstant, addDays } from './dailyReportTime';
+import { pageRead } from './pageRead';
 
 // The single authoritative "Won + Closed + Billing" calculation. Every
 // consumer (summary cards, employee table, drilldown modal, Performance
@@ -201,6 +202,42 @@ export async function computeAchievementForEmployees(
     result[employeeId].qualifyingQuotationIds.push(plain.id as string);
   }
   return result;
+}
+
+/**
+ * computeAchievementForEmployees for several periods at once, in the order
+ * given. The deals and the staff names are read once over the whole span
+ * instead of once per period, and people opening the main page at the same
+ * moment share that read: neither depends on who is asking.
+ */
+export async function computeAchievementsByPeriod(
+  employeeIds: string[],
+  periods: { periodStart: string; periodEnd: string }[]
+): Promise<Record<string, AchievementResult>[]> {
+  const results = periods.map(() => Object.fromEntries(employeeIds.map((id): [string, AchievementResult] => [id, { employeeId: id, achievedAmount: 0, qualifyingQuotationIds: [] }])));
+  if (!employeeIds.length || !periods.length) return results;
+
+  // 'YYYY-MM-DD' strings, so text order is date order.
+  const from = periods.map((p) => p.periodStart).sort()[0];
+  const to = periods.map((p) => p.periodEnd).sort()[periods.length - 1];
+  const [{ rows, effectiveDate }, nameToId] = await Promise.all([
+    pageRead(`won-deals:${from}:${to}`, 'all', () => fetchQualifyingRows(from, to)),
+    pageRead('staff-names', 'all', fetchNameToId)
+  ]);
+  for (const row of rows) {
+    const plain = row.get({ plain: true }) as Record<string, unknown>;
+    const id = plain.id as string;
+    const date = effectiveDate.get(id);
+    const owner = resolveQuotationOwner(plain, nameToId);
+    if (!date || !owner) continue;
+    periods.forEach((p, i) => {
+      const mine = results[i][owner];
+      if (!mine || date < p.periodStart || date > p.periodEnd) return;
+      mine.achievedAmount += toNumber(plain.total);
+      mine.qualifyingQuotationIds.push(id);
+    });
+  }
+  return results;
 }
 
 // Same attribution rule as fetchQualifyingRows/resolveQuotationOwner above —

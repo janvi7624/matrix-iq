@@ -202,6 +202,17 @@ export async function findSalesTarget(employeeId: string, periodType: TargetPeri
   return row ? toRecord(row) : undefined;
 }
 
+/** findSalesTarget for several periods in one query, in the order given. */
+export async function findSalesTargets(employeeId: string, periods: { periodType: TargetPeriodType; periodStart: string }[]): Promise<(SalesTargetRecord | undefined)[]> {
+  if (!isUuid(employeeId) || !periods.length) return periods.map(() => undefined);
+  const rows = await db.SalesTarget.findAll({
+    where: { employee_id: employeeId, [Op.or]: periods.map((p) => ({ period_type: p.periodType, period_start: p.periodStart })) } as never,
+    include: INCLUDE_EMPLOYEE as never
+  });
+  const records = rows.map(toRecord);
+  return periods.map((p) => records.find((r) => r.periodType === p.periodType && r.periodStart === p.periodStart));
+}
+
 // The 12 monthly figures already on file for one employee's fiscal year,
 // keyed 'YYYY-MM' the way lib/targetRollup.ts keys a month. The month rows
 // are the only stored truth now — quarters/halves/year are sums of them — so

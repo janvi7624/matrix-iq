@@ -1,3 +1,4 @@
+import { userIdByUsername } from './userIdLookup';
 import { Model } from 'sequelize';
 import { DemoProductLine, DemoScheduleRecord } from './types';
 import { db, isUuid, sequelize } from './db';
@@ -89,12 +90,12 @@ async function readAll(): Promise<DemoScheduleRecord[]> {
 async function list(viewerUsername: string, viewerIsPrivileged: boolean): Promise<DemoScheduleRecord[]> {
   const where: Record<string, unknown> = {};
   if (!viewerIsPrivileged) {
-    const user = await db.User.findOne({ where: { username: viewerUsername } as never });
-    const userId = user ? (user.get('id') as string) : '00000000-0000-0000-0000-000000000000';
+    const knownId = await userIdByUsername(viewerUsername);
+    const userId = knownId ?? '00000000-0000-0000-0000-000000000000';
     // Own demos, plus those of anyone who reports to this viewer
     // (users.reportingManagerId) — a reporting manager follows their team's
     // demos the way a department manager (privileged) already does.
-    const directReportIds = user ? await directReportIdsFor(userId) : [];
+    const directReportIds = knownId ? await directReportIdsFor(userId) : [];
     const { Op } = db.Sequelize as unknown as { Op: Record<string, symbol> };
     where.created_by = directReportIds.length ? { [Op.in]: [userId, ...directReportIds] } : userId;
   }

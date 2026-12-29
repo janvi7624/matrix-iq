@@ -42,11 +42,19 @@
 .more { margin-top: 8px; font-size: 12px; }
 .more summary { cursor: pointer; color: var(--mx-slate-600); width: fit-content; padding: 4px 0; border-radius: 4px; }
 .more summary:focus-visible { outline: 2px solid var(--mx-brand); outline-offset: 2px; }
+.roomHead + .more { margin: 0 0 8px; }
 .more[open] summary { margin-bottom: 6px; }
 .budgetForm { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; margin: 12px 0; }
 .budgetForm .field { flex: 1 1 200px; max-width: 280px; }
 .formBtn { font: inherit; font-size: 13px; font-weight: 600; padding: 9px 16px; border: 1px solid var(--mx-border-strong, #cbd5e1); border-radius: var(--mx-radius-md); background: #fff; color: var(--mx-slate-900); cursor: pointer; }
 .formBtn:disabled { opacity: 0.5; cursor: default; }
+.sheets { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 12px; }
+.sheet { margin: 0; min-width: 0; }
+.sheet svg { display: block; width: 100%; height: auto; }
+.sheet text { fill: var(--mx-slate-900); }
+.sheet figcaption { font-size: 12px; color: var(--mx-slate-600); margin-top: 4px; }
+.offcut { fill: var(--mx-slate-100); stroke: var(--mx-slate-600); stroke-width: 6; }
+.piece { fill: #fff; stroke: var(--mx-slate-600); stroke-width: 4; }
 .keep { border: 0; padding: 0; margin: 0 0 14px; display: flex; flex-wrap: wrap; gap: 6px 16px; }
 .keep legend { font-size: 12px; font-weight: 500; color: var(--mx-slate-600); margin-bottom: 6px; }
 .budgetSum { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 4px 0 12px; }

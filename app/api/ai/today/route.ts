@@ -25,8 +25,7 @@ export async function GET(request: NextRequest) {
       attributes: ['lead_id', 'score_band', 'score_value', 'next_best_action', 'summary', 'created_at', 'reply_outcome_at'],
       order: [['score_value', 'DESC']]
     });
-    const leaderboard = await weeklyLeaderboard(viewer.userId);
-    if (!rows.length) return NextResponse.json({ items: [], leaderboard, stale: [] });
+    if (!rows.length) return NextResponse.json({ items: [], stale: [] });
 
     const visible = new Map((await leadStore.list(viewer.username, viewer.isPrivileged)).map((l) => [l.id, l]));
     const items = rows
@@ -77,7 +76,7 @@ export async function GET(request: NextRequest) {
           };
         });
     }
-    return NextResponse.json({ items, leaderboard, stale });
+    return NextResponse.json({ items, stale });
   } catch (error) {
     return apiErrorResponse(error);
   }
@@ -90,31 +89,6 @@ function todayIst(): string {
 /** A callback date that is today or already past. */
 function isOverdue(callbackAt: string | undefined | null): boolean {
   return Boolean(callbackAt) && String(callbackAt).slice(0, 10) <= todayIst();
-}
-
-/** Successful AI analyses per person since Monday (IST), top 5, plus the viewer's own count. */
-async function weeklyLeaderboard(viewerUserId: string) {
-  const now = new Date(Date.now() + 330 * 60_000);
-  const daysSinceMonday = (now.getUTCDay() + 6) % 7;
-  const monday = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - daysSinceMonday) - 330 * 60_000);
-  const runs = await db.AiRun.findAll({
-    where: { status: 'ok', created_at: { [Op.gte]: monday }, triggered_by_id: { [Op.ne]: null } } as never,
-    attributes: ['triggered_by_id']
-  });
-  const counts = new Map<string, number>();
-  for (const r of runs) {
-    const id = r.get('triggered_by_id') as string;
-    counts.set(id, (counts.get(id) || 0) + 1);
-  }
-  const top = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
-  const users = top.length
-    ? await db.User.findAll({ where: { id: { [Op.in]: top.map(([id]) => id) } } as never, attributes: ['id', 'name', 'username'] })
-    : [];
-  const nameOf = new Map(users.map((u) => [u.get('id') as string, (u.get('name') as string) || (u.get('username') as string)]));
-  return {
-    top: top.map(([id, count]) => ({ name: nameOf.get(id) || 'Someone', count, isMe: id === viewerUserId })),
-    mine: counts.get(viewerUserId) || 0
-  };
 }
 
 type Plain = { lead_id: string; score_band: string; score_value: number; next_best_action: string; summary: string; created_at: Date; reply_outcome_at: Date | null };

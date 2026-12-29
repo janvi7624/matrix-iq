@@ -12,7 +12,7 @@ export async function GET(request: NextRequest) {
   if (!viewer) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   try {
-    const allManagers = await listDepartmentManagers();
+    const [allManagers, directReportIds] = await Promise.all([listDepartmentManagers(), directReportIdsForUsername(viewer.username)]);
     const isSuperRole = viewer.role === 'admin' || viewer.role === 'superadmin';
 
     const managedDepts = Object.entries(allManagers)
@@ -26,11 +26,18 @@ export async function GET(request: NextRequest) {
     // with no department of their own (Mahendra Singh Chauhan holds the plain
     // 'user' role). Gating the branch below on managedDepts alone would have
     // left their queue permanently empty.
-    const directReportIds = await directReportIdsForUsername(viewer.username);
     const isDeptManager = managedDepts.length > 0 || directReportIds.length > 0;
 
     const sheets: ReimbursementSheetRecord[] = [];
     const seen = new Set<string>();
+
+    // The three queues together, each with only the statuses its branch below
+    // shows. The accounts queue would otherwise bring every sheet ever paid.
+    const [managerSheets, hrSheets, accSheets] = await Promise.all([
+      isDeptManager || isSuperRole ? reimbursementSheetStore.listForReviewer('manager', '', ['submitted', 'manager_change_requested']) : [],
+      isHrManager || isSuperRole ? reimbursementSheetStore.listForReviewer('hr', '', ['manager_approved', 'hr_change_requested']) : [],
+      isAccountsManager || isSuperRole ? reimbursementSheetStore.listForReviewer('accounts', '', ['hr_approved']) : []
+    ]);
 
     // Each branch also keeps that role's own *_change_requested status —
     // the sheet they themselves sent back for changes. Dropping it (the
@@ -45,32 +52,29 @@ export async function GET(request: NextRequest) {
     // employee's), purely so the person who flagged it can still see it is
     // still waiting rather than losing track of it entirely.
     if (isDeptManager || isSuperRole) {
-      const managerSheets = await reimbursementSheetStore.listForReviewer('manager', '');
+      // Asked once per employee, together, rather than sheet by sheet.
+      const mayDecideFor = new Map<string, boolean>();
+      if (!isSuperRole) {
+        await Promise.all(
+          [...new Set(managerSheets.map((s) => s.created_by))].map(async (username) => {
+            const creator = await findUserByUsername(username);
+            // Ask the same question manager-decide asks, rather than re-deriving
+            // it from managedDepts: whoever cannot decide this sheet should not
+            // be shown it queued for their approval.
+            const mayDecide =
+              !!creator && (await canApproveFor({ viewerUsername: viewer.username, employeeId: creator.id, departmentName: creator.department, allManagers }));
+            mayDecideFor.set(username, mayDecide);
+          })
+        );
+      }
       for (const s of managerSheets) {
         if (s.status !== 'submitted' && s.status !== 'manager_change_requested') continue;
-        if (!isSuperRole) {
-          const creator = await findUserByUsername(s.created_by);
-          if (!creator) continue;
-          // Ask the same question manager-decide asks, rather than re-deriving
-          // it from managedDepts: whoever cannot decide this sheet should not
-          // be shown it queued for their approval. This is also what makes the
-          // routing EXCLUSIVE — a department manager no longer sees the sheet
-          // of someone whose reporting manager is somebody else, because
-          // approversFor no longer returns them for that person.
-          const mayDecide = await canApproveFor({
-            viewerUsername: viewer.username,
-            employeeId: creator.id,
-            departmentName: creator.department,
-            allManagers
-          });
-          if (!mayDecide) continue;
-        }
+        if (!isSuperRole && !mayDecideFor.get(s.created_by)) continue;
         if (!seen.has(s.id)) { seen.add(s.id); sheets.push(s); }
       }
     }
 
     if (isHrManager || isSuperRole) {
-      const hrSheets = await reimbursementSheetStore.listForReviewer('hr', '');
       for (const s of hrSheets) {
         if (s.status !== 'manager_approved' && s.status !== 'hr_change_requested') continue;
         if (!seen.has(s.id)) { seen.add(s.id); sheets.push(s); }
@@ -78,7 +82,6 @@ export async function GET(request: NextRequest) {
     }
 
     if (isAccountsManager || isSuperRole) {
-      const accSheets = await reimbursementSheetStore.listForReviewer('accounts', '');
       for (const s of accSheets) {
         if (s.status !== 'hr_approved') continue;
         if (!seen.has(s.id)) { seen.add(s.id); sheets.push(s); }

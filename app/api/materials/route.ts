@@ -5,7 +5,7 @@ import { createMaterial, listMaterials, listProductNames } from '@/lib/materialS
 import { isMaterialCategory, MATERIAL_CATEGORIES } from '@/lib/materialCategories';
 import { groupByCategory } from '@/lib/materialGrouping';
 import { resolveMaterialLink } from '@/lib/materialLinkInput';
-import { findFolderById, folderBreadcrumb, isFolderVisibleToScope, listSubfolders } from '@/lib/materialFolderStore';
+import { findFolderById, folderBreadcrumb, isFolderVisibleToScope, listFolderTree, listSubfolders } from '@/lib/materialFolderStore';
 import { seesEveryRole } from '@/lib/materialRoleVisibility';
 import { readMaterialRoleList } from '@/lib/materialRoleInput';
 import { listActiveRoles } from '@/lib/roleStore';
@@ -59,7 +59,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'That folder no longer exists.' }, { status: 404 });
     }
 
-    const [materials, subfolders, breadcrumb] = await Promise.all([
+    const [rawMaterials, subfolders, breadcrumb] = await Promise.all([
       listMaterials({
         category: categoryParam && isMaterialCategory(categoryParam) ? categoryParam : undefined,
         search,
@@ -76,7 +76,6 @@ export async function GET(request: NextRequest) {
       folderBreadcrumb(folderId)
     ]);
 
-    const categories = groupByCategory(materials, MATERIAL_CATEGORIES);
 
     // Tab counts are over the WHOLE library — every folder — so they mean
     // the same thing wherever you're standing and don't change as you
@@ -85,7 +84,22 @@ export async function GET(request: NextRequest) {
     // Scoped, and that matters: an unscoped count is a count of documents the
     // viewer cannot open, so the tabs would advertise restricted material and
     // "12 datasheets" would lead to a list of three.
-    const unfiltered = await listMaterials({ anyFolder: true, scope });
+    // Inside a folder, counts and category/search results cover that folder
+    // and its subfolders only — not the whole library.
+    let inScope: (id: string | null) => boolean = () => true;
+    if (folderId) {
+      const tree = await listFolderTree();
+      const ids = new Set<string>([folderId]);
+      let grew = true;
+      while (grew) {
+        grew = false;
+        for (const n of tree) if (n.parentId && ids.has(n.parentId) && !ids.has(n.id)) { ids.add(n.id); grew = true; }
+      }
+      inScope = (id) => id !== null && ids.has(id);
+    }
+    const materials = flatMode ? rawMaterials.filter((m) => inScope(m.folderId)) : rawMaterials;
+    const categories = groupByCategory(materials, MATERIAL_CATEGORIES);
+    const unfiltered = (await listMaterials({ anyFolder: true, scope })).filter((m) => inScope(m.folderId));
     const unfilteredGroups = groupByCategory(unfiltered, MATERIAL_CATEGORIES);
     const countByCategory: Record<string, number> = {};
     for (const category of MATERIAL_CATEGORIES) countByCategory[category] = 0;

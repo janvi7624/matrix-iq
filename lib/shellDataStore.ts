@@ -26,6 +26,9 @@ import { useSyncExternalStore } from 'react';
 import type { ModuleConfigRecord, UserRole } from './types';
 import type { OrgBranding } from './orgBrandingShared';
 import { onFetchCacheClear } from './fetchCached';
+// Loaded for its sign-out hook only: every page has the shell, so the main
+// page's saved figures are cleared whichever page someone signs out from.
+import './dashboardSnapshot';
 
 export interface ShellViewer {
   name: string;

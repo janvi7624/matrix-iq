@@ -65,6 +65,7 @@ import AppreciationWall from './AppreciationWall';
 import MyTargetPanel from './MyTargetPanel';
 import DailyReportAdminBriefWidget from './DailyReportAdminBriefWidget';
 import AiTodayCallsWidget from './AiTodayCallsWidget';
+import { readDashboardSnapshot, saveDashboardSnapshot } from '@/lib/dashboardSnapshot';
 import { useAutoRefresh, DEFAULT_REFRESH_MS } from '@/lib/useAutoRefresh';
 import styles from './dashboard.module.css';
 import { fetchCached, OPTIONS_TTL_MS } from '@/lib/fetchCached';
@@ -248,51 +249,53 @@ export default function Dashboard({ currentUser }: DashboardProps) {
     return orderedSections[orderedSections.length - 1].label;
   }, [orderedSections]);
 
+  // The main figures are asked for alone, first; everything else on the page
+  // waits for them (mainSettled), so it can't hold them up.
+  const [mainSettled, setMainSettled] = useState(false);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- /api/dashboard's own payload
+  function applyMain(data: any) {
+    setModules(data.modules ?? []);
+    setKpis(data.kpis ?? null);
+    setBackOfficeKpis(data.backOfficeKpis ?? null);
+    setHeadlineKpis(data.headlineKpis ?? null);
+    setFollowUpCount(data.followUpCount ?? null);
+    setReminderCount(data.reminderCount ?? null);
+    setUnattendedLeads(data.unattendedLeads ?? null);
+    setMetaLeadsToday(data.metaLeadsToday ?? 0);
+    setMarketingStats(data.marketingStats ?? null);
+    setMarketingReminderUrgentCount(data.marketingReminderUrgentCount ?? 0);
+    setDepartmentBreakdown(data.departmentBreakdown ?? null);
+    setDemos(data.demos ?? []);
+    setManagersByDepartment(data.managersByDepartment ?? {});
+    setDemoAssigneeDepartments(data.demoAssigneeDepartments ?? {});
+    setPendingHandovers(data.pendingHandovers ?? []);
+    setPendingTechnicalApprovals(data.pendingTechnicalApprovals ?? []);
+    setTravelPendingCount(data.travelPendingCount ?? 0);
+    setPendingProjectConfirmations(data.pendingProjectConfirmations ?? 0);
+    setPendingProjectConfirmationsTeam(data.pendingProjectConfirmationsTeam ?? 0);
+    setSalesLeadership(!!data.salesLeadership);
+    setSalesTeamSummary(data.salesTeamSummary ?? null);
+  }
+
   // `initial` distinguishes the first load from a background refresh: only
   // the first one is allowed to clear the page on failure. See the .catch.
   async function loadDashboard(initial = false) {
-    return fetch('/api/dashboard')
+    return fetch('/api/dashboard?part=main')
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (!data) throw new Error('no data');
-        setModules(data.modules ?? []);
-        setKpis(data.kpis ?? null);
-        setBackOfficeKpis(data.backOfficeKpis ?? null);
-        setHeadlineKpis(data.headlineKpis ?? null);
-        setFollowUpCount(data.followUpCount ?? null);
-        setReminderCount(data.reminderCount ?? null);
-        setUnattendedLeads(data.unattendedLeads ?? null);
-        setMetaLeadsToday(data.metaLeadsToday ?? 0);
-        setMarketingStats(data.marketingStats ?? null);
-        setMarketingReminderUrgentCount(data.marketingReminderUrgentCount ?? 0);
-        setDepartmentBreakdown(data.departmentBreakdown ?? null);
-        setDemos(data.demos ?? []);
-        setManagersByDepartment(data.managersByDepartment ?? {});
-        setDemoAssigneeDepartments(data.demoAssigneeDepartments ?? {});
-        setPendingHandovers(data.pendingHandovers ?? []);
-        setPendingTechnicalApprovals(data.pendingTechnicalApprovals ?? []);
-        setTravelPendingCount(data.travelPendingCount ?? 0);
-        setPendingProjectConfirmations(data.pendingProjectConfirmations ?? 0);
-        setPendingProjectConfirmationsTeam(data.pendingProjectConfirmationsTeam ?? 0);
-        setSalesLeadership(!!data.salesLeadership);
-        setSalesTeamSummary(data.salesTeamSummary ?? null);
-        // Each of these four is independently .catch(() => null)-guarded
-        // server-side (see app/api/dashboard/route.ts), so a failure in any
-        // one of them arrives here as a plain null, same as before each had
-        // its own fetch with its own try/catch — never throws and never
-        // blanks the rest of this response.
-        setDailyReport(data.dailyReportStatus ?? null);
-        setMyTarget(data.myTarget ?? null);
-        setDailyReportBrief(data.dailyReportBrief ?? null);
-        setUpcomingCelebrations(data.upcomingCelebrations ?? null);
+        applyMain(data);
+        saveDashboardSnapshot(currentUser.id, 'main', data);
       })
       .catch(() => {
         // A background refresh that fails leaves the page exactly as it is.
         // Blanking fourteen panels because one poll timed out would be far
         // worse than showing data a minute old.
         if (!initial) return;
+        saveDashboardSnapshot(currentUser.id, 'main', null);
         setModules([]);
         setKpis(null);
+        setHeadlineKpis(null);
         setBackOfficeKpis(null);
         setFollowUpCount(null);
         setReminderCount(null);
@@ -304,28 +307,61 @@ export default function Dashboard({ currentUser }: DashboardProps) {
         setDemoAssigneeDepartments({});
         setSalesLeadership(false);
         setSalesTeamSummary(null);
-        setDailyReport(null);
-        setMyTarget(null);
-        setDailyReportBrief(null);
-        setUpcomingCelebrations(null);
+      });
+  }
+
+  // Each of these four is null when it could not be worked out (see
+  // app/api/dashboard/route.ts), which hides that widget and nothing else.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- /api/dashboard's own payload
+  function applyWidgets(data: any) {
+    setDailyReport(data?.dailyReportStatus ?? null);
+    setMyTarget(data?.myTarget ?? null);
+    setDailyReportBrief(data?.dailyReportBrief ?? null);
+    setUpcomingCelebrations(data?.upcomingCelebrations ?? null);
+  }
+
+  async function loadWidgets(initial = false) {
+    return fetch('/api/dashboard?part=widgets')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!data) throw new Error('no data');
+        applyWidgets(data);
+        saveDashboardSnapshot(currentUser.id, 'widgets', data);
+      })
+      .catch(() => {
+        if (!initial) return;
+        saveDashboardSnapshot(currentUser.id, 'widgets', null);
+        applyWidgets(null);
       });
   }
 
   async function loadHealth() {
     return fetch('/api/dashboard/health')
       .then((r) => (r.ok ? r.json() : null))
-      .then((data) => setHealth(data))
+      .then((data) => {
+        setHealth(data);
+        saveDashboardSnapshot(currentUser.id, 'health', data);
+      })
       // Same reasoning as above — keep the gauges that are on screen.
       .catch(() => {});
   }
 
   useEffect(() => {
-    void loadDashboard(true);
+    // What this tab showed a moment ago, until the current figures arrive.
+    const main = readDashboardSnapshot(currentUser.id, 'main');
+    if (main) applyMain(main);
+    const widgets = readDashboardSnapshot(currentUser.id, 'widgets');
+    if (widgets) applyWidgets(widgets);
+    const savedHealth = readDashboardSnapshot(currentUser.id, 'health');
+    if (savedHealth) setHealth(savedHealth);
+    void loadDashboard(true).finally(() => setMainSettled(true));
   }, []);
 
   useEffect(() => {
+    if (!mainSettled) return;
+    void loadWidgets(true);
     void loadHealth();
-  }, []);
+  }, [mainSettled]);
 
   // Both dashboard payloads refreshed together on focus / slow interval, so
   // the KPI row and the health grid never show different moments in time.
@@ -339,7 +375,8 @@ export default function Dashboard({ currentUser }: DashboardProps) {
   // (dashboard load) for another (stale notifications) for no benefit.
   useAutoRefresh(
     async () => {
-      await Promise.all([loadDashboard(), loadHealth()]);
+      await loadDashboard();
+      await Promise.all([loadWidgets(), loadHealth()]);
     },
     { intervalMs: DEFAULT_REFRESH_MS * 2 }
   );
@@ -351,6 +388,7 @@ export default function Dashboard({ currentUser }: DashboardProps) {
     typeof window === 'undefined' ? null : hasSeenCelebrationPopup(currentUser.username)
   );
   useEffect(() => {
+    if (!mainSettled) return;
     fetch('/api/dashboard/celebrations')
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
@@ -361,7 +399,7 @@ export default function Dashboard({ currentUser }: DashboardProps) {
         setCelebrations([]);
         setFestival(null);
       });
-  }, []);
+  }, [mainSettled]);
 
   const showCelebrations = (celebrations.length > 0 || !!festival) && celebrationsAlreadySeen === false && !celebrationsDismissed;
 
@@ -1230,7 +1268,7 @@ export default function Dashboard({ currentUser }: DashboardProps) {
       {/* 5. MY TARGET PANEL (When applicable) */}
       <MyTargetPanel data={myTarget} />
 
-      <AiTodayCallsWidget />
+      {mainSettled && <AiTodayCallsWidget />}
 
       {/* 5b. ALL-DEPARTMENTS DAILY REPORT BRIEF (org-wide visibility only) */}
       <DailyReportAdminBriefWidget data={dailyReportBrief} />
@@ -1274,7 +1312,7 @@ export default function Dashboard({ currentUser }: DashboardProps) {
       </div>
       <CelebrationsSection data={upcomingCelebrations} />
 
-      <AppreciationWall mode="company" />
+      {mainSettled && <AppreciationWall mode="company" />}
 
       {/* 8. REDESIGNED WORKSPACE & OPERATIONAL MODULES DIRECTORY */}
       <section className={styles.modulesSection} aria-label="Workspace & System Modules">

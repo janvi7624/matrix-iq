@@ -242,8 +242,11 @@ export async function getProductOversight(userId: string, isPrivileged: boolean)
  * would open onto an empty page.
  */
 export async function canUseProductManagerModule(userId: string, isPrivileged = false): Promise<boolean> {
+  // An admin oversees every product, so any product at all (theirs or not) is
+  // enough: no need to load them all, with every user, to answer yes or no.
+  if (isPrivileged) return isUuid(userId) && (await db.Product.count()) > 0;
   if (await isProductManager(userId)) return true;
-  return (await getProductOversight(userId, isPrivileged)).products.length > 0;
+  return (await getProductOversight(userId, false)).products.length > 0;
 }
 
 /** Every product this user manages — explicit Product.managerId assignment, falling back to the creator when none was ever set. */

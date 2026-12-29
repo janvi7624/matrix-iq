@@ -1,3 +1,4 @@
+import { requestMemo } from './requestMemo';
 import { ViewerContext } from './viewerContext';
 import { isModuleAccessAllowed } from './moduleConfigStore';
 import { hasCapability } from './permissions';
@@ -79,6 +80,11 @@ export interface DailyReportScope {
  * Daily Report page, they just have no team to look at.
  */
 export async function resolveDailyReportScope(viewer: ViewerContext): Promise<DailyReportScope> {
+  // The access check and the page data both ask for it within one request.
+  return requestMemo(`dailyReportScope:${viewer.userId}:${viewer.role}`, () => loadDailyReportScope(viewer));
+}
+
+async function loadDailyReportScope(viewer: ViewerContext): Promise<DailyReportScope> {
   const [orgWide, managed, hr, directReportIds] = await Promise.all([
     hasCapability(viewer.role, 'viewAllDepartments'),
     departmentsManagedBy(viewer.username),

@@ -1,4 +1,5 @@
 import { NANTA_ORG_ID } from './organizations';
+import { recall, remember } from '../userOrgMemory';
 
 // The organization of the CURRENT HTTP REQUEST, read from its session cookie
 // through Next's own per-request storage (next/headers). This is how queries
@@ -51,9 +52,17 @@ export async function userOrganizationId(userId: string, claimedOrgId?: string |
   await ensureRoutingSnapshot().catch(() => undefined);
   const dedicated = claimedOrgId && isDedicatedOrg(claimedOrgId) ? claimedOrgId : null;
   // Concurrent requests of one page share this lookup while it is in flight
-  // (lib/inflight.ts) — nothing is kept after it settles.
+  // (lib/inflight.ts), and a found answer is remembered for a minute
+  // (lib/userOrgMemory.ts). The key names the database it was read from.
+  const key = `userOrg:${dedicated ?? 'shared'}:${userId}`;
+  const known = recall<string>(key);
+  if (known) return known;
   const { coalesce } = await import('../inflight');
-  return coalesce(`userOrg:${dedicated ?? 'shared'}:${userId}`, () => loadUserOrganizationId(userId, dedicated));
+  return coalesce(key, async () => {
+    const orgId = await loadUserOrganizationId(userId, dedicated);
+    remember(key, orgId);
+    return orgId;
+  });
 }
 
 async function loadUserOrganizationId(userId: string, dedicatedOrgId: string | null): Promise<string | null> {

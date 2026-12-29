@@ -19,6 +19,7 @@ import { travelScheduleStore } from '@/lib/travelScheduleStore';
 import { listDepartmentManagers } from '@/lib/departmentStore';
 import { marketingReminderBand } from '@/lib/marketingRequestReminder';
 import { getCurrentOrgBranding } from '@/lib/orgBranding';
+import { pageRead } from '@/lib/pageRead';
 import type { OrgBranding } from '@/lib/orgBrandingShared';
 
 // The organization's branding rides on this payload (lib/shellDataStore.ts),
@@ -101,17 +102,19 @@ export async function GET(request: NextRequest) {
     // the travel-schedule badge logic further down already needed deptManagers
     // anyway — resolving it here once avoids fetching it a second time there.
     const [user, deptManagers, isPartnerStakeholder, branding, viewerIsProductManager] = await Promise.all([
-      findUserNameAndDeptByUsername(viewer.username),
+      pageRead('name-dept', viewer.username, () => findUserNameAndDeptByUsername(viewer.username)),
       listDepartmentManagers(),
       // The Partner tile is granted by involvement, not role — resolved here
       // because listVisibleModules is synchronous. See
       // lib/partnerWorkspaceAccess.ts.
       resolvePartnerStakeholder(viewer.userId),
       brandingOrNull(),
-      canUseProductManagerModule(viewer.userId, viewer.isPrivileged)
+      pageRead('product-manager', `${viewer.userId}:${viewer.isPrivileged}`, () => canUseProductManagerModule(viewer.userId, viewer.isPrivileged))
     ]);
     const isDeptManager = Object.values(deptManagers).some((list) => list.some((m) => m.username === viewer.username));
 
+    // One demo list serves both uses below when the viewer may see every demo.
+    const demosWhenPrivileged = isPrivileged ? pageRead('demos', 'all', () => demoScheduleStore.list(viewer.username, true)) : null;
     // Everything below needs at most the first batch, so it is ONE parallel
     // group (this endpoint runs on every page load; each extra sequential
     // stage cost a full database round trip). marketingRecords is chained
@@ -127,13 +130,13 @@ export async function GET(request: NextRequest) {
       canAssignLeads(viewer),
       (async () => {
         const reviewer = await isMarketingManager(viewer);
-        return { isMarketingReviewer: reviewer, marketingRecords: await marketingRequestStore.list(viewer.username, reviewer) };
+        return { isMarketingReviewer: reviewer, marketingRecords: await pageRead('marketing', `${viewer.username}:${reviewer}`, () => marketingRequestStore.list(viewer.username, reviewer)) };
       })(),
-      viewer.role === 'engineer' || isManagerTier ? demoScheduleStore.list(viewer.username, viewer.isPrivileged) : Promise.resolve(null),
+      viewer.role === 'engineer' || isManagerTier ? demosWhenPrivileged ?? demoScheduleStore.list(viewer.username, false) : Promise.resolve(null),
       isBackOffice
-        ? Promise.all([deliveryChallanStore.list(viewer.username, true), demoScheduleStore.list(viewer.username, true)])
+        ? Promise.all([pageRead('challans', viewer.username, () => deliveryChallanStore.list(viewer.username, true)), demosWhenPrivileged ?? pageRead('demos', 'all', () => demoScheduleStore.list(viewer.username, true))])
         : Promise.resolve(null),
-      travelScheduleStore.list(viewer.username, isPrivileged),
+      pageRead('travel', isPrivileged ? 'all' : viewer.username, () => travelScheduleStore.list(viewer.username, isPrivileged)),
       // 'submitted' trips wait on the requester's reporting manager when set
       // (approversFor) — used by the travel badge below.
       directReportUsernamesFor(viewer.username),

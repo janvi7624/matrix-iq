@@ -1,6 +1,6 @@
 import { periodContainingDate } from './targetPeriod';
-import { findSalesTarget } from './salesTargetStore';
-import { AchievementResult, computeAchievement, computeAchievementForEmployees } from './salesAchievement';
+import { findSalesTargets } from './salesTargetStore';
+import { computeAchievementsByPeriod } from './salesAchievement';
 import { buildTargetProgress, TargetProgress } from './targetProgress';
 import { listOwnManagedSalesTeam } from './targetAccess';
 
@@ -43,40 +43,40 @@ export async function buildMyTargetSummary(viewerUserId: string, viewerUsername:
   const team = await listOwnManagedSalesTeam(viewerUsername, viewerUserId);
   const teamMemberIds = team.map((m) => m.id);
 
-  const entries = await Promise.all(
-    SCALES.map(async (periodType) => {
-      const period = periodContainingDate(periodType, now);
-      const [target, achievement, teamAchievements] = await Promise.all([
-        findSalesTarget(viewerUserId, periodType, period.periodStart),
-        computeAchievement(viewerUserId, period.periodStart, period.periodEnd),
-        teamMemberIds.length
-          ? computeAchievementForEmployees(teamMemberIds, period.periodStart, period.periodEnd)
-          : Promise.resolve<Record<string, AchievementResult>>({})
-      ]);
+  const ranges = SCALES.map((periodType) => periodContainingDate(periodType, now));
+  const [targets, achievements] = await Promise.all([
+    findSalesTargets(viewerUserId, ranges.map((r, i) => ({ periodType: SCALES[i], periodStart: r.periodStart }))),
+    computeAchievementsByPeriod([viewerUserId, ...teamMemberIds], ranges)
+  ]);
 
-      const teamAchievedAmount = Object.values(teamAchievements).reduce((sum, a) => sum + a.achievedAmount, 0);
-      const teamDealCount = Object.values(teamAchievements).reduce((sum, a) => sum + a.qualifyingQuotationIds.length, 0);
-      const combinedAchievedAmount = achievement.achievedAmount + teamAchievedAmount;
+  const entries = ranges.map((period, i) => {
+    const periodType = SCALES[i];
+    const target = targets[i];
+    const achievement = achievements[i][viewerUserId];
+    const teamAchievements = teamMemberIds.map((id) => achievements[i][id]);
 
-      return [
+    const teamAchievedAmount = teamAchievements.reduce((sum, a) => sum + a.achievedAmount, 0);
+    const teamDealCount = teamAchievements.reduce((sum, a) => sum + a.qualifyingQuotationIds.length, 0);
+    const combinedAchievedAmount = achievement.achievedAmount + teamAchievedAmount;
+
+    return [
+      periodType,
+      {
         periodType,
-        {
-          periodType,
-          displayPeriod: target?.displayPeriod || period.displayPeriod,
-          periodStart: period.periodStart,
-          periodEnd: period.periodEnd,
-          fiscalYear: period.fiscalYear,
-          hasTarget: !!target,
-          notes: target?.notes ?? '',
-          dealCount: achievement.qualifyingQuotationIds.length + teamDealCount,
-          ownAchievedAmount: achievement.achievedAmount,
-          teamAchievedAmount,
-          teamMemberCount: teamMemberIds.length,
-          ...buildTargetProgress(target?.targetAmount ?? 0, combinedAchievedAmount, period.periodStart, period.periodEnd, now)
-        }
-      ] as const;
-    })
-  );
+        displayPeriod: target?.displayPeriod || period.displayPeriod,
+        periodStart: period.periodStart,
+        periodEnd: period.periodEnd,
+        fiscalYear: period.fiscalYear,
+        hasTarget: !!target,
+        notes: target?.notes ?? '',
+        dealCount: achievement.qualifyingQuotationIds.length + teamDealCount,
+        ownAchievedAmount: achievement.achievedAmount,
+        teamAchievedAmount,
+        teamMemberCount: teamMemberIds.length,
+        ...buildTargetProgress(target?.targetAmount ?? 0, combinedAchievedAmount, period.periodStart, period.periodEnd, now)
+      }
+    ] as const;
+  });
 
   const periods = Object.fromEntries(entries) as unknown as Record<DashboardTargetScale, MyTargetPeriodProgress>;
 

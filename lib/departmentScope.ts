@@ -3,6 +3,7 @@ import { hasCapability } from './permissions';
 import { departmentsManagedBy } from './departmentStore';
 import { directReportIdsFor } from './reportingManagers';
 import { coalesce } from './inflight';
+import { requestMemo } from './requestMemo';
 import { getTenantContext } from './tenant/context';
 import { requestOrgId } from './tenant/requestOrg';
 
@@ -36,7 +37,9 @@ export async function resolveVisibilityScope(viewerUsername: string): Promise<Vi
   // settles (lib/inflight.ts), so scope changes apply on the next request.
   const org = getTenantContext()?.orgId || (await requestOrgId());
   if (!org) return loadVisibilityScope(viewerUsername);
-  const shared = await coalesce(`scope:${org}:${viewerUsername}`, () => loadVisibilityScope(viewerUsername));
+  // Within one request the answer is also kept: several stores ask in turn.
+  const key = `scope:${org}:${viewerUsername}`;
+  const shared = await requestMemo(key, () => coalesce(key, () => loadVisibilityScope(viewerUsername)));
   return { seesOrgWide: shared.seesOrgWide, scopedUserIds: shared.scopedUserIds ? [...shared.scopedUserIds] : null };
 }
 

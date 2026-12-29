@@ -24,14 +24,12 @@ interface Item {
 
 interface Stale { leadId: string; name: string; owner: string; days: number; mobile: string }
 
-interface Leaderboard { top: { name: string; count: number; isMe: boolean }[]; mine: number }
 
 const BAND_COLOR: Record<string, string> = { hot: '#dc2626', warm: '#d97706' };
 
 export default function AiTodayCallsWidget() {
   const [items, setItems] = useState<Item[] | null>(null);
   const [open, setOpen] = useState<Item | null>(null);
-  const [board, setBoard] = useState<Leaderboard | null>(null);
   const [stale, setStale] = useState<Stale[]>([]);
 
   useEffect(() => {
@@ -41,14 +39,13 @@ export default function AiTodayCallsWidget() {
       .then((d) => {
         if (!alive) return;
         setItems(Array.isArray(d.items) ? d.items : []);
-        setBoard(d.leaderboard || null);
         setStale(Array.isArray(d.stale) ? d.stale : []);
       })
       .catch(() => { if (alive) setItems([]); });
     return () => { alive = false; };
   }, []);
 
-  if (!items || (items.length === 0 && !board?.top.length && !stale.length)) return null;
+  if (!items || (items.length === 0 && !stale.length)) return null;
 
   return (
     <>
@@ -102,18 +99,6 @@ export default function AiTodayCallsWidget() {
         </div>
       )}
 
-      {board && board.top.length > 0 && (
-        <div style={{ fontSize: 13, marginBottom: 16, border: '1px solid var(--mx-border, #e5e7eb)', borderRadius: 8, padding: '8px 12px' }}>
-          <strong>🏆 AI leaderboard this week</strong> · you: {board.mine} lead{board.mine === 1 ? '' : 's'} analysed
-          <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', marginTop: 4 }}>
-            {board.top.map((p, i) => (
-              <span key={p.name + i} style={{ fontWeight: p.isMe ? 700 : 400 }}>
-                {['🥇', '🥈', '🥉'][i] || `${i + 1}.`} {p.name} ({p.count})
-              </span>
-            ))}
-          </div>
-        </div>
-      )}
 
       {open && (
         <Modal

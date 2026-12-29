@@ -1,4 +1,5 @@
 import { listDepartmentManagers, findHrManagers, departmentsManagedBy } from '../departmentStore';
+import { pageRead } from '../pageRead';
 import { sqlOrgId } from '../tenant/scoping';
 import { select } from './db';
 
@@ -109,7 +110,7 @@ async function userIdFor(username: string): Promise<string> {
 
 export async function resolveHiringAccess(viewer: ViewerLike): Promise<HiringAccess | null> {
   // The module list (lib/moduleConfigStore.ts) knows the username, not the id.
-  const userId = viewer.userId || viewer.id || (viewer.username ? await userIdFor(viewer.username) : '');
+  const userId = viewer.userId || viewer.id || (viewer.username ? await pageRead('hiring-user-id', viewer.username, () => userIdFor(viewer.username as string)) : '');
   if (!userId) return null;
   if (isAdminRole(viewer.role)) return full('admin', userId);
   if (viewer.role === 'hr') return full('hr', userId);

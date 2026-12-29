@@ -41,6 +41,40 @@ async function computeTotals(createdBy: string, year: number, month: number) {
   return { total: Math.round(total * 100) / 100, count, totalInWords: numberToIndianWords(total) };
 }
 
+/**
+ * computeTotals for a whole list of sheets, in one query. One query per sheet,
+ * one after another, made the approval queue slower with every sheet ever filed.
+ */
+async function computeTotalsForSheets(rows: Model[]): Promise<Map<string, { total: number; count: number; totalInWords: string }>> {
+  const sheets = rows.map((r) => ({ id: r.get('id') as string, by: r.get('created_by') as string, year: Number(r.get('year')), month: Number(r.get('month')) }));
+  if (!sheets.length) return new Map();
+  // Whole months counted from year 0, so the first and last are easy to find.
+  const months = sheets.map((s) => s.year * 12 + s.month - 1);
+  const firstDay = (m: number) => `${Math.floor(m / 12)}-${String((m % 12) + 1).padStart(2, '0')}-01`;
+  const entries = await db.Reimbursement.findAll({
+    where: {
+      created_by: { [Op.in]: [...new Set(sheets.map((s) => s.by))] },
+      date: { [Op.gte]: firstDay(Math.min(...months)), [Op.lt]: firstDay(Math.max(...months) + 1) }
+    } as never,
+    attributes: ['created_by', 'date', 'amount', 'is_admin_entry']
+  });
+  const sums = new Map<string, { total: number; count: number }>();
+  for (const entry of entries) {
+    if (entry.get('is_admin_entry')) continue;
+    const key = `${entry.get('created_by')}|${String(entry.get('date')).slice(0, 7)}`;
+    const sum = sums.get(key) ?? { total: 0, count: 0 };
+    sum.total += Number(entry.get('amount')) || 0;
+    sum.count++;
+    sums.set(key, sum);
+  }
+  return new Map(
+    sheets.map((s) => {
+      const { total, count } = sums.get(`${s.by}|${s.year}-${String(s.month).padStart(2, '0')}`) ?? { total: 0, count: 0 };
+      return [s.id, { total: Math.round(total * 100) / 100, count, totalInWords: numberToIndianWords(total) }];
+    })
+  );
+}
+
 function toRecord(row: Model, totals: { total: number; count: number; totalInWords: string }): ReimbursementSheetRecord {
   const p = row.get({ plain: true }) as Record<string, unknown>;
   const creator = p.creator as Record<string, unknown> | undefined;
@@ -144,9 +178,11 @@ async function findById(id: string): Promise<ReimbursementSheetRecord | null> {
   return toRecord(row, totals);
 }
 
-async function listForReviewer(role: 'manager' | 'hr' | 'accounts', userId: string): Promise<ReimbursementSheetRecord[]> {
+async function listForReviewer(role: 'manager' | 'hr' | 'accounts', userId: string, onlyStatuses?: ReimbursementSheetStatus[]): Promise<ReimbursementSheetRecord[]> {
   let where: Record<string, unknown>;
-  if (role === 'manager') {
+  if (onlyStatuses) {
+    where = { status: { [Op.in]: onlyStatuses } };
+  } else if (role === 'manager') {
     where = { status: { [Op.in]: ['submitted', 'manager_approved', 'manager_change_requested'] } };
   } else if (role === 'hr') {
     where = { status: { [Op.in]: ['manager_approved', 'hr_approved', 'hr_change_requested'] } };
@@ -160,13 +196,8 @@ async function listForReviewer(role: 'manager' | 'hr' | 'accounts', userId: stri
     order: [['year', 'DESC'], ['month', 'DESC'], ['created_at', 'ASC']],
   });
 
-  const results: ReimbursementSheetRecord[] = [];
-  for (const row of rows) {
-    const p = row.get({ plain: true }) as Record<string, unknown>;
-    const totals = await computeTotals(p.created_by as string, p.year as number, p.month as number);
-    results.push(toRecord(row, totals));
-  }
-  return results;
+  const totals = await computeTotalsForSheets(rows);
+  return rows.map((row) => toRecord(row, totals.get(row.get('id') as string)!));
 }
 
 // draft → submitted
@@ -296,13 +327,8 @@ async function listActedOn(actorId: string): Promise<ReimbursementSheetRecord[]>
     order: [['year', 'DESC'], ['month', 'DESC'], ['created_at', 'ASC']],
   });
 
-  const results: ReimbursementSheetRecord[] = [];
-  for (const row of rows) {
-    const p = row.get({ plain: true }) as Record<string, unknown>;
-    const totals = await computeTotals(p.created_by as string, p.year as number, p.month as number);
-    results.push(toRecord(row, totals));
-  }
-  return results;
+  const totals = await computeTotalsForSheets(rows);
+  return rows.map((row) => toRecord(row, totals.get(row.get('id') as string)!));
 }
 
 // Thrown inside the delete transaction when the sheet stopped being

@@ -28,6 +28,7 @@ import { travelScheduleStore } from '@/lib/travelScheduleStore';
 import { listSalesTeamRoster } from '@/lib/targetAccess';
 import { buildSalesTeamSummary, isSalesLeadership, SalesTeamSummaryRow } from '@/lib/salesTeamSummary';
 import { buildDepartmentBreakdown } from '@/lib/projectDepartmentOptions';
+import { pageRead } from '@/lib/pageRead';
 
 // Single round trip for everything Dashboard.tsx needs on first paint —
 // replaces what used to be up to 13 separate client-side fetches (modules,
@@ -69,11 +70,16 @@ import { buildDepartmentBreakdown } from '@/lib/projectDepartmentOptions';
 // once per mount; this route's data is also polled every 60s by
 // useAutoRefresh, and folding it in would re-run that side effect on every
 // poll instead of once per page load).
+//
+// The page asks for it in two parts, so its main numbers don't wait for the
+// four small widgets: ?part=main first, then ?part=widgets. The parts share no
+// query except resolving the viewer. Without `part` both come together.
 export async function GET(request: NextRequest) {
   const viewer = await getViewerContext(request);
   if (!viewer) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   try {
+    const part = request.nextUrl.searchParams.get('part');
     const isBackOffice = viewer.role === 'backoffice' || viewer.isPrivileged;
     const isManagerTier = viewer.role === 'manager' || viewer.role === 'admin' || viewer.role === 'superadmin';
 
@@ -85,10 +91,11 @@ export async function GET(request: NextRequest) {
     // canUseProductManagerModule needs only the viewer, so it joins this group instead
     // of costing its own round trip afterwards.
     const [user, isDeptManager, seesOrgWide, viewerIsProductManager] = await Promise.all([
-      findUserNameAndDeptByUsername(viewer.username),
+      pageRead('name-dept', viewer.username, () => findUserNameAndDeptByUsername(viewer.username)),
       isUserADepartmentManager(viewer.username),
       hasCapability(viewer.role, 'viewAllDepartments'),
-      canUseProductManagerModule(viewer.userId, viewer.isPrivileged)
+      // Decides one menu tile only, so the widgets don't pay for it.
+      part === 'widgets' ? Promise.resolve(false) : pageRead('product-manager', `${viewer.userId}:${viewer.isPrivileged}`, () => canUseProductManagerModule(viewer.userId, viewer.isPrivileged))
     ]);
     const canSeeQueue = viewer.isPrivileged || viewer.role === 'engineer' || viewer.role === 'backoffice' || isDeptManager;
     const viewerForModules = { role: viewer.role, username: viewer.username, isPrivileged: viewer.isPrivileged, department: user?.department, isDepartmentManager: isDeptManager, isProductManager: viewerIsProductManager };
@@ -97,6 +104,24 @@ export async function GET(request: NextRequest) {
     // app/api/daily-reports/me/status route's guardDailyReport does, just
     // degrading to null instead of a 403 (this route must never fail whole).
     const canSeeDailyReport = await isModuleAccessAllowed('daily-report', viewerForModules);
+
+    // Each widget fails on its own, hiding only itself (see above).
+    const loadWidgets = async () => {
+      const [myTarget, upcomingCelebrations, dailyReportStatus, dailyReportBrief] = await Promise.all([
+        buildMyTargetSummary(viewer.userId, viewer.username).catch(() => null),
+        getUpcomingCelebrations().catch(() => null),
+        canSeeDailyReport ? buildMyDailyReportStatus(viewer.userId).catch(() => null) : Promise.resolve(null),
+        seesOrgWide ? buildDailyReportAdminBrief().catch(() => null) : Promise.resolve(null)
+      ]);
+      return { myTarget, upcomingCelebrations, dailyReportStatus, dailyReportBrief };
+    };
+    if (part === 'widgets') return NextResponse.json(await loadWidgets());
+
+    // The two demo scopes are the same query whenever both flags agree (every
+    // admin, and anyone with neither), so it runs once then.
+    const demosForQueuePromise = canSeeQueue
+      ? pageRead('demos', 'all', () => demoScheduleStore.list(viewer.username, true))
+      : demoScheduleStore.list(viewer.username, false);
 
     // canSeeQueue also gates backOfficeKpis below — isBackOffice (backoffice
     // role or privileged) always implies canSeeQueue, so demosForQueue is
@@ -112,10 +137,7 @@ export async function GET(request: NextRequest) {
       quotationsForViewer,
       backOfficeDcs,
       marketingRecords,
-      myTarget,
-      upcomingCelebrations,
-      dailyReportStatus,
-      dailyReportBrief
+      widgets
     ] = await Promise.all([
       listVisibleModules(viewerForModules),
       // listLightForDashboard (REL-PERF-001), not listLight() — scoped to
@@ -124,8 +146,8 @@ export async function GET(request: NextRequest) {
       // See its own comment in lib/projectStore.ts.
       projectStore.listLightForDashboard(viewer.username),
       siteVisitStore.list(viewer.username, viewer.isPrivileged),
-      demoScheduleStore.list(viewer.username, viewer.isPrivileged),
-      demoScheduleStore.list(viewer.username, canSeeQueue),
+      canSeeQueue === viewer.isPrivileged ? demosForQueuePromise : demoScheduleStore.list(viewer.username, viewer.isPrivileged),
+      demosForQueuePromise,
       // The lead list rather than computeLeadStats: same single query that
       // helper runs internally, but "Needs Your Attention" is a personal
       // queue, so the unattended count below has to be scoped to leads
@@ -145,15 +167,12 @@ export async function GET(request: NextRequest) {
       // resolution) that nothing here reads. See its own comment in
       // lib/quotationStore.ts.
       listQuotationsForDashboard(viewer.username),
-      isBackOffice ? deliveryChallanStore.list(viewer.username, true) : Promise.resolve(null),
+      isBackOffice ? pageRead('challans', viewer.username, () => deliveryChallanStore.list(viewer.username, true)) : Promise.resolve(null),
       (async () => {
         const isReviewer = await isMarketingManager(viewer);
-        return { isReviewer, records: await marketingRequestStore.list(viewer.username, isReviewer) };
+        return { isReviewer, records: await await pageRead('marketing', `${viewer.username}:${isReviewer}`, () => marketingRequestStore.list(viewer.username, isReviewer)) };
       })(),
-      buildMyTargetSummary(viewer.userId, viewer.username).catch(() => null),
-      getUpcomingCelebrations().catch(() => null),
-      canSeeDailyReport ? buildMyDailyReportStatus(viewer.userId).catch(() => null) : Promise.resolve(null),
-      seesOrgWide ? buildDailyReportAdminBrief().catch(() => null) : Promise.resolve(null)
+      part === 'main' ? Promise.resolve({}) : loadWidgets()
     ]);
 
     // Sales Manager / Admin / Super Admin only — see lib/salesTeamSummary.ts
@@ -183,7 +202,7 @@ export async function GET(request: NextRequest) {
       // Quotations still in play — not those on deals already Won/Lost.
       countQuotationsForProjects(projectsLight.filter((p) => !isProjectClosed(p)).map((p) => p.id)),
       projectHandoverStore.listPendingForUser(viewer.userId),
-      travelScheduleStore.list(viewer.username, viewer.isPrivileged),
+      pageRead('travel', viewer.isPrivileged ? 'all' : viewer.username, () => travelScheduleStore.list(viewer.username, viewer.isPrivileged)),
       // Technical-person requests waiting on this viewer, as the engineer or
       // their department manager (lib/projectTechnicalRequest.ts).
       listTechnicalRequestsAwaiting(viewer),
@@ -392,10 +411,7 @@ export async function GET(request: NextRequest) {
       travelPendingCount,
       salesLeadership,
       salesTeamSummary,
-      myTarget,
-      upcomingCelebrations,
-      dailyReportStatus,
-      dailyReportBrief
+      ...widgets
     });
   } catch (error) {
     return apiErrorResponse(error);

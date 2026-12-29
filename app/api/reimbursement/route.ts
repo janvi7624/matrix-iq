@@ -22,8 +22,10 @@ export async function GET(request: NextRequest) {
     // every bill naming the viewer as a companion — and omitting it let an
     // admin or manager read every employee's bills for the month through
     // this endpoint. This list is now always, only, the viewer's own.
-    const records = await reimbursementStore.list(viewer.username, year, month);
-    const companionNotices = await reimbursementStore.listCompanionNotices(viewer.username, year, month);
+    const [records, companionNotices] = await Promise.all([
+      reimbursementStore.list(viewer.username, year, month),
+      reimbursementStore.listCompanionNotices(viewer.username, year, month)
+    ]);
     // Rounded before being spelled out, so the words can never disagree with
     // the digits by a paisa — and so this matches computeTotals, which is the
     // figure the sheet and the voucher actually pay.

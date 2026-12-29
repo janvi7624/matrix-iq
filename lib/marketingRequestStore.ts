@@ -1,3 +1,4 @@
+import { userIdByUsername } from './userIdLookup';
 import { Model, Op } from 'sequelize';
 import { MarketingRequestComment, MarketingRequestRecord } from './types';
 import { db, isUuid, sequelize } from './db';
@@ -130,8 +131,8 @@ async function readAll(): Promise<MarketingRequestRecord[]> {
  * admins). Only the list page asks; everything else gets submitted requests.
  */
 async function list(viewerUsername: string, viewerIsPrivilegedOrReviewer: boolean, opts: { includeDrafts?: 'own' | 'all' } = {}): Promise<MarketingRequestRecord[]> {
-  const user = await db.User.findOne({ where: { username: viewerUsername } as never });
-  const userId = user ? (user.get('id') as string) : '00000000-0000-0000-0000-000000000000';
+  const knownId = await userIdByUsername(viewerUsername);
+  const userId = knownId ?? '00000000-0000-0000-0000-000000000000';
   const draftScope = opts.includeDrafts === 'all'
     ? {}
     : opts.includeDrafts === 'own'

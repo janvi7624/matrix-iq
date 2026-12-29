@@ -702,7 +702,9 @@ const OLD_SALES_ROLES_NO_ACCOUNTS: UserRole[] = [...OLD_ALL_ROLES_NO_ACCOUNTS, .
 // above. Literal snapshot of the pre-HR ALL_ROLES (not `= ALL_ROLES`), same
 // don't-clobber-an-admin-edit guard as every reconciliation above.
 const OLD_ALL_ROLES_NO_HR: UserRole[] = ['superadmin', 'admin', 'manager', 'engineer', 'backoffice', 'user', 'marketing', 'accounts'];
-const HR_ALL_ROLES_KEYS = new Set(['my-quotations', 'travel-schedule', 'analytics']);
+// Not 'analytics': it is kept from HR on purpose (ALL_ROLES_NO_HR), and listing
+// it here switched it back on at every other refresh.
+const HR_ALL_ROLES_KEYS = new Set(['my-quotations', 'travel-schedule']);
 const OLD_SALES_ROLES_NO_HR: UserRole[] = [...OLD_ALL_ROLES_NO_HR, ...TMS_ROLE_KEYS];
 
 // Office Operation Expenses widened from HR + Super Admin to also include

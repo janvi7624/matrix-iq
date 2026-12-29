@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from '../ui/AppLink';
-import { Copy, FileUp, PencilRuler, Scissors, Wallet, Plus, Save, Trash2, History, FileText, Share2, Link2Off } from 'lucide-react';
+import { ShoppingCart, Copy, FileUp, PencilRuler, Scissors, Wallet, Plus, Save, Trash2, History, FileText, Share2, Link2Off } from 'lucide-react';
 import type { ShareLink } from '@/lib/imd/shareStore';
 import { useOrgBranding } from '@/lib/shellDataStore';
 import { FileDown } from 'lucide-react';
@@ -27,6 +27,8 @@ import { firstPlan, lineFinder, lookText, shows } from '@/lib/imd/plan3d';
 import FloorPlanModal, { type OpenPlan, type PlanResult } from './FloorPlanModal';
 import BudgetModal from './BudgetModal';
 import CuttingListModal from './CuttingListModal';
+import PurchaseListModal from './PurchaseListModal';
+import { roomFit } from '@/lib/imd/roomFit';
 import { hasBoards, isCabinet } from '@/lib/imd/cutList';
 import styles from './imd.module.css';
 
@@ -90,6 +92,7 @@ export default function InteriorWorkspaceView({ designId }: { designId: string }
   const [pickFamily, setPickFamily] = useState('');
   const [budgetOpen, setBudgetOpen] = useState(false);
   const [cutOpen, setCutOpen] = useState(false);
+  const [buyOpen, setBuyOpen] = useState(false);
   const [versionOpen, setVersionOpen] = useState(false);
   const [versionLabel, setVersionLabel] = useState('');
   /** Show Good / Better / Best in the version's proposal. */
@@ -412,6 +415,7 @@ export default function InteriorWorkspaceView({ designId }: { designId: string }
         {priced.rows.some((r) => isCabinet(r.catalogItem)) && (
           <CommonButton variant="outlined" leadingIcon={<Scissors size={16} />} onClick={() => setCutOpen(true)}>Cutting list</CommonButton>
         )}
+        {priced.rows.length > 0 && <CommonButton variant="outlined" leadingIcon={<ShoppingCart size={16} />} onClick={() => setBuyOpen(true)}>Purchase list</CommonButton>}
         {!locked && !plan && <CommonButton variant="outlined" leadingIcon={<FileUp size={16} />} disabled={planError} onClick={() => setPlanOpen(true)}>Import CAD</CommonButton>}
         {!locked && <CommonButton variant="outlined" leadingIcon={<Plus size={16} />} onClick={addRoom}>Add room</CommonButton>}
       </div>
@@ -437,6 +441,11 @@ export default function InteriorWorkspaceView({ designId }: { designId: string }
           )}
           {design.rooms.map((room) => {
             const roomTotal = room.items.reduce((sum, i) => sum + (lineById.get(i.id)?.amount || 0), 0);
+            const fit = roomFit(room, room.items.map((i) => {
+              const c = i.catalog_item_id ? itemById.get(i.catalog_item_id) : undefined;
+              return { id: i.id, name: i.name, qty: i.qty, width_mm: i.width_mm ?? c?.width_mm, height_mm: i.height_mm ?? c?.height_mm, depth_mm: i.depth_mm ?? c?.depth_mm, cabinet: isCabinet(c) };
+            }));
+            const measured = [room.length_mm, room.width_mm, room.height_mm];
             return (
               <section key={room.id} className={styles.card} aria-label={room.name}>
                 <div className={styles.roomHead}>
@@ -453,6 +462,20 @@ export default function InteriorWorkspaceView({ designId }: { designId: string }
                     </>
                   )}
                 </div>
+                {(!locked || measured.some(Boolean)) && (
+                  <MoreFields title={measured.some(Boolean) ? `Room size: ${measured.map((v) => v || '?').join(' × ')} mm` : 'Room size: add it to check that everything fits'} startOpen={false}>
+                    <div className={styles.itemFields}>
+                      {([['length_mm', 'Room length mm'], ['width_mm', 'Room width mm'], ['height_mm', 'Ceiling height mm']] as const).map(([key, label]) => (
+                        <label key={key} className={styles.field}>
+                          {label}
+                          <input type="number" min={0} disabled={locked} value={room[key] ?? ''} onChange={(e) => updRoom(room.id, { [key]: e.target.value === '' ? null : Math.round(Number(e.target.value)) })} />
+                        </label>
+                      ))}
+                    </div>
+                    <p className={styles.muted}>Type the sizes measured on site. Items that no longer fit get a warning.</p>
+                  </MoreFields>
+                )}
+                {fit.room.map((w) => <div key={w} className={styles.warn}>⚠ {w}</div>)}
                 {room.items.map((it) => {
                   const c = it.catalog_item_id ? itemById.get(it.catalog_item_id) : undefined;
                   const line = lineById.get(it.id);
@@ -513,6 +536,7 @@ export default function InteriorWorkspaceView({ designId }: { designId: string }
                         </label>
                         </div>
                       </MoreFields>
+                      {fit.items.get(it.id)?.map((w) => <div key={w} className={styles.warn}>⚠ {w}</div>)}
                       {line?.warnings.map((w) => <div key={w} className={styles.warn}>⚠ {w}</div>)}
                     </div>
                   );
@@ -715,6 +739,7 @@ export default function InteriorWorkspaceView({ designId }: { designId: string }
         </Modal>
       )}
       {budgetOpen && <BudgetModal rows={priced.rows} price={priced.price} total={boq.totals.grand_total} onApply={applyBudget} onClose={() => setBudgetOpen(false)} />}
+      {buyOpen && <PurchaseListModal name={design.name} rows={priced.rows} materials={cat.materials} hardware={boq.hardware} settings={design.settings} onClose={() => setBuyOpen(false)} />}
       {cutOpen && <CuttingListModal name={design.name} rows={priced.rows} materials={cat.materials} settings={design.settings} onClose={() => setCutOpen(false)} />}
       {planOpen && (
         <FloorPlanModal designId={designId} items={cat.items} priceOf={piecePrice} lines={boq.lines} readOnly={locked} roomNames={design.rooms.map((r) => r.name)}

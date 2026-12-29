@@ -95,8 +95,8 @@ describe('cutting list', () => {
     const S: [number, number] = [2440, 1220];
     expect(sheetsFor([{ length: 1218, width: 606, qty: 4 }], S, false).sheets).toBe(1);
     expect(sheetsFor([{ length: 1220, width: 610, qty: 4 }], S, false).sheets).toBe(2); // three to a sheet, turned
-    expect(sheetsFor([{ length: 1000, width: 2000, qty: 1 }], S, false)).toEqual({ sheets: 1, tooBig: 0 });
-    expect(sheetsFor([{ length: 1000, width: 2000, qty: 1 }], S, true)).toEqual({ sheets: 0, tooBig: 1 });
-    expect(sheetsFor([], S, false)).toEqual({ sheets: 0, tooBig: 0 });
+    expect(sheetsFor([{ length: 1000, width: 2000, qty: 1 }], S, false)).toMatchObject({ sheets: 1, tooBig: 0 });
+    expect(sheetsFor([{ length: 1000, width: 2000, qty: 1 }], S, true)).toMatchObject({ sheets: 0, tooBig: 1 });
+    expect(sheetsFor([], S, false)).toEqual({ sheets: 0, tooBig: 0, layouts: [] });
   });
 });

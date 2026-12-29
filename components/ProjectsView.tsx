@@ -186,6 +186,8 @@ export default function ProjectsView({ currentUser, newClient = null }: Projects
   const [loaded, setLoaded] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
+  // The filter and form choices wait for the list itself, so they cannot slow it down.
+  const listSettled = loaded || loadFailed;
   const [form, setForm] = useState(EMPTY_FORM);
   const [creating, setCreating] = useState(false);
   const [showForm, setShowForm] = useState(false);
@@ -214,6 +216,7 @@ export default function ProjectsView({ currentUser, newClient = null }: Projects
   }
 
   useEffect(() => {
+    if (!listSettled) return;
     if (!isPrivileged && !isTechnicalCreator) return;
     // The sales team only, for everyone — whoever is picked here OWNS the
     // project, and that has to be a sales person. An admin/manager used to
@@ -225,17 +228,17 @@ export default function ProjectsView({ currentUser, newClient = null }: Projects
       .then((users: { id: string; username: string; name: string }[]) => setAssignableUsers(users))
       .catch(() => setAssignableUsers([]));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [listSettled]);
 
   useEffect(() => {
     // A technical creator IS the project's technical person (see
     // app/api/projects/route.ts) — nobody else needs picking.
-    if (isTechnicalCreator) return;
+    if (isTechnicalCreator || !listSettled) return;
     fetchCached('/api/technical-roster')
       .then((rows: PersonPickerOption[]) => setTechnicalRoster(rows))
       .catch(() => setTechnicalRoster([]));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [listSettled]);
 
   // Project Lead / Mentor filter — a user id from GET /api/projects/leads.
   // Picking a lead shows the projects they lead AND the ones they own (see
@@ -484,9 +487,9 @@ export default function ProjectsView({ currentUser, newClient = null }: Projects
   }
 
   useEffect(() => {
-    loadFilterOptionsAndDirectory();
+    if (listSettled) loadFilterOptionsAndDirectory();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [listSettled]);
 
   // A filter changing invalidates the page (results may no longer span as
   // many pages) — same reasoning as components/LeadsView.tsx's identical

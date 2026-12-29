@@ -1,3 +1,4 @@
+import { userIdByUsername } from './userIdLookup';
 import { Model } from 'sequelize';
 import { TravelScheduleRecord, TravelScheduleStatus, TravelCoTraveller, TravelHotelRequest } from './types';
 import { db, isUuid } from './db';
@@ -184,8 +185,8 @@ async function list(viewerUsername: string, viewerIsPrivileged: boolean): Promis
     // load hit this on every login). See the identical fix already applied
     // to lib/userStore.ts / lib/departmentStore.ts.
     const { Op } = db.Sequelize as unknown as { Op: Record<string, symbol> };
-    const user = await db.User.findOne({ where: { username: viewerUsername } as never });
-    const userId = user ? (user.get('id') as string) : '00000000-0000-0000-0000-000000000000';
+    const knownId = await userIdByUsername(viewerUsername);
+    const userId = knownId ?? '00000000-0000-0000-0000-000000000000';
     // A reporting manager (users.reportingManagerId — e.g. Mahendra for Ajay)
     // approves their direct reports' trips, so they must SEE them here too;
     // before, the list showed non-privileged users only their own trips and

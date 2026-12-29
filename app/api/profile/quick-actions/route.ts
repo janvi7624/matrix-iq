@@ -5,19 +5,20 @@ import { canUseProductManagerModule } from '@/lib/productManagerStore';
 import { findUserNameAndDeptByUsername } from '@/lib/userStore';
 import { getQuickActionKeys, setQuickActionKeys, MAX_QUICK_ACTIONS, QuickActionsUnavailableError } from '@/lib/quickActionStore';
 import { apiErrorResponse } from '@/lib/apiError';
+import { pageRead } from '@/lib/pageRead';
 
 // The caller's OWN sidebar Quick Actions. Every user, any role — each person
 // only ever reads and writes their own row; there is no way to address
 // another user's choice through this route.
 
 async function visibleModuleKeys(viewer: NonNullable<Awaited<ReturnType<typeof getViewerContext>>>): Promise<Set<string>> {
-  const user = await findUserNameAndDeptByUsername(viewer.username);
+  const user = await pageRead('name-dept', viewer.username, () => findUserNameAndDeptByUsername(viewer.username));
   const modules = await listVisibleModules({
     role: viewer.role,
     username: viewer.username,
     isPrivileged: viewer.isPrivileged,
     department: user?.department,
-    isProductManager: await canUseProductManagerModule(viewer.userId, viewer.isPrivileged)
+    isProductManager: await pageRead('product-manager', `${viewer.userId}:${viewer.isPrivileged}`, () => canUseProductManagerModule(viewer.userId, viewer.isPrivileged))
   });
   return new Set(modules.map((m) => m.key));
 }
