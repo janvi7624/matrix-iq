@@ -3,6 +3,7 @@ import { QueryTypes } from 'sequelize';
 import { sequelize } from '../db';
 import { sqlOrgId } from '../tenant/scoping';
 import { ImdError } from './catalogStore';
+import { LEVEL_LABEL, LEVELS } from './levels';
 import type { Boq } from './pricing';
 
 // Client share links for a frozen design version. Only the SHA-256 of the
@@ -135,16 +136,43 @@ export async function openShareLink(token: string, countView: boolean): Promise<
   };
 }
 
-/** Client approves or asks for changes — once per link. */
-export async function respondToShare(view: PublicShareView, input: { response: string; name: string; note: string }): Promise<void> {
+export interface ShareResponse {
+  response: 'approved' | 'changes_requested';
+  name: string;
+  note: string;
+}
+
+/**
+ * What to record for a client's answer. Choosing a finish level other than the
+ * proposal's is a change request that names it: the version's own prices are
+ * frozen, so it cannot be approved at another price.
+ */
+export function readShareResponse(view: Pick<PublicShareView, 'allow_response' | 'response' | 'boq'>, input: { response: string; name: string; note: string; level?: string }): ShareResponse {
   if (!view.allow_response) throw new ImdError('This link is view-only.');
   if (view.response) throw new ImdError('A response has already been recorded on this link.');
   const response = input.response === 'approved' ? 'approved' : input.response === 'changes_requested' ? 'changes_requested' : null;
   if (!response) throw new ImdError('Choose approve or request changes.');
   const name = input.name.trim().slice(0, 160);
   if (!name) throw new ImdError('Enter your name.');
-  const note = input.note.trim().slice(0, 4000);
+  let note = input.note.trim();
+  if (input.level) {
+    const levels = view.boq.levels;
+    const level = LEVELS.find((l) => l === input.level);
+    if (!levels || !level) throw new ImdError('That finish level is not part of this proposal.');
+    if (level !== levels.chosen) {
+      if (response === 'approved') throw new ImdError(`This proposal does not use the ${LEVEL_LABEL[level]} finishes. Ask for them instead of approving.`);
+      const total = levels.totals[LEVELS.indexOf(level)].grand_total.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      note = `Please use the ${LEVEL_LABEL[level]} finishes (₹${total} with GST).${note ? `\n${note}` : ''}`;
+    }
+  }
+  note = note.slice(0, 4000);
   if (response === 'changes_requested' && !note) throw new ImdError('Describe the changes you would like.');
+  return { response, name, note };
+}
+
+/** Client approves or asks for changes — once per link. Returns what was recorded. */
+export async function respondToShare(view: PublicShareView, input: { response: string; name: string; note: string; level?: string }): Promise<ShareResponse> {
+  const { response, name, note } = readShareResponse(view, input);
   const org = await sqlOrgId('imd share respond');
   const rows = await select<{ id: string }>(
     `UPDATE imd_share_links SET response = :response, response_note = :note, responder_name = :name, responded_at = now()
@@ -153,4 +181,5 @@ export async function respondToShare(view: PublicShareView, input: { response: s
   );
   if (!rows[0]) throw new ImdError('A response has already been recorded on this link.');
   await select(`UPDATE imd_designs SET status = :response, updated_at = now() WHERE organization_id = :org AND id = :did AND status <> 'cancelled' RETURNING id`, { org, did: view.design_id, response });
+  return { response, name, note };
 }

@@ -671,7 +671,7 @@ export default function InteriorWorkspaceView({ designId }: { designId: string }
         >
           <p className={styles.muted}>Freezes the design and its BOQ ({inr(boq.totals.grand_total)}). Unsaved changes are saved first.</p>
           <label className={styles.field}>Label (optional)<input value={versionLabel} onChange={(e) => setVersionLabel(e.target.value)} placeholder={`Version ${design.current_version + 1}`} /></label>
-          {levels && <label className={styles.check} style={{ marginTop: 12 }}><input type="checkbox" checked={versionLevels} onChange={(e) => setVersionLevels(e.target.checked)} /> Show the Good / Better / Best prices in the proposal PDF</label>}
+          {levels && <label className={styles.check} style={{ marginTop: 12 }}><input type="checkbox" checked={versionLevels} onChange={(e) => setVersionLevels(e.target.checked)} /> Show the client the Good / Better / Best prices (proposal PDF and client link)</label>}
         </Modal>
       )}
       {planOpen && (

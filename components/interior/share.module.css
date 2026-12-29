@@ -18,3 +18,16 @@
 .secondary { background: #fff; color: #111827; border: 1px solid #d1d5db; }
 .primary:disabled, .secondary:disabled { opacity: 0.6; cursor: default; }
 .error { color: #b91c1c; font-size: 13px; }
+
+.levels { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin: 14px 0; }
+.level { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; row-gap: 2px; align-content: start; border: 1px solid #d1d5db; border-radius: 10px; padding: 12px 14px; }
+.level > * { grid-column: 1 / -1; }
+.levelPick { cursor: pointer; }
+.levelPick > input { grid-column: 1; margin: 0; align-self: center; accent-color: #111827; }
+.levelPick > .levelName { grid-column: 2; }
+.levelPick:focus-within { outline: 2px solid #2563eb; outline-offset: 2px; }
+.levelOn { border-color: #111827; box-shadow: inset 0 0 0 1px #111827; }
+.levelName { font-size: 14px; font-weight: 600; }
+.levelTotal { font-size: 17px; font-variant-numeric: tabular-nums; }
+.picked { background: #f3f4f6; border-radius: 8px; padding: 10px 12px; font-size: 14px; margin: 0 0 12px; }
+.note { white-space: pre-line; }

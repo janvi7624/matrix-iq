@@ -2,7 +2,7 @@
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Check, DoorOpen, Package, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Check, Clock, DoorOpen, Package, Pencil, Plus, Trash2, X } from 'lucide-react';
 import CommonButton from './ui/CommonButton';
 import Dropdown, { DropdownOption } from './ui/Dropdown';
 import EmptyState from './ui/EmptyState';
@@ -36,6 +36,9 @@ import {
   type RoomAssets,
   type RoomItemType
 } from '@/lib/assetRooms';
+import { ROOM_CHANGE_LABEL, type RoomChangeRequest } from '@/lib/roomChangeShared';
+
+type Pending = { pending?: boolean; message?: string } | null;
 
 // The office side of HR → Assets Management: the "Office" half of the Assign
 // assets page (RoomAssignForm) and the Office Assets tab (RoomAssetsTab).
@@ -116,7 +119,12 @@ function RoomModal({ room, onClose, onSaved }: { room: AssetRoom | null; onClose
     if (!name.trim()) return toast.error('Enter the room name');
     setSaving(true);
     try {
-      const saved = await api<AssetRoom>(room ? `/api/hr/assets/rooms/${room.id}` : '/api/hr/assets/rooms', { method: room ? 'PATCH' : 'POST', body: JSON.stringify({ name }) });
+      const saved = await api<AssetRoom & Pending>(room ? `/api/hr/assets/rooms/${room.id}` : '/api/hr/assets/rooms', { method: room ? 'PATCH' : 'POST', body: JSON.stringify({ name }) });
+      if (saved?.pending && room) {
+        toast.info(saved.message || 'Sent for approval');
+        onSaved(room);
+        return;
+      }
       toast.success(room ? 'Room renamed' : `${saved.name} added`);
       onSaved(saved);
     } catch (err) {
@@ -291,7 +299,7 @@ export function RoomAssignForm({ initialRoomId }: { initialRoomId: string }) {
 }
 
 /** The Office Assets tab: what stands in each room. */
-export function RoomAssetsTab({ isAdmin }: { isAdmin: boolean }) {
+export function RoomAssetsTab({ canApprove }: { canApprove: boolean }) {
   const router = useRouter();
   const toast = useToast();
   const confirm = useConfirm();
@@ -301,6 +309,19 @@ export function RoomAssetsTab({ isAdmin }: { isAdmin: boolean }) {
   const [roomForm, setRoomForm] = useState<{ room: AssetRoom | null } | null>(null);
   const [editing, setEditing] = useState<{ record: RoomAssetRecord; line: RoomLine } | null>(null);
   const [saving, setSaving] = useState(false);
+  const [requests, setRequests] = useState<RoomChangeRequest[]>([]);
+  const loadRequests = useCallback(async () => {
+    try {
+      setRequests((await api<{ requests: RoomChangeRequest[] }>('/api/hr/assets/room-requests')).requests);
+    } catch {
+      /* the panel just stays empty */
+    }
+  }, []);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- setState follows an await
+    loadRequests();
+  }, [loadRequests]);
+  const pendingFor = (targetId: string) => requests.find((q) => q.status === 'pending' && (q.item_id ?? q.room_id) === targetId);
 
   const room = data?.rooms.find((r) => r.id === pickedRoomId);
   const roomId = room?.id ?? '';
@@ -320,9 +341,10 @@ export function RoomAssetsTab({ isAdmin }: { isAdmin: boolean }) {
   async function remove(url: string, title: string, message: string, done: string) {
     if (!(await confirm({ title, message, confirmLabel: 'Delete', danger: true }))) return;
     try {
-      await api(url, { method: 'DELETE' });
-      toast.success(done);
-      await load();
+      const res = await api<Pending>(url, { method: 'DELETE' });
+      if (res?.pending) toast.info(res.message || 'Sent for approval');
+      else toast.success(done);
+      await Promise.all([load(), loadRequests()]);
     } catch (err) {
       toast.error(errorText(err));
     }
@@ -335,10 +357,11 @@ export function RoomAssetsTab({ isAdmin }: { isAdmin: boolean }) {
     if (problem) return toast.error(problem);
     setSaving(true);
     try {
-      await api(`/api/hr/assets/room-items/${editing.record.id}`, { method: 'PATCH', body: JSON.stringify(linePayload(editing.line)) });
-      toast.success('Office asset updated');
+      const res = await api<Pending>(`/api/hr/assets/room-items/${editing.record.id}`, { method: 'PATCH', body: JSON.stringify(linePayload(editing.line)) });
+      if (res?.pending) toast.info(res.message || 'Sent for approval');
+      else toast.success('Office asset updated');
       setEditing(null);
-      await load();
+      await Promise.all([load(), loadRequests()]);
     } catch (err) {
       toast.error(errorText(err));
     } finally {
@@ -356,7 +379,10 @@ export function RoomAssetsTab({ isAdmin }: { isAdmin: boolean }) {
     {
       key: 'actions',
       header: '',
-      render: (r) => (
+      render: (r) =>
+        pendingFor(r.id) ? (
+          <span className={`${s.pill} ${s.pill_dept}`} title={pendingFor(r.id)?.summary}><Clock size={12} aria-hidden="true" /> Awaiting approval</span>
+        ) : (
         <div className={s.rowActions}>
           <CommonButton
             variant="ghost"
@@ -369,21 +395,19 @@ export function RoomAssetsTab({ isAdmin }: { isAdmin: boolean }) {
           >
             <Pencil />
           </CommonButton>
-          {isAdmin && (
-            <CommonButton
-              variant="ghost"
-              size="sm"
-              iconOnly
-              className={s.actDelete}
-              aria-label={`Delete ${roomItemName(r)} in ${r.room_name}`}
-              title="Delete"
-              onClick={() => remove(`/api/hr/assets/room-items/${r.id}`, 'Delete this office asset?', `${r.quantity} × ${roomItemName(r)} will be removed from ${r.room_name}. If only some were taken away, change the count instead.`, 'Office asset deleted')}
-            >
-              <Trash2 />
-            </CommonButton>
-          )}
+          <CommonButton
+            variant="ghost"
+            size="sm"
+            iconOnly
+            className={s.actDelete}
+            aria-label={`Delete ${roomItemName(r)} in ${r.room_name}`}
+            title="Delete"
+            onClick={() => remove(`/api/hr/assets/room-items/${r.id}`, canApprove ? 'Delete this office asset?' : 'Request to delete?', `${r.quantity} × ${roomItemName(r)} will be removed from ${r.room_name}.${canApprove ? '' : ' Admin / HR manager must approve.'}`, 'Office asset deleted')}
+          >
+            <Trash2 />
+          </CommonButton>
         </div>
-      )
+        )
     }
   ];
 
@@ -412,15 +436,25 @@ export function RoomAssetsTab({ isAdmin }: { isAdmin: boolean }) {
         <div className={s.roomBar}>
           <span className={s.sectionTitle}><DoorOpen size={16} aria-hidden="true" /> {room.name}</span>
           <div className={s.rowActions}>
-            <CommonButton variant="link" size="sm" onClick={() => setRoomForm({ room })}>Rename</CommonButton>
-            {isAdmin && (
-              <CommonButton variant="link" size="sm" onClick={() => remove(`/api/hr/assets/rooms/${room.id}`, 'Delete this room?', `${room.name} will no longer be offered when assigning. A room can only be deleted once it has no items.`, 'Room deleted')}>
-                Delete room
-              </CommonButton>
+            {pendingFor(room.id) ? (
+              <span className={`${s.pill} ${s.pill_dept}`} title={pendingFor(room.id)?.summary}><Clock size={12} aria-hidden="true" /> Awaiting approval</span>
+            ) : (
+              <>
+                <CommonButton variant="link" size="sm" onClick={() => setRoomForm({ room })}>Rename</CommonButton>
+                <CommonButton variant="link" size="sm" onClick={() => {
+                  const n = data.items.filter((i) => i.room_id === room.id).length;
+                  const msg = !n ? `${room.name} has no items and will be deleted.` : canApprove ? `${room.name} and its ${n} item${n === 1 ? '' : 's'} will be deleted.` : `${room.name} has ${n} item${n === 1 ? '' : 's'} — admin / HR manager must approve.`;
+                  remove(`/api/hr/assets/rooms/${room.id}`, n && !canApprove ? 'Request room delete?' : 'Delete this room?', msg, 'Room deleted');
+                }}>
+                  Delete room
+                </CommonButton>
+              </>
             )}
           </div>
         </div>
       )}
+
+      <RoomRequestsPanel requests={requests} canApprove={canApprove} onDone={() => Promise.all([load(), loadRequests()])} />
 
       <Table
         columns={columns}
@@ -468,5 +502,72 @@ export function RoomAssetsTab({ isAdmin }: { isAdmin: boolean }) {
         </Modal>
       )}
     </>
+  );
+}
+
+/** Office changes waiting for an admin / HR manager. Approvers act; others see their status. */
+function RoomRequestsPanel({ requests, canApprove, onDone }: { requests: RoomChangeRequest[]; canApprove: boolean; onDone: () => Promise<unknown> }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState('');
+  const [rejecting, setRejecting] = useState<RoomChangeRequest | null>(null);
+  const [remark, setRemark] = useState('');
+  const pending = requests.filter((q) => q.status === 'pending');
+  if (!pending.length) return null;
+
+  async function decide(q: RoomChangeRequest, decision: 'approved' | 'rejected', why = '') {
+    setBusy(q.id);
+    try {
+      await api(`/api/hr/assets/room-requests/${q.id}`, { method: 'POST', body: JSON.stringify({ decision, remark: why }) });
+      toast.success(decision === 'approved' ? 'Approved and applied' : 'Rejected');
+      setRejecting(null);
+      setRemark('');
+      await onDone();
+    } catch (err) {
+      toast.error(errorText(err));
+    } finally {
+      setBusy('');
+    }
+  }
+
+  return (
+    <section className={rd.panel}>
+      <h3 className={rd.panelTitle}>
+        <Clock size={16} aria-hidden="true" /> {canApprove ? 'Waiting for your approval' : 'Awaiting approval'} ({pending.length})
+      </h3>
+      {pending.map((q) => (
+        <div key={q.id} className={s.roomBar} style={{ marginBottom: 8 }}>
+          <div>
+            <span className={`${s.pill} ${s.pill_dept}`}>{ROOM_CHANGE_LABEL[q.kind]}</span> <span className={s.strong}>{q.summary}</span>
+            <div className={s.muted}>{q.requested_by_name || 'Someone'} · {formatAssetDate(q.created_at)}</div>
+          </div>
+          {canApprove && (
+            <div className={s.rowActions}>
+              <CommonButton variant="secondary" size="sm" leadingIcon={<X />} disabled={!!busy} onClick={() => setRejecting(q)}>Reject</CommonButton>
+              <CommonButton variant="primary" size="sm" leadingIcon={<Check />} loading={busy === q.id} onClick={() => decide(q, 'approved')}>Approve</CommonButton>
+            </div>
+          )}
+        </div>
+      ))}
+      {rejecting && (
+        <Modal
+          title="Reject request"
+          ariaLabel="Reject request"
+          onClose={() => setRejecting(null)}
+          dismissible={!busy}
+          footer={
+            <>
+              <CommonButton variant="secondary" onClick={() => setRejecting(null)} disabled={!!busy}>Cancel</CommonButton>
+              <CommonButton variant="destructiveSolid" loading={!!busy} disabled={!remark.trim()} onClick={() => decide(rejecting, 'rejected', remark)}>Reject</CommonButton>
+            </>
+          }
+        >
+          <p className={s.muted} style={{ marginBottom: 8 }}>{rejecting.summary}</p>
+          <label className={s.field}>
+            <span>Reason *</span>
+            <input value={remark} maxLength={500} onChange={(e) => setRemark(e.target.value)} placeholder="Why is this rejected?" autoFocus />
+          </label>
+        </Modal>
+      )}
+    </section>
   );
 }

@@ -65,14 +65,24 @@ export async function renameRoom(org: string, id: string, name: string, by: stri
   });
 }
 
-/** Soft delete. Refused while anything is still assigned to the room. */
-export async function deleteRoom(org: string, id: string, by: string): Promise<AssetRoom | null> {
+/** Items assigned to a room right now. */
+export async function countRoomItems(org: string, id: string): Promise<number> {
+  return guarded(async () => (await select<{ n: number }>('SELECT count(*)::int AS n FROM room_assets WHERE organization_id = :org AND room_id = :id AND deleted_at IS NULL', { org, id }))[0]?.n ?? 0);
+}
+
+/**
+ * Soft delete. Refused while anything is still assigned to the room, unless
+ * `withItems` — an approved delete — which removes the items with it.
+ */
+export async function deleteRoom(org: string, id: string, by: string, withItems = false): Promise<AssetRoom | null> {
   return guarded(() =>
     sequelize.transaction(async (transaction) => {
       const room = await lockRoom(org, id, transaction);
       if (!room) return null;
       const [{ n }] = await select<{ n: number }>('SELECT count(*)::int AS n FROM room_assets WHERE organization_id = :org AND room_id = :id AND deleted_at IS NULL', { org, id }, transaction);
-      if (n) throw new AssetConflictError(`"${room.name}" still has ${n} item${n === 1 ? '' : 's'}. Remove ${n === 1 ? 'it' : 'them'} first.`);
+      if (n && withItems) {
+        await exec('UPDATE room_assets SET deleted_at = now(), updated_by = :by, updated_at = now() WHERE organization_id = :org AND room_id = :id AND deleted_at IS NULL', { org, id, by }, transaction);
+      } else if (n) throw new AssetConflictError(`"${room.name}" still has ${n} item${n === 1 ? '' : 's'}. Remove ${n === 1 ? 'it' : 'them'} first.`);
       await exec('UPDATE asset_rooms SET deleted_at = now(), updated_by = :by, updated_at = now() WHERE organization_id = :org AND id = :id', { org, id, by }, transaction);
       return room;
     })

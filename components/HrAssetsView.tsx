@@ -604,7 +604,7 @@ export default function HrAssetsView({ initialTab, canManageRooms, isAdmin, canE
       )}
 
       {tab === 'office' ? (
-        <RoomAssetsTab isAdmin={isAdmin} />
+        <RoomAssetsTab canApprove={isAdmin || canEditMaster} />
       ) : loading && records.length === 0 && !loadError ? (
         <SkeletonTable columns={8} rows={6} />
       ) : loadError ? (

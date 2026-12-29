@@ -26,3 +26,6 @@ export function describeRoomAsset(r: RoomAssetRecord): string {
 }
 
 export const notFound = (what: string) => NextResponse.json({ error: `${what} not found` }, { status: 404 });
+
+/** Admins and the HR manager change saved rooms and items directly and decide others' requests. */
+export const canApproveRoomChanges = (ctx: AssetRouteContext): boolean => ctx.access.isAdmin || ctx.access.canEditMaster;

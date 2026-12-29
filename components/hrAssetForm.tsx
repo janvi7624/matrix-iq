@@ -3,6 +3,7 @@
 import Dropdown, { DropdownOption } from './ui/Dropdown';
 import s from './hrAssets.module.css';
 import { ASSET_CONDITION_LABEL, type AssetCondition, type AssetEmployee, type AssetMasterItem } from '@/lib/assetShared';
+import { ROOM_ASSET_DEPARTMENT } from '@/lib/assetRooms';
 
 // Pieces shared by HR → Asset Management's list page (HrAssetsView) and its
 // full-page "Assign assets" form (HrAssetAssignForm, /hr/assets/new).
@@ -76,7 +77,8 @@ export function AssetLineFields({
   showRemarks?: boolean;
   handoverHint?: string;
 }) {
-  const options: DropdownOption[] = master.map((m) => ({ value: m.id, label: m.description, group: m.department, disabled: !m.is_active && m.id !== line.assetMasterId }));
+  // Admin items (tables, chairs, cabins, ACs) are office assets now — assigned to rooms, not people. An old record keeps its own item.
+  const options: DropdownOption[] = master.filter((m) => m.department.toLowerCase() !== ROOM_ASSET_DEPARTMENT.toLowerCase() || m.id === line.assetMasterId).map((m) => ({ value: m.id, label: m.description, group: m.department, disabled: !m.is_active && m.id !== line.assetMasterId }));
   const picked = master.find((m) => m.id === line.assetMasterId);
   return (
     <div className={s.grid}>
