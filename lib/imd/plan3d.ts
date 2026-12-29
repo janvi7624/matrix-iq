@@ -79,6 +79,35 @@ export function backwards(p: PlanPiece, w: Walls, mm: number): boolean {
   return gap(-1) < 350 && gap(1) > 700;
 }
 
+/** Rooms of the plan where no furniture was found or placed: easy to miss in a quote. Bathrooms and passages are often empty. */
+export function emptyRooms(d: DxfDrawing, mm: number, names: Record<string, string>, pieces: PlanPiece[], isRepeat: ((o: { x: number; y: number }) => boolean) | null): string[] {
+  const used = new Set(pieces.filter((p) => p.state !== 'removed').map((p) => p.room));
+  const { rooms } = roomFinder(d, mm);
+  const labels = d.texts.filter((t) => roomTypeOf(t.text) && t.text.length < 80);
+  return [...new Set(rooms.flatMap((r, i) => (r.type === 'bathroom' || r.type === 'other' || isRepeat?.(labels[i]) ? [] : [names[r.name] ?? r.name])))].filter((n) => !used.has(n));
+}
+
+/**
+ * The drawing with only the first of two copies of the plan in it. Room names
+ * are numbered in the whole drawing, so they are written out here to keep the
+ * names the pieces have.
+ */
+export function firstPlan(d: DxfDrawing, mm: number, isRepeat: (o: { x: number; y: number }) => boolean): DxfDrawing {
+  const { rooms } = roomFinder(d, mm);
+  let n = 0;
+  const texts = d.texts.map((t) => (roomTypeOf(t.text) && t.text.length < 80 ? { ...t, text: rooms[n++].name } : t)).filter((t) => !isRepeat(t));
+  // A line that reaches into the other copy (a sheet border) belongs to neither.
+  const mine = (p: Path) => p.every(([x, y]) => !isRepeat({ x, y }));
+  const kept = d.paths.flatMap((p, i) => (mine(p) ? [i] : []));
+  const objects = d.objects.filter((o) => !isRepeat(o));
+  const bounds = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+  for (const p of [...kept.map((i) => d.paths[i]), ...objects.flatMap((o) => o.paths)]) for (const [x, y] of p) {
+    bounds.minX = Math.min(bounds.minX, x); bounds.maxX = Math.max(bounds.maxX, x);
+    bounds.minY = Math.min(bounds.minY, y); bounds.maxY = Math.max(bounds.maxY, y);
+  }
+  return { ...d, paths: kept.map((i) => d.paths[i]), layers: kept.map((i) => d.layers[i]), closed: d.closed.filter(mine), objects, texts, bounds: Number.isFinite(bounds.minX) ? bounds : d.bounds };
+}
+
 export interface RoomLabel { name: string; x: number; y: number }
 export function roomLabels(d: DxfDrawing, mm: number, names: Record<string, string>): RoomLabel[] {
   const { rooms } = roomFinder(d, mm);

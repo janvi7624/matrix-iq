@@ -78,6 +78,9 @@ function findRooms(d: DxfDrawing, mm: number) {
 
 const NOT_FURNITURE = /(^|[^a-z])(door|window|win|dr|wd|ventilator|north|arrow|title|border|logo|tag|section|elevation|level|lvl|grid|column|stair|lift|car|tree|plant|people|human|dim|legend|scale)([^a-z]|$)/i;
 
+/** Things a name can say that no module is: never guessed from their size. */
+const NAMES_OTHER = /rug|carpet|mat\b|curtain|blind|light|lamp|fan\b|a\.?c\b|mirror|tub|bath|shower|toilet|\bwc\b|basin|fridge|refrig|oven|hob|stove|washing|machine|swing|piano|fire/i;
+
 const SYNONYMS: Record<string, string> = {
   chr: 'chair', chairs: 'chair', tbl: 'table', tables: 'table', sofas: 'sofa', couch: 'sofa', settee: 'sofa', sof: 'sofa',
   wrd: 'wardrobe', wd: 'wardrobe', wardrobes: 'wardrobe', almirah: 'wardrobe', almari: 'wardrobe', closet: 'wardrobe', wr: 'wardrobe',
@@ -101,6 +104,17 @@ export function sizeMatch(w: number, d: number, m: Pick<CadModule, 'width_mm' | 
   const [a, b] = [Math.max(w, d), Math.min(w, d)];
   const [c, e] = [Math.max(m.width_mm, m.depth_mm), Math.min(m.width_mm, m.depth_mm)];
   return (Math.min(a, c) / Math.max(a, c)) * (Math.min(b, e) / Math.max(b, e));
+}
+
+/** Why a piece whose name says nothing got a suggestion. The AI may overrule it. */
+export const SIZE_ONLY = 'Size and room only: the name is not clear';
+
+/** For a name like "jvujasdy": the one module for this room with the same footprint. */
+function matchBySize(w: number, d: number, room: string, modules: CadModule[]): CadModule | null {
+  const kind = roomTypeOf(room);
+  if (!kind) return null;
+  const [best, next] = modules.filter((m) => m.category.toLowerCase().startsWith(kind)).map((m) => ({ m, size: sizeMatch(w, d, m) ?? 0 })).sort((a, b) => b.size - a.size);
+  return best && best.size >= 0.9 && !(next && best.size - next.size < 0.05) ? best.m : null;
 }
 
 export function matchModule(block: string, w: number, d: number, room: string, modules: CadModule[]): Pick<CadGroup, 'moduleId' | 'level' | 'reason'> {
@@ -146,6 +160,52 @@ export function roomFinder(d: DxfDrawing, mm: number): { rooms: CadRoom[]; roomA
     return n && n.far < 5000 ? n.r.room.name : NO_ROOM;
   };
   return { rooms: rooms.map((r) => r.room), roomAt };
+}
+
+/**
+ * Architects often put the same plan on a sheet twice, say with and without
+ * dimensions. When the room names repeat at one fixed distance, this tells
+ * which points belong to a repeat; null when the plan is there once.
+ */
+export function repeatedPlan(d: DxfDrawing, mm: number): ((o: { x: number; y: number }) => boolean) | null {
+  const labels = d.texts.filter((t) => roomTypeOf(t.text) && t.text.length < 80);
+  if (labels.length < 6 || labels.length > 400) return null;
+  const same = (a: number, b: number) => Math.abs(a - b) * mm < 100;
+  const byText = new Map<string, typeof labels>();
+  for (const t of labels) byText.set(t.text.trim().toLowerCase(), [...(byText.get(t.text.trim().toLowerCase()) ?? []), t]);
+  // The rarest name has the fewest wrong pairs to try.
+  const rare = [...byText.values()].filter((l) => l.length > 1).sort((a, b) => a.length - b.length)[0];
+  if (!rare) return null;
+  let repeats: typeof labels = [];
+  let by: Pt = [0, 0];
+  for (const a of rare) for (const b of rare) {
+    const [dx, dy] = [b.x - a.x, b.y - a.y];
+    // One way only: the left (or upper) plan is the first one.
+    if (a === b || dx * mm < -100 || (same(dx, 0) && dy > 0)) continue;
+    const hit = labels.filter((t) => byText.get(t.text.trim().toLowerCase())!.some((s) => same(s.x + dx, t.x) && same(s.y + dy, t.y)));
+    if (hit.length > repeats.length) [repeats, by] = [hit, [dx, dy]];
+  }
+  // At least three rooms, and every room but at most one in ten has its twin.
+  if (repeats.length < 3 || repeats.length * 2 < labels.length * 0.9) return null;
+  const again = new Set(repeats);
+  // Where the first plan ends, measured along the way to its repeat: the widest
+  // empty strip between the last name of one and the first name of the other.
+  const step = Math.hypot(...by);
+  const along = (x: number, y: number) => (x * by[0] + y * by[1]) / step;
+  const from = Math.max(...labels.filter((t) => !again.has(t)).map((t) => along(t.x, t.y)));
+  const to = Math.min(...repeats.map((t) => along(t.x, t.y)));
+  if (from >= to) return (o) => again.has(labels.reduce((n, t) => (Math.hypot(t.x - o.x, t.y - o.y) < Math.hypot(n.x - o.x, n.y - o.y) ? t : n)));
+  const spans = [...d.paths, ...d.objects.flatMap((o) => o.paths)].map((p) => {
+    let [lo, hi] = [Infinity, -Infinity];
+    for (const [x, y] of p) { const v = along(x, y); lo = Math.min(lo, v); hi = Math.max(hi, v); }
+    return [lo, hi];
+  }).filter(([lo, hi]) => hi > from && lo < to && hi - lo < step).sort((a, b) => a[0] - b[0]);
+  let [edge, wide, end] = [(from + to) / 2, 0, from];
+  for (const [lo, hi] of [...spans, [to, to]]) {
+    if (lo - end > wide) [wide, edge] = [lo - end, (lo + end) / 2];
+    end = Math.max(end, hi);
+  }
+  return (o) => along(o.x, o.y) > edge;
 }
 
 /** The name to show for a block. AutoCAD calls an unnamed one *U2, which tells the reader nothing. */
@@ -203,9 +263,13 @@ export function groupObjects(d: DxfDrawing, mm: number, modules: CadModule[]): {
     const [w, dep] = [Math.round(o.w * mm), Math.round(o.d * mm)];
     if (NOT_FURNITURE.test(o.block.replace(/_/g, ' ')) || Math.max(w, dep) < 200) { leftOut++; continue; }
     const room = roomAt(o);
-    const match = matchModule(o.block, w, dep, room, modules);
+    let match = matchModule(o.block, w, dep, room, modules);
     // Only when the name says nothing: a block called "corner table" is a table.
     if (!match.moduleId && !head(tokens(o.block)) && isSwingDoor(o, mm)) { leftOut++; continue; }
+    if (!match.moduleId && !NAMES_OTHER.test(o.block) && !head(tokens(o.block))) {
+      const m = matchBySize(w, dep, room, modules);
+      if (m) match = { moduleId: m.id, level: 'check', reason: SIZE_ONLY };
+    }
     const key = [o.block.toUpperCase(), room, Math.round(w / 50), Math.round(dep / 50)].join('|');
     const g = map.get(key);
     if (g) { g.qty++; g.objectIds.push(o.id); continue; }

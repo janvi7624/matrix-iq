@@ -14,6 +14,7 @@ import { useConfirm } from '../ui/ConfirmDialog';
 import type { ImdCatalogItem, ImdCategory, ImdFamily, ImdMaterial, ImdPriceList } from '@/lib/imd/catalogStore';
 import type { OptionGroup } from '@/lib/imd/pricing';
 import { ITEM_COLUMNS, MATERIAL_COLUMNS, downloadSheet, itemToRow, readSheet, rowToItem } from '@/lib/imd/excel';
+import { isCabinet } from '@/lib/imd/cutList';
 import styles from './imd.module.css';
 
 const ITEM_TYPES = ['cabinet', 'wardrobe', 'panel', 'hardware', 'material', 'appliance', 'accessory', 'service', 'other'];
@@ -360,9 +361,9 @@ export default function InteriorCatalogueView() {
                 {input('min_width_mm', 'Min width', 'number')}{input('min_height_mm', 'Min height', 'number')}{input('min_depth_mm', 'Min depth', 'number')}
                 {input('max_width_mm', 'Max width', 'number')}{input('max_height_mm', 'Max height', 'number')}{input('max_depth_mm', 'Max depth', 'number')}
               </div>
-              {f.pricing_method === 'panel' && (
+              {isCabinet({ item_type: String(f.item_type), pricing_method: String(f.pricing_method) }) && (
                 <>
-                  <div className={styles.sectionTitle}>Construction (priced from board / laminate / edge band chosen in the design)</div>
+                  <div className={styles.sectionTitle}>{f.pricing_method === 'panel' ? 'Construction (priced from board / laminate / edge band chosen in the design)' : 'Board pieces (for the cutting list only, the price does not change)'}</div>
                   <div className={styles.grid4}>
                     {input('shelves', 'Shelves', 'number', { min: 0 })}
                     {input('shutters', 'Shutters', 'number', { min: 0 })}

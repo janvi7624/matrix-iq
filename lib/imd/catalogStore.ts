@@ -41,6 +41,8 @@ export interface ImdMaterial extends PricingMaterial {
   brand: string;
   color: string;
   has_grain: boolean;
+  sheet_length_mm: number | null;
+  sheet_width_mm: number | null;
   product_id: string | null;
   status: 'active' | 'inactive';
   gst_percent: number;
@@ -113,6 +115,8 @@ function toMaterial(r: Record<string, unknown>): ImdMaterial {
     brand: (r.brand as string) || '',
     color: (r.color as string) || '',
     has_grain: Boolean(r.has_grain),
+    sheet_length_mm: n(r.sheet_length_mm),
+    sheet_width_mm: n(r.sheet_width_mm),
     product_id: (r.product_id as string) || null,
     status: r.status as 'active' | 'inactive'
   };

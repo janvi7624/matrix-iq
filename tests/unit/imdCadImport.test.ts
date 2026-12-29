@@ -1,7 +1,9 @@
 import fs from 'fs';
 import { describe, expect, it } from 'vitest';
 import { DxfError, decodeDxf, guessUnit, mmPerUnit, parseDxf, plainText } from '../../lib/imd/dxf';
-import { NO_ROOM, blockLabel, groupObjects, matchModule, roomName, sizeMatch, tokens, type CadModule } from '../../lib/imd/cadMatch';
+import { NO_ROOM, SIZE_ONLY, blockLabel, groupObjects, matchModule, repeatedPlan, roomName, sizeMatch, tokens, type CadModule } from '../../lib/imd/cadMatch';
+import { emptyRooms, firstPlan, roomLabels } from '../../lib/imd/plan3d';
+import type { PlanPiece } from '../../lib/imd/plan';
 import { MAX_CAD_GROUPS, cadMatchBlocks, cleanCadGroups, sanitizeCadMatch } from '../../lib/imd/cadMatchAi';
 import seed from '../../db/seeders/20261228110000-arcedior-interior-modules.js';
 
@@ -129,6 +131,50 @@ describe('doors without a door name', () => {
   });
 });
 
+describe('drawings that say little', () => {
+  const text = (t: string, x: number, y: number) => [0, 'TEXT', 8, '0', 10, x, 20, y, 40, 200, 1, t];
+  const one = (name: string, w: number, h: number, room: string) => groupObjects(parseDxf(dxf([...text(room, 0, 0), ...insert(name, 0, 0)], block(name, box(w, h)))), 1, modules).groups[0];
+  it('suggests by size and room when the name means nothing, always to be checked', () => {
+    expect(one('jvujasdy', 1553, 2185, 'Bedroom')).toMatchObject({ moduleId: 'BD-QUN', level: 'check', reason: SIZE_ONLY });
+    expect(one('jvujasdy', 1553, 2185, 'WC').moduleId).toBeNull();
+    expect(one('jvujasdy', 3000, 2185, 'Bedroom').moduleId).toBeNull();
+    expect(one('Persian rug', 1553, 2185, 'Bedroom').moduleId).toBeNull();
+  });
+  const flat = (dx: number, dy = 0) => [['Living', 0, 0], ['Bedroom', 5000, 0], ['Bedroom', 5000, 4000], ['Kitchen', 0, 4000]].flatMap(([t, x, y]) => text(String(t), Number(x) + dx, Number(y) + dy));
+  const read = (e: (string | number)[]) => repeatedPlan(parseDxf(dxf([...e, ...box(100, 100)])), 1);
+  it('knows the second copy of a plan on the same sheet', () => {
+    const beside = read([...flat(20000), ...flat(0)])!;
+    expect([beside({ x: 100, y: 100 }), beside({ x: 20100, y: 100 })]).toEqual([false, true]);
+    const below = read([...flat(0), ...flat(0, -20000)])!;
+    expect([below({ x: 0, y: 0 }), below({ x: 0, y: -20000 })]).toEqual([false, true]);
+    const three = read([...flat(0), ...flat(20000), ...flat(40000)])!;
+    expect([0, 20000, 40000].map((x) => three({ x, y: 0 }))).toEqual([false, true, true]);
+  });
+  it('splits the copies in the empty strip between them, and keeps the first with its own room names', () => {
+    // The wide terrace of the first plan is nearer to the names of the second.
+    const at = (x: number, w: number) => [0, 'LINE', 8, 'WALL', 10, x, 20, 0, 11, x + w, 21, 0];
+    const d = parseDxf(dxf([...flat(20000), ...flat(0), ...at(-1000, 17000), ...at(19000, 17000), ...at(-3000, 42000)]));
+    const isRepeat = repeatedPlan(d, 1)!;
+    expect([15900, 19100].map((x) => isRepeat({ x, y: 0 }))).toEqual([false, true]);
+    const one = firstPlan(d, 1, isRepeat);
+    expect(one.paths).toHaveLength(1);
+    expect(one.layers).toEqual(['WALL']);
+    expect(one.bounds).toMatchObject({ minX: -1000, maxX: 16000 });
+    expect(roomLabels(one, 1, {}).map((r) => r.name)).toEqual(['Living 2', 'Bedroom 3', 'Bedroom 4', 'Kitchen 2']);
+  });
+  it('names the rooms nothing was found in, once and not for the repeat', () => {
+    const d = parseDxf(dxf([...flat(0), ...flat(20000), ...text('WC', 2000, 2000), ...text('WC', 22000, 2000), ...box(100, 100)]));
+    const at = (room: string, state = 'open') => ({ room, state }) as PlanPiece;
+    const isRepeat = repeatedPlan(d, 1);
+    expect(emptyRooms(d, 1, {}, [at('Bedroom')], isRepeat)).toEqual(['Living', 'Bedroom 2', 'Kitchen']);
+    expect(emptyRooms(d, 1, { Living: 'Hall' }, [at('Hall'), at('Bedroom'), at('Bedroom 2', 'removed'), at('Kitchen')], isRepeat)).toEqual(['Bedroom 2']);
+  });
+  it('finds no copy in a plan drawn once, or in two different ones', () => {
+    expect(read(flat(0))).toBeNull();
+    expect(read([...flat(0), ...text('Living', 20000, 0), ...text('Bedroom', 23000, 900), ...text('Kitchen', 21000, 7000), ...text('Study', 26000, 0)])).toBeNull();
+  });
+});
+
 describe('the sample drawing', () => {
   const d = parseDxf(decodeDxf(new Uint8Array(fs.readFileSync('public/samples/interior-2bhk-sample.dxf'))));
   const { groups, rooms, leftOut } = groupObjects(d, mmPerUnit(guessUnit(d).unit), modules);
@@ -142,7 +188,7 @@ describe('the sample drawing', () => {
       'Living Room/SOFA_3S': [1, 'SF-3S', 'good'], 'Living Room/ARMCHAIR': [2, 'AR-01', 'good'], 'Living Room/CENTRE_TBL': [1, 'CT-1100', 'good'],
       'Living Room/TV UNIT 8FT': [1, 'TV-2400', 'good'], 'Dining/DINING_TABLE_6S': [1, 'DT-6S', 'good'], 'Dining/CHAIR_01': [6, 'DC-01', 'good'],
       'Master Bedroom/KING_BED': [1, 'BD-KNG', 'good'], 'Master Bedroom/NIGHTSTAND': [2, 'BS-450', 'good'], 'Master Bedroom/ALMIRAH_4D': [1, 'WH-4D', 'good'],
-      'Bedroom 2/BED-DBL': [1, 'BD-QUN', 'good'], 'Bedroom 2/WARDROBE_3D': [1, 'WH-3D', 'good'], 'Bedroom 2/BLOCK_17': [1, null, 'none'], 'Toilet/BASIN': [1, null, 'none']
+      'Bedroom 2/BED-DBL': [1, 'BD-QUN', 'good'], 'Bedroom 2/WARDROBE_3D': [1, 'WH-3D', 'good'], 'Bedroom 2/BLOCK_17': [1, 'SY-1200', 'check'], 'Toilet/BASIN': [1, null, 'none']
     });
     expect(groups.some((g) => g.room === NO_ROOM)).toBe(false);
     expect(leftOut).toBe(4);

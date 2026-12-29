@@ -358,14 +358,15 @@ export function priceDesign(
         if (board) {
           const amount = area * wastage * matRate(board);
           base += amount;
-          addMaterial(acc, board, 'sqft', area * wastage, amount * qty);
+          addMaterial(acc, board, 'sqft', area * wastage * qty, amount * qty);
         } else if (area) {
-          lineWarnings.push(`Pick a ${p.role === 'shutter' ? 'shutter' : p.role} material`);
+          const w = `Pick a ${p.role === 'shutter' ? 'shutter' : p.role} material`;
+          if (!lineWarnings.includes(w)) lineWarnings.push(w);
         }
         if (p.role === 'shutter' && finish) {
           const amount = area * wastage * matRate(finish);
           base += amount;
-          addMaterial(acc, finish, 'sqft', area * wastage, amount * qty);
+          addMaterial(acc, finish, 'sqft', area * wastage * qty, amount * qty);
         }
         edgeMm += p.edge_mm * p.qty;
       }
@@ -373,7 +374,7 @@ export function priceDesign(
         const metres = (edgeMm / 1000) * wastage;
         const amount = metres * matRate(edge);
         base += amount;
-        addMaterial(acc, edge, 'rmt', metres, amount * qty);
+        addMaterial(acc, edge, 'rmt', metres * qty, amount * qty);
       }
       for (const h of item.hardware || []) {
         const amount = pos(h.qty) * pos(h.rate);

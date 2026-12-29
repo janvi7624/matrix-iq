@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from '../ui/AppLink';
-import { Copy, FileUp, PencilRuler, Plus, Save, Trash2, History, FileText, Share2, Link2Off } from 'lucide-react';
+import { Copy, FileUp, PencilRuler, Scissors, Wallet, Plus, Save, Trash2, History, FileText, Share2, Link2Off } from 'lucide-react';
 import type { ShareLink } from '@/lib/imd/shareStore';
 import { useOrgBranding } from '@/lib/shellDataStore';
 import { FileDown } from 'lucide-react';
@@ -20,10 +20,14 @@ import { priceDesign, type Boq, type MaterialRole, type PricingRoomItem } from '
 import { STATUS_TONE } from './InteriorDesignsView';
 import type { DesignDrawing } from '@/lib/imd/drawingStore';
 import { decodeDxf, mmPerUnit, parseDxf } from '@/lib/imd/dxf';
+import { repeatedPlan } from '@/lib/imd/cadMatch';
 import { compareLevels, LEVEL_LABEL, LEVELS, optionsAt, type Level } from '@/lib/imd/levels';
 import { applyPlan, counts, planMismatch, renameRoom } from '@/lib/imd/plan';
-import { lineFinder, lookText, shows } from '@/lib/imd/plan3d';
+import { firstPlan, lineFinder, lookText, shows } from '@/lib/imd/plan3d';
 import FloorPlanModal, { type OpenPlan, type PlanResult } from './FloorPlanModal';
+import BudgetModal from './BudgetModal';
+import CuttingListModal from './CuttingListModal';
+import { hasBoards, isCabinet } from '@/lib/imd/cutList';
 import styles from './imd.module.css';
 
 const inr = (n: number) => `₹${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -53,6 +57,17 @@ function overridesFor(lists: ImdPriceList[], id: string | null) {
   return out;
 }
 
+/** Rarely used fields, open at first only when one is filled in. */
+function MoreFields({ title, startOpen, children }: { title: string; startOpen: boolean; children: React.ReactNode }) {
+  const [open, setOpen] = useState(startOpen);
+  return (
+    <details className={styles.more} open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>{title}</summary>
+      {children}
+    </details>
+  );
+}
+
 export default function InteriorWorkspaceView({ designId }: { designId: string }) {
   const toast = useToast();
   const confirm = useConfirm();
@@ -73,6 +88,8 @@ export default function InteriorWorkspaceView({ designId }: { designId: string }
   const [pickQuery, setPickQuery] = useState('');
   const [pickCategory, setPickCategory] = useState('');
   const [pickFamily, setPickFamily] = useState('');
+  const [budgetOpen, setBudgetOpen] = useState(false);
+  const [cutOpen, setCutOpen] = useState(false);
   const [versionOpen, setVersionOpen] = useState(false);
   const [versionLabel, setVersionLabel] = useState('');
   /** Show Good / Better / Best in the version's proposal. */
@@ -121,11 +138,11 @@ export default function InteriorWorkspaceView({ designId }: { designId: string }
 
   const priced = useMemo(() => {
     if (!design || !cat) return null;
-    const rows: PricingRoomItem[] = design.rooms.flatMap((r) =>
+    const rows: (PricingRoomItem & { catalogItem: ImdCatalogItem | null })[] = design.rooms.flatMap((r) =>
       r.items.map((i) => ({ ...i, room: r.name, catalogItem: i.catalog_item_id ? itemById.get(i.catalog_item_id) ?? null : null }))
     );
     const price = (r: PricingRoomItem[]) => priceDesign(r, cat.materials, design.settings, overridesFor(cat.priceLists, design.price_list_id));
-    return { boq: price(rows), levels: compareLevels(rows, price) };
+    return { rows, price, boq: price(rows), levels: compareLevels(rows, price) };
   }, [design, cat, itemById]);
   const boq = priced?.boq ?? null;
   const levels = priced?.levels ?? null;
@@ -148,9 +165,9 @@ export default function InteriorWorkspaceView({ designId }: { designId: string }
     const defaults: Record<string, string | null> = {};
     for (const r of ROLES) {
       const m = cat!.materials.find((x) => r.kinds.includes(x.kind));
-      if (c.pricing_method === 'panel' && m && r.role !== 'back' && r.role !== 'finish') defaults[r.role] = m.id;
+      if (hasBoards(c) && m && r.role !== 'back' && r.role !== 'finish') defaults[r.role] = m.id;
     }
-    if (c.pricing_method === 'panel' && c.construction?.back) defaults.back = defaults.carcass ?? null;
+    if (hasBoards(c) && c.construction?.back) defaults.back = defaults.carcass ?? null;
     return {
       id: tmpId(), catalog_item_id: c.id, name: c.name, width_mm: c.width_mm ?? null, height_mm: c.height_mm ?? null, depth_mm: c.depth_mm ?? null,
       qty, materials: defaults, rate_override: null, discount_percent: 0, gst_percent: null, notes: '',
@@ -169,6 +186,12 @@ export default function InteriorWorkspaceView({ designId }: { designId: string }
   async function applyLevel(level: Level) {
     if (!levels?.chosen && !(await confirm({ title: `Use ${LEVEL_LABEL[level]} finishes?`, message: `This design mixes finishes. Every item with Good, Better and Best finishes changes to ${LEVEL_LABEL[level]}. Nothing is saved until you press Save.`, confirmLabel: `Use ${LEVEL_LABEL[level]}` }))) return;
     mutate((d) => ({ ...d, rooms: d.rooms.map((r) => ({ ...r, items: r.items.map((i) => ({ ...i, options: optionsAt(i, itemById.get(i.catalog_item_id ?? '')?.option_groups, level) })) })) }));
+  }
+
+  function applyBudget(options: Map<string, Record<string, string>>) {
+    mutate((d) => ({ ...d, rooms: d.rooms.map((r) => ({ ...r, items: r.items.map((i) => (options.has(i.id) ? { ...i, options: options.get(i.id)! } : i)) })) }));
+    setBudgetOpen(false);
+    toast.success('Finishes changed. Check the rooms, then press Save.');
   }
 
   /** What one piece costs in this design before GST: price list, margin and default options included. */
@@ -312,7 +335,10 @@ export default function InteriorWorkspaceView({ designId }: { designId: string }
       let picture: string | null = null;
       if (plan && shows(lines, plan.pieces)) {
         try {
-          const drawing = await readDrawing(plan);
+          const whole = await readDrawing(plan);
+          // The same plan twice on a sheet: the client sees the one that counts.
+          const isRepeat = repeatedPlan(whole, mmPerUnit(plan.unit));
+          const drawing = isRepeat && !plan.pieces.some((p) => counts(p) && isRepeat(p)) ? firstPlan(whole, mmPerUnit(plan.unit), isRepeat) : whole;
           const lineOf = lineFinder(lines);
           const { planPicture } = await import('./plan3dScene');
           picture = planPicture({ drawing, mm: mmPerUnit(plan.unit), pieces: plan.pieces, roomNames: plan.roomNames, heightOf: (id) => itemById.get(id)?.height_mm, specOf: (p) => { const l = lineOf(p)?.line; return l && lookText(l); } }, PICTURE.width, PICTURE.height);
@@ -354,7 +380,7 @@ export default function InteriorWorkspaceView({ designId }: { designId: string }
   }
 
   if (error) return <AppShell title="Interior Design" subtitle=""><ErrorState message={error} onRetry={load} /></AppShell>;
-  if (!design || !cat || !boq) return <AppShell title="Interior Design" subtitle=""><SkeletonDetail /></AppShell>;
+  if (!design || !cat || !boq || !priced) return <AppShell title="Interior Design" subtitle=""><SkeletonDetail /></AppShell>;
 
   const s = design.settings;
   const setS = (k: keyof typeof s, v: string) => mutate((d) => ({ ...d, settings: { ...d.settings, [k]: v === '' ? 0 : Number(v) } }));
@@ -383,6 +409,9 @@ export default function InteriorWorkspaceView({ designId }: { designId: string }
         <Link href={`/projects/${design.project_id}`} className={styles.muted}>Open project →</Link>
         {dirty && <span className={styles.dirty}>Unsaved changes</span>}
         <div className={styles.grow} />
+        {priced.rows.some((r) => isCabinet(r.catalogItem)) && (
+          <CommonButton variant="outlined" leadingIcon={<Scissors size={16} />} onClick={() => setCutOpen(true)}>Cutting list</CommonButton>
+        )}
         {!locked && !plan && <CommonButton variant="outlined" leadingIcon={<FileUp size={16} />} disabled={planError} onClick={() => setPlanOpen(true)}>Import CAD</CommonButton>}
         {!locked && <CommonButton variant="outlined" leadingIcon={<Plus size={16} />} onClick={addRoom}>Add room</CommonButton>}
       </div>
@@ -433,6 +462,18 @@ export default function InteriorWorkspaceView({ designId }: { designId: string }
                       <input type="number" min={0} disabled={locked} value={it[k] ?? ''} onChange={(e) => updItem(room.id, it.id, { [k]: e.target.value === '' ? (k === 'qty' ? 1 : null) : k.endsWith('_mm') ? Math.round(Number(e.target.value)) : Number(e.target.value) })} />
                     </label>
                   );
+                  const k = c?.construction;
+                  // A fixed-price cabinet's finish comes from its own options.
+                  const boards = hasBoards(c) && ROLES.filter((r) => r.role !== 'back' || k?.back).filter((r) => r.role !== 'shutter' || c?.pricing_method === 'panel' || k?.shutters || k?.drawers)
+                    .filter((r) => r.role !== 'finish' || ((k?.shutters || k?.drawers) && (c?.pricing_method === 'panel' || !c?.option_groups?.length))).map((r) => (
+                        <label key={r.role} className={`${styles.field} ${styles.wideField}`}>
+                          {r.label}
+                          <select disabled={locked} value={it.materials[r.role] || ''} onChange={(e) => updItem(room.id, it.id, { materials: { ...it.materials, [r.role]: e.target.value || null } })}>
+                            <option value="">{r.role === 'finish' ? 'None' : '— pick —'}</option>
+                            {cat.materials.filter((m) => r.kinds.includes(m.kind)).map((m) => <option key={m.id} value={m.id}>{m.name}{m.thickness_mm && !new RegExp(`\\b${m.thickness_mm} ?mm`, 'i').test(m.name) ? ` ${m.thickness_mm} mm` : ''}</option>)}
+                          </select>
+                        </label>
+                    ));
                   return (
                     <div key={it.id} className={styles.itemRow}>
                       <div className={styles.itemTop}>
@@ -445,23 +486,9 @@ export default function InteriorWorkspaceView({ designId }: { designId: string }
                         {num('height_mm', 'Height mm')}
                         {num('depth_mm', 'Depth mm')}
                         {num('qty', 'Qty')}
-                        {c?.pricing_method === 'panel' &&
-                          ROLES.filter((r) => r.role !== 'back' || c.construction?.back).filter((r) => r.role !== 'finish' || (c.construction?.shutters || c.construction?.drawers)).map((r) => (
-                            <label key={r.role} className={styles.field}>
-                              {r.label}
-                              <select disabled={locked} value={it.materials[r.role] || ''} onChange={(e) => updItem(room.id, it.id, { materials: { ...it.materials, [r.role]: e.target.value || null } })}>
-                                <option value="">{r.role === 'finish' ? 'None' : '— pick —'}</option>
-                                {cat.materials.filter((m) => r.kinds.includes(m.kind)).map((m) => <option key={m.id} value={m.id}>{m.name}{m.thickness_mm ? ` ${m.thickness_mm}mm` : ''}</option>)}
-                              </select>
-                            </label>
-                          ))}
-                        {num('discount_percent', 'Disc %')}
-                        <label className={styles.field}>
-                          GST %
-                          <input type="number" min={0} max={100} disabled={locked} placeholder={String(c?.gst_percent ?? 18)} value={it.gst_percent ?? ''} onChange={(e) => updItem(room.id, it.id, { gst_percent: e.target.value === '' ? null : Number(e.target.value) })} />
-                        </label>
+                        {c?.pricing_method === 'panel' && boards}
                         {(c?.option_groups || []).map((g) => (
-                          <label key={g.key} className={styles.field}>
+                          <label key={g.key} className={`${styles.field} ${styles.wideField}`}>
                             {g.label}{g.required ? ' *' : ''}
                             <select disabled={locked} value={it.options?.[g.key] || ''} onChange={(e) => { const next = { ...(it.options || {}) }; if (e.target.value) next[g.key] = e.target.value; else delete next[g.key]; updItem(room.id, it.id, { options: next }); }}>
                               {!g.required && <option value="">None</option>}
@@ -469,11 +496,23 @@ export default function InteriorWorkspaceView({ designId }: { designId: string }
                             </select>
                           </label>
                         ))}
+                      </div>
+                      {c?.pricing_method !== 'panel' && boards && (
+                        <MoreFields title="Boards for the cutting list" startOpen={false}><div className={styles.itemFields}>{boards}</div></MoreFields>
+                      )}
+                      <MoreFields title="Discount, GST and own rate" startOpen={!!it.discount_percent || it.gst_percent != null || it.rate_override != null}>
+                        <div className={styles.itemFields}>
+                        {num('discount_percent', 'Disc %')}
+                        <label className={styles.field}>
+                          GST %
+                          <input type="number" min={0} max={100} disabled={locked} placeholder={String(c?.gst_percent ?? 18)} value={it.gst_percent ?? ''} onChange={(e) => updItem(room.id, it.id, { gst_percent: e.target.value === '' ? null : Number(e.target.value) })} />
+                        </label>
                         <label className={styles.field}>
                           Rate override ₹
                           <input type="number" min={0} disabled={locked} placeholder={line ? String(line.unit_base) : ''} value={it.rate_override ?? ''} onChange={(e) => updItem(room.id, it.id, { rate_override: e.target.value === '' ? null : Number(e.target.value) })} />
                         </label>
-                      </div>
+                        </div>
+                      </MoreFields>
                       {line?.warnings.map((w) => <div key={w} className={styles.warn}>⚠ {w}</div>)}
                     </div>
                   );
@@ -544,6 +583,7 @@ export default function InteriorWorkspaceView({ designId }: { designId: string }
               <div className={styles.muted}>
                 Grand totals with GST.{!levels.chosen && ' This design mixes finishes, so its own total is different.'}{levels.same > 0 && ` ${levels.same} item${levels.same === 1 ? ' costs' : 's cost'} the same at every level.`}
               </div>
+              {!locked && <CommonButton size="sm" variant="outlined" leadingIcon={<Wallet size={14} />} style={{ marginTop: 10 }} onClick={() => setBudgetOpen(true)}>Fit to a budget</CommonButton>}
               {levels.typed > 0 && <div className={styles.warn}>⚠ {levels.typed} item{levels.typed === 1 ? ' has' : 's have'} a rate typed by hand, so {levels.typed === 1 ? 'its' : 'their'} price and finish stay the same at every level.</div>}
             </section>
           )}
@@ -674,6 +714,8 @@ export default function InteriorWorkspaceView({ designId }: { designId: string }
           {levels && <label className={styles.check} style={{ marginTop: 12 }}><input type="checkbox" checked={versionLevels} onChange={(e) => setVersionLevels(e.target.checked)} /> Show the client the Good / Better / Best prices (proposal PDF and client link)</label>}
         </Modal>
       )}
+      {budgetOpen && <BudgetModal rows={priced.rows} price={priced.price} total={boq.totals.grand_total} onApply={applyBudget} onClose={() => setBudgetOpen(false)} />}
+      {cutOpen && <CuttingListModal name={design.name} rows={priced.rows} materials={cat.materials} settings={design.settings} onClose={() => setCutOpen(false)} />}
       {planOpen && (
         <FloorPlanModal designId={designId} items={cat.items} priceOf={piecePrice} lines={boq.lines} readOnly={locked} roomNames={design.rooms.map((r) => r.name)}
           current={plan?.drawing && plan.bytes ? { ...plan, drawing: plan.drawing, bytes: plan.bytes } : null} onApply={applyDrawing} onClose={() => setPlanOpen(false)} />

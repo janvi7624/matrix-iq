@@ -4,9 +4,9 @@ import dynamic from 'next/dynamic';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Copy, Download, FileUp, Maximize2, Minus, Plus, Redo2, RotateCcw, RotateCw, Sparkles, Trash2, Undo2, X } from 'lucide-react';
 import type { ImdCatalogItem } from '@/lib/imd/catalogStore';
-import { NO_ROOM, blockLabel, groupObjects, roomFinder, roomTypeOf, sizeMatch, type CadRoom } from '@/lib/imd/cadMatch';
+import { NO_ROOM, SIZE_ONLY, blockLabel, groupObjects, repeatedPlan, roomFinder, roomTypeOf, sizeMatch, type CadRoom } from '@/lib/imd/cadMatch';
 import type { BoqLine } from '@/lib/imd/pricing';
-import { lineFinder, lookText } from '@/lib/imd/plan3d';
+import { emptyRooms, firstPlan, lineFinder, lookText } from '@/lib/imd/plan3d';
 import { MAX_CAD_GROUPS } from '@/lib/imd/cadMatchAi';
 import { DXF_UNITS, DxfError, decodeDxf, guessUnit, mmPerUnit, parseDxf, type DxfDrawing, type DxfUnit, type Path } from '@/lib/imd/dxf';
 import { exportDxf } from '@/lib/imd/dxfExport';
@@ -127,6 +127,7 @@ export default function FloorPlanModal({ designId, items, priceOf, lines, curren
     return l?.own && l.line.qty > 0 ? l.line.taxable / l.line.qty : prices.get(p.moduleId ?? '') ?? 0;
   };
   const heightOf = useCallback((id: string) => byId.get(id)?.height_mm, [byId]);
+  const isRepeat = useMemo(() => (drawing ? repeatedPlan(drawing, mm) : null), [drawing, mm]);
   const rooms = useMemo(() => (finder?.rooms ?? []).map((r) => ({ ...r, name: aliases[r.name] ?? r.name })), [finder, aliases]);
   const roomAt = (at: Spot) => { const n = finder?.roomAt(at) ?? NO_ROOM; return aliases[n] ?? n; };
   const rows = useMemo(() => rowsOf(pieces, rooms.map((r) => r.name)), [pieces, rooms]);
@@ -207,7 +208,7 @@ export default function FloorPlanModal({ designId, items, priceOf, lines, curren
       const suggest = (all: PlanPiece[]) => all.map((p) => {
         const m = found.get(p.id);
         // Never over the user's own choice, nor a weaker guess over a name match.
-        if (!m || p.state !== 'open' || p.own || (p.moduleId && m.confidence < 70)) return p;
+        if (!m || p.state !== 'open' || p.own || (p.moduleId && p.reason !== SIZE_ONLY && m.confidence < 70)) return p;
         const fits = (sizeMatch(p.w, p.d, m.item) ?? 1) >= 0.6;
         return { ...p, moduleId: m.item.id, name: m.item.name, level: m.confidence >= 85 && fits ? 'good' as const : 'check' as const, reason: `AI suggestion, ${m.confidence}% sure` };
       });
@@ -440,6 +441,13 @@ export default function FloorPlanModal({ designId, items, priceOf, lines, curren
   const counted = pieces.filter(counts);
   const left = pieces.filter((p) => p.state === 'open').length;
   const good = pieces.filter((p) => p.state === 'open' && p.level === 'good' && p.moduleId);
+  /** Pieces of a second copy of the plan that would still be counted. */
+  const repeats = isRepeat && !readOnly ? pieces.filter((p) => p.src && (p.state === 'open' || p.state === 'accepted') && isRepeat(p)) : [];
+  const empty = drawing && !readOnly && pieces.length ? emptyRooms(drawing, mm, aliases, pieces, isRepeat) : [];
+  // In 3D a copy with nothing left to count is not shown.
+  const hideRepeat = !!isRepeat && !pieces.some((p) => (p.state === 'open' || p.state === 'accepted') && isRepeat(p));
+  const drawing3d = useMemo(() => (drawing && isRepeat && hideRepeat ? firstPlan(drawing, mm, isRepeat) : drawing), [drawing, mm, isRepeat, hideRepeat]);
+  const pieces3d = useMemo(() => (isRepeat && hideRepeat ? pieces.filter((p) => !isRepeat(p)) : pieces), [pieces, isRepeat, hideRepeat]);
   const total = counted.reduce((s, p) => s + priceFor(p), 0);
   const allRooms = [...new Set([...rooms.map((r) => r.name), ...roomNames, ...pieces.map((p) => p.room), NO_ROOM])];
   const pq = query.trim().toLowerCase();
@@ -556,7 +564,7 @@ export default function FloorPlanModal({ designId, items, priceOf, lines, curren
               )}
               {placing && ghost && <g className={styles.ghost}><Piece p={newPiece('ghost', placing, ghost.x, ghost.y, '')} lines={linesOf(newPiece('ghost', placing, 0, 0, ''))} mm={mm} selected={false} /></g>}
             </svg>
-            {mode === '3d' && <FloorPlan3D drawing={drawing} mm={mm} pieces={pieces} roomNames={aliases} heightOf={heightOf} specOf={specOf} selected={picked} onSelect={select} fileName={fileName} />}
+            {mode === '3d' && <FloorPlan3D drawing={drawing3d ?? drawing} mm={mm} pieces={pieces3d} roomNames={aliases} heightOf={heightOf} specOf={specOf} selected={picked} onSelect={select} fileName={fileName} />}
             <div className={styles.zoom} hidden={mode === '3d'}>
               <button type="button" aria-label="Zoom in" onClick={() => zoom(0.75)}><Plus size={16} /></button>
               <button type="button" aria-label="Zoom out" onClick={() => zoom(1.33)}><Minus size={16} /></button>
@@ -607,6 +615,11 @@ export default function FloorPlanModal({ designId, items, priceOf, lines, curren
                 {ai.busy && <span className={styles.ai} role="status"><Sparkles size={14} aria-hidden="true" /> AI is checking the rest…</span>}
               </div>
             )}
+            {repeats.length > 0 && (
+              <p className={styles.warn} role="status">This sheet shows the same plan more than once, so furniture could be counted twice.{' '}
+                <button type="button" className={styles.link} onClick={() => decide(repeats.map((p) => p.id), 'declined')}>Leave out the repeat ({repeats.length} piece{repeats.length === 1 ? '' : 's'})</button>
+              </p>
+            )}
             {ai.note && (
               <p className={styles.warn}>AI suggestions: {ai.note} You can still choose modules yourself.{' '}
                 {!readOnly && <button type="button" className={styles.link} onClick={() => void askAi(pieces, drawing, ++asked.current)}>Try again</button>}
@@ -617,6 +630,7 @@ export default function FloorPlanModal({ designId, items, priceOf, lines, curren
             {!rows.length && (
               <p className={styles.warn}>No furniture blocks were found. Furniture drawn as loose lines cannot be recognised: use “Add furniture” to place items on the plan, or in AutoCAD turn each piece into a block with a clear name.</p>
             )}
+            {empty.length > 0 && <p className={styles.warn}>Nothing was found in {empty.join(', ')}. If furniture is drawn there as loose lines, place it with “Add furniture” so it is not missed in the price.</p>}
             {rows.some((r) => r.pieces[0].src) && <p className={styles.muted}>Names are as written in the drawing file. The small picture shows how each piece is drawn.</p>}
             <div className={styles.list} ref={listRef}>
               {rows.map((r, i) => {

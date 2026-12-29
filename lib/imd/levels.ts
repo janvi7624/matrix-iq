@@ -39,7 +39,7 @@ function choiceAt(g: OptionGroup, level: Level): OptionChoice | undefined {
 const current = (g: OptionGroup, options: Record<string, string> | undefined) => g.choices.find((c) => c.key === options?.[g.key]) ?? (g.required ? g.choices[0] : undefined);
 
 /** Groups that offer at least two levels. An optional one the design leaves out stays out. */
-function levelGroups(groups: OptionGroup[] | undefined, options: Record<string, string> | undefined): OptionGroup[] {
+export function levelGroups(groups: OptionGroup[] | undefined, options: Record<string, string> | undefined): OptionGroup[] {
   return (groups ?? []).filter((g) => new Set(g.choices.map(levelOf).filter(Boolean)).size > 1 && current(g, options));
 }
 
@@ -54,6 +54,9 @@ export function optionsAt(item: Finished, groups: OptionGroup[] | undefined, lev
 }
 
 const finishName = (c: OptionChoice) => c.label.replace(NAMED, '').trim() || c.label.trim();
+
+/** The finishes chosen in the groups that have levels, e.g. "Better: Natural veneer". */
+export const finishText = (groups: OptionGroup[] | undefined, options: Record<string, string> | undefined) => levelGroups(groups, options).map((g) => current(g, options)!.label).join(', ');
 
 /** Price a design at each level; null when none of its items has levels. */
 export function compareLevels(rows: PricingRoomItem[], price: (rows: PricingRoomItem[]) => Boq): LevelComparison | null {

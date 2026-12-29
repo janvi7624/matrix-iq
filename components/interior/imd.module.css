@@ -6,6 +6,7 @@
 .table th { text-align: left; font-weight: 600; color: var(--mx-slate-600); background: var(--mx-slate-100); padding: 8px 10px; white-space: nowrap; position: sticky; top: 0; }
 .table td { padding: 8px 10px; border-top: 1px solid var(--mx-border); vertical-align: top; }
 .table tr:hover td { background: var(--mx-gray-50); }
+.table th.num { text-align: right; }
 .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .muted { color: var(--mx-slate-500); font-size: 12px; }
 .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; background: var(--mx-slate-100); color: var(--mx-slate-700); text-transform: capitalize; }
@@ -37,10 +38,26 @@
 .itemName { font-weight: 600; font-size: 13px; flex: 1; }
 .itemFields { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; }
 .itemFields .field input, .itemFields .field select { padding: 5px 7px; font-size: 12px; }
+.wideField { grid-column: span 2; }
+.more { margin-top: 8px; font-size: 12px; }
+.more summary { cursor: pointer; color: var(--mx-slate-600); width: fit-content; padding: 4px 0; border-radius: 4px; }
+.more summary:focus-visible { outline: 2px solid var(--mx-brand); outline-offset: 2px; }
+.more[open] summary { margin-bottom: 6px; }
+.budgetForm { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; margin: 12px 0; }
+.budgetForm .field { flex: 1 1 200px; max-width: 280px; }
+.formBtn { font: inherit; font-size: 13px; font-weight: 600; padding: 9px 16px; border: 1px solid var(--mx-border-strong, #cbd5e1); border-radius: var(--mx-radius-md); background: #fff; color: var(--mx-slate-900); cursor: pointer; }
+.formBtn:disabled { opacity: 0.5; cursor: default; }
+.keep { border: 0; padding: 0; margin: 0 0 14px; display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.keep legend { font-size: 12px; font-weight: 500; color: var(--mx-slate-600); margin-bottom: 6px; }
+.budgetSum { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 4px 0 12px; }
+.budgetSum > div { display: flex; flex-direction: column; gap: 2px; border: 1px solid var(--mx-border); border-radius: var(--mx-radius-md); padding: 10px 12px; }
+.budgetSum strong { font-size: 16px; font-variant-numeric: tabular-nums; }
+.under { color: var(--mx-green-800); }
+.over { color: var(--mx-danger); }
 .lineAmount { font-weight: 700; font-variant-numeric: tabular-nums; }
 .side { position: sticky; top: calc(var(--mx-header-h, 64px) + 12px); display: flex; flex-direction: column; gap: 12px; }
 .totalRow { display: flex; justify-content: space-between; font-size: 13px; padding: 4px 0; }
-.levelRow { display: grid; grid-template-columns: 1fr auto 64px; gap: 10px; align-items: center; min-height: 36px; font-size: 13px; }
+.levelRow { display: grid; grid-template-columns: 1fr auto 64px; gap: 10px; align-items: center; min-height: 42px; font-size: 13px; }
 .levelRow > :nth-child(3) { justify-self: end; }
 .grand { font-size: 18px; font-weight: 800; border-top: 1px solid var(--mx-border); margin-top: 6px; padding-top: 8px; }
 .picker { max-height: 420px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
