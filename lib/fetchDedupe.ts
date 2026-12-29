@@ -20,6 +20,8 @@
 //   - same headers (part of the key)
 // Everything else goes straight to the real fetch, untouched.
 
+import { forgetLists } from './listMemory';
+
 type FetchFn = typeof fetch;
 
 const inflight = new Map<string, Promise<Response>>();
@@ -58,9 +60,26 @@ export function dedupeKey(input: RequestInfo | URL, init?: RequestInit): string 
   return `${path}|${headerKey(init?.headers)}`;
 }
 
+/** Requests that send something but change no list. */
+const NOT_A_CHANGE = ['/api/auth/heartbeat', '/api/notifications', '/api/chat/'];
+
+/** Does this request save something to our API? Exported for tests. */
+export function isApiWrite(input: RequestInfo | URL, init?: RequestInit): boolean {
+  const method = (init?.method || (input instanceof Request ? input.method : 'GET')).toUpperCase();
+  if (method === 'GET' || method === 'HEAD') return false;
+  const path = apiPath(input instanceof Request ? input.url : input);
+  return !!path && !NOT_A_CHANGE.some((p) => path.startsWith(p));
+}
+
 /** Wraps a fetch implementation with in-flight GET de-duplication. Exported for tests. */
 export function withFetchDedupe(realFetch: FetchFn): FetchFn {
   const wrapped = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    if (isApiWrite(input, init)) {
+      // Saved something: the remembered lists may show it as it was. Again once
+      // it is done, for a list asked for while the save was running.
+      forgetLists();
+      return realFetch(input, init).finally(forgetLists);
+    }
     const key = dedupeKey(input, init);
     if (!key) return realFetch(input, init);
     let shared = inflight.get(key);

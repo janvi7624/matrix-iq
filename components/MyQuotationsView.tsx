@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { fetchList, lastList } from '@/lib/listMemory';
 import { usePersistentFilter } from '@/lib/persistentFilter';
 import { useSearchParams } from 'next/navigation';
 import { QuotationEffectiveStatus, QuotationRecord } from '@/lib/types';
@@ -71,6 +72,8 @@ export default function MyQuotationsView({ embedded }: MyQuotationsViewProps = {
   const [status, setStatus] = useState('Loading...');
   const [loaded, setLoaded] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(true);
+  const wanted = useRef('');
   const [loadFailed, setLoadFailed] = useState(false);
   const [searchValue, setSearchValue] = usePersistentFilter('quotation.mine.search', '');
   const [fSalesPerson, setFSalesPerson] = usePersistentFilter<string[]>('quotation.mine.salesPerson', []);
@@ -104,21 +107,25 @@ export default function MyQuotationsView({ embedded }: MyQuotationsViewProps = {
 
   const load = useCallback(async () => {
     setStatus('Loading...');
-    setLoaded(false);
-    setLoading(true);
     setLoadFailed(false);
+    setRefreshing(true);
+    const params = new URLSearchParams();
+    if (searchValue.trim()) params.set('q', searchValue.trim());
+    setListParam(params, 'salesPerson', fSalesPerson);
+    setListParam(params, 'status', fStatus);
+    if (fProjectId.trim()) params.set('projectId', fProjectId.trim());
+    if (fFrom) params.set('dateFrom', fFrom);
+    if (fTo) params.set('dateTo', fTo);
+    const qs = params.toString();
+    const url = '/api/quotations/mine' + (qs ? `?${qs}` : '');
+    wanted.current = url;
+    const last = lastList<QuotationRecord[]>(url);
+    if (last) setRows(last);
+    setLoaded(!!last);
+    setLoading(!last);
     try {
-      const params = new URLSearchParams();
-      if (searchValue.trim()) params.set('q', searchValue.trim());
-      setListParam(params, 'salesPerson', fSalesPerson);
-      setListParam(params, 'status', fStatus);
-      if (fProjectId.trim()) params.set('projectId', fProjectId.trim());
-      if (fFrom) params.set('dateFrom', fFrom);
-      if (fTo) params.set('dateTo', fTo);
-      const qs = params.toString();
-      const response = await fetch('/api/quotations/mine' + (qs ? `?${qs}` : ''));
-      if (!response.ok) throw new Error(String(response.status));
-      const data: QuotationRecord[] = await response.json();
+      const data = await fetchList<QuotationRecord[]>(url);
+      if (wanted.current !== url) return;
       setRows(data);
       setSeenSalesPeople((prev) => {
         const next = new Set(prev);
@@ -131,10 +138,14 @@ export default function MyQuotationsView({ embedded }: MyQuotationsViewProps = {
       setStatus(data.length ? `${data.length} quotation${data.length === 1 ? '' : 's'} found.` : '');
       setLoaded(true);
     } catch {
+      if (wanted.current !== url) return;
       setStatus('Could not reach the quotation API. Try refreshing.');
       setLoadFailed(true);
     } finally {
-      setLoading(false);
+      if (wanted.current === url) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }, [searchValue, fSalesPerson, fStatus, fProjectId, fFrom, fTo]);
 
@@ -341,7 +352,7 @@ export default function MyQuotationsView({ embedded }: MyQuotationsViewProps = {
             Team summary
           </CommonButton>
         )}
-        <RefreshButton onRefresh={load} loading={loading} label="Refresh quotations" />
+        <RefreshButton onRefresh={load} loading={refreshing} label="Refresh quotations" />
       </FilterBar>
 
       {showMoreFilters && (

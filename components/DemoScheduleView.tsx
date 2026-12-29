@@ -30,6 +30,7 @@ import outcomeStyles from './demoOutcome.module.css';
 import { demoAddressProblem, parseDemoAddress } from '@/lib/demoAddress';
 import briefStyles from './demoBrief.module.css';
 import { SkeletonTable } from './ui/Skeleton';
+import { fetchList, lastList } from '@/lib/listMemory';
 import RowActions from './ui/RowActions';
 import Select from '@/components/ui/Select';
 import Modal from './ui/Modal';
@@ -715,10 +716,13 @@ function DemoScheduleContent({ currentUser }: { currentUser: { username: string;
 
   async function load() {
     setStatus('Loading...');
+    const last = lastList<DemoScheduleRecord[]>('/api/demo-schedule');
+    if (last) {
+      setRecords(last);
+      setLoaded(true);
+    }
     try {
-      const dRes = await fetch('/api/demo-schedule');
-      if (!dRes.ok) throw new Error(String(dRes.status));
-      const data: DemoScheduleRecord[] = await dRes.json();
+      const data = await fetchList<DemoScheduleRecord[]>('/api/demo-schedule');
       setRecords(data);
       setStatus(data.length ? `${data.length} demo${data.length === 1 ? '' : 's'} found.` : '');
       setLoaded(true);
@@ -956,7 +960,7 @@ function DemoScheduleContent({ currentUser }: { currentUser: { username: string;
 
         <FilterBar>
           <SearchInput value={search} onChange={(v) => setSearch(v)} placeholder="Search client, company, location, requested by…" />
-          <RefreshButton onRefresh={load} loading={!loaded && status === 'Loading...'} label="Refresh demos" pushRight />
+          <RefreshButton onRefresh={load} loading={status === 'Loading...'} label="Refresh demos" pushRight />
           {canCreate && (
             <CommonButton variant="primary" leadingIcon={<Plus />} onClick={() => { setEditing(null); setForm({ ...EMPTY_FORM }); setShowForm(true); }}>
               Request a demo

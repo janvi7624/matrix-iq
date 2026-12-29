@@ -105,7 +105,11 @@
 .readonlyInput { background: var(--mx-surface-sunken); cursor: not-allowed; }
 .amountInWordsBox { padding: 8px 12px; background: var(--mx-surface-sunken); border-radius: var(--mx-radius-xs); font-size: 13px; font-style: italic; color: var(--mx-ink-muted); }
 .uploadDropzone { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20px 16px; border: 2px dashed var(--mx-border-strong); border-radius: var(--mx-radius-sm, 8px); background: var(--mx-surface-sunken); cursor: pointer; transition: border-color 0.15s ease, background 0.15s ease; }
+.uploadDropzone:not(.uploadDropzoneBusy):hover { border-color: var(--mx-brand); background: var(--mx-info-subtle); }
 .uploadDropzoneBusy { cursor: wait; opacity: 0.6; }
+/* A bill is being dragged over the box (or the table cell). */
+.dropOver,
+.uploadDropzone.dropOver { border-color: var(--mx-brand); background: var(--mx-brand-subtle); outline: 2px dashed var(--mx-brand); outline-offset: -2px; }
 .hiddenFileInput { display: none; }
 .uploadIcon { margin-bottom: 6px; }
 .uploadStatusText { font-size: 13px; font-weight: 600; color: var(--mx-ink-muted); }

@@ -11,6 +11,7 @@ import CommonButton from './ui/CommonButton';
 import StatusBadge from './ui/StatusBadge';
 import PriorityBadge from './ui/PriorityBadge';
 import { SkeletonTable } from './ui/Skeleton';
+import { fetchList, lastList } from '@/lib/listMemory';
 import EmptyState from './ui/EmptyState';
 import ErrorState from './ui/ErrorState';
 import FilterBar from './ui/FilterBar';
@@ -57,10 +58,13 @@ export default function MyTasksView({ currentUser }: MyTasksViewProps) {
   async function load() {
     setLoading(true);
     setLoadFailed(false);
+    const last = lastList<GeneralTaskRecord[]>('/api/my-tasks');
+    if (last) {
+      setTasks(last);
+      setLoaded(true);
+    }
     try {
-      const response = await fetch('/api/my-tasks');
-      if (!response.ok) throw new Error(String(response.status));
-      setTasks(await response.json());
+      setTasks(await fetchList<GeneralTaskRecord[]>('/api/my-tasks'));
       setLoaded(true);
     } catch {
       setLoadFailed(true);

@@ -135,7 +135,8 @@ describe('link prefetching is off app-wide', () => {
   it('no file imports next/link directly except the AppLink wrapper', () => {
     const root = join(__dirname, '..', '..');
     const offenders = [...tsxFiles(join(root, 'components')), ...tsxFiles(join(root, 'app'))]
-      .filter((f) => !f.endsWith(join('ui', 'AppLink.tsx')))
+      // LinkPending is part of AppLink: it reads the link's status and makes no link itself.
+      .filter((f) => !f.endsWith(join('ui', 'AppLink.tsx')) && !f.endsWith(join('ui', 'LinkPending.tsx')))
       .filter((f) => /from ['"]next\/link['"]/.test(readFileSync(f, 'utf8')));
     expect(offenders).toEqual([]);
   }, 30_000);

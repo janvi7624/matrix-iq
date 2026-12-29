@@ -18,7 +18,7 @@ export const roboticsProducts: Record<string, RoboticsProduct> = {
     distributorPrice: 635000,
     partnerPrice: 762000,
     customerPrice: 953000,
-    image: '/robot-assets/T8.png'
+    image: '/robot-assets/T8.webp'
   },
   T9: {
     category: 'Delivery Robot',
@@ -26,7 +26,7 @@ export const roboticsProducts: Record<string, RoboticsProduct> = {
     distributorPrice: 668000,
     partnerPrice: 802000,
     customerPrice: 1003000,
-    image: '/robot-assets/T9.png'
+    image: '/robot-assets/T9.webp'
   },
   T10: {
     category: 'Delivery Robot',
@@ -34,7 +34,7 @@ export const roboticsProducts: Record<string, RoboticsProduct> = {
     distributorPrice: 1002000,
     partnerPrice: 1203000,
     customerPrice: 1504000,
-    image: '/robot-assets/T10-T11.png'
+    image: '/robot-assets/T10-T11.webp'
   },
   T11: {
     category: 'Delivery Robot',
@@ -42,7 +42,7 @@ export const roboticsProducts: Record<string, RoboticsProduct> = {
     distributorPrice: 891000,
     partnerPrice: 1070000,
     customerPrice: 1340000,
-    image: '/robot-assets/T10-T11.png'
+    image: '/robot-assets/T10-T11.webp'
   },
   W3: {
     category: 'Service Robot',
@@ -58,7 +58,7 @@ export const roboticsProducts: Record<string, RoboticsProduct> = {
     distributorPrice: 863500,
     partnerPrice: 1037000,
     customerPrice: 1296000,
-    image: '/robot-assets/C30.png'
+    image: '/robot-assets/C30.webp'
   },
   C40: {
     category: 'Cleaning Robot',
@@ -66,7 +66,7 @@ export const roboticsProducts: Record<string, RoboticsProduct> = {
     distributorPrice: 1447500,
     partnerPrice: 1738000,
     customerPrice: 2172000,
-    image: '/robot-assets/C40.png'
+    image: '/robot-assets/C40.webp'
   },
   C55: {
     category: 'Cleaning Robot',
@@ -74,7 +74,7 @@ export const roboticsProducts: Record<string, RoboticsProduct> = {
     distributorPrice: 2182500,
     partnerPrice: 2620000,
     customerPrice: 3274000,
-    image: '/robot-assets/C55.png'
+    image: '/robot-assets/C55.webp'
   },
   S100: {
     category: 'Transport Robot',
@@ -82,7 +82,7 @@ export const roboticsProducts: Record<string, RoboticsProduct> = {
     distributorPrice: 1002240,
     partnerPrice: 1202688,
     customerPrice: 1503360,
-    image: '/robot-assets/S100-S300.png'
+    image: '/robot-assets/S100-S300.webp'
   },
   S300: {
     category: 'Transport Robot',
@@ -90,7 +90,7 @@ export const roboticsProducts: Record<string, RoboticsProduct> = {
     distributorPrice: 1113500,
     partnerPrice: 1337000,
     customerPrice: 1671000,
-    image: '/robot-assets/S100-S300.png'
+    image: '/robot-assets/S100-S300.webp'
   },
   ATV3: {
     category: 'Reception Robot',
@@ -98,7 +98,7 @@ export const roboticsProducts: Record<string, RoboticsProduct> = {
     distributorPrice: 802000,
     partnerPrice: 923000,
     customerPrice: 1153000,
-    image: '/robot-assets/ATV3.png'
+    image: '/robot-assets/ATV3.webp'
   },
   'AMT 1': {
     category: 'Outdoor Sweeper Robot',
@@ -106,7 +106,7 @@ export const roboticsProducts: Record<string, RoboticsProduct> = {
     distributorPrice: 1904000,
     partnerPrice: 2190000,
     customerPrice: 2738000,
-    image: '/robot-assets/AMT1.png'
+    image: '/robot-assets/AMT1.webp'
   },
   'Go2 Edu-U1': {
     category: 'Quadruped Robot',

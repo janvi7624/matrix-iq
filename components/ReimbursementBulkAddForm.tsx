@@ -8,6 +8,7 @@ import CommonChip from './ui/CommonChip';
 import calcStyles from './calculator.module.css';
 import styles from './reimbursement.module.css';
 import Select from '@/components/ui/Select';
+import { useFileDrop } from './ui/useFileDrop';
 
 interface UserOption { id: string; username: string; name: string }
 
@@ -122,7 +123,7 @@ export default function ReimbursementBulkAddForm({ users, myUserId, dateMin, dat
     setRows((prev) => (prev.length > 1 ? prev.filter((r) => r.key !== key) : prev));
   }
 
-  async function uploadFor(key: string, files: FileList | null) {
+  async function uploadFor(key: string, files: FileList | File[] | null) {
     if (!files?.length) return;
     updateRow(key, { uploading: true });
     try {
@@ -281,13 +282,14 @@ function BulkRowView({
   dateMin: string;
   dateMax: string;
   onChange: (patch: Partial<BulkRow>) => void;
-  onUpload: (files: FileList | null) => void;
+  onUpload: (files: FileList | File[] | null) => void;
   onAddCompanion: (id: string) => void;
   onRemoveCompanion: (id: string) => void;
   onRemoveRow: () => void;
   canRemove: boolean;
 }) {
   const [showCompanionPicker, setShowCompanionPicker] = useState(false);
+  const billDrop = useFileDrop({ onFiles: onUpload, disabled: row.uploading });
   const isConveyance = row.descriptionType === 'Conveyance';
   const isOther = row.descriptionType === 'Other';
   // Bus/Train/Flight Ticket need From/To but not Conveyance's vehicle-type/KM split.
@@ -328,12 +330,14 @@ function BulkRowView({
             {MODE_OPTIONS.map((m) => <option key={m} value={m}>{m}</option>)}
           </Select>
         </td>
-        <td>
-          {row.attachmentUrls.length > 0 ? (
+        <td {...billDrop.dropProps} className={billDrop.over ? styles.dropOver : undefined}>
+          {row.uploading && row.attachmentUrls.length > 0 ? (
+            <span className={styles.miniTagInfo}>Uploading…</span>
+          ) : row.attachmentUrls.length > 0 ? (
             <span className={styles.miniTagInfo}>{row.attachmentUrls.length} file{row.attachmentUrls.length > 1 ? 's' : ''} ✓</span>
           ) : (
             <label className={styles.bulkUploadBtn}>
-              {row.uploading ? 'Uploading…' : 'Upload'}
+              {row.uploading ? 'Uploading…' : billDrop.over ? 'Drop here' : 'Upload or drop'}
               <input type="file" multiple accept="image/*,.pdf" className={styles.hiddenFileInput} disabled={row.uploading} onChange={(e) => { onUpload(e.target.files); e.target.value = ''; }} />
             </label>
           )}

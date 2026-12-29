@@ -35,6 +35,7 @@
   cursor: pointer;
   white-space: nowrap;
 }
+.itemOver { background: var(--mx-brand-subtle); outline: 2px dashed var(--mx-brand); outline-offset: -2px; }
 .uploadBtn:hover { background: var(--mx-brand-subtle); }
 .uploadBtnBusy { opacity: 0.6; pointer-events: none; }
 .hiddenInput { display: none; }

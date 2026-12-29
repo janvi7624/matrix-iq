@@ -1,9 +1,12 @@
 'use client';
 
 import { useEffect } from 'react';
+import dynamic from 'next/dynamic';
 import { useRouter, useSearchParams } from 'next/navigation';
 import AppShell from './AppShell';
-import QuotationCalculator, { CurrentUser, ROLE_LABELS, ROLE_PILL_CLASS } from './QuotationCalculator';
+import type { CurrentUser } from './QuotationCalculator';
+import { ROLE_LABELS, ROLE_PILL_CLASS } from './quotationRoles';
+import { SkeletonForm } from './ui/Skeleton';
 import CommonButton from './ui/CommonButton';
 import { Download, FileSpreadsheet, History } from 'lucide-react';
 import calcStyles from './calculator.module.css';
@@ -11,6 +14,11 @@ import MyQuotationsView from './MyQuotationsView';
 import QuotationsOverview from './QuotationsOverview';
 import SegmentedToggle from './ui/SegmentedToggle';
 import mq from './myQuotations.module.css';
+
+// The builder and its price lists are most of this page's code, and only one
+// tab shows it. Fetched when that tab opens, or while the others sit idle.
+const loadBuilder = () => import('./QuotationCalculator');
+const QuotationCalculator = dynamic(loadBuilder, { loading: () => <SkeletonForm fields={6} /> });
 
 const TABS = [
   { key: 'overview' as const, label: 'Overview' },
@@ -67,6 +75,12 @@ export default function QuotationsView({ currentUser, canEditPricing, isPrivileg
     const highlight = searchParams.get('highlight');
     router.replace(`/quotation-requests${highlight ? `?highlight=${encodeURIComponent(highlight)}` : ''}`);
   }, [requestedTab, searchParams, router]);
+
+  // So New Quotation opens at once when it is clicked.
+  useEffect(() => {
+    const timer = setTimeout(() => void loadBuilder().catch(() => null), 2500);
+    return () => clearTimeout(timer);
+  }, []);
 
   function selectTab(next: QuotationTab) {
     // replace, not push: flipping a tab shouldn't fill the back button with

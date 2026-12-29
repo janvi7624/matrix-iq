@@ -84,6 +84,10 @@ div.shell > .layout {
     max-width: 1440px;
     margin: 0 auto;
 }
+/* The next page's outline hides the page being left, which stays mounted. */
+.nextPage ~ * {
+    display: none !important;
+}
 
 .sidebar {
     width: 256px;

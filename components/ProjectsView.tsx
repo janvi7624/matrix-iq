@@ -1,6 +1,7 @@
 'use client';
 
-import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { fetchList, lastList } from '@/lib/listMemory';
 import { usePersistentFilter } from '@/lib/persistentFilter';
 import { FolderKanban, Plus, Eye, ExternalLink, Trash2, Download, Printer, RefreshCw, BellRing, MapPin, CalendarClock, FileText, Presentation, Clock, Handshake, ClipboardCheck, Sheet } from 'lucide-react';
 import { CLOSING_LIKELIHOODS, ClosingLikelihood, likelihoodOf } from '@/lib/closingLikelihood';
@@ -186,6 +187,7 @@ export default function ProjectsView({ currentUser, newClient = null }: Projects
   const [loaded, setLoaded] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
+  const wantedUrl = useRef('');
   // The filter and form choices wait for the list itself, so they cannot slow it down.
   const listSettled = loaded || loadFailed;
   const [form, setForm] = useState(EMPTY_FORM);
@@ -444,34 +446,45 @@ export default function ProjectsView({ currentUser, newClient = null }: Projects
   }
 
   async function loadFacets() {
+    const url = `/api/projects/facets?${buildProjectParams().toString()}`;
+    const last = lastList<typeof facets>(url);
+    if (last) setFacets(last);
     try {
-      const response = await fetch(`/api/projects/facets?${buildProjectParams().toString()}`);
-      if (response.ok) setFacets(await response.json());
+      setFacets(await fetchList<typeof facets>(url));
     } catch {
-      setFacets(null);
+      // The figures already shown stay; the next refresh asks again.
     }
   }
 
   async function load(options: { silent?: boolean } = {}) {
-    if (!options.silent) setLoading(true);
+    const params = buildProjectParams();
+    params.set('page', String(page));
+    params.set('pageSize', String(pageSize));
+    params.set('remarks', '1');
+    const url = `/api/projects?${params.toString()}`;
+    wantedUrl.current = url;
+    if (!options.silent) {
+      const last = lastList<{ projects: ProjectRecord[]; total: number }>(url);
+      if (last) {
+        setProjects(last.projects);
+        setTotal(last.total);
+        setLoaded(true);
+      }
+      setLoading(!last);
+    }
     setLoadFailed(false);
     try {
-      const params = buildProjectParams();
-      params.set('page', String(page));
-      params.set('pageSize', String(pageSize));
-      params.set('remarks', '1');
-      // Not cached: this is the live list people work from, auto-refreshed
-      // on focus.
-      const response = await fetch(`/api/projects?${params.toString()}`);
-      if (!response.ok) throw new Error(String(response.status));
-      const data: { projects: ProjectRecord[]; total: number } = await response.json();
+      // Always asked for: this is the live list people work from, auto-refreshed
+      // on focus. The remembered one above only fills the wait.
+      const data = await fetchList<{ projects: ProjectRecord[]; total: number }>(url);
+      if (wantedUrl.current !== url) return;
       setProjects(data.projects);
       setTotal(data.total);
       setLoaded(true);
     } catch {
-      setLoadFailed(true);
+      if (wantedUrl.current === url) setLoadFailed(true);
     } finally {
-      if (!options.silent) setLoading(false);
+      if (wantedUrl.current === url) setLoading(false);
     }
   }
 
@@ -636,8 +649,9 @@ export default function ProjectsView({ currentUser, newClient = null }: Projects
   } | null>(null);
   useEffect(() => {
     if (view !== 'overview' || pipeline) return;
-    fetch('/api/projects/kpis')
-      .then((r) => (r.ok ? r.json() : null))
+    const last = lastList<typeof pipeline>('/api/projects/kpis');
+    if (last) setPipeline(last);
+    fetchList<typeof pipeline>('/api/projects/kpis')
       .then((data) => { if (data) setPipeline(data); })
       .catch(() => {});
   }, [view, pipeline]);

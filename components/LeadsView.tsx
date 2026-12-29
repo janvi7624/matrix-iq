@@ -1,6 +1,7 @@
 'use client';
 
-import { Suspense, useEffect, useMemo, useState } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { fetchList, lastList } from '@/lib/listMemory';
 import { usePersistentFilter } from '@/lib/persistentFilter';
 import { useSearchParams } from 'next/navigation';
 import { DomainKey, LeadCallOutcome, LeadHandoverOutcome, LeadOrigin, LeadPriority, LeadRecord, LeadSource, UserRole, LEAD_CALL_OUTCOMES } from '@/lib/types';
@@ -230,6 +231,8 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
   const [leads, setLeads] = useState<LeadRecord[]>([]);
   const [status, setStatus] = useState('Loading...');
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(true);
+  const wantedUrl = useRef('');
   const [loadFailed, setLoadFailed] = useState(false);
   const [creating, setCreating] = useState(false);
   const [convertPicker, setConvertPicker] = useState<{ leadId: string; resolve: (ok: boolean) => void } | null>(null);
@@ -380,32 +383,44 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
   // of ~20 rows rather than the whole list, it's cheap enough to just redo
   // it — but still without flashing "Loading…" over whatever is on screen.
   async function loadLeads(options: { silent?: boolean } = {}) {
+    const url = `/api/leads?${buildLeadsQuery(page)}`;
+    wantedUrl.current = url;
     if (!options.silent) {
+      const last = lastList<{ leads: LeadRecord[]; total: number }>(url);
+      if (last) {
+        setLeads(last.leads);
+        setTotal(last.total);
+      }
       setStatus('Loading...');
-      setLoading(true);
+      setLoading(!last);
+      setRefreshing(true);
     }
     setLoadFailed(false);
     try {
-      const response = await fetch(`/api/leads?${buildLeadsQuery(page)}`);
-      if (!response.ok) throw new Error(String(response.status));
-      const data: { leads: LeadRecord[]; total: number } = await response.json();
+      const data = await fetchList<{ leads: LeadRecord[]; total: number }>(url);
+      if (wantedUrl.current !== url) return;
       setLeads(data.leads);
       setTotal(data.total);
       setStatus(data.total ? `${data.total} lead${data.total === 1 ? '' : 's'}.` : 'No leads captured yet.');
     } catch {
+      if (wantedUrl.current !== url) return;
       setStatus('Could not load leads. Refresh to try again.');
       setLoadFailed(true);
     } finally {
-      if (!options.silent) setLoading(false);
+      if (wantedUrl.current === url) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }
 
   async function loadStats() {
     try {
-      const response = await fetch('/api/leads/stats');
-      if (response.ok) setStats(await response.json());
+      const last = lastList<typeof stats>('/api/leads/stats');
+      if (last) setStats((shown) => shown ?? last);
+      setStats(await fetchList<typeof stats>('/api/leads/stats'));
     } catch {
-      setStats(null);
+      // The figures already shown stay; the next refresh asks again.
     }
   }
 
@@ -1141,7 +1156,7 @@ function LeadsViewContent({ currentUser }: LeadsViewProps) {
             <CommonButton variant="secondary" leadingIcon={<Printer size={15} />} onClick={() => window.print()}>
               Print
             </CommonButton>
-            <RefreshButton onRefresh={() => loadLeads()} loading={loading} label="Refresh leads" />
+            <RefreshButton onRefresh={() => loadLeads()} loading={refreshing} label="Refresh leads" />
           </div>
         )}
       </div>

@@ -44,6 +44,7 @@ import DailyReportPdfExport from './DailyReportPdfExport';
 import TaskCategoryEditor from './TaskCategoryEditor';
 import sheetStyles from './teamSheet.module.css';
 import { useAutoRefresh } from '@/lib/useAutoRefresh';
+import { lastList, listMark, rememberList } from '@/lib/listMemory';
 import { formatIstDateTime } from '@/lib/dailyReportTime';
 import RowActions from './ui/RowActions';
 
@@ -232,9 +233,14 @@ export default function TeamDailyReportsView({
       setListParam(params, 'departmentId', departmentId);
       setListParam(params, 'status', status);
       if (search.trim()) params.set('search', search.trim());
-      const response = await fetch(`/api/daily-reports/team?${params.toString()}`);
+      const url = `/api/daily-reports/team?${params.toString()}`;
+      const mark = listMark();
+      const last = lastList<TeamDailyReportResponse>(url);
+      if (last) setData(last);
+      const response = await fetch(url);
       const body = await response.json().catch(() => null);
       if (!response.ok) throw new Error(body?.error || `Request failed (${response.status})`);
+      rememberList(url, body, mark);
       setData(body as TeamDailyReportResponse);
       setKnownDepartments((prev) => mergeDepartments(prev, (body as TeamDailyReportResponse).departments));
     } catch (error) {
@@ -252,9 +258,14 @@ export default function TeamDailyReportsView({
       const params = new URLSearchParams({ from: activeRange.from, to: activeRange.to, label: activeRange.label });
       setListParam(params, 'departmentId', departmentId);
       if (search.trim()) params.set('search', search.trim());
-      const response = await fetch(`/api/daily-reports/team/range?${params.toString()}`);
+      const url = `/api/daily-reports/team/range?${params.toString()}`;
+      const mark = listMark();
+      const last = lastList<TeamDailyReportRangeResponse>(url);
+      if (last) setRangeData(last);
+      const response = await fetch(url);
       const body = await response.json().catch(() => null);
       if (!response.ok) throw new Error(body?.error || `Request failed (${response.status})`);
+      rememberList(url, body, mark);
       setRangeData(body as TeamDailyReportRangeResponse);
       setKnownDepartments((prev) => mergeDepartments(prev, (body as TeamDailyReportRangeResponse).departments));
     } catch (error) {

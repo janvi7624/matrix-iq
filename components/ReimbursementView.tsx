@@ -27,6 +27,7 @@ import FilterBar from './ui/FilterBar';
 import SearchInput from './ui/SearchInput';
 import EmptyState from './ui/EmptyState';
 import Dropdown from './ui/Dropdown';
+import { useFileDrop } from './ui/useFileDrop';
 import { useOrgBranding } from '@/lib/shellDataStore';
 
 interface Props {
@@ -778,7 +779,7 @@ export default function ReimbursementView({ currentUser }: Props) {
     return n > 0 ? numberToIndianWords(n) : '';
   }, [form.amount]);
 
-  async function handleUpload(files: FileList | null) {
+  async function handleUpload(files: FileList | File[] | null) {
     if (!files?.length) return;
     setUploading(true);
     try {
@@ -793,6 +794,8 @@ export default function ReimbursementView({ currentUser }: Props) {
       setUploading(false);
     }
   }
+
+  const billDrop = useFileDrop({ onFiles: handleUpload, disabled: uploading });
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -1384,9 +1387,8 @@ export default function ReimbursementView({ currentUser }: Props) {
             <div className={calcStyles.field}>
               <label className={calcStyles.label}>Attachment (Bill Proof) {form.descriptionType === 'Conveyance' && (form.vehicleType === '2 Wheeler' || form.vehicleType === '4 Wheeler') ? '' : '*'}</label>
               <label
-                className={`${styles.uploadDropzone} ${uploading ? styles.uploadDropzoneBusy : ''}`}
-                onMouseEnter={(e) => { if (!uploading) { e.currentTarget.style.borderColor = 'var(--mx-brand)'; e.currentTarget.style.background = 'var(--mx-info-subtle)'; } }}
-                onMouseLeave={(e) => { e.currentTarget.style.borderColor = 'var(--mx-border-strong)'; e.currentTarget.style.background = 'var(--mx-surface-sunken)'; }}
+                className={`${styles.uploadDropzone} ${uploading ? styles.uploadDropzoneBusy : ''} ${billDrop.over ? styles.dropOver : ''}`}
+                {...billDrop.dropProps}
               >
                 <input type="file" multiple accept="image/*,.pdf" onChange={(e) => { handleUpload(e.target.files); e.target.value = ''; }} disabled={uploading} className={styles.hiddenFileInput} />
                 <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="var(--mx-ink-faint)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className={styles.uploadIcon}>
@@ -1395,7 +1397,7 @@ export default function ReimbursementView({ currentUser }: Props) {
                 {uploading
                   ? <span className={styles.uploadStatusText}>Uploading…</span>
                   : <>
-                      <span className={styles.uploadTitleText}>Click to upload bill proof</span>
+                      <span className={styles.uploadTitleText}>{billDrop.over ? 'Drop the bill here' : 'Drag and drop bills here, or click to choose'}</span>
                       <span className={styles.uploadHintText}>Images or PDF up to 10 MB</span>
                     </>
                 }

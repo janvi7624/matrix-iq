@@ -32,7 +32,7 @@ export const avCameraProducts: Record<string, CameraProduct> = {
     distributorPrice: 21000,
     partnerPrice: 23000,
     customerPrice: 25000,
-    image: '/av-assets/NT-4K-CC-8X.jpeg'
+    image: '/av-assets/NT-4K-CC-8X.webp'
   },
   'NT-EC-VB360-4K': {
     modelTag: 'EC-VB360-4K',
@@ -42,7 +42,7 @@ export const avCameraProducts: Record<string, CameraProduct> = {
     distributorPrice: 78343,
     partnerPrice: 90095,
     customerPrice: 103609,
-    image: '/av-assets/NT-EC-VB360-4K.png'
+    image: '/av-assets/NT-EC-VB360-4K.webp'
   },
   'NT-EC-VB-4K': {
     modelTag: 'EC-VB-4K',
@@ -51,7 +51,7 @@ export const avCameraProducts: Record<string, CameraProduct> = {
     distributorPrice: 80000,
     partnerPrice: 89000,
     customerPrice: 97000,
-    image: '/av-assets/NT-EC-VB-4K.png',
+    image: '/av-assets/NT-EC-VB-4K.webp',
     accessory: {
       name: 'Wireless Dongle for BYOD, Compatible with NT-EC-VB-4K',
       distributorPrice: 6100,
@@ -66,7 +66,7 @@ export const avCameraProducts: Record<string, CameraProduct> = {
     distributorPrice: 128000,
     partnerPrice: 141000,
     customerPrice: 155000,
-    image: '/av-assets/NT-M2000S.png',
+    image: '/av-assets/NT-M2000S.webp',
     accessory: {
       name: 'Wireless Dongle for BYOD, Compatible with NT-M2000s',
       distributorPrice: 9100,
@@ -81,7 +81,7 @@ export const avCameraProducts: Record<string, CameraProduct> = {
     distributorPrice: 59000,
     partnerPrice: 65000,
     customerPrice: 71000,
-    image: '/av-assets/NT-EC-HD-12X.png'
+    image: '/av-assets/NT-EC-HD-12X.webp'
   },
   'NT-EC-HD-30X': {
     modelTag: 'EC-HD-30X',
@@ -90,7 +90,7 @@ export const avCameraProducts: Record<string, CameraProduct> = {
     distributorPrice: 64000,
     partnerPrice: 70000,
     customerPrice: 77000,
-    image: '/av-assets/NT-EC-HD-30X.png'
+    image: '/av-assets/NT-EC-HD-30X.webp'
   },
   'NT-VX71UVS': {
     modelTag: 'VX71UVS',
@@ -99,7 +99,7 @@ export const avCameraProducts: Record<string, CameraProduct> = {
     distributorPrice: 65000,
     partnerPrice: 71000,
     customerPrice: 79000,
-    image: '/av-assets/NT-VX71UVS.jpeg'
+    image: '/av-assets/NT-VX71UVS.webp'
   },
   'NT-VX630AL': {
     modelTag: 'VX630AL',
@@ -108,7 +108,7 @@ export const avCameraProducts: Record<string, CameraProduct> = {
     distributorPrice: 99000,
     partnerPrice: 109000,
     customerPrice: 120000,
-    image: '/av-assets/NT-VX630AL.png'
+    image: '/av-assets/NT-VX630AL.webp'
   },
   'NT-M702A/C': {
     modelTag: 'M702A/C',
@@ -117,7 +117,7 @@ export const avCameraProducts: Record<string, CameraProduct> = {
     distributorPrice: 28000,
     partnerPrice: 31000,
     customerPrice: 34000,
-    image: '/av-assets/NT-M702AC.png'
+    image: '/av-assets/NT-M702AC.webp'
   },
   'NT-A10W': {
     modelTag: 'A10W',
@@ -126,6 +126,6 @@ export const avCameraProducts: Record<string, CameraProduct> = {
     distributorPrice: 55000,
     partnerPrice: 61000,
     customerPrice: 67000,
-    image: '/av-assets/NT-A10W.png'
+    image: '/av-assets/NT-A10W.webp'
   }
 };

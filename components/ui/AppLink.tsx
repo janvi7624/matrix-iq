@@ -1,5 +1,6 @@
 import NextLink from 'next/link';
 import type { ComponentProps } from 'react';
+import LinkPending from './LinkPending';
 
 export type AppLinkProps = ComponentProps<typeof NextLink>;
 
@@ -14,7 +15,16 @@ export type AppLinkProps = ComponentProps<typeof NextLink>;
  *
  * Pass `prefetch` explicitly for the rare link where warming the next route
  * is worth it. Works in both server and client components.
+ *
+ * From the click until the page is there, LinkPending has the current page
+ * show the next one's outline.
  */
-export default function AppLink({ prefetch = false, ...props }: AppLinkProps) {
-  return <NextLink prefetch={prefetch} {...props} />;
+export default function AppLink({ prefetch = false, children, ...props }: AppLinkProps) {
+  const href = typeof props.href === 'string' ? props.href : props.href.pathname || '';
+  return (
+    <NextLink prefetch={prefetch} {...props}>
+      {children}
+      <LinkPending href={href} />
+    </NextLink>
+  );
 }

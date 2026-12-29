@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useToast } from './ui/ToastProvider';
 import { useConfirm } from './ui/ConfirmDialog';
 import CommonButton from './ui/CommonButton';
+import { useFileDrop } from './ui/useFileDrop';
 import { MissingBillClaim, MissingBillPerson, formatBillDate, formatRupees } from '@/lib/missingBillsShared';
 import styles from './missingBills.module.css';
 
@@ -11,6 +12,12 @@ interface AllScope {
   people: MissingBillPerson[];
   totalBills: number;
   totalClaims: number;
+}
+
+/** One lost bill: its file can be dropped anywhere on the row. */
+function DropItem({ disabled, onFiles, children }: { disabled: boolean; onFiles: (files: File[]) => void; children: React.ReactNode }) {
+  const { over, dropProps } = useFileDrop({ onFiles, disabled, multiple: false });
+  return <li className={`${styles.item} ${over ? styles.itemOver : ''}`} {...dropProps}>{children}</li>;
 }
 
 // Shown at the top of the Reimbursement page while any bill file can't be
@@ -57,7 +64,7 @@ export default function MissingBillsPanel() {
     };
   }, [reloadKey]);
 
-  async function reupload(claim: MissingBillClaim, oldUrl: string, files: FileList | null) {
+  async function reupload(claim: MissingBillClaim, oldUrl: string, files: FileList | File[] | null) {
     const file = files?.[0];
     if (!file) return;
     setBusyUrl(oldUrl);
@@ -129,12 +136,12 @@ export default function MissingBillsPanel() {
           <ul className={styles.list}>
             {mine.map((claim) =>
               claim.missingUrls.map((url, i) => (
-                <li key={`${claim.claimId}-${url}`} className={styles.item}>
+                <DropItem key={`${claim.claimId}-${url}`} disabled={!!busyUrl} onFiles={(files) => { void reupload(claim, url, files); }}>
                   <div className={styles.itemMain}>
                     <div className={styles.itemTitle}>
                       {formatBillDate(claim.date)} · {claim.description || 'Claim'} · {formatRupees(claim.amount)}
                     </div>
-                    <div className={styles.itemMeta}>Lost file: {claim.missingFileNames[i]}</div>
+                    <div className={styles.itemMeta}>Lost file: {claim.missingFileNames[i]} · you can also drop the bill here</div>
                   </div>
                   <label className={`${styles.uploadBtn} ${busyUrl === url ? styles.uploadBtnBusy : ''}`}>
                     {busyUrl === url ? 'Uploading…' : 'Upload bill again'}
@@ -150,7 +157,7 @@ export default function MissingBillsPanel() {
                       }}
                     />
                   </label>
-                </li>
+                </DropItem>
               ))
             )}
           </ul>

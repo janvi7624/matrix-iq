@@ -17,6 +17,7 @@ import SiteVisitWizard, { SiteVisitWizardForm } from './SiteVisitWizard';
 import { useToast } from './ui/ToastProvider';
 import { useConfirm } from './ui/ConfirmDialog';
 import { SkeletonTable } from './ui/Skeleton';
+import { fetchList, lastList } from '@/lib/listMemory';
 import Modal, { ModalOkButton } from './ui/Modal';
 import EmptyState from './ui/EmptyState';
 import ErrorState from './ui/ErrorState';
@@ -340,6 +341,8 @@ function SiteVisitsContent({ currentUser }: SiteVisitsViewProps) {
   const [status, setStatus] = useState('Loading...');
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
+  // Visits already on screen stay there while they are asked for again.
+  const waiting = loading && visits.length === 0;
   const [creating, setCreating] = useState(false);
   // Opens on the Visits list; a ?projectId= prefill link opens the register form.
   const [mode, setMode] = useState<'register' | 'update'>(searchParams.get('projectId') && searchParams.get('focus') !== 'open' ? 'register' : 'update');
@@ -352,10 +355,10 @@ function SiteVisitsContent({ currentUser }: SiteVisitsViewProps) {
     setStatus('Loading...');
     setLoading(true);
     setLoadFailed(false);
+    const last = lastList<SiteVisitRecord[]>('/api/site-visits');
+    if (last) setVisits(last);
     try {
-      const response = await fetch('/api/site-visits');
-      if (!response.ok) throw new Error(String(response.status));
-      const data: SiteVisitRecord[] = await response.json();
+      const data = await fetchList<SiteVisitRecord[]>('/api/site-visits');
       setVisits(data);
       setStatus(data.length ? `${data.length} visit${data.length === 1 ? '' : 's'} found.` : '');
     } catch {
@@ -535,10 +538,10 @@ function SiteVisitsContent({ currentUser }: SiteVisitsViewProps) {
         {mode === 'update' && (
           <>
             <div className={styles.statRow}>
-              <StatTile label="Total visits" value={loading ? '…' : counts.total} onClick={() => setStatusFilter('all')} active={statusFilter === 'all'} />
-              <StatTile label="Open" value={loading ? '…' : counts.open} tone="info" onClick={() => toggleStatus('open')} active={statusFilter === 'open'} />
-              <StatTile label="Closed" value={loading ? '…' : counts.closed} tone="success" onClick={() => toggleStatus('closed')} active={statusFilter === 'closed'} />
-              <StatTile label="Reminders due" value={loading ? '…' : counts.reminder} tone={counts.reminder ? 'danger' : 'default'} onClick={() => toggleStatus('reminder')} active={statusFilter === 'reminder'} />
+              <StatTile label="Total visits" value={waiting ? '…' : counts.total} onClick={() => setStatusFilter('all')} active={statusFilter === 'all'} />
+              <StatTile label="Open" value={waiting ? '…' : counts.open} tone="info" onClick={() => toggleStatus('open')} active={statusFilter === 'open'} />
+              <StatTile label="Closed" value={waiting ? '…' : counts.closed} tone="success" onClick={() => toggleStatus('closed')} active={statusFilter === 'closed'} />
+              <StatTile label="Reminders due" value={waiting ? '…' : counts.reminder} tone={counts.reminder ? 'danger' : 'default'} onClick={() => toggleStatus('reminder')} active={statusFilter === 'reminder'} />
             </div>
 
             <FilterBar>
@@ -558,7 +561,7 @@ function SiteVisitsContent({ currentUser }: SiteVisitsViewProps) {
               </CommonButton>
             </FilterBar>
 
-            {loading ? (
+            {waiting ? (
               <SkeletonTable rows={8} columns={8} />
             ) : loadFailed ? (
               <ErrorState message="Could not load site visits — check your connection and try again." onRetry={load} />

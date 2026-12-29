@@ -15,6 +15,7 @@ import historyStyles from './quotationHistory.module.css';
 import calcStyles from './calculator.module.css';
 import styles from './clientMaster.module.css';
 import { Skeleton, SkeletonTable, SkeletonText } from './ui/Skeleton';
+import { fetchList, lastList } from '@/lib/listMemory';
 import EmptyState from './ui/EmptyState';
 import ErrorState from './ui/ErrorState';
 import FilterBar from './ui/FilterBar';
@@ -128,6 +129,7 @@ export default function ClientMasterView({ currentUser }: ClientMasterViewProps)
   const [clients, setClients] = useState<ClientMasterRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
+  const wantedUrl = useRef('');
   const [showAddForm, setShowAddForm] = useState(false);
   const [addForm, setAddForm] = useState(EMPTY_ADD_FORM);
   const [adding, setAdding] = useState(false);
@@ -213,41 +215,46 @@ export default function ClientMasterView({ currentUser }: ClientMasterViewProps)
   // The predicates live in lib/clientMasterQuery.ts and are a deliberate copy
   // of what this component used to do in the browser.
   const load = useCallback(async () => {
-    setLoading(true);
     setLoadFailed(false);
-    try {
-      const params = new URLSearchParams();
-      if (search) params.set('search', search);
-      setListParam(params, 'company', companyFilter);
-      setListParam(params, 'owner', ownerFilter);
-      setListParam(params, 'handlerName', handlerNameFilter);
-      setListParam(params, 'type', typeFilter);
-      setListParam(params, 'outcome', outcomeFilter);
-      if (activeFilter) params.set('active', activeFilter);
-      setListParam(params, 'handler', productHandlerFilter);
-      if (dateFrom) params.set('dateFrom', dateFrom);
-      if (dateTo) params.set('dateTo', dateTo);
-      params.set('sortKey', sortKey);
-      params.set('sortDesc', sortDesc ? '1' : '0');
-      params.set('page', String(page));
-      params.set('pageSize', String(pageSize));
-      // Ask for the dropdown lists only until we have them.
-      if (haveOptions.current) params.set('options', '0');
-      const response = await fetch(`/api/clients?${params.toString()}`);
-      if (!response.ok) throw new Error(String(response.status));
-      const data: { clients: ClientMasterRow[]; total: number; stats: ClientMasterStats; options?: ClientMasterOptions } = await response.json();
+    const params = new URLSearchParams();
+    if (search) params.set('search', search);
+    setListParam(params, 'company', companyFilter);
+    setListParam(params, 'owner', ownerFilter);
+    setListParam(params, 'handlerName', handlerNameFilter);
+    setListParam(params, 'type', typeFilter);
+    setListParam(params, 'outcome', outcomeFilter);
+    if (activeFilter) params.set('active', activeFilter);
+    setListParam(params, 'handler', productHandlerFilter);
+    if (dateFrom) params.set('dateFrom', dateFrom);
+    if (dateTo) params.set('dateTo', dateTo);
+    params.set('sortKey', sortKey);
+    params.set('sortDesc', sortDesc ? '1' : '0');
+    params.set('page', String(page));
+    params.set('pageSize', String(pageSize));
+    // Ask for the dropdown lists only until we have them.
+    if (haveOptions.current) params.set('options', '0');
+    const url = `/api/clients?${params.toString()}`;
+    wantedUrl.current = url;
+    type Answer = { clients: ClientMasterRow[]; total: number; stats: ClientMasterStats; options?: ClientMasterOptions };
+    const show = (data: Answer) => {
       setClients(data.clients);
       setTotal(data.total);
       setStats(data.stats);
       // Omitted on every request after the first — keep what we have.
-      if (data.options) {
-        setOptions(data.options);
-        haveOptions.current = true;
-      }
+      if (data.options) setOptions(data.options);
+    };
+    const last = lastList<Answer>(url);
+    if (last) show(last);
+    setLoading(!last);
+    try {
+      const data = await fetchList<Answer>(url);
+      if (data.options) haveOptions.current = true;
+      if (wantedUrl.current === url) show(data);
+      else if (data.options) setOptions(data.options);
     } catch {
-      setLoadFailed(true);
+      if (wantedUrl.current === url) setLoadFailed(true);
     } finally {
-      setLoading(false);
+      if (wantedUrl.current === url) setLoading(false);
     }
   }, [search, companyFilter, ownerFilter, handlerNameFilter, typeFilter, outcomeFilter, activeFilter, productHandlerFilter, dateFrom, dateTo, sortKey, sortDesc, page, pageSize]);
 

@@ -40,6 +40,7 @@ import { useToast } from './ui/ToastProvider';
 import ProjectSelect from './ui/ProjectSelect';
 import QuotationProposalForm from './QuotationProposalForm';
 import { EMPTY_PROPOSAL, ProposalDetails } from '@/lib/quotationProposal';
+import { ROLE_LABELS, ROLE_PILL_CLASS } from './quotationRoles';
 import styles from './calculator.module.css';
 import historyStyles from './quotationHistory.module.css';
 import pro from './quotePro.module.css';
@@ -57,21 +58,6 @@ const WIZARD_STEPS = [
   { icon: <Send size={18} />, label: 'Review & Send' }
 ];
 
-export const ROLE_LABELS: Record<UserRole, string> = { superadmin: 'Super Admin', admin: 'Admin', manager: 'Manager', engineer: 'Engineer', 'technical-manager': 'Technical Manager', 'team-lead': 'Team Lead', technician: 'Technician', backoffice: 'Back Office', user: 'Sales', marketing: 'Marketing', accounts: 'Accounts', hr: 'HR' };
-export const ROLE_PILL_CLASS: Record<UserRole, string> = {
-  superadmin: styles.rolePillSuperadmin,
-  admin: styles.rolePillAdmin,
-  manager: styles.rolePillManager,
-  engineer: styles.rolePillTechnical,
-  'technical-manager': styles.rolePillTechnical,
-  'team-lead': styles.rolePillTechnical,
-  technician: styles.rolePillTechnical,
-  backoffice: styles.rolePillBackoffice,
-  user: styles.rolePillUser,
-  marketing: styles.rolePillMarketing,
-  accounts: styles.rolePillAccounts,
-  hr: styles.rolePillHr
-};
 
 export interface CurrentUser {
   id: string;

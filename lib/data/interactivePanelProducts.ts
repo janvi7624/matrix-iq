@@ -15,7 +15,7 @@ export const interactivePanelProducts: Record<string, InteractivePanelProduct> =
     distributorPrice: 73125,
     partnerPrice: 78250,
     customerPrice: 93895,
-    image: '/av-assets/IFP-65-75.png'
+    image: '/av-assets/IFP-65-75.webp'
   },
   'NTA-IFP75-AI': {
     name: '75" InfiniteView AI Panel',
@@ -23,7 +23,7 @@ export const interactivePanelProducts: Record<string, InteractivePanelProduct> =
     distributorPrice: 86400,
     partnerPrice: 92448,
     customerPrice: 110940,
-    image: '/av-assets/IFP-65-75.png'
+    image: '/av-assets/IFP-65-75.webp'
   },
   'NTA-IFP86-AI': {
     name: '86" InfiniteView AI Panel',
@@ -31,7 +31,7 @@ export const interactivePanelProducts: Record<string, InteractivePanelProduct> =
     distributorPrice: 133650,
     partnerPrice: 143010,
     customerPrice: 171610,
-    image: '/av-assets/IFP-86-98.png'
+    image: '/av-assets/IFP-86-98.webp'
   },
   'NTA-IFP98-AI': {
     name: '98" InfiniteView AI Panel',
@@ -39,6 +39,6 @@ export const interactivePanelProducts: Record<string, InteractivePanelProduct> =
     distributorPrice: 445000,
     partnerPrice: 476150,
     customerPrice: 571380,
-    image: '/av-assets/IFP-86-98.png'
+    image: '/av-assets/IFP-86-98.webp'
   }
 };

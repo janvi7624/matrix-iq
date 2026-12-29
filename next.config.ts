@@ -87,7 +87,13 @@ const nextConfig: NextConfig = {
     MX_CSP_SCRIPT_NONCE: scriptNonceEnabled(process.env) ? 'on' : 'off',
   },
   async headers() {
-    return [{ source: '/:path*', headers: SECURITY_HEADERS }];
+    return [
+      { source: '/:path*', headers: SECURITY_HEADERS },
+      // Product pictures: used again for a week without asking. Next sends
+      // max-age=0 for public/ files, so every visit re-checked each one. To
+      // change a picture, give the new file a new name.
+      ...['/av-assets/:path*', '/robot-assets/:path*'].map((source) => ({ source, headers: [{ key: 'Cache-Control', value: 'public, max-age=604800, stale-while-revalidate=2592000' }] }))
+    ];
   },
   // Sequelize does its own dynamic require() to load the pg dialect module at
   // runtime — bundling it breaks that (`Please install pg package manually`

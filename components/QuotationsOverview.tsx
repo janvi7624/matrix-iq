@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { fetchList, lastList } from '@/lib/listMemory';
 import { latestVersionsOnly } from '@/lib/quotationLatestVersion';
 import Link from '@/components/ui/AppLink';
 import { useRouter } from 'next/navigation';
@@ -37,10 +38,13 @@ export default function QuotationsOverview() {
 
   const load = useCallback(async () => {
     setFailed(false);
+    const last = lastList<QuotationRecord[]>('/api/quotations/mine');
+    if (last) {
+      setRows(last);
+      setLoaded(true);
+    }
     try {
-      const response = await fetch('/api/quotations/mine');
-      if (!response.ok) throw new Error(String(response.status));
-      setRows(await response.json());
+      setRows(await fetchList<QuotationRecord[]>('/api/quotations/mine'));
       setLoaded(true);
     } catch {
       setFailed(true);
