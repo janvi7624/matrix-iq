@@ -2,7 +2,8 @@ import fs from 'fs';
 import { describe, expect, it } from 'vitest';
 import { decodeDxf, parseDxf, type DxfDrawing, type Path } from '../../lib/imd/dxf';
 import type { PlanPiece } from '../../lib/imd/plan';
-import { backwards, findWalls, furniture, lookOf, roomLabels, shows, lineFinder } from '../../lib/imd/plan3d';
+import { priceDesign } from '../../lib/imd/pricing';
+import { backwards, findWalls, furniture, lookOf, roomLabels, shows, lineFinder, lookText } from '../../lib/imd/plan3d';
 
 const rect = (x: number, y: number, w: number, h: number): Path => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
 const plan = (closed: Path[], open: Path[] = [], layer = 'A-WALL', texts: DxfDrawing['texts'] = []): DxfDrawing => ({
@@ -76,6 +77,16 @@ describe('finishes in the 3D view', () => {
     expect(lookOf('Upholstery: Premium fabric, navy blue')).toEqual({ soft: 0x2c3e5d });
     expect(lookOf('Shutter finish: Better: High-gloss acrylic · Finish: Best: Solid teak')).toEqual({ front: 0xf2f3f5, shine: true, body: 0x9a6335 });
     expect(lookOf('')).toEqual({});
+  });
+  it('colours a panel item from its boards, unless an option says otherwise', () => {
+    const board = { id: 'b', name: 'BWP plywood 18 mm', kind: 'board' as const, rate: 100, rate_unit: 'sqft' as const };
+    const laminate = { id: 'l', name: 'Laminate 1 mm', color: 'Walnut', kind: 'laminate' as const, rate: 50, rate_unit: 'sqft' as const };
+    const base = { id: 'c', name: 'Base cabinet', pricing_method: 'panel' as const, unit: 'nos', rate: 0, gst_percent: 18, width_mm: 600, height_mm: 720, depth_mm: 560, construction: { shutters: 1 } };
+    const [l] = priceDesign([{ id: '1', room: 'Kitchen', catalogItem: base, qty: 1, materials: { carcass: 'b', shutter: 'b', finish: 'l' } }], [board, laminate]).lines;
+    expect(l).toMatchObject({ spec: '', look: 'Shutter: Laminate 1 mm Walnut · Body: BWP plywood 18 mm' });
+    expect(lookOf(lookText(l))).toEqual({ front: 0x5f4332 });
+    expect(lookOf(lookText({ ...l, spec: 'Shutter finish: White' }))).toEqual({ front: 0xf7f7f5 });
+    expect(lookText({ spec: '' })).toBe('');
   });
   it('gives each of the sample finish levels its own colour', () => {
     for (const [label, ...levels] of [['Upholstery', 'Standard fabric', 'Premium stain-resistant fabric', 'Genuine leather'], ['Finish', 'Laminate', 'Natural veneer', 'Solid teak'], ['Shutter finish', 'Matt laminate', 'High-gloss acrylic', 'PU painted']])

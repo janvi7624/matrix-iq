@@ -5,6 +5,7 @@
 .muted { color: #6b7280; font-size: 13px; margin: 0; }
 .tableWrap { overflow-x: auto; }
 .table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.table th.num { text-align: right; }
 .table th { text-align: left; background: #f9fafb; color: #4b5563; padding: 8px; font-weight: 600; }
 .table td { padding: 8px; border-top: 1px solid #e5e7eb; vertical-align: top; }
 .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -31,3 +32,9 @@
 .levelTotal { font-size: 17px; font-variant-numeric: tabular-nums; }
 .picked { background: #f3f4f6; border-radius: 8px; padding: 10px 12px; font-size: 14px; margin: 0 0 12px; }
 .note { white-space: pre-line; }
+.narrow { display: none; }
+@media (max-width: 640px) {
+  .card { padding: 16px 14px; }
+  .table .wide { display: none; }
+  .narrow { display: block; }
+}

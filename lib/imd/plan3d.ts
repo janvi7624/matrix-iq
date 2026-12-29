@@ -174,6 +174,9 @@ export function lookOf(spec: string): Look {
   return look;
 }
 
+/** What a price line says about colours: its chosen options first, then its boards. */
+export const lookText = (l: { spec?: string; look?: string }) => [l.spec, l.look].filter(Boolean).join(' · ');
+
 interface PricedLine { room: string; name: string; qty: number; spec: string; taxable: number }
 const lineKey = (room: string, name: string) => `${room.trim().toLowerCase()}|${name.trim().toLowerCase()}`;
 

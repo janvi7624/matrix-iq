@@ -6,7 +6,7 @@ import { Check, Copy, Download, FileUp, Maximize2, Minus, Plus, Redo2, RotateCcw
 import type { ImdCatalogItem } from '@/lib/imd/catalogStore';
 import { NO_ROOM, blockLabel, groupObjects, roomFinder, roomTypeOf, sizeMatch, type CadRoom } from '@/lib/imd/cadMatch';
 import type { BoqLine } from '@/lib/imd/pricing';
-import { lineFinder } from '@/lib/imd/plan3d';
+import { lineFinder, lookText } from '@/lib/imd/plan3d';
 import { MAX_CAD_GROUPS } from '@/lib/imd/cadMatchAi';
 import { DXF_UNITS, DxfError, decodeDxf, guessUnit, mmPerUnit, parseDxf, type DxfDrawing, type DxfUnit, type Path } from '@/lib/imd/dxf';
 import { exportDxf } from '@/lib/imd/dxfExport';
@@ -116,7 +116,10 @@ export default function FloorPlanModal({ designId, items, priceOf, lines, curren
   const lineOf = useMemo(() => lineFinder(lines), [lines]);
   // Not in the design yet: the finish it will get when it is added.
   const specOf = useMemo(() => (
-    (p: PlanPiece) => lineOf(p)?.line.spec ?? (byId.get(p.moduleId ?? '')?.option_groups ?? []).filter((g) => g.required && g.choices[0]).map((g) => `${g.label}: ${g.choices[0].label}`).join(' · ')
+    (p: PlanPiece) => {
+      const l = lineOf(p)?.line;
+      return l ? lookText(l) : (byId.get(p.moduleId ?? '')?.option_groups ?? []).filter((g) => g.required && g.choices[0]).map((g) => `${g.label}: ${g.choices[0].label}`).join(' · ');
+    }
   ), [lineOf, byId]);
   /** Before GST, for one piece: as its line in the design has it (finish, discount, own rate), or as a new line would. */
   const priceFor = (p: PlanPiece) => {

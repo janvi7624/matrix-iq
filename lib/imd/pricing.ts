@@ -31,6 +31,7 @@ export interface PricingMaterial {
   rate_unit: 'sqft' | 'rmt' | 'unit' | 'sheet';
   thickness_mm?: number | null;
   gst_percent?: number;
+  color?: string;
 }
 
 export interface Construction {
@@ -168,6 +169,8 @@ export interface BoqLine {
   name: string;
   /** Variant and chosen options, e.g. "Large · Finish: Walnut · Handle: Profile". Empty if none. */
   spec: string;
+  /** Boards and finish of a panel item, for its colours in 3D: "Shutter: Walnut laminate · Body: White board". Internal, not for the client. */
+  look?: string;
   size: string;
   qty: number;
   unit: string;
@@ -339,6 +342,7 @@ export function priceDesign(
     // in pieces (nos) and the size shows the area, so it never reads "1 sqft".
     let unitLabel = item.unit;
     let areaNote = '';
+    let look = '';
     if (item.pricing_method === 'panel') {
       const carcass = pick('carcass');
       const t = num(carcass?.thickness_mm, num(settings.defaultThicknessMm, DEFAULT_THICKNESS_MM));
@@ -346,6 +350,7 @@ export function priceDesign(
       if (!panels.length) lineWarnings.push('Enter width and height to price this item');
       const edge = pick('edge_band');
       const finish = pick('finish');
+      look = ([['Shutter', finish ?? pick('shutter')], ['Body', carcass]] as const).flatMap(([part, m]) => (m ? [`${part}: ${[m.name, m.color].filter(Boolean).join(' ')}`] : [])).join(' · ');
       let edgeMm = 0;
       for (const p of panels) {
         const area = sqft(p.length_mm, p.width_mm) * p.qty;
@@ -417,6 +422,7 @@ export function priceDesign(
       room: ri.room,
       name,
       spec: [item.variant_label || '', ...opt.labels].filter(Boolean).join(' · '),
+      ...(look && { look }),
       size: [W, H, D].some(Boolean) ? [W, H, D].map((v) => (v ? String(v) : '–')).join(' × ') + ' mm' + areaNote : '',
       qty,
       unit: unitLabel,

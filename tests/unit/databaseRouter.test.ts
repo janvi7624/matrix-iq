@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { join } from 'node:path';
 import { runAsOrg, runUnscoped } from '../../lib/tenant/context';
@@ -129,11 +129,12 @@ describe('resolveBundle', () => {
   });
 
   it('refuses an organisation database that has every migration except the newest one', async () => {
-    const { resolveBundle, ensureRoutingSnapshot } = await router([{ ...targetA, schemaVersion: '20270107100000-imd-design-drawings.js' }]);
+    const [before, newest] = readdirSync('db/migrations').filter((f) => f.endsWith('.js')).sort().slice(-2);
+    const { resolveBundle, ensureRoutingSnapshot } = await router([{ ...targetA, schemaVersion: before }]);
     await ensureRoutingSnapshot();
     expect(() => runAsOrg(ORG_A, resolveBundle)).toThrow(DatabaseUnavailableError);
 
-    const after = await router([{ ...targetA, schemaVersion: '20270108100000-office-room-assets.js' }]);
+    const after = await router([{ ...targetA, schemaVersion: newest }]);
     await after.ensureRoutingSnapshot();
     expect(runAsOrg(ORG_A, after.resolveBundle)).toBe(dedicatedA);
   });

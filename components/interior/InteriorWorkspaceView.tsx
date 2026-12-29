@@ -22,7 +22,7 @@ import type { DesignDrawing } from '@/lib/imd/drawingStore';
 import { decodeDxf, mmPerUnit, parseDxf } from '@/lib/imd/dxf';
 import { compareLevels, LEVEL_LABEL, LEVELS, optionsAt, type Level } from '@/lib/imd/levels';
 import { applyPlan, counts, planMismatch, renameRoom } from '@/lib/imd/plan';
-import { lineFinder, shows } from '@/lib/imd/plan3d';
+import { lineFinder, lookText, shows } from '@/lib/imd/plan3d';
 import FloorPlanModal, { type OpenPlan, type PlanResult } from './FloorPlanModal';
 import styles from './imd.module.css';
 
@@ -315,7 +315,7 @@ export default function InteriorWorkspaceView({ designId }: { designId: string }
           const drawing = await readDrawing(plan);
           const lineOf = lineFinder(lines);
           const { planPicture } = await import('./plan3dScene');
-          picture = planPicture({ drawing, mm: mmPerUnit(plan.unit), pieces: plan.pieces, roomNames: plan.roomNames, heightOf: (id) => itemById.get(id)?.height_mm, specOf: (p) => lineOf(p)?.line.spec }, PICTURE.width, PICTURE.height);
+          picture = planPicture({ drawing, mm: mmPerUnit(plan.unit), pieces: plan.pieces, roomNames: plan.roomNames, heightOf: (id) => itemById.get(id)?.height_mm, specOf: (p) => { const l = lineOf(p)?.line; return l && lookText(l); } }, PICTURE.width, PICTURE.height);
         } catch (e) {
           console.error(e);
           toast.info('The 3D picture could not be made, so the PDF is without it.');

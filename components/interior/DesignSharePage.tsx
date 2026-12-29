@@ -73,15 +73,16 @@ export default function DesignSharePage({ token }: { token: string }) {
           <h2>{room}</h2>
           <div className={styles.tableWrap}>
             <table className={styles.table}>
-              <thead><tr><th>Item</th><th>Size</th><th className={styles.num}>Qty</th><th className={styles.num}>Rate</th><th className={styles.num}>GST</th><th className={styles.num}>Amount</th></tr></thead>
+              <thead><tr><th>Item</th><th className={styles.wide}>Size</th><th className={styles.num}>Qty</th><th className={`${styles.num} ${styles.wide}`}>Rate</th><th className={`${styles.num} ${styles.wide}`}>GST</th><th className={styles.num}>Amount</th></tr></thead>
               <tbody>
                 {view.lines.filter((l) => l.room === room).map((l, i) => (
                   <tr key={i}>
-                    <td>{l.name}{l.spec && <div className={styles.muted}>{l.spec}</div>}{l.discount > 0 && <div className={styles.muted}>Discount {inr(l.discount)}</div>}</td>
-                    <td className={styles.muted}>{l.size}</td>
+                    <td>{l.name}{l.spec && <div className={styles.muted}>{l.spec}</div>}{l.discount > 0 && <div className={styles.muted}>Discount {inr(l.discount)}</div>}
+                      <div className={`${styles.muted} ${styles.narrow}`}>{l.size && <>{l.size}<br /></>}{inr(l.unit_price)} each + {l.gst_percent}% GST</div></td>
+                    <td className={`${styles.muted} ${styles.wide}`}>{l.size}</td>
                     <td className={styles.num}>{l.qty} {l.unit}</td>
-                    <td className={styles.num}>{inr(l.unit_price)}</td>
-                    <td className={styles.num}>{l.gst_percent}%</td>
+                    <td className={`${styles.num} ${styles.wide}`}>{inr(l.unit_price)}</td>
+                    <td className={`${styles.num} ${styles.wide}`}>{l.gst_percent}%</td>
                     <td className={styles.num}><strong>{inr(l.amount)}</strong></td>
                   </tr>
                 ))}
