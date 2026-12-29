@@ -47,7 +47,7 @@ export function roomName(text: string): string {
 }
 
 const area = (p: Path) => Math.abs(p.reduce((s, [x, y], i) => { const [x2, y2] = p[(i + 1) % p.length]; return s + x * y2 - x2 * y; }, 0)) / 2;
-function inside([x, y]: Pt, poly: Path): boolean {
+export function inside([x, y]: Pt, poly: Path): boolean {
   let hit = false;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
     const [xi, yi] = poly[i];

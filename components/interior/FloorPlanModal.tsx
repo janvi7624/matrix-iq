@@ -1,9 +1,12 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Copy, Download, FileUp, Maximize2, Minus, Plus, Redo2, RotateCcw, RotateCw, Sparkles, Trash2, Undo2, X } from 'lucide-react';
 import type { ImdCatalogItem } from '@/lib/imd/catalogStore';
 import { NO_ROOM, groupObjects, roomFinder, roomTypeOf, sizeMatch, type CadRoom } from '@/lib/imd/cadMatch';
+import type { BoqLine } from '@/lib/imd/pricing';
+import { specFinder } from '@/lib/imd/plan3d';
 import { MAX_CAD_GROUPS } from '@/lib/imd/cadMatchAi';
 import { DXF_UNITS, DxfError, decodeDxf, guessUnit, mmPerUnit, parseDxf, type DxfDrawing, type DxfUnit, type Path } from '@/lib/imd/dxf';
 import { exportDxf } from '@/lib/imd/dxfExport';
@@ -13,6 +16,9 @@ import Modal, { ModalCancelButton, ModalOkButton } from '../ui/Modal';
 import CommonButton from '../ui/CommonButton';
 import SearchInput from '../ui/SearchInput';
 import styles from './floorPlan.module.css';
+
+// Loaded only when asked for: three.js is large.
+const FloorPlan3D = dynamic(() => import('./FloorPlan3D'), { ssr: false, loading: () => <p className={styles.space}>Loading 3D…</p> });
 
 // The floor plan of a design: read a DXF in the browser, review the catalogue
 // module suggested for each piece of furniture, and edit on the drawing itself
@@ -49,11 +55,13 @@ const Piece = memo(function Piece({ p, lines, mm, selected }: { p: PlanPiece; li
   );
 });
 
-export default function FloorPlanModal({ designId, items, priceOf, current, roomNames, readOnly = false, onApply, onClose }: {
+export default function FloorPlanModal({ designId, items, priceOf, lines, current, roomNames, readOnly = false, onApply, onClose }: {
   designId: string;
   items: ImdCatalogItem[];
   /** Price of one piece before GST, as the design would charge it. */
   priceOf: (item: ImdCatalogItem) => number;
+  /** The design's price lines: their finishes give the 3D view its colours. */
+  lines: BoqLine[];
   /** The design's drawing, to go on editing it. */
   current: OpenPlan | null;
   /** Rooms the design already has. */
@@ -79,6 +87,7 @@ export default function FloorPlanModal({ designId, items, priceOf, current, room
   const [placing, setPlacing] = useState<ImdCatalogItem | null>(null);
   const [ghost, setGhost] = useState<Spot | null>(null);
   const [live, setLive] = useState<PlanPiece | null>(null);
+  const [mode, setMode] = useState<'plan' | '3d'>('plan');
   const [tab, setTab] = useState<'pieces' | 'add'>('pieces');
   const [query, setQuery] = useState('');
   const [error, setError] = useState('');
@@ -104,12 +113,19 @@ export default function FloorPlanModal({ designId, items, priceOf, current, room
   const rupees = (m: ImdCatalogItem) => `₹${Math.round(prices.get(m.id) ?? 0).toLocaleString('en-IN')}`;
   const mm = mmPerUnit(unit);
   const finder = useMemo(() => (drawing ? roomFinder(drawing, mm) : null), [drawing, mm]);
+  const specOf = useMemo(() => {
+    const listed = specFinder(lines);
+    // Not in the design yet: the finish it will get when it is added.
+    return (p: PlanPiece) => listed(p) ?? (byId.get(p.moduleId ?? '')?.option_groups ?? []).filter((g) => g.required && g.choices[0]).map((g) => `${g.label}: ${g.choices[0].label}`).join(' · ');
+  }, [lines, byId]);
+  const heightOf = useCallback((id: string) => byId.get(id)?.height_mm, [byId]);
   const rooms = useMemo(() => (finder?.rooms ?? []).map((r) => ({ ...r, name: aliases[r.name] ?? r.name })), [finder, aliases]);
   const roomAt = (at: Spot) => { const n = finder?.roomAt(at) ?? NO_ROOM; return aliases[n] ?? n; };
   const rows = useMemo(() => rowsOf(pieces, rooms.map((r) => r.name)), [pieces, rooms]);
   const rowOf = (id: string | null) => (id ? rows.find((r) => r.pieces.some((p) => p.id === id)) : undefined);
   const now = pieces.find((p) => p.id === selected) ?? null;
   const row = rowOf(selected);
+  const picked = useMemo(() => (alike && row ? row.pieces.map((p) => p.id) : selected ? [selected] : []), [alike, row, selected]);
   const edited = past.length > 0;
 
   // ---- Changes, with undo ----
@@ -471,6 +487,10 @@ export default function FloorPlanModal({ designId, items, priceOf, current, room
             </select>
           </label>
         ) : <span className={styles.unit}>Drawn in {DXF_UNITS.find((u) => u.key === unit)!.label.toLowerCase()}</span>}
+        <div className={`${styles.tabs} ${styles.modes}`} role="group" aria-label="View">
+          <button type="button" aria-pressed={mode === 'plan'} onClick={() => setMode('plan')}>Plan</button>
+          <button type="button" aria-pressed={mode === '3d'} onClick={() => { setPlacing(null); setMode('3d'); }}>3D</button>
+        </div>
         <span className={styles.muted}>Plan size {metres((drawing.bounds.maxX - drawing.bounds.minX) * mm)} × {metres((drawing.bounds.maxY - drawing.bounds.minY) * mm)}</span>
         {!unitStated && !edited && <span className={styles.warn}>The file does not state its unit. Check that the plan size is right.</span>}
         <span className={styles.grow} />
@@ -506,7 +526,7 @@ export default function FloorPlanModal({ designId, items, priceOf, current, room
                 <button type="button" className={styles.tool} title="Copy (Ctrl+D)" onClick={() => copy(now)}><Copy size={14} /> Copy</button>
                 {now.state !== 'removed' && <button type="button" className={styles.tool} title="Remove (Delete)" onClick={() => remove(target())}><Trash2 size={14} /> Remove</button>}
               </>}
-            </> : <span className={styles.muted}>{readOnly ? 'Click a piece to see what it is.' : 'Click a piece to change, turn, copy or remove it. Drag it to move it.'}</span>}
+            </> : <span className={styles.muted}>{mode === '3d' ? 'Drag to look around, scroll to zoom. Click a piece to see or change it.' : readOnly ? 'Click a piece to see what it is.' : 'Click a piece to change, turn, copy or remove it. Drag it to move it.'}</span>}
           </div>
           <div className={styles.canvas}>
             <svg ref={svgRef} tabIndex={-1} className={`${styles.svg} ${placing ? styles.placing : ''}`} viewBox={view ? `${view.x} ${view.y} ${view.w} ${view.h}` : undefined} role="img"
@@ -527,13 +547,14 @@ export default function FloorPlanModal({ designId, items, priceOf, current, room
               )}
               {placing && ghost && <g className={styles.ghost}><Piece p={newPiece('ghost', placing, ghost.x, ghost.y, '')} lines={linesOf(newPiece('ghost', placing, 0, 0, ''))} mm={mm} selected={false} /></g>}
             </svg>
-            <div className={styles.zoom}>
+            {mode === '3d' && <FloorPlan3D drawing={drawing} mm={mm} pieces={pieces} roomNames={aliases} heightOf={heightOf} specOf={specOf} selected={picked} onSelect={select} fileName={fileName} />}
+            <div className={styles.zoom} hidden={mode === '3d'}>
               <button type="button" aria-label="Zoom in" onClick={() => zoom(0.75)}><Plus size={16} /></button>
               <button type="button" aria-label="Zoom out" onClick={() => zoom(1.33)}><Minus size={16} /></button>
               <button type="button" aria-label="Show the whole plan" onClick={() => setView(wholePlan(drawing))}><Maximize2 size={16} /></button>
             </div>
           </div>
-          <div className={styles.legend} aria-hidden="true">
+          <div className={styles.legend} aria-hidden="true" hidden={mode === '3d'}>
             <span className={styles.kOpen}>To review</span><span className={styles.kAccepted}>Accepted</span><span className={styles.kNone}>No match</span><span className={styles.kDeclined}>Declined</span>
           </div>
         </div>
@@ -542,7 +563,7 @@ export default function FloorPlanModal({ designId, items, priceOf, current, room
           {!readOnly && (
             <div className={styles.tabs}>
               <button type="button" aria-pressed={tab === 'pieces'} onClick={() => setTab('pieces')}>On the plan ({pieces.filter((p) => p.state !== 'removed').length})</button>
-              <button type="button" aria-pressed={tab === 'add'} onClick={() => setTab('add')}><Plus size={14} aria-hidden="true" /> Add furniture</button>
+              <button type="button" aria-pressed={tab === 'add'} onClick={() => { setMode('plan'); setTab('add'); }}><Plus size={14} aria-hidden="true" /> Add furniture</button>
             </div>
           )}
           {tab === 'add' && !readOnly ? <>

@@ -19,7 +19,11 @@ export interface PresentationInput {
   boq: Boq;
   branding?: OrgBranding | null;
   includeMaterials?: boolean;
+  /** The design in 3D: a JPEG data URL, shaped like PICTURE_MM. */
+  picture?: string | null;
 }
+
+const PICTURE_MM = { w: 182, h: 96 };
 
 type Cell = string | { content: string; colSpan?: number; styles: Record<string, unknown> };
 
@@ -157,6 +161,17 @@ export async function downloadPresentationPdf(input: PresentationInput): Promise
   const isHeading = (r: Cell[]) => r.length === 1;
   let rest = body;
   let startY = boxY + boxHeight + 8;
+  if (input.picture) {
+    doc.addImage(input.picture, 'JPEG', marginX, startY, PICTURE_MM.w, PICTURE_MM.h, undefined, 'FAST');
+    doc.setDrawColor(209, 213, 219);
+    doc.setLineWidth(0.2);
+    doc.rect(marginX, startY, PICTURE_MM.w, PICTURE_MM.h);
+    doc.setFont('helvetica', 'italic');
+    doc.setFontSize(8);
+    doc.setTextColor(107, 114, 128);
+    doc.text('3D view of the design. Shapes and colours are indicative.', marginX, startY + PICTURE_MM.h + 4);
+    startY += PICTURE_MM.h + 9;
+  }
   while (rest.length) {
     const pageOf: number[] = [];
     const scratch = new jsPDF({ unit: 'mm', format: 'a4' });

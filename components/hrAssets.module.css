@@ -99,6 +99,7 @@
 .pageActions { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; padding-bottom: 8px; }
 
 /* Assign to: Employee or Office */
+.targetPanel { margin-bottom: 16px; }
 .targetRow { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 12px; }
 .target {
   display: flex;

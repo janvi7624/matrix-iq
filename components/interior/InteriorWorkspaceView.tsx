@@ -16,11 +16,12 @@ import { useConfirm } from '../ui/ConfirmDialog';
 import { useToast } from '../ui/ToastProvider';
 import type { ImdCatalogItem, ImdCategory, ImdFamily, ImdMaterial, ImdPriceList } from '@/lib/imd/catalogStore';
 import type { DesignRecord, DesignRoom, DesignRoomItem, DesignVersion } from '@/lib/imd/designStore';
-import { priceDesign, type MaterialRole, type PricingRoomItem } from '@/lib/imd/pricing';
+import { priceDesign, type Boq, type MaterialRole, type PricingRoomItem } from '@/lib/imd/pricing';
 import { STATUS_TONE } from './InteriorDesignsView';
 import type { DesignDrawing } from '@/lib/imd/drawingStore';
-import { decodeDxf, parseDxf } from '@/lib/imd/dxf';
+import { decodeDxf, mmPerUnit, parseDxf } from '@/lib/imd/dxf';
 import { applyPlan, counts, planMismatch, renameRoom } from '@/lib/imd/plan';
+import { shows, specFinder } from '@/lib/imd/plan3d';
 import FloorPlanModal, { type OpenPlan, type PlanResult } from './FloorPlanModal';
 import styles from './imd.module.css';
 
@@ -38,6 +39,8 @@ const tmpId = () => `new-${Date.now()}-${seq++}`;
 
 /** The design's drawing. `id` is null until the file has been uploaded; `drawing` and `bytes` are read when it is first opened. */
 type Plan = Omit<DesignDrawing, 'id'> & { id: string | null; bytes: OpenPlan['bytes'] | null; drawing: OpenPlan['drawing'] | null };
+/** 3D picture in the proposal PDF, in pixels; shaped like PICTURE_MM in presentationPdf.ts. */
+const PICTURE = { width: 1820, height: 960 };
 const through = (bytes: BodyInit, by: CompressionStream | DecompressionStream) => new Response(new Response(bytes).body!.pipeThrough(by));
 
 type Catalogue = { items: ImdCatalogItem[]; materials: ImdMaterial[]; priceLists: ImdPriceList[]; categories?: ImdCategory[]; families?: ImdFamily[] };
@@ -163,16 +166,22 @@ export default function InteriorWorkspaceView({ designId }: { designId: string }
     return priceDesign([{ ...it, room: '', catalogItem: c }], cat.materials, { ...design.settings, installationPercent: 0 }, overridesFor(cat.priceLists, design.price_list_id)).totals.taxable;
   }
 
+  /** The design's drawing, read from the server the first time. */
+  async function readDrawing(p: Plan): Promise<OpenPlan['drawing']> {
+    if (p.drawing) return p.drawing;
+    const res = await fetch(`/api/interior/designs/${designId}/drawing?file=1`);
+    if (!res.ok) throw new Error((await res.json()).error || 'Could not open the drawing');
+    const bytes = new Uint8Array(await through(await res.blob(), new DecompressionStream('gzip')).arrayBuffer());
+    const drawing = parseDxf(decodeDxf(bytes));
+    setPlan((now) => (now?.id === p.id ? { ...now, drawing, bytes } : now));
+    return drawing;
+  }
+
   async function openPlan() {
     if (!plan) return;
-    if (plan.drawing) return setPlanOpen(true);
     setOpening(true);
     try {
-      const res = await fetch(`/api/interior/designs/${designId}/drawing?file=1`);
-      if (!res.ok) throw new Error((await res.json()).error || 'Could not open the drawing');
-      const bytes = new Uint8Array(await through(await res.blob(), new DecompressionStream('gzip')).arrayBuffer());
-      const drawing = parseDxf(decodeDxf(bytes));
-      setPlan((p) => p && { ...p, drawing, bytes });
+      await readDrawing(plan);
       setPlanOpen(true);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Could not open the drawing');
@@ -287,11 +296,23 @@ export default function InteriorWorkspaceView({ designId }: { designId: string }
       const res = await fetch(`/api/interior/designs/${designId}/versions?versionId=${v.id}`);
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Could not load the version');
+      const lines = (json.version.boq as Boq).lines;
+      let picture: string | null = null;
+      if (plan && shows(lines, plan.pieces)) {
+        try {
+          const drawing = await readDrawing(plan);
+          const { planPicture } = await import('./plan3dScene');
+          picture = planPicture({ drawing, mm: mmPerUnit(plan.unit), pieces: plan.pieces, roomNames: plan.roomNames, heightOf: (id) => itemById.get(id)?.height_mm, specOf: specFinder(lines) }, PICTURE.width, PICTURE.height);
+        } catch (e) {
+          console.error(e);
+          toast.info('The 3D picture could not be made, so the PDF is without it.');
+        }
+      } else if (plan?.pieces.some(counts)) toast.info(`The drawing has changed since v${v.version_no}, so its PDF is without the 3D picture.`);
       const { downloadPresentationPdf } = await import('@/lib/imd/presentationPdf');
       await downloadPresentationPdf({
         designName: design.name, clientName: design.client_name, projectName: design.project_name,
         versionNo: v.version_no, versionLabel: v.label, preparedBy: v.created_by_name || design.created_by_name,
-        boq: json.version.boq, branding
+        boq: json.version.boq, branding, picture
       });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Could not create the PDF');
@@ -623,7 +644,7 @@ export default function InteriorWorkspaceView({ designId }: { designId: string }
         </Modal>
       )}
       {planOpen && (
-        <FloorPlanModal designId={designId} items={cat.items} priceOf={piecePrice} readOnly={locked} roomNames={design.rooms.map((r) => r.name)}
+        <FloorPlanModal designId={designId} items={cat.items} priceOf={piecePrice} lines={boq.lines} readOnly={locked} roomNames={design.rooms.map((r) => r.name)}
           current={plan?.drawing && plan.bytes ? { ...plan, drawing: plan.drawing, bytes: plan.bytes } : null} onApply={applyDrawing} onClose={() => setPlanOpen(false)} />
       )}
     </AppShell>

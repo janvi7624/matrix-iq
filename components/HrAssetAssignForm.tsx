@@ -105,7 +105,7 @@ export default function HrAssetAssignForm({ initialEmployeeId, canManageRooms, i
       </div>
 
       {canManageRooms && (
-        <section className={rd.panel}>
+        <section className={`${rd.panel} ${s.targetPanel}`}>
           <h3 className={rd.panelTitle}>Assign to</h3>
           <div className={s.targetRow} role="radiogroup" aria-label="Assign to">
             {TARGETS.map(({ value, label, text, Icon }) => (

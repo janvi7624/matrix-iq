@@ -35,6 +35,8 @@ export interface DxfDrawing {
   /** $INSUNITS: 0 when the file does not say. */
   units: number;
   paths: Path[];
+  /** The layer of each of `paths`. */
+  layers: string[];
   closed: Path[];
   objects: DxfObject[];
   texts: DxfText[];
@@ -268,7 +270,7 @@ export function parseDxf(text: string): DxfDrawing {
     else current?.entities.push(e);
   }
 
-  const out: DxfDrawing = { units, paths: [], closed: [], objects: [], texts: [], bounds: { minX: 0, minY: 0, maxX: 0, maxY: 0 }, skipped: {}, truncated: false };
+  const out: DxfDrawing = { units, paths: [], layers: [], closed: [], objects: [], texts: [], bounds: { minX: 0, minY: 0, maxX: 0, maxY: 0 }, skipped: {}, truncated: false };
   let points = 0;
   const visible = (e: Entity) => !hidden.has(str(e, 8)) && num(e, 67) !== 1 && num(e, 60) !== 1;
   const ocs = (e: Entity): Matrix => (e.type !== 'LINE' && e.type !== 'ELLIPSE' && num(e, 230, 1) < 0 ? MIRROR_X : IDENTITY);
@@ -317,10 +319,11 @@ export function parseDxf(text: string): DxfDrawing {
     return { minX, minY, maxX, maxY };
   };
 
-  const draw = (path: Path) => {
+  const draw = (path: Path, layer: string) => {
     points += path.length;
     if (points > MAX_POINTS) { out.truncated = true; return; }
     out.paths.push(path);
+    out.layers.push(layer);
   };
 
   const entities = readEntities(sections.ENTITIES);
@@ -374,7 +377,7 @@ export function parseDxf(text: string): DxfDrawing {
         if (!p) continue;
         const full = mul(m, ocs(e));
         const path = p.path.map((x) => at(full, x));
-        draw(path);
+        draw(path, str(e, 8));
         if (p.closed) out.closed.push(path);
       } else if (!['ATTRIB', 'ATTDEF', 'VIEWPORT', 'POINT'].includes(e.type)) {
         out.skipped[e.type] = (out.skipped[e.type] || 0) + 1;
