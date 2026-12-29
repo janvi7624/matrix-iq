@@ -81,7 +81,9 @@ export const SECTION_ICON: Record<string, LucideIcon> = {
   Partners: Handshake,
   // Interior & Modular Design, likewise split out of Sales
   // (INTERIOR_RESECTION_KEYS in lib/moduleConfigStore.ts).
-  Interior: Sofa
+  Interior: Sofa,
+  // CRM – Sales Workspace (salesCrm in lib/moduleCatalog.ts).
+  CRM: Target
 };
 
 export const DEFAULT_SECTION_ICON: LucideIcon = FolderKanban;

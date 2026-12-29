@@ -268,6 +268,47 @@ export const MODULE_SOP: Record<string, ModuleSop> = {
     ],
     rules: ['There is no time-tracking, hours or billable field anywhere in TMS, by explicit decision. Do not look for one.']
   },
+  // ----------------------------------------------------------------------- CRM (demo)
+  'crm-dashboard': {
+    steps: ['Open CRM - Dashboard for the sales picture: leads, pipeline value, expected revenue, won and lost deals and upcoming activities.'],
+    rules: ['The CRM workspace is a demo: its records are sample data kept only in your browser.']
+  },
+  'crm-leads': {
+    steps: ['Add leads with their source, status and owner; when one is ready, use Convert to create its contact, account and (optionally) deal.'],
+    rules: ['The CRM workspace is a demo: its records are sample data kept only in your browser.']
+  },
+  'crm-contacts': {
+    steps: ['Keep each person under their account, and log calls and meetings so their communication history stays complete.'],
+    rules: ['The CRM workspace is a demo: its records are sample data kept only in your browser.']
+  },
+  'crm-accounts': {
+    steps: ['Record each company once, with its owner and industry; its contacts, deals and activities are listed on the account.'],
+    rules: ['The CRM workspace is a demo: its records are sample data kept only in your browser.']
+  },
+  'crm-deals': {
+    steps: ['Create a deal against an account, keep its stage and closing date current; the probability follows the stage unless you change it.'],
+    rules: ['The CRM workspace is a demo: its records are sample data kept only in your browser.']
+  },
+  'crm-activities': {
+    steps: ['Schedule tasks, calls and meetings against a lead, contact, account or deal, and mark them completed when done.'],
+    rules: ['The CRM workspace is a demo: its records are sample data kept only in your browser.']
+  },
+  'crm-pipeline': {
+    steps: ['Drag deals between stages on the pipeline board; each column shows its total and expected revenue.'],
+    rules: ['The CRM workspace is a demo: its records are sample data kept only in your browser.']
+  },
+  'crm-campaigns': {
+    steps: ['Record each campaign with its budget, audience and expected revenue; leads tagged with the campaign count towards its results.'],
+    rules: ['The CRM workspace is a demo: its records are sample data kept only in your browser.']
+  },
+  'crm-reports': {
+    steps: ['Use CRM - Reports for lead sources, conversion, sales by owner and revenue by month.'],
+    rules: ['The CRM workspace is a demo: its records are sample data kept only in your browser.']
+  },
+  'crm-settings': {
+    steps: ['Maintain the lead sources, lead statuses, deal stages and other lists the CRM forms offer.'],
+    rules: ['The CRM workspace is a demo: its records are sample data kept only in your browser.']
+  },
   'tms-projects-workspace': {
     steps: [
       'Open Projects under TMS for project workspaces: a dashboard of every project, then each project\'s overview, tasks, board, list, timeline, team and activity.',

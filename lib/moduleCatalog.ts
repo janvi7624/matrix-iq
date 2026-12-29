@@ -283,6 +283,18 @@ const SEEDS: Seed[] = [
     dependsOn: [],
     navKeys: ['tms-projects-workspace'],
     routePrefixes: ['/tms/workspace']
+  },
+  {
+    // CRM – Sales Workspace (a browser-only demo for now): its own sidebar
+    // section, separate from the Sales section's Leads / Quotations. No plan
+    // includes it and its screens are seeded switched off.
+    key: 'salesCrm',
+    name: 'CRM – Sales Workspace',
+    category: 'Sales & CRM',
+    description: 'Zoho-style CRM workspace: leads, contacts, accounts, deals, activities, pipeline, campaigns, reports and settings.',
+    dependsOn: [],
+    navKeys: ['crm-dashboard', 'crm-leads', 'crm-contacts', 'crm-accounts', 'crm-deals', 'crm-activities', 'crm-pipeline', 'crm-campaigns', 'crm-reports', 'crm-settings'],
+    routePrefixes: ['/crm']
   }
 ];
 

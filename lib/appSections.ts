@@ -15,6 +15,7 @@ const PRIVATE_APP_SECTIONS = new Set([
   'billing',
   'change-password',
   'clients',
+  'crm',
   'customer-response',
   'daily-reports',
   'demo-schedule',
