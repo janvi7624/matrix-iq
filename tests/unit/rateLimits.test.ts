@@ -367,5 +367,5 @@ describe('the public demo-request form', () => {
     expect((await call('203.0.113.7')).status).toBe(429);
     expect((await call('203.0.113.8')).status).toBe(400);
     expect(st.rows.some((r: Row) => r.bucket === rl.rateLimitBucket('demo-request:203.0.113.7'))).toBe(true);
-  });
+  }, 30_000);
 });

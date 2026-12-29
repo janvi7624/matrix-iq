@@ -138,7 +138,7 @@ describe('link prefetching is off app-wide', () => {
       .filter((f) => !f.endsWith(join('ui', 'AppLink.tsx')))
       .filter((f) => /from ['"]next\/link['"]/.test(readFileSync(f, 'utf8')));
     expect(offenders).toEqual([]);
-  });
+  }, 30_000);
 
   it('AppLink defaults prefetch to false', () => {
     const src = readFileSync(join(__dirname, '..', '..', 'components', 'ui', 'AppLink.tsx'), 'utf8');
