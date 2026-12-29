@@ -98,6 +98,33 @@
 .page { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .pageActions { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; padding-bottom: 8px; }
 
+/* Assign to: Employee or Office */
+.targetRow { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 12px; }
+.target {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--mx-border);
+  border-radius: var(--mx-radius-md, 10px);
+  background: var(--mx-surface, #fff);
+  font: inherit;
+  text-align: left;
+  color: var(--mx-ink-muted);
+  cursor: pointer;
+}
+.target:hover { border-color: var(--mx-border-strong, var(--mx-border)); }
+.targetActive, .targetActive:hover { border-color: var(--mx-brand); background: var(--mx-brand-subtle, #fff1f1); }
+.targetIcon { display: grid; place-items: center; flex-shrink: 0; width: 38px; height: 38px; border-radius: 10px; background: var(--mx-surface-2, #f8fafc); }
+.targetActive .targetIcon { background: var(--mx-brand); color: #fff; }
+.targetText { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 12.5px; }
+.targetLabel { font-size: 14px; font-weight: 700; color: var(--mx-ink); }
+
+/* Office rooms */
+.roomPick { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+.roomPick .field { flex: 1 1 240px; max-width: 420px; }
+.roomBar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 14px; border: 1px solid var(--mx-border); border-radius: var(--mx-radius-md, 10px); background: var(--mx-surface-2, #f8fafc); }
+
 /* Row action icons: View / Edit / Replace / Delete — one size, tinted on hover. */
 .rowActions :global(button) { border-radius: 8px; }
 .actView:hover { color: var(--mx-brand, #dc2626); background: var(--mx-brand-subtle, #fef2f2); }

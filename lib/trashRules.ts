@@ -551,6 +551,23 @@ export const RESTORE_ONLY_TYPES: readonly RestoreOnlyTypeConfig[] = [
     restoreMode: 'employee_asset'
   },
   {
+    key: 'asset_room',
+    label: 'Office rooms',
+    table: 'asset_rooms',
+    deletedColumn: 'deleted_at',
+    createdColumn: 'created_at',
+    displayName: (r) => join(r.name)
+  },
+  {
+    key: 'room_asset',
+    label: 'Office assets',
+    table: 'room_assets',
+    deletedColumn: 'deleted_at',
+    createdColumn: 'created_at',
+    displayName: (r) => join(r.other_name || r.item_type, r.item_kind, r.quantity),
+    parent: { column: 'room_id', table: 'asset_rooms', deletedColumn: 'deleted_at', label: 'Room', display: (p) => join(p.name) }
+  },
+  {
     key: 'asset_master',
     label: 'Asset master items',
     table: 'asset_master',

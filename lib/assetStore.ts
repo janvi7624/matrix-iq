@@ -22,11 +22,11 @@ import {
 
 type Row = Record<string, unknown>;
 
-async function select<T = Row>(sql: string, replacements: Record<string, unknown>, transaction?: Transaction): Promise<T[]> {
+export async function select<T = Row>(sql: string, replacements: Record<string, unknown>, transaction?: Transaction): Promise<T[]> {
   return (await sequelize.query(sql, { replacements, type: QueryTypes.SELECT, transaction })) as T[];
 }
 
-async function exec(sql: string, replacements: Record<string, unknown>, transaction?: Transaction): Promise<void> {
+export async function exec(sql: string, replacements: Record<string, unknown>, transaction?: Transaction): Promise<void> {
   await sequelize.query(sql, { replacements, transaction });
 }
 
@@ -50,7 +50,7 @@ function rethrow(error: unknown): never {
   throw error;
 }
 
-async function guarded<T>(fn: () => Promise<T>): Promise<T> {
+export async function guarded<T>(fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
   } catch (error) {

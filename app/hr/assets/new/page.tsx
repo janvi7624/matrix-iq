@@ -9,8 +9,9 @@ import HrAssetAssignForm from '@/components/HrAssetAssignForm';
 
 // Assign assets — its own page (like Add Expense), not a modal over the
 // list. Same gate as app/hr/assets/page.tsx; ?employee=<id> pre-fills the
-// employee the list was filtered to.
-export default async function NewHrAssetPage({ searchParams }: { searchParams: Promise<{ employee?: string }> }) {
+// employee the list was filtered to; ?for=office&room=<id> opens the Office
+// half with that room picked.
+export default async function NewHrAssetPage({ searchParams }: { searchParams: Promise<{ employee?: string; for?: string; room?: string }> }) {
   const cookieStore = await cookies();
   const session = await verifySessionToken(cookieStore.get(SESSION_COOKIE)?.value);
   if (!session) redirect('/login');
@@ -22,6 +23,13 @@ export default async function NewHrAssetPage({ searchParams }: { searchParams: P
   const access = await resolveAssetAccess(viewer);
   if (!access) redirect('/');
 
-  const { employee } = await searchParams;
-  return <HrAssetAssignForm initialEmployeeId={typeof employee === 'string' ? employee : ''} />;
+  const { employee, for: target, room } = await searchParams;
+  return (
+    <HrAssetAssignForm
+      initialEmployeeId={typeof employee === 'string' ? employee : ''}
+      canManageRooms={access.canManageRooms}
+      initialTarget={target === 'office' && access.canManageRooms ? 'office' : 'employee'}
+      initialRoomId={typeof room === 'string' ? room : ''}
+    />
+  );
 }

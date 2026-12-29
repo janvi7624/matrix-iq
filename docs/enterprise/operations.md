@@ -142,6 +142,8 @@ Set the switch back and restart (`CSP_MODE` needs a rebuild). See the exception 
 | `20270103100000-acquisition-self-approval` | Re-adds the author-is-not-the-decider CHECK on `acquisition_pitches`; nothing is lost. Fails, and changes nothing, if a self-approved or self-rejected pitch exists — undo those decisions first. |
 | `20270105100000-hr-hiring` | Drops the twelve `hiring_*` tables. Jobs, candidates, applications, AI analyses, interviews, notes, connectors and the candidate email log are lost; take a backup first. Resume files stay in storage under `hiring/resumes/` and must be deleted separately if required. `ai_runs` rows with purpose `resume_analysis` are kept. |
 | `20270106100000-hiring-interviewer-response` | Drops the three `reschedule_*` columns from `hiring_interviewers`. Open reschedule requests are lost; interviewer approvals, rejections and feedback are kept. |
+| `20270107100000-imd-design-drawings` | Drops `imd_design_drawings`: uploaded floor plans and the edits made on them are lost. Designs, their rooms and items, versions and quotations are kept. |
+| `20270108100000-office-room-assets` | Drops `room_assets` and `asset_rooms`: the office rooms and the item counts in them are lost. Employee asset records are kept. |
 | `20261228100000-infrastructure-file-moves` | Drops the file-move history. No file is touched: copied files stay in both places. Wait until no move is running. |
 | `20261226100000-platform-totp-replay` | Drops `totp_last_step`. Safe, but authenticator codes become reusable within their window again. |
 | `20261225100000-database-config-vault-refs` | Refuses while any database configuration uses a `vault:` password. Move those to `env:` references first. |

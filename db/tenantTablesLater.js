@@ -18,7 +18,9 @@ const LATER_TENANT_TABLES = [
   // 20270105100000-hr-hiring.js (raw SQL, no model)
   'hiring_settings', 'hiring_jobs', 'hiring_connectors', 'hiring_candidates', 'hiring_applications',
   'hiring_analyses', 'hiring_stage_history', 'hiring_notes', 'hiring_interviews', 'hiring_interviewers',
-  'hiring_activities', 'hiring_emails'
+  'hiring_activities', 'hiring_emails',
+  // 20270108100000-office-room-assets.js (raw SQL, no model)
+  'asset_rooms', 'room_assets'
 ];
 
 module.exports = { LATER_TENANT_TABLES };

@@ -129,11 +129,11 @@ describe('resolveBundle', () => {
   });
 
   it('refuses an organisation database that has every migration except the newest one', async () => {
-    const { resolveBundle, ensureRoutingSnapshot } = await router([{ ...targetA, schemaVersion: '20270105100000-hr-hiring.js' }]);
+    const { resolveBundle, ensureRoutingSnapshot } = await router([{ ...targetA, schemaVersion: '20270107100000-imd-design-drawings.js' }]);
     await ensureRoutingSnapshot();
     expect(() => runAsOrg(ORG_A, resolveBundle)).toThrow(DatabaseUnavailableError);
 
-    const after = await router([{ ...targetA, schemaVersion: '20270106100000-hiring-interviewer-response.js' }]);
+    const after = await router([{ ...targetA, schemaVersion: '20270108100000-office-room-assets.js' }]);
     await after.ensureRoutingSnapshot();
     expect(runAsOrg(ORG_A, after.resolveBundle)).toBe(dedicatedA);
   });

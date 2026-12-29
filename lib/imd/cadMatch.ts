@@ -1,4 +1,4 @@
-import type { DxfDrawing, DxfObject, Path, Pt } from './dxf';
+import type { DxfDrawing, Path, Pt } from './dxf';
 
 // Turns a parsed floor plan into rows to review: the same block in the same
 // room is one row, matched to a catalogue module by name and size. Pure, so
@@ -92,7 +92,7 @@ export function tokens(name: string): string[] {
     .replace(/\d{3,}/g, ' ').replace(/(\d)([a-z])/g, '$1 $2').replace(/([a-z])(\d)/g, '$1 $2');
   return [...new Set(s.split(/[^a-z0-9]+/).filter(Boolean).map((t) => SYNONYMS[t] ?? t).filter((t) => t && (t.length > 1 || /[2-9]/.test(t)) && !/^0/.test(t)))];
 }
-const head = (t: string[]) => HEADS.find((h) => t.includes(h)) ?? null;
+export const head = (t: string[]) => HEADS.find((h) => t.includes(h)) ?? null;
 const flat = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '');
 
 /** 1 = same footprint either way round; null when the module has no size. */
@@ -134,9 +134,10 @@ export function matchModule(block: string, w: number, d: number, room: string, m
   };
 }
 
-export function groupObjects(d: DxfDrawing, mm: number, modules: CadModule[]): { groups: CadGroup[]; rooms: CadRoom[]; leftOut: number } {
+/** The rooms of a plan, and which one a point is in. */
+export function roomFinder(d: DxfDrawing, mm: number): { rooms: CadRoom[]; roomAt: (o: { x: number; y: number }) => string } {
   const rooms = findRooms(d, mm);
-  const roomOf = (o: DxfObject): string => {
+  const roomAt = (o: { x: number; y: number }): string => {
     const holding = rooms.filter((r) => r.outline && inside([o.x, o.y], r.outline));
     // An open-plan outline can hold two names (Living and Dining): the nearer one wins.
     const nearest = (list: typeof rooms) => list.map((r) => ({ r, far: Math.hypot(r.x - o.x, r.y - o.y) * mm })).sort((a, b) => a.far - b.far)[0];
@@ -144,18 +145,23 @@ export function groupObjects(d: DxfDrawing, mm: number, modules: CadModule[]): {
     const n = nearest(rooms);
     return n && n.far < 5000 ? n.r.room.name : NO_ROOM;
   };
+  return { rooms: rooms.map((r) => r.room), roomAt };
+}
+
+export function groupObjects(d: DxfDrawing, mm: number, modules: CadModule[]): { groups: CadGroup[]; rooms: CadRoom[]; leftOut: number } {
+  const { rooms, roomAt } = roomFinder(d, mm);
   const map = new Map<string, CadGroup>();
   let leftOut = 0;
   for (const o of d.objects) {
     const [w, dep] = [Math.round(o.w * mm), Math.round(o.d * mm)];
     if (NOT_FURNITURE.test(o.block.replace(/_/g, ' ')) || Math.max(w, dep) < 200) { leftOut++; continue; }
-    const room = roomOf(o);
+    const room = roomAt(o);
     const key = [o.block.toUpperCase(), room, Math.round(w / 50), Math.round(dep / 50)].join('|');
     const g = map.get(key);
     if (g) { g.qty++; g.objectIds.push(o.id); continue; }
     map.set(key, { id: `g${map.size + 1}`, block: o.block, layer: o.layer, room, qty: 1, width_mm: w, depth_mm: dep, objectIds: [o.id], ...matchModule(o.block, w, dep, room, modules) });
   }
-  const order = new Map(rooms.map((r, i) => [r.room.name, i]));
+  const order = new Map(rooms.map((r, i) => [r.name, i]));
   const groups = [...map.values()].sort((a, b) => (order.get(a.room) ?? 999) - (order.get(b.room) ?? 999));
-  return { groups, rooms: rooms.map((r) => r.room), leftOut };
+  return { groups, rooms, leftOut };
 }

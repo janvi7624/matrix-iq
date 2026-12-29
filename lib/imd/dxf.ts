@@ -1,5 +1,5 @@
 // Reads a 2D floor plan from an ASCII DXF file. Pure: no DOM, no database, so
-// the browser parses the file (it is never uploaded) and tests run the same code.
+// the browser parses the file and tests run the same code.
 //
 // What comes out: line work to draw, the inserted blocks (furniture is almost
 // always a block) with their real footprint, the texts, and the closed
@@ -8,11 +8,14 @@
 
 export type Pt = [number, number];
 export type Path = Pt[];
-type Matrix = [number, number, number, number, number, number];
-interface Entity { type: string; codes: [number, string][] }
+export type Matrix = [number, number, number, number, number, number];
+/** A code, its value, and the line of the file the code is on. */
+type Pair = [code: number, value: string, line: number];
+interface Entity { type: string; line: number; codes: [number, string][] }
 interface Block { name: string; base: Pt; entities: Entity[] }
 
 export interface DxfObject {
+  /** Its place in the file. Saved with a design's plan, so the same file must keep giving the same ids. */
   id: string;
   block: string;
   layer: string;
@@ -24,6 +27,8 @@ export interface DxfObject {
   d: number;
   rotation: number;
   paths: Path[];
+  /** The INSERT it comes from, for writing the drawing back (lib/imd/dxfExport.ts). */
+  from: { line: number; nested: boolean; matrix: Matrix; base: Pt };
 }
 export interface DxfText { text: string; x: number; y: number }
 export interface DxfDrawing {
@@ -65,12 +70,12 @@ const MAX_DEPTH = 10;
 const IDENTITY: Matrix = [1, 0, 0, 1, 0, 0];
 const MIRROR_X: Matrix = [-1, 0, 0, 1, 0, 0];
 
-const mul = (m: Matrix, n: Matrix): Matrix => [
+export const mul = (m: Matrix, n: Matrix): Matrix => [
   m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1],
   m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3],
   m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]
 ];
-const at = (m: Matrix, [x, y]: Pt): Pt => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+export const at = (m: Matrix, [x, y]: Pt): Pt => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
 
 const str = (e: Entity, code: number) => e.codes.find((c) => c[0] === code)?.[1] ?? '';
 const num = (e: Entity, code: number, fallback = 0) => {
@@ -195,12 +200,12 @@ function entityPath(e: Entity): { path: Path; closed: boolean } | null {
 }
 
 /** Groups a section's code pairs into entities; old-style POLYLINE vertices are folded into their polyline. */
-function readEntities(pairs: [number, string][]): Entity[] {
+function readEntities(pairs: Pair[]): Entity[] {
   const out: Entity[] = [];
   let poly: Entity | null = null;
-  for (const [code, value] of pairs) {
+  for (const [code, value, line] of pairs) {
     if (code === 0) {
-      const e: Entity = { type: value, codes: [] };
+      const e: Entity = { type: value, line, codes: [] };
       if (value === 'POLYLINE') poly = e;
       else if (value === 'SEQEND') poly = null;
       else if (value !== 'VERTEX') poly = null;
@@ -218,13 +223,13 @@ function readEntities(pairs: [number, string][]): Entity[] {
 
 export function parseDxf(text: string): DxfDrawing {
   const lines = text.split(/\r\n|\r|\n/);
-  const pairs: [number, string][] = [];
+  const pairs: Pair[] = [];
   for (let i = 0; i + 1 < lines.length; i += 2) {
     const code = parseInt(lines[i], 10);
     if (Number.isNaN(code)) throw new DxfError('This file could not be read as a DXF drawing. It may be damaged or another type of file.');
-    if (code !== 999) pairs.push([code, code === 1 || code === 3 ? lines[i + 1] : lines[i + 1].trim()]);
+    if (code !== 999) pairs.push([code, code === 1 || code === 3 ? lines[i + 1] : lines[i + 1].trim(), i]);
   }
-  const sections: Record<string, [number, string][]> = {};
+  const sections: Record<string, Pair[]> = {};
   for (let i = 0; i < pairs.length; i++) {
     if (pairs[i][0] !== 0 || pairs[i][1] !== 'SECTION' || pairs[i + 1]?.[0] !== 2) continue;
     const start = i + 2;
@@ -356,7 +361,8 @@ export function parseDxf(text: string): DxfDrawing {
           out.objects.push({
             id: `o${out.objects.length}`, block: realName.get(b.name.toUpperCase()) || b.name, layer: str(e, 8),
             x: c[0], y: c[1], w, d, rotation: (Math.atan2(full[1], full[0]) * 180) / Math.PI,
-            paths: points > MAX_POINTS ? [] : paths
+            paths: points > MAX_POINTS ? [] : paths,
+            from: { line: e.line, nested: depth > 0, matrix: full, base: b.base }
           });
         }
       } else if (e.type === 'TEXT' || e.type === 'MTEXT') {

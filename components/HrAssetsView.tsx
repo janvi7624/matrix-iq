@@ -21,6 +21,7 @@ import { useToast } from './ui/ToastProvider';
 import { useConfirm } from './ui/ConfirmDialog';
 import s from './hrAssets.module.css';
 import { AssetLineFields, EmployeeFacts, api, employeeLabel, errorText, linePayload, newLine, today, type LineForm } from './hrAssetForm';
+import { RoomAssetsTab } from './hrRoomAssets';
 import { usePersistentFilter } from '@/lib/persistentFilter';
 import { useOrgBranding } from '@/lib/shellDataStore';
 import { exportListToPdf } from '@/lib/exportPdf';
@@ -44,13 +45,17 @@ import {
 //   Employee Assets  pick an employee (Employee ID dropdown), see their details
 //                    filled in, assign one or more assets, edit / return /
 //                    replace a record. Replacing keeps the old record.
+//   Office Assets    the office rooms and what is in them (hrRoomAssets.tsx);
+//                    also for a handler of Admin items.
 //   Assets Report    employee-wise report: view, Excel, PDF.
 //   Assets Master    the asset names offered when assigning.
 //   Handlers         admins only — who else may handle assets, for whom.
 
-type Tab = 'employees' | 'report' | 'master' | 'handlers';
+type Tab = 'employees' | 'office' | 'report' | 'master' | 'handlers';
 
 interface Props {
+  initialTab: Tab;
+  canManageRooms: boolean;
   isAdmin: boolean;
   canEditMaster: boolean;
   /** Admins and the HR Manager. false = a handler: add, edit and replace only their own entries. */
@@ -103,11 +108,11 @@ function filterQuery(f: ReportFilters): string {
   return p.toString();
 }
 
-export default function HrAssetsView({ isAdmin, canEditMaster, fullAccess, handledDepartments }: Props) {
+export default function HrAssetsView({ initialTab, canManageRooms, isAdmin, canEditMaster, fullAccess, handledDepartments }: Props) {
   const toast = useToast();
   const confirm = useConfirm();
   const router = useRouter();
-  const [tab, setTab] = useState<Tab>('employees');
+  const [tab, setTab] = useState<Tab>(initialTab);
 
   const [employees, setEmployees] = useState<AssetEmployee[]>([]);
   const [master, setMaster] = useState<AssetMasterItem[]>([]);
@@ -569,14 +574,16 @@ export default function HrAssetsView({ isAdmin, canEditMaster, fullAccess, handl
 
   // ---------------------------------------------------------------------------
 
+  const officeTab: { value: Tab; label: string }[] = canManageRooms ? [{ value: 'office', label: 'Office Assets' }] : [];
   const tabs: { value: Tab; label: string }[] = fullAccess
     ? [
         { value: 'employees', label: 'Employee Assets' },
+        ...officeTab,
         { value: 'report', label: 'Assets Report' },
         { value: 'master', label: 'Assets Master' },
         ...(isAdmin ? [{ value: 'handlers' as Tab, label: 'Handlers' }] : [])
       ]
-    : [{ value: 'employees', label: 'My Entries' }];
+    : [{ value: 'employees', label: 'My Entries' }, ...officeTab];
 
   const selected = selectedEmployee ? employeeById.get(selectedEmployee) : undefined;
 
@@ -587,7 +594,7 @@ export default function HrAssetsView({ isAdmin, canEditMaster, fullAccess, handl
       subtitle={
         !fullAccess
           ? `Add, edit and replace the ${handledDepartments?.join(', ') ?? ''} assets you issue to employees — you see the entries you added.`
-          : 'Issue company assets to employees, keep replacement history, and export the employee-wise asset report.'
+          : 'Issue company assets to employees and office rooms, keep replacement history, and export the employee-wise asset report.'
       }
     >
       {tabs.length > 1 && (
@@ -596,7 +603,9 @@ export default function HrAssetsView({ isAdmin, canEditMaster, fullAccess, handl
         </div>
       )}
 
-      {loading && records.length === 0 && !loadError ? (
+      {tab === 'office' ? (
+        <RoomAssetsTab isAdmin={isAdmin} />
+      ) : loading && records.length === 0 && !loadError ? (
         <SkeletonTable columns={8} rows={6} />
       ) : loadError ? (
         <ErrorState message={loadError} onRetry={refresh} />
@@ -623,7 +632,7 @@ export default function HrAssetsView({ isAdmin, canEditMaster, fullAccess, handl
                 />
                 <SearchInput value={search} onChange={setSearch} placeholder="Search asset, brand, serial no…" />
                 <RefreshButton onRefresh={refresh} loading={loading} pushRight />
-                <CommonButton variant="primary" leadingIcon={<Plus />} onClick={openAssign} disabled={!employees.length || !activeMaster.length}>
+                <CommonButton variant="primary" leadingIcon={<Plus />} onClick={openAssign} disabled={!canManageRooms && (!employees.length || !activeMaster.length)}>
                   Assign assets
                 </CommonButton>
               </FilterBar>
@@ -739,7 +748,7 @@ export default function HrAssetsView({ isAdmin, canEditMaster, fullAccess, handl
           {tab === 'handlers' && isAdmin && (
             <>
               <div className={s.notice}>
-                Admins and the HR Manager (set in Department Master) can always manage every asset. Add anyone else here and choose which asset items they handle — for example IT items to your IT person and Admin items to your admin person. A handler adds entries — issues those items to any employee — and can edit and replace just the entries they added. The three tabs (Employee Assets, Assets Report, Assets Master) stay with admins and the HR Manager.
+                Admins and the HR Manager (set in Department Master) can always manage every asset. Add anyone else here and choose which asset items they handle — for example IT items to your IT person and Admin items to your admin person. A handler adds entries — issues those items to any employee — and can edit and replace just the entries they added. Someone who handles Admin items can also manage Office Assets. Employee Assets, Assets Report and Assets Master stay with admins and the HR Manager.
               </div>
               <FilterBar>
                 <RefreshButton onRefresh={loadHandlers} pushRight />

@@ -2,6 +2,7 @@ import { QueryTypes, type Transaction } from 'sequelize';
 import { sequelize } from '../db';
 import { sqlOrgId } from '../tenant/scoping';
 import { ImdError, listItems, listMaterials, listPriceLists, overridesFrom } from './catalogStore';
+import { savePlan } from './drawingStore';
 import { priceDesign, type Boq, type PricingRoomItem, type PricingSettings } from './pricing';
 
 // Designs on a Sales project: design → rooms → items, plus frozen versions.
@@ -215,7 +216,7 @@ export function normalizeWorkspace(body: Record<string, unknown>) {
   return { settings, rooms, name: String(body.name ?? '').trim().slice(0, 200), notes: String(body.notes ?? '').slice(0, 4000), price_list_id: typeof body.price_list_id === 'string' && UUID.test(body.price_list_id) ? body.price_list_id : null };
 }
 
-/** Replace rooms/items and settings in one transaction. */
+/** Replace rooms/items and settings, and the drawing when `plan` is sent, in one transaction. */
 export async function saveWorkspace(id: string, body: Record<string, unknown>): Promise<void> {
   const org = await sqlOrgId('imd design save');
   const w = normalizeWorkspace(body);
@@ -246,6 +247,7 @@ export async function saveWorkspace(id: string, body: Record<string, unknown>): 
         );
       }
     }
+    if (body.plan !== undefined) await savePlan(org, id, body.plan, t);
   });
 }
 

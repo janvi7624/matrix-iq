@@ -1,8 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from '../ui/AppLink';
-import { Copy, FileUp, Plus, Save, Trash2, History, FileText, Share2, Link2Off } from 'lucide-react';
+import { Copy, FileUp, PencilRuler, Plus, Save, Trash2, History, FileText, Share2, Link2Off } from 'lucide-react';
 import type { ShareLink } from '@/lib/imd/shareStore';
 import { useOrgBranding } from '@/lib/shellDataStore';
 import { FileDown } from 'lucide-react';
@@ -12,12 +12,16 @@ import SearchInput from '../ui/SearchInput';
 import ErrorState from '../ui/ErrorState';
 import { SkeletonDetail } from '../ui/Skeleton';
 import Modal, { ModalCancelButton, ModalOkButton } from '../ui/Modal';
+import { useConfirm } from '../ui/ConfirmDialog';
 import { useToast } from '../ui/ToastProvider';
 import type { ImdCatalogItem, ImdCategory, ImdFamily, ImdMaterial, ImdPriceList } from '@/lib/imd/catalogStore';
 import type { DesignRecord, DesignRoom, DesignRoomItem, DesignVersion } from '@/lib/imd/designStore';
 import { priceDesign, type MaterialRole, type PricingRoomItem } from '@/lib/imd/pricing';
 import { STATUS_TONE } from './InteriorDesignsView';
-import CadImportModal, { type CadPick } from './CadImportModal';
+import type { DesignDrawing } from '@/lib/imd/drawingStore';
+import { decodeDxf, parseDxf } from '@/lib/imd/dxf';
+import { applyPlan, counts, planMismatch, renameRoom } from '@/lib/imd/plan';
+import FloorPlanModal, { type OpenPlan, type PlanResult } from './FloorPlanModal';
 import styles from './imd.module.css';
 
 const inr = (n: number) => `₹${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -32,6 +36,10 @@ const ROLES: { role: MaterialRole; label: string; kinds: string[] }[] = [
 let seq = 0;
 const tmpId = () => `new-${Date.now()}-${seq++}`;
 
+/** The design's drawing. `id` is null until the file has been uploaded; `drawing` and `bytes` are read when it is first opened. */
+type Plan = Omit<DesignDrawing, 'id'> & { id: string | null; bytes: OpenPlan['bytes'] | null; drawing: OpenPlan['drawing'] | null };
+const through = (bytes: BodyInit, by: CompressionStream | DecompressionStream) => new Response(new Response(bytes).body!.pipeThrough(by));
+
 type Catalogue = { items: ImdCatalogItem[]; materials: ImdMaterial[]; priceLists: ImdPriceList[]; categories?: ImdCategory[]; families?: ImdFamily[] };
 
 function overridesFor(lists: ImdPriceList[], id: string | null) {
@@ -43,6 +51,7 @@ function overridesFor(lists: ImdPriceList[], id: string | null) {
 
 export default function InteriorWorkspaceView({ designId }: { designId: string }) {
   const toast = useToast();
+  const confirm = useConfirm();
   const branding = useOrgBranding();
   const [design, setDesign] = useState<DesignRecord | null>(null);
   const [versions, setVersions] = useState<DesignVersion[]>([]);
@@ -51,7 +60,12 @@ export default function InteriorWorkspaceView({ designId }: { designId: string }
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [picker, setPicker] = useState<string | null>(null); // room id
-  const [cadOpen, setCadOpen] = useState(false);
+  const [plan, setPlan] = useState<Plan | null>(null);
+  /** The drawing is sent with Save only when it was changed here. */
+  const [planDirty, setPlanDirty] = useState(false);
+  const [planError, setPlanError] = useState(false);
+  const [planOpen, setPlanOpen] = useState(false);
+  const [opening, setOpening] = useState(false);
   const [pickQuery, setPickQuery] = useState('');
   const [pickCategory, setPickCategory] = useState('');
   const [pickFamily, setPickFamily] = useState('');
@@ -75,6 +89,12 @@ export default function InteriorWorkspaceView({ designId }: { designId: string }
       setVersions(dj.versions);
       const lr = await fetch(`/api/interior/designs/${designId}/share`);
       if (lr.ok) setLinks((await lr.json()).links);
+      const pr = await fetch(`/api/interior/designs/${designId}/drawing`);
+      const saved = pr.ok ? ((await pr.json()).drawing as DesignDrawing | null) : null;
+      setPlanError(!pr.ok);
+      // The file itself never changes, so what was already read stays.
+      setPlan((was) => saved && { ...saved, ...(was?.id === saved.id ? { drawing: was.drawing, bytes: was.bytes } : { drawing: null, bytes: null }) });
+      setPlanDirty(false);
       setCat(cj);
       setDirty(false);
     } catch (e) {
@@ -137,50 +157,86 @@ export default function InteriorWorkspaceView({ designId }: { designId: string }
   }
 
   /** What one piece costs in this design before GST: price list, margin and default options included. */
-  function cadPrice(c: ImdCatalogItem): number {
+  function piecePrice(c: ImdCatalogItem): number {
     if (!design || !cat) return 0;
     const it = newItem(c);
     return priceDesign([{ ...it, room: '', catalogItem: c }], cat.materials, { ...design.settings, installationPercent: 0 }, overridesFor(cat.priceLists, design.price_list_id)).totals.taxable;
   }
 
-  // Accepted CAD items go to the room of the same name, or a new one. Like any
-  // other edit they are saved with the Save button.
-  function addFromCad(picks: CadPick[]) {
-    mutate((d) => {
-      const rooms = d.rooms.map((r) => ({ ...r, items: [...r.items] }));
-      const added = new Set<string>();
-      for (const p of picks) {
-        let room = rooms.find((r) => r.name.trim().toLowerCase() === p.room.name.toLowerCase());
-        if (!room) {
-          room = { id: tmpId(), name: p.room.name, room_type: p.room.type, length_mm: p.room.length_mm, width_mm: p.room.width_mm, height_mm: null, notes: '', items: [] };
-          rooms.push(room);
-        }
-        else if (!room.length_mm && !room.width_mm) Object.assign(room, { length_mm: p.room.length_mm, width_mm: p.room.width_mm });
-        // Two blocks matched to one module (a chair, and a table changed to a chair) are one line.
-        const same = room.items.find((i) => added.has(i.id) && i.catalog_item_id === p.module.id);
-        if (same) { same.qty += p.qty; continue; }
-        const item = newItem(p.module, p.qty);
-        added.add(item.id);
-        room.items.push(item);
-      }
-      return { ...d, rooms };
-    });
-    setCadOpen(false);
-    toast.success('Added from the drawing. Check the rooms, then press Save.');
+  async function openPlan() {
+    if (!plan) return;
+    if (plan.drawing) return setPlanOpen(true);
+    setOpening(true);
+    try {
+      const res = await fetch(`/api/interior/designs/${designId}/drawing?file=1`);
+      if (!res.ok) throw new Error((await res.json()).error || 'Could not open the drawing');
+      const bytes = new Uint8Array(await through(await res.blob(), new DecompressionStream('gzip')).arrayBuffer());
+      const drawing = parseDxf(decodeDxf(bytes));
+      setPlan((p) => p && { ...p, drawing, bytes });
+      setPlanOpen(true);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not open the drawing');
+    } finally {
+      setOpening(false);
+    }
+  }
+
+  // What changed on the drawing goes to the rooms' lines. Like any other edit
+  // it is saved with the Save button.
+  function applyDrawing(r: PlanResult) {
+    const before = plan?.pieces ?? [];
+    mutate((d) => ({
+      ...d,
+      rooms: applyPlan(d.rooms, before, r.pieces, r.rooms, {
+        room: (x) => ({ id: tmpId(), name: x.name, room_type: x.type, length_mm: x.length_mm, width_mm: x.width_mm, height_mm: null, notes: '', items: [] as DesignRoomItem[] }),
+        line: (moduleId, qty) => { const c = itemById.get(moduleId); return c ? newItem(c, qty) : null; }
+      })
+    }));
+    setPlan({ id: r.isNew ? null : plan?.id ?? null, bytes: r.bytes, fileName: r.fileName, drawing: r.drawing, unit: r.unit, pieces: r.pieces, roomNames: r.roomNames });
+    setPlanDirty(true);
+    setPlanOpen(false);
+    toast.success('Design updated from the drawing. Check the rooms, then press Save.');
+  }
+
+  async function removePlan() {
+    if (!(await confirm({ title: 'Remove the floor plan?', message: 'The drawing and the edits made on it are removed when you save. The rooms and items in the design stay.', confirmLabel: 'Remove', danger: true }))) return;
+    setPlan(null);
+    setPlanDirty(true);
+    setDirty(true);
+  }
+
+  const nameBefore = useRef('');
+  function roomRenamed(from: string, to: string) {
+    if (!plan || !to.trim() || from === to || design?.rooms.some((r) => r.name === from)) return;
+    setPlan(renameRoom(plan, from, to.trim()));
+    setPlanDirty(true);
   }
 
   async function save(): Promise<boolean> {
     if (!design) return false;
     setSaving(true);
     try {
+      let drawingId = plan?.id ?? null;
+      if (planDirty && plan?.bytes && !plan.id) {
+        const packed = await through(plan.bytes, new CompressionStream('gzip')).blob();
+        const up = await fetch(`/api/interior/designs/${designId}/drawing?name=${encodeURIComponent(plan.fileName)}`, { method: 'POST', headers: { 'Content-Type': 'application/gzip' }, body: packed });
+        const uj = await up.json();
+        if (!up.ok) throw new Error(uj.error || 'Could not save the drawing');
+        drawingId = uj.id;
+      }
       const res = await fetch(`/api/interior/designs/${designId}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: design.name, notes: design.notes, settings: design.settings, price_list_id: design.price_list_id, rooms: design.rooms })
+        body: JSON.stringify({
+          name: design.name, notes: design.notes, settings: design.settings, price_list_id: design.price_list_id, rooms: design.rooms,
+          ...(planDirty && { plan: plan && { drawingId, unit: plan.unit, pieces: plan.pieces, roomNames: plan.roomNames } })
+        })
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Could not save');
       setDesign(json.design);
+      setPlan((p) => p && { ...p, id: drawingId });
+      setPlanDirty(false);
       setDirty(false);
       toast.success('Design saved');
       return true;
@@ -268,6 +324,7 @@ export default function InteriorWorkspaceView({ designId }: { designId: string }
 
   const s = design.settings;
   const setS = (k: keyof typeof s, v: string) => mutate((d) => ({ ...d, settings: { ...d.settings, [k]: v === '' ? 0 : Number(v) } }));
+  const mismatch = plan ? planMismatch(design.rooms, plan.pieces) : [];
   const pq = pickQuery.trim().toLowerCase();
   const families = cat.families || [];
   const famById = new Map(families.map((x) => [x.id, x]));
@@ -292,12 +349,23 @@ export default function InteriorWorkspaceView({ designId }: { designId: string }
         <Link href={`/projects/${design.project_id}`} className={styles.muted}>Open project →</Link>
         {dirty && <span className={styles.dirty}>Unsaved changes</span>}
         <div className={styles.grow} />
-        {!locked && <CommonButton variant="outlined" leadingIcon={<FileUp size={16} />} onClick={() => setCadOpen(true)}>Import CAD</CommonButton>}
+        {!locked && !plan && <CommonButton variant="outlined" leadingIcon={<FileUp size={16} />} disabled={planError} onClick={() => setPlanOpen(true)}>Import CAD</CommonButton>}
         {!locked && <CommonButton variant="outlined" leadingIcon={<Plus size={16} />} onClick={addRoom}>Add room</CommonButton>}
       </div>
 
       <div className={styles.workspace}>
         <div className={styles.rooms}>
+          {planError && <p className={styles.warn}>The floor plan of this design could not be loaded. Rooms and prices can still be edited.</p>}
+          {plan && (
+            <section className={styles.card} aria-label="Floor plan">
+              <div className={styles.itemTop}>
+                <span className={styles.itemName}>Floor plan<span className={styles.muted}> · {plan.fileName} · {plan.pieces.filter(counts).length} pieces in this design</span></span>
+                <CommonButton size="sm" variant="primary" leadingIcon={<PencilRuler size={14} />} disabled={opening} onClick={() => void openPlan()}>{opening ? 'Opening…' : locked ? 'View drawing' : 'Edit on the drawing'}</CommonButton>
+                {!locked && <button type="button" className={styles.iconBtn} aria-label="Remove the floor plan" title="Remove the floor plan" onClick={() => void removePlan()}><Trash2 size={15} /></button>}
+              </div>
+              {mismatch.length > 0 && <div className={styles.warn}>⚠ The list has fewer than the drawing. {mismatch.slice(0, 5).join('; ')}{mismatch.length > 5 ? `; and ${mismatch.length - 5} more` : ''}.</div>}
+            </section>
+          )}
           {design.rooms.length === 0 && (
             <div className={styles.card}>
               <p>No rooms yet. Import a CAD drawing, or add a room and then modules from the catalogue.</p>
@@ -309,7 +377,8 @@ export default function InteriorWorkspaceView({ designId }: { designId: string }
             return (
               <section key={room.id} className={styles.card} aria-label={room.name}>
                 <div className={styles.roomHead}>
-                  <input aria-label="Room name" list="imd-room-types" value={room.name} disabled={locked} onChange={(e) => updRoom(room.id, { name: e.target.value })} />
+                  <input aria-label="Room name" list="imd-room-types" value={room.name} disabled={locked} onFocus={() => { nameBefore.current = room.name; }}
+                    onChange={(e) => updRoom(room.id, { name: e.target.value })} onBlur={() => roomRenamed(nameBefore.current, room.name)} />
                   <span className={styles.lineAmount}>{inr(roomTotal)}</span>
                   {!locked && (
                     <>
@@ -553,7 +622,10 @@ export default function InteriorWorkspaceView({ designId }: { designId: string }
           <label className={styles.field}>Label (optional)<input value={versionLabel} onChange={(e) => setVersionLabel(e.target.value)} placeholder={`Version ${design.current_version + 1}`} /></label>
         </Modal>
       )}
-      {cadOpen && <CadImportModal designId={designId} items={cat.items} priceOf={cadPrice} onAdd={addFromCad} onClose={() => setCadOpen(false)} />}
+      {planOpen && (
+        <FloorPlanModal designId={designId} items={cat.items} priceOf={piecePrice} readOnly={locked} roomNames={design.rooms.map((r) => r.name)}
+          current={plan?.drawing && plan.bytes ? { ...plan, drawing: plan.drawing, bytes: plan.bytes } : null} onApply={applyDrawing} onClose={() => setPlanOpen(false)} />
+      )}
     </AppShell>
   );
 }

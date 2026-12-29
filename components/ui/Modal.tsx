@@ -13,7 +13,8 @@ export interface ModalProps {
   onClose: () => void;
   children: ReactNode;
   footer?: ReactNode;
-  size?: 'default' | 'wide' | 'full';
+  /** 'screen' is for a tool that needs the whole window, such as a drawing. */
+  size?: 'default' | 'wide' | 'full' | 'screen';
   /** When false, Escape/overlay-click are disabled — e.g. while a save is in flight. */
   dismissible?: boolean;
 }
@@ -54,7 +55,7 @@ export default function Modal({ title, ariaLabel, onClose, children, footer, siz
     <div className={styles.overlay} role="presentation" onClick={() => dismissible && onClose()}>
       <div
         ref={cardRef}
-        className={size === 'full' ? styles.fullCard : size === 'wide' ? styles.wideCard : styles.confirmCard}
+        className={size === 'screen' ? `${styles.fullCard} ${styles.screenCard}` : size === 'full' ? styles.fullCard : size === 'wide' ? styles.wideCard : styles.confirmCard}
         role="dialog"
         aria-modal="true"
         aria-label={ariaLabel}

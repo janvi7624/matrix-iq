@@ -2,7 +2,7 @@
 
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Check, Package, Plus, Trash2, UserRound } from 'lucide-react';
+import { Building2, Check, Package, Plus, Trash2, UserRound } from 'lucide-react';
 import AppShell from './AppShell';
 import CommonButton from './ui/CommonButton';
 import Dropdown, { DropdownOption } from './ui/Dropdown';
@@ -13,17 +13,34 @@ import { useToast } from './ui/ToastProvider';
 import s from './hrAssets.module.css';
 import rd from './tmsRecordDetail.module.css';
 import { AssetLineFields, EmployeeFacts, api, employeeLabel, errorText, linePayload, newLine, today, type LineForm } from './hrAssetForm';
+import { RoomAssignForm } from './hrRoomAssets';
 import type { AssetEmployee, AssetMasterItem } from '@/lib/assetShared';
 
 // HR → Assets Management → Assign assets, as a full page (/hr/assets/new) —
 // the same way the other modules' Add forms open. Issues one or more assets
-// to one employee, then goes back to the list.
+// to one employee, or puts them in an office room (RoomAssignForm), then goes
+// back to the list.
 
 const LIST_ROUTE = '/hr/assets';
 
-export default function HrAssetAssignForm({ initialEmployeeId }: { initialEmployeeId: string }) {
+type Target = 'employee' | 'office';
+const TARGETS = [
+  { value: 'employee', label: 'Employee', text: 'Laptop, phone and other items a person holds', Icon: UserRound },
+  { value: 'office', label: 'Office', text: 'Tables, chairs, ACs and lights in a room', Icon: Building2 }
+] as const;
+
+interface Props {
+  initialEmployeeId: string;
+  /** false = a handler without office items: only the Employee form. */
+  canManageRooms: boolean;
+  initialTarget: Target;
+  initialRoomId: string;
+}
+
+export default function HrAssetAssignForm({ initialEmployeeId, canManageRooms, initialTarget, initialRoomId }: Props) {
   const router = useRouter();
   const toast = useToast();
+  const [target, setTarget] = useState<Target>(initialTarget);
   const [employees, setEmployees] = useState<AssetEmployee[]>([]);
   const [master, setMaster] = useState<AssetMasterItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -82,12 +99,31 @@ export default function HrAssetAssignForm({ initialEmployeeId }: { initialEmploy
   }
 
   return (
-    <AppShell title="Assign assets" subtitle="Issue one or more company assets to an employee">
+    <AppShell title="Assign assets" subtitle={canManageRooms ? 'Issue company assets to an employee, or place them in an office room' : 'Issue one or more company assets to an employee'}>
       <div className={rd.topBar}>
         <PageBackButton fallbackRoute={LIST_ROUTE} label="Back to assets" />
       </div>
 
-      {loading ? (
+      {canManageRooms && (
+        <section className={rd.panel}>
+          <h3 className={rd.panelTitle}>Assign to</h3>
+          <div className={s.targetRow} role="radiogroup" aria-label="Assign to">
+            {TARGETS.map(({ value, label, text, Icon }) => (
+              <button key={value} type="button" role="radio" aria-checked={target === value} className={`${s.target} ${target === value ? s.targetActive : ''}`} onClick={() => setTarget(value)}>
+                <span className={s.targetIcon}><Icon size={18} aria-hidden="true" /></span>
+                <span className={s.targetText}>
+                  <span className={s.targetLabel}>{label}</span>
+                  <span>{text}</span>
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {target === 'office' ? (
+        <RoomAssignForm initialRoomId={initialRoomId} />
+      ) : loading ? (
         <SkeletonForm fields={8} />
       ) : loadError ? (
         <ErrorState

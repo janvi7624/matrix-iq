@@ -11,7 +11,7 @@ import HrAssetsView from '@/components/HrAssetsView';
 // the asset handlers an admin names, each for some asset departments such as
 // IT (lib/assetAccess.ts) — the same rule the menu and every /api/hr/assets
 // route apply.
-export default async function HrAssetsPage() {
+export default async function HrAssetsPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const cookieStore = await cookies();
   const session = await verifySessionToken(cookieStore.get(SESSION_COOKIE)?.value);
   if (!session) redirect('/login');
@@ -23,5 +23,7 @@ export default async function HrAssetsPage() {
   const access = await resolveAssetAccess(viewer);
   if (!access) redirect('/');
 
-  return <HrAssetsView isAdmin={access.isAdmin} canEditMaster={access.canEditMaster} fullAccess={access.fullAccess} handledDepartments={access.scope.all ? null : access.scope.assetDepartments} />;
+  // ?tab=office: back from assigning to a room (components/hrRoomAssets.tsx).
+  const { tab } = await searchParams;
+  return <HrAssetsView initialTab={tab === 'office' && access.canManageRooms ? 'office' : 'employees'} canManageRooms={access.canManageRooms} isAdmin={access.isAdmin} canEditMaster={access.canEditMaster} fullAccess={access.fullAccess} handledDepartments={access.scope.all ? null : access.scope.assetDepartments} />;
 }

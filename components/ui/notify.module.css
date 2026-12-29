@@ -122,6 +122,8 @@
     box-shadow: var(--mx-shadow-lg);
     animation: cardIn 0.16s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
+/* .fullCard for a working tool (the interior floor plan): the whole window. */
+.screenCard { width: min(1640px, 98vw); max-height: 96vh; padding: 18px 20px; }
 /* The floating layer arriving from just above the page, not popping in flat
    — a small scale + rise sells the Z-axis the rest of the redesign implies. */
 @keyframes cardIn {
