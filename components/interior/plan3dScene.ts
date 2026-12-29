@@ -54,7 +54,7 @@ function label(text: string): THREE.Sprite {
 }
 
 /** The middle of the plan and its longer side, in metres. */
-export function extent({ bounds: b }: DxfDrawing, mm: number): { middle: THREE.Vector3; span: number } {
+export function extent({ bounds: b }: Pick<DxfDrawing, 'bounds'>, mm: number): { middle: THREE.Vector3; span: number } {
   const k = mm / 1000;
   return { middle: new THREE.Vector3(((b.minX + b.maxX) / 2) * k, 0, (-(b.minY + b.maxY) / 2) * k), span: Math.max(b.maxX - b.minX, b.maxY - b.minY) * k || 1 };
 }
@@ -81,10 +81,17 @@ export function makeScene(middle: THREE.Vector3, span: number, background: numbe
 }
 
 /** Puts the camera where the whole plan is in view. */
-export function look(camera: THREE.PerspectiveCamera, at: THREE.Vector3, span: number, near = 1.25) {
-  const far = span * (camera.aspect < 1 ? 1.6 / camera.aspect : near);
-  camera.position.set(at.x - far * 0.25, far * 0.8, at.z + far * 0.72);
-  camera.lookAt(at);
+export function look(camera: THREE.PerspectiveCamera, { bounds: b }: DxfDrawing, mm: number) {
+  const k = mm / 1000;
+  const { middle, span } = extent({ bounds: b }, mm);
+  const corners = [b.minX, b.maxX].flatMap((x) => [b.minY, b.maxY].flatMap((y) => [0, LOW + 0.4].map((h) => new THREE.Vector3(x * k, h, -y * k))));
+  // Step back until every corner of the plan is inside the picture.
+  for (let far = span * 0.6; far < span * 12; far *= 1.04) {
+    camera.position.set(middle.x - far * 0.25, far * 0.8, middle.z + far * 0.72);
+    camera.lookAt(middle);
+    camera.updateMatrixWorld();
+    if (corners.every((c) => { const p = c.clone().project(camera); return p.z < 1 && Math.abs(p.x) < 0.95 && Math.abs(p.y) < 0.92; })) return;
+  }
 }
 
 /** Floor, walls, room names and the drawing's other lines. `fromFile`: ids of the blocks shown as furniture. */
@@ -197,7 +204,7 @@ export function planPicture(plan: PlanSource, width: number, height: number): st
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
-    look(camera, middle, span, 1.12);
+    look(camera, plan.drawing, plan.mm);
     const walls = findWalls(plan.drawing, plan.mm);
     scene.add(buildRooms(plan, walls, new Set(plan.pieces.filter(isOriginal).map((p) => p.id)), false, true), buildFurniture({ ...plan, pieces: plan.pieces.filter(counts) }, walls));
     renderer.render(scene, camera);

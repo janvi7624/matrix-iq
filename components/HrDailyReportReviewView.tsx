@@ -83,6 +83,10 @@ interface WaiveDialog {
 export default function HrDailyReportReviewView({ initialTab }: { initialTab?: string }) {
   const toast = useToast();
   const [tab, setTab] = usePersistentFilter<Tab>('hr.dailyReports.tab', initialTab === 'warnings' ? 'warnings' : 'leave');
+  // The remembered tab must not win over the one a notification or email link asks for.
+  useEffect(() => {
+    if (initialTab === 'warnings' || initialTab === 'leave') setTab(initialTab);
+  }, [initialTab, setTab]);
 
   // Multi-select: an empty list means every status.
   const [claimStatus, setClaimStatus] = usePersistentFilter<string[]>('hr.dailyReports.claimStatus', ['PENDING']);

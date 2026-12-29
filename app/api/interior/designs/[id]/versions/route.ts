@@ -7,7 +7,8 @@ import { canUseProject } from '@/lib/imd/access';
 import { ImdError } from '@/lib/imd/catalogStore';
 import { createVersion, getDesign, getVersion } from '@/lib/imd/designStore';
 
-// POST { label } — freeze the saved design + its server-priced BOQ.
+// POST { label, levels? } — freeze the saved design + its server-priced BOQ;
+// levels: true also freezes the Good / Better / Best comparison.
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const viewer = await getViewerContext(request);
   if (!viewer) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -15,8 +16,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   try {
     const design = await getDesign(id);
     if (!design || !(await canUseProject(viewer, design.project_id))) return NextResponse.json({ error: 'Not found' }, { status: 404 });
-    const { label } = (await request.json().catch(() => ({}))) as { label?: string };
-    const version = await createVersion(id, String(label || ''), viewer.userId);
+    const { label, levels } = (await request.json().catch(() => ({}))) as { label?: string; levels?: boolean };
+    const version = await createVersion(id, String(label || ''), viewer.userId, levels === true);
     const project = await findProjectById(design.project_id);
     await db.ProjectTimelineEvent.create({
       project_id: design.project_id, at: new Date(), by: viewer.username, stage: project?.stage,

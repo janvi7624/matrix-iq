@@ -3,6 +3,7 @@ import { sequelize } from '../db';
 import { sqlOrgId } from '../tenant/scoping';
 import { ImdError, listItems, listMaterials, listPriceLists, overridesFrom } from './catalogStore';
 import { savePlan } from './drawingStore';
+import { compareLevels } from './levels';
 import { priceDesign, type Boq, type PricingRoomItem, type PricingSettings } from './pricing';
 
 // Designs on a Sales project: design → rooms → items, plus frozen versions.
@@ -261,8 +262,8 @@ export async function deleteDesign(id: string): Promise<void> {
   await sequelize.query(`UPDATE imd_designs SET deleted_at = now() WHERE organization_id = :org AND id = :id`, { replacements: { org, id } });
 }
 
-/** Server-side authoritative price of a design as stored. */
-export async function priceStoredDesign(design: DesignRecord): Promise<Boq> {
+/** Server-side authoritative price of a design as stored; `withLevels` adds Good / Better / Best when its items have them. */
+export async function priceStoredDesign(design: DesignRecord, withLevels = false): Promise<Boq> {
   const [items, materials, lists] = await Promise.all([listItems({ includeInactive: true }), listMaterials({ includeInactive: true }), listPriceLists()]);
   const byId = new Map(items.map((i) => [i.id, i]));
   const rows: PricingRoomItem[] = design.rooms.flatMap((r) =>
@@ -280,7 +281,9 @@ export async function priceStoredDesign(design: DesignRecord): Promise<Boq> {
       options: i.options
     }))
   );
-  return priceDesign(rows, materials, design.settings, overridesFrom(lists, design.price_list_id));
+  const price = (r: PricingRoomItem[]) => priceDesign(r, materials, design.settings, overridesFrom(lists, design.price_list_id));
+  const levels = withLevels ? compareLevels(rows, price) : null;
+  return { ...price(rows), ...(levels && { levels }) };
 }
 
 export async function listVersions(designId: string): Promise<DesignVersion[]> {
@@ -303,12 +306,12 @@ export async function listVersions(designId: string): Promise<DesignVersion[]> {
 }
 
 /** Freeze the current design and its BOQ as the next version. */
-export async function createVersion(designId: string, label: string, userId: string): Promise<DesignVersion> {
+export async function createVersion(designId: string, label: string, userId: string, withLevels = false): Promise<DesignVersion> {
   const org = await sqlOrgId('imd version create');
   const design = await getDesign(designId);
   if (!design) throw new ImdError('Design not found.');
   if (!design.rooms.some((r) => r.items.length)) throw new ImdError('Add at least one item before saving a version.');
-  const boq = await priceStoredDesign(design);
+  const boq = await priceStoredDesign(design, withLevels);
   const id = await sequelize.transaction(async (t) => {
     const [d] = await select<{ current_version: number }>(`SELECT current_version FROM imd_designs WHERE organization_id = :org AND id = :designId FOR UPDATE`, { org, designId }, t);
     const no = Number(d.current_version) + 1;

@@ -1,7 +1,8 @@
 import { runDailyReportSweep } from './dailyReportScheduler';
 import { forEachJobOrganization } from './tenant/jobs';
-import { currentOrgId } from './tenant/context';
+import { currentOrgId, runUnscoped } from './tenant/context';
 import { jobEntitled } from './entitlements';
+import { db } from './db';
 import { getDailyReportConfig } from './dailyReportConfigStore';
 import { runMonthlySummaries } from './monthlySummaryJobs';
 import { runPartnerOnboardingReminders } from './partnerOnboardingReminderJob';
@@ -90,6 +91,17 @@ export function nextRunAt(times: string[], now: Date): Date | null {
   return istInstant(addDays(today, 1), times[0]);
 }
 
+/** The most recent of those times that has already come round, in IST. */
+export function lastRunAt(times: string[], now: Date): Date | null {
+  if (!times.length) return null;
+  const today = istDate(now);
+  for (const time of [...times].reverse()) {
+    const at = istInstant(today, time);
+    if (at.getTime() <= now.getTime()) return at;
+  }
+  return istInstant(addDays(today, -1), times[times.length - 1]);
+}
+
 /**
  * Every organization's wake-up times as one list. The process has a single
  * timer, and each organization's daily-report config sets its own times, so
@@ -132,7 +144,37 @@ function isDisabledByEnv(): boolean {
 declare global {
   // eslint-disable-next-line no-var
   var __nantaDailyReportSweepTimer: NodeJS.Timeout | undefined;
+  var __nantaDailyReportSweepState: SweepState | undefined;
 }
+
+interface SweepState {
+  /** The run in progress, or null. A new object per run, so a hung one can be told from its replacement. */
+  running: { startedAt: number } | null;
+  /** A wake-up arrived while a run was in progress: run once more when it ends. */
+  again: boolean;
+  /** When the catch-up check last looked, and last started a run. */
+  checkedAt: number;
+  caughtUpAt: number;
+}
+
+// Process-wide, not module-level: Next bundles the server start-up hook and
+// each API route separately, so each has its own copy of this module.
+function sweepState(): SweepState {
+  return (global.__nantaDailyReportSweepState ??= { running: null, again: false, checkedAt: 0, caughtUpAt: 0 });
+}
+
+const MINUTE_MS = 60_000;
+/** A run still going after this long is treated as hung, and no longer blocks the next one. */
+const STALE_RUN_MS = 15 * MINUTE_MS;
+/** Reading the times must not be able to hold up the schedule. */
+const READ_TIMES_TIMEOUT_MS = 30_000;
+/** How often the catch-up check may look, and how long it waits before trying again. */
+const CATCH_UP_CHECK_MS = 2 * MINUTE_MS;
+const CATCH_UP_RETRY_MS = 15 * MINUTE_MS;
+/** A time counts as missed only this long after it, so the timer goes first. */
+const MISSED_AFTER_MS = 3 * MINUTE_MS;
+
+type TickReason = 'boot' | 'scheduled' | 'catch-up';
 
 /**
  * Runs both monthly summaries without letting either disturb the sweep.
@@ -167,8 +209,31 @@ async function runMonthlySummariesQuietly(reason: string): Promise<void> {
 
 // One wake-up: the whole job list once per organization, each inside its own
 // tenant context (lib/tenant/jobs.ts) — one org failing never stops another.
-async function tick(reason: 'boot' | 'scheduled'): Promise<void> {
+async function tick(reason: TickReason): Promise<void> {
   await forEachJobOrganization('sweep', () => tickForOrganization(reason));
+}
+
+/** One run at a time; a wake-up during a run is remembered, and a hung run is given up on. Never throws. */
+async function runTick(reason: TickReason): Promise<void> {
+  const state = sweepState();
+  if (state.running && Date.now() - state.running.startedAt < STALE_RUN_MS) {
+    state.again = true;
+    return;
+  }
+  if (state.running) console.error('[daily-report] the previous sweep never finished; starting a new one.');
+  const run = { startedAt: Date.now() };
+  state.running = run;
+  state.again = false;
+  try {
+    await tick(reason);
+  } catch (error) {
+    console.error('[daily-report] sweep run failed; the schedule continues.', error);
+  } finally {
+    if (state.running === run) {
+      state.running = null;
+      if (state.again) void runTick(reason);
+    }
+  }
 }
 
 /**
@@ -181,7 +246,7 @@ async function entitledHere(moduleKey: string, label: string): Promise<boolean> 
   return orgId ? jobEntitled(orgId, moduleKey, label) : true;
 }
 
-async function tickForOrganization(reason: 'boot' | 'scheduled'): Promise<void> {
+async function tickForOrganization(reason: TickReason): Promise<void> {
   if (await entitledHere('dailyReports', 'daily-report sweep')) await runSweepQuietly(reason);
 
   // The monthly summaries ride along on this schedule, AFTER the sweep.
@@ -206,7 +271,7 @@ async function tickForOrganization(reason: 'boot' | 'scheduled'): Promise<void> 
   if (await entitledHere('leads', 'sales follow-up sheet')) await runFollowUpSheetsQuietly(reason);
 }
 
-async function runSweepQuietly(reason: 'boot' | 'scheduled'): Promise<void> {
+async function runSweepQuietly(reason: TickReason): Promise<void> {
   try {
     const result = await runDailyReportSweep({ trigger: 'auto' });
     // Quiet on the ordinary no-op: a skipped run is the expected state when
@@ -236,7 +301,7 @@ async function runSweepQuietly(reason: 'boot' | 'scheduled'): Promise<void> {
 }
 
 // Partner onboarding nudges, Mon + Thu — self-deduplicating per day.
-async function runPartnerRemindersQuietly(reason: 'boot' | 'scheduled'): Promise<void> {
+async function runPartnerRemindersQuietly(reason: TickReason): Promise<void> {
   try {
     const { sent } = await runPartnerOnboardingReminders();
     if (sent) console.info(`[partner-onboarding-reminder] (${reason}) sent for ${sent} partner(s).`);
@@ -246,7 +311,7 @@ async function runPartnerRemindersQuietly(reason: 'boot' | 'scheduled'): Promise
 }
 
 // Deals with no update for 7+ days -> their sales person, daily from 10:00 IST.
-async function runDealFollowUpsQuietly(reason: 'boot' | 'scheduled'): Promise<void> {
+async function runDealFollowUpsQuietly(reason: TickReason): Promise<void> {
   try {
     const { people, deals } = await runProjectFollowUpReminders();
     if (people) console.info(`[deal-follow-up] (${reason}) reminded ${people} sales person(s) about ${deals} deal(s).`);
@@ -256,7 +321,7 @@ async function runDealFollowUpsQuietly(reason: 'boot' | 'scheduled'): Promise<vo
 }
 
 // Sales' everyday follow-up sheet, emailed each morning from 10:00 IST.
-async function runFollowUpSheetsQuietly(reason: 'boot' | 'scheduled'): Promise<void> {
+async function runFollowUpSheetsQuietly(reason: TickReason): Promise<void> {
   try {
     const { sent } = await runSalesFollowUpSheets();
     if (sent) console.info(`[follow-up-sheet] (${reason}) emailed ${sent} sales person(s).`);
@@ -275,13 +340,22 @@ async function runFollowUpSheetsQuietly(reason: 'boot' | 'scheduled'): Promise<v
  */
 async function scheduleNext(): Promise<void> {
   let times = FALLBACK_TIMES;
+  let giveUp: NodeJS.Timeout | undefined;
   try {
-    const configured = await configuredSweepTimes();
+    const configured = await Promise.race([
+      configuredSweepTimes(),
+      new Promise<never>((_, reject) => {
+        giveUp = setTimeout(() => reject(new Error('timed out reading the sweep times')), READ_TIMES_TIMEOUT_MS);
+        giveUp.unref?.();
+      })
+    ]);
     if (configured.length) times = configured;
   } catch (error) {
     // A database that is not up yet must not end the chain — fall back to the
     // defaults and let the next hop re-read.
     console.error('[daily-report] could not read the sweep schedule; using the default times for now.', error);
+  } finally {
+    clearTimeout(giveUp);
   }
 
   const next = nextRunAt(times, new Date());
@@ -291,7 +365,10 @@ async function scheduleNext(): Promise<void> {
   const delay = Math.max(1_000, next.getTime() - Date.now() + 2_000);
 
   const timer = setTimeout(() => {
-    void tick('scheduled').finally(() => void scheduleNext());
+    // The next wake-up is set first, on its own. It used to wait for this run
+    // to finish, so one run that hung stopped every later one until a restart.
+    void scheduleNext();
+    void runTick('scheduled');
   }, delay);
   // Never hold the process open on shutdown — a pending sweep is not a reason
   // to refuse to exit, and the next boot reconciles it anyway.
@@ -321,9 +398,73 @@ export function startDailyReportAutoSweep(): void {
   // One catch-up run shortly after boot. A deploy that restarts across a
   // scheduled time would otherwise skip it until tomorrow, and the sweep is
   // cheap when nothing is due.
-  const first = setTimeout(() => void tick('boot'), FIRST_RUN_DELAY_MS);
+  const first = setTimeout(() => void runTick('boot'), FIRST_RUN_DELAY_MS);
   first.unref?.();
 
   void scheduleNext();
   console.info('[daily-report] auto sweep armed — waking at the configured event times, not on an interval.');
+}
+
+export interface AutoSweepStatus {
+  /** False when DAILY_REPORT_AUTO_SWEEP switches the timer off on this server. */
+  enabled: boolean;
+  /** The last run that started on its own (timer or external scheduler) and finished; '' if none. */
+  last_run_at: string;
+  /** The scheduled time that has passed without such a run; '' when up to date. */
+  missed_at: string;
+}
+
+/** Whether the current organization's sweep is keeping to its times. */
+export async function autoSweepStatus(now = new Date()): Promise<AutoSweepStatus> {
+  const slot = lastRunAt(sweepClockTimes(await getDailyReportConfig()), new Date(now.getTime() - MISSED_AFTER_MS));
+  const row = await db.DailyReportSchedulerRun.findOne({
+    // A manual run doesn't count: it sends the daily reports but none of the other jobs on this schedule.
+    // A run with no finish time is one that hung or was cut off.
+    where: { trigger: ['auto', 'cron'], status: ['ok', 'partial', 'failed', 'skipped'] } as never,
+    order: [['started_at', 'DESC']],
+    attributes: ['started_at']
+  });
+  const last = row ? new Date(row.get('started_at') as string | Date) : null;
+  return {
+    enabled: !isDisabledByEnv(),
+    last_run_at: last ? last.toISOString() : '',
+    missed_at: slot && (!last || last < slot) ? slot.toISOString() : ''
+  };
+}
+
+/**
+ * Safety net for the timer: if a scheduled time passed and nothing ran, run
+ * now. Called from the notification bell's poll, so it works for as long as
+ * anybody has the app open, even if this process's timer never started.
+ *
+ * Returns at once and never throws; the check is limited to once every two
+ * minutes per process. Several processes doing this together is safe: each
+ * message is claimed by a unique row before it is sent.
+ *
+ * Production only. A developer's machine is often pointed at the shared
+ * database, and opening a page there must not email the staff.
+ */
+export function catchUpMissedSweep(): void {
+  if (process.env.NODE_ENV !== 'production' || isDisabledByEnv()) return;
+  const state = sweepState();
+  const now = Date.now();
+  if (now - state.checkedAt < CATCH_UP_CHECK_MS || now - state.caughtUpAt < CATCH_UP_RETRY_MS) return;
+  if (state.running && now - state.running.startedAt < STALE_RUN_MS) return;
+  state.checkedAt = now;
+
+  // runUnscoped drops the calling user's organization; each job then runs in its own.
+  void runUnscoped(async () => {
+    try {
+      const checks = await forEachJobOrganization('sweep-catch-up', async () =>
+        (await entitledHere('dailyReports', 'daily-report sweep')) ? (await autoSweepStatus()).missed_at : ''
+      );
+      const missed = checks.map((c) => c.result).filter((at): at is string => !!at).sort()[0];
+      if (!missed) return;
+      state.caughtUpAt = Date.now();
+      console.error(`[daily-report] nothing ran at ${formatIst(new Date(missed))}; running it now.`);
+      await runTick('catch-up');
+    } catch (error) {
+      console.error('[daily-report] catch-up check failed; it will be tried again.', error);
+    }
+  });
 }

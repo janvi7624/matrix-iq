@@ -6,7 +6,7 @@ import { Check, Copy, Download, FileUp, Maximize2, Minus, Plus, Redo2, RotateCcw
 import type { ImdCatalogItem } from '@/lib/imd/catalogStore';
 import { NO_ROOM, groupObjects, roomFinder, roomTypeOf, sizeMatch, type CadRoom } from '@/lib/imd/cadMatch';
 import type { BoqLine } from '@/lib/imd/pricing';
-import { specFinder } from '@/lib/imd/plan3d';
+import { lineFinder } from '@/lib/imd/plan3d';
 import { MAX_CAD_GROUPS } from '@/lib/imd/cadMatchAi';
 import { DXF_UNITS, DxfError, decodeDxf, guessUnit, mmPerUnit, parseDxf, type DxfDrawing, type DxfUnit, type Path } from '@/lib/imd/dxf';
 import { exportDxf } from '@/lib/imd/dxfExport';
@@ -110,14 +110,19 @@ export default function FloorPlanModal({ designId, items, priceOf, lines, curren
     return [...map].sort(([a], [b]) => a.localeCompare(b));
   }, [modules]);
   const prices = useMemo(() => new Map(items.map((m) => [m.id, priceOf(m)])), [items, priceOf]);
-  const rupees = (m: ImdCatalogItem) => `₹${Math.round(prices.get(m.id) ?? 0).toLocaleString('en-IN')}`;
+  const rupees = (v: number) => `₹${Math.round(v).toLocaleString('en-IN')}`;
   const mm = mmPerUnit(unit);
   const finder = useMemo(() => (drawing ? roomFinder(drawing, mm) : null), [drawing, mm]);
-  const specOf = useMemo(() => {
-    const listed = specFinder(lines);
-    // Not in the design yet: the finish it will get when it is added.
-    return (p: PlanPiece) => listed(p) ?? (byId.get(p.moduleId ?? '')?.option_groups ?? []).filter((g) => g.required && g.choices[0]).map((g) => `${g.label}: ${g.choices[0].label}`).join(' · ');
-  }, [lines, byId]);
+  const lineOf = useMemo(() => lineFinder(lines), [lines]);
+  // Not in the design yet: the finish it will get when it is added.
+  const specOf = useMemo(() => (
+    (p: PlanPiece) => lineOf(p)?.line.spec ?? (byId.get(p.moduleId ?? '')?.option_groups ?? []).filter((g) => g.required && g.choices[0]).map((g) => `${g.label}: ${g.choices[0].label}`).join(' · ')
+  ), [lineOf, byId]);
+  /** Before GST, for one piece: as its line in the design has it (finish, discount, own rate), or as a new line would. */
+  const priceFor = (p: PlanPiece) => {
+    const l = lineOf(p);
+    return l?.own && l.line.qty > 0 ? l.line.taxable / l.line.qty : prices.get(p.moduleId ?? '') ?? 0;
+  };
   const heightOf = useCallback((id: string) => byId.get(id)?.height_mm, [byId]);
   const rooms = useMemo(() => (finder?.rooms ?? []).map((r) => ({ ...r, name: aliases[r.name] ?? r.name })), [finder, aliases]);
   const roomAt = (at: Spot) => { const n = finder?.roomAt(at) ?? NO_ROOM; return aliases[n] ?? n; };
@@ -431,7 +436,7 @@ export default function FloorPlanModal({ designId, items, priceOf, lines, curren
   const counted = pieces.filter(counts);
   const left = pieces.filter((p) => p.state === 'open').length;
   const good = pieces.filter((p) => p.state === 'open' && p.level === 'good' && p.moduleId);
-  const total = counted.reduce((s, p) => s + (prices.get(p.moduleId!) ?? 0), 0);
+  const total = counted.reduce((s, p) => s + priceFor(p), 0);
   const allRooms = [...new Set([...rooms.map((r) => r.name), ...roomNames, ...pieces.map((p) => p.room), NO_ROOM])];
   const pq = query.trim().toLowerCase();
   const shown = byCategory.map(([c, list]) => [c, list.filter((m) => !pq || `${m.code} ${m.name} ${c}`.toLowerCase().includes(pq))] as const).filter(([, list]) => list.length);
@@ -583,7 +588,7 @@ export default function FloorPlanModal({ designId, items, priceOf, lines, curren
                         if (e.detail === 0 && view) { place(m, { x: view.x + view.w / 2, y: -(view.y + view.h / 2) }); setPlacing(null); } else setPlacing(m);
                       }}>
                       <span className={styles.block}>{m.name}</span>
-                      <span className={styles.muted}>{m.width_mm && m.depth_mm ? `${m.width_mm} × ${m.depth_mm} mm · ` : ''}{rupees(m)}</span>
+                      <span className={styles.muted}>{m.width_mm && m.depth_mm ? `${m.width_mm} × ${m.depth_mm} mm · ` : ''}{rupees(prices.get(m.id) ?? 0)}</span>
                     </button>
                   ))}
                 </div>
@@ -626,7 +631,7 @@ export default function FloorPlanModal({ designId, items, priceOf, lines, curren
                         <span className={p.state === 'accepted' ? styles.tagGood : p.state !== 'open' ? styles.tagOff : p.level === 'good' ? styles.tagGood : styles.tagCheck}>
                           {p.state === 'open' ? LEVEL_TEXT[p.level] : STATE_TEXT[p.state]}
                         </span>
-                        <span className={styles.reason}>{p.reason}{m ? `${p.reason ? ' · ' : ''}${rupees(m)}` : ''}</span>
+                        <span className={styles.reason}>{p.reason}{m ? `${p.reason ? ' · ' : ''}${rupees(priceFor(p))}` : ''}</span>
                         {readOnly ? null : p.state === 'open' ? <>
                           <button type="button" className={styles.yes} disabled={!p.moduleId} aria-label={`Accept ${p.name || label}`} onClick={() => decide(ids(r), 'accepted')}><Check size={14} /> Accept</button>
                           <button type="button" className={styles.no} aria-label={`Decline ${label}`} onClick={() => decide(ids(r), 'declined')}><X size={14} /> Decline</button>

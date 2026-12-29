@@ -13,10 +13,15 @@ import { findAppreciation } from './appreciationStore';
 // Add an entry here whenever a new notifyUsers() call site introduces a new
 // entity_type; anything not listed below has no known destination and is
 // treated as non-actionable.
-interface EntityResolver {
-  href: (entityId: string) => string;
-  exists: (entityId: string) => Promise<boolean>;
-}
+type EntityResolver =
+  | {
+      href: (entityId: string) => string;
+      exists: (entityId: string) => Promise<boolean>;
+    }
+  | {
+      /** For links that depend on the record itself (its date) or on who the notification went to (its type). Null = record gone. */
+      open: (entityId: string, type: string) => Promise<string | null>;
+    };
 
 const MODEL_NAMES = ['DemoSchedule', 'MarketingRequest', 'Project', 'ReimbursementSheet', 'TmsProject', 'TmsBomRequest', 'TmsProcurement', 'TmsTask', 'TravelSchedule', 'Lead', 'Quotation', 'GeneralTask', 'LeaveRequest', 'Reimbursement', 'OfficeOperationExpense', 'DailyReport', 'DailyReportLeaveClaim', 'DailyReportEditRequest', 'DailyReportWarning', 'DailyReportNotificationEvent', 'DailyReportEscalation', 'SupportTicket', 'PartnerQuotationRequest', 'FestivalCampaign', 'Partner'] as const;
 
@@ -25,6 +30,23 @@ async function existsIn(modelName: (typeof MODEL_NAMES)[number], entityId: strin
   const model = db[modelName] as unknown as ModelStatic<Model>;
   const row = await model.findByPk(entityId, { attributes: ['id'] });
   return !!row;
+}
+
+async function readFrom(modelName: (typeof MODEL_NAMES)[number], entityId: string, attributes: string[]): Promise<Record<string, string> | null> {
+  if (!isUuid(entityId)) return null;
+  const model = db[modelName] as unknown as ModelStatic<Model>;
+  const row = await model.findByPk(entityId, { attributes });
+  return row ? (row.get({ plain: true }) as Record<string, string>) : null;
+}
+
+/**
+ * The employee's own report for the day the notification is about — the same
+ * address the email's button uses. Without the date the page opens on today,
+ * so "yesterday's report is missing" showed an empty form for today.
+ */
+async function ownReportDay(modelName: (typeof MODEL_NAMES)[number], entityId: string): Promise<string | null> {
+  const row = await readFrom(modelName, entityId, ['report_date']);
+  return row && `/daily-reports?date=${row.report_date}`;
 }
 
 // employee_appreciations has no Sequelize model (raw SQL — lib/appreciationStore.ts).
@@ -125,33 +147,51 @@ const RESOLVERS: Record<string, EntityResolver> = {
   // than a report id, because at the moment either is sent there IS no
   // report; that is what they are about. Both still resolve to a real page
   // with the reporting date pre-selected.
-  daily_report: { href: (id) => `/daily-reports?tab=team&report=${id}`, exists: (id) => existsIn('DailyReport', id) },
+  // Daily report links match the email sent with each notification
+  // (actionPath in lib/dailyReportNotify.ts and lib/dailyReportScheduler.ts).
+  // "submitted" goes to the manager; every other type goes to the employee.
+  daily_report: {
+    open: async (id, type) => {
+      if (type !== 'daily_report_submitted') return ownReportDay('DailyReport', id);
+      const row = await readFrom('DailyReport', id, ['report_date']);
+      return row && `/daily-reports?tab=team&date=${row.report_date}&report=${id}`;
+    }
+  },
   daily_report_leave_claim: {
-    href: (id) => `/hr/daily-reports?tab=leave&claim=${id}`,
-    exists: (id) => existsIn('DailyReportLeaveClaim', id)
+    // The claim goes to HR; the decision (or "marked on leave") to the employee, who cannot open HR's page.
+    open: async (id, type) => {
+      if (type !== 'daily_report_leave_claim') return ownReportDay('DailyReportLeaveClaim', id);
+      return (await existsIn('DailyReportLeaveClaim', id)) ? `/hr/daily-reports?tab=leave&claim=${id}` : null;
+    }
   },
   // Without an entry here the bell notification silently resolves to nothing
   // and is filtered out as non-actionable — the exact bug recorded a few lines
   // below. The manager's landing place is the team tab for that day.
   daily_report_edit_request: {
-    href: (id) => `/daily-reports?tab=team&editRequest=${id}`,
-    exists: (id) => existsIn('DailyReportEditRequest', id)
+    open: async (id, type) => {
+      if (type !== 'daily_report_edit_request') return ownReportDay('DailyReportEditRequest', id);
+      const row = await readFrom('DailyReportEditRequest', id, ['report_date']);
+      return row && `/daily-reports?tab=team&date=${row.report_date}&editRequest=${id}`;
+    }
   },
-  daily_report_warning: { href: () => '/daily-reports', exists: (id) => existsIn('DailyReportWarning', id) },
+  daily_report_warning: { open: (id) => ownReportDay('DailyReportWarning', id) },
   // The reminder notifications reference a daily_report_notification_events
   // row — see the comment above. Kept as its own entity type so a reminder
   // can be told apart from a warning in the bell's own history.
   daily_report_reminder: {
-    href: () => '/daily-reports',
-    exists: (id) => existsIn('DailyReportNotificationEvent', id)
+    open: (id) => ownReportDay('DailyReportNotificationEvent', id)
   },
   // The HR escalation notice. entity_id is the monthly escalation record —
   // the row whose uniqueness is what caps this at one per employee per month
   // — so the bell entry survives and resolves even after the warnings it was
   // raised over have been individually waived.
   daily_report_escalation: {
-    href: () => '/hr/daily-reports?tab=warnings',
-    exists: (id) => existsIn('DailyReportEscalation', id)
+    open: async (id, type) => {
+      const row = await readFrom('DailyReportEscalation', id, ['employee_id', 'month_key']);
+      if (!row) return null;
+      const employee = type === 'daily_report_escalation_action_pending' ? '' : `&employee=${row.employee_id}`;
+      return `/hr/daily-reports?tab=warnings${employee}&month=${row.month_key}`;
+    }
   },
   // Both previously had NO resolver entry at all — every "ready for
   // Accounts" notification for these two sources silently resolved to
@@ -244,6 +284,10 @@ export async function resolveActionableNotifications(
     notifications.map(async (n) => {
       const resolver = map[n.entity_type];
       if (!resolver || !n.entity_id) return null;
+      if ('open' in resolver) {
+        const href = await resolver.open(n.entity_id, n.type);
+        return href ? { ...n, href } : null;
+      }
       const ok = await resolver.exists(n.entity_id);
       if (!ok) return null;
       return { ...n, href: resolver.href(n.entity_id) };

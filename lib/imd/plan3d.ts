@@ -174,19 +174,23 @@ export function lookOf(spec: string): Look {
   return look;
 }
 
-interface PricedLine { room: string; name: string; qty: number; spec: string }
+interface PricedLine { room: string; name: string; qty: number; spec: string; taxable: number }
 const lineKey = (room: string, name: string) => `${room.trim().toLowerCase()}|${name.trim().toLowerCase()}`;
 
-/** The finish text of each piece: from its line in the design, or else from the same item in another room. */
-export function specFinder(lines: PricedLine[]): (p: PlanPiece) => string | undefined {
-  const exact = new Map<string, string>();
-  const byName = new Map<string, string>();
+/** The price line of each piece: its own in the design, or else that of the same item in another room. */
+export function lineFinder<L extends PricedLine>(lines: L[]): (p: Pick<PlanPiece, 'room' | 'name'>) => { line: L; own: boolean } | undefined {
+  const exact = new Map<string, L>();
+  const byName = new Map<string, L>();
   for (const l of lines) {
     const key = lineKey(l.room, l.name);
-    if (!exact.has(key)) exact.set(key, l.spec);
-    if (!byName.has(l.name)) byName.set(l.name, l.spec);
+    if (!exact.has(key)) exact.set(key, l);
+    if (!byName.has(l.name)) byName.set(l.name, l);
   }
-  return (p) => exact.get(lineKey(p.room, p.name)) ?? byName.get(p.name);
+  return (p) => {
+    const own = exact.get(lineKey(p.room, p.name));
+    const line = own ?? byName.get(p.name);
+    return line && { line, own: !!own };
+  };
 }
 
 /** Does the drawing show what these price lines charge for? More in the list is fine: not everything is drawn. */

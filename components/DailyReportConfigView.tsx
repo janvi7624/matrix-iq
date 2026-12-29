@@ -366,6 +366,17 @@ export default function DailyReportConfigView() {
               </div>
             </div>
 
+            {config.scheduler_enabled && data.auto_sweep.missed_at && (
+              <div className={`${styles.banner} ${styles.bannerWarning}`}>
+                <span className={styles.bannerIcon}><AlertTriangle size={17} /></span>
+                <div className={styles.bannerBody}>
+                  <div className={styles.bannerHeadline}>
+                    Automatic runs have stopped: nothing ran at {formatDateTime(data.auto_sweep.missed_at)}. Reminders and warnings are waiting — use Run Live Sweep under Scheduler to send them now.
+                  </div>
+                </div>
+              </div>
+            )}
+
             <div className={d.kpiGrid}>
               <StatTile value={configuredCount} label="Departments configured" />
               <StatTile value={data.templates.length - configuredCount} label="Not configured" tone={data.templates.length - configuredCount ? 'warning' : 'default'} />
@@ -376,14 +387,15 @@ export default function DailyReportConfigView() {
             <div className={s.group}>
               <h3 className={s.groupTitle}>Readiness</h3>
               <div className={d.checkList}>
-                <div className={`${d.checkItem} ${data.cron_hint.configured ? d.checkOk : d.checkBad}`}>
-                  {data.cron_hint.configured ? <CheckCircle2 aria-hidden="true" /> : <XCircle aria-hidden="true" />}
+                <div className={`${d.checkItem} ${data.auto_sweep.enabled && !data.auto_sweep.missed_at ? d.checkOk : d.checkBad}`}>
+                  {data.auto_sweep.enabled && !data.auto_sweep.missed_at ? <CheckCircle2 aria-hidden="true" /> : <XCircle aria-hidden="true" />}
                   <span className={d.checkText}>
-                    <span className={d.checkTitle}>Scheduler endpoint</span>
+                    <span className={d.checkTitle}>Automatic runs</span>
                     <span className={d.checkDetail}>
-                      {data.cron_hint.configured
-                        ? 'Configured — the external scheduler can call the sweep.'
-                        : `${data.cron_hint.secret_env} is not set on this deployment, so the scheduler endpoint refuses every request and nothing will run on a schedule.`}
+                      {data.auto_sweep.enabled
+                        ? 'Switched on for this server.'
+                        : 'Switched off on this server by DAILY_REPORT_AUTO_SWEEP — only an external scheduler or a manual run will send anything.'}{' '}
+                      {data.auto_sweep.last_run_at ? `Last automatic run: ${formatDateTime(data.auto_sweep.last_run_at)}.` : 'No automatic run yet.'}
                     </span>
                   </span>
                 </div>
@@ -742,11 +754,11 @@ export default function DailyReportConfigView() {
             </div>
 
             <div className={s.group}>
-              <h3 className={s.groupTitle}>External scheduler</h3>
+              <h3 className={s.groupTitle}>External scheduler (optional)</h3>
               <SettingRow
                 stack
                 label="Scheduling this job"
-                help="The sweep is an idempotent endpoint called by an external scheduler, so it does not need to fire at an exact minute. Hourly is recommended; a missed hour is reconciled by the next call."
+                help="The server runs the sweep by itself at the times set in the policy. An external hourly call is an extra safety net; running both is safe, because anything already sent is skipped."
               >
                 <code className={d.codeLine}>
                   {`0 * * * * curl -fsS -X POST -H "Authorization: Bearer $DAILY_REPORT_CRON_SECRET" \\\n  https://your-host${data.cron_hint.path}`}

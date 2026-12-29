@@ -2,7 +2,7 @@ import fs from 'fs';
 import { describe, expect, it } from 'vitest';
 import { decodeDxf, parseDxf, type DxfDrawing, type Path } from '../../lib/imd/dxf';
 import type { PlanPiece } from '../../lib/imd/plan';
-import { backwards, findWalls, furniture, lookOf, roomLabels, shows, specFinder } from '../../lib/imd/plan3d';
+import { backwards, findWalls, furniture, lookOf, roomLabels, shows, lineFinder } from '../../lib/imd/plan3d';
 
 const rect = (x: number, y: number, w: number, h: number): Path => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
 const plan = (closed: Path[], open: Path[] = [], layer = 'A-WALL', texts: DxfDrawing['texts'] = []): DxfDrawing => ({
@@ -82,10 +82,10 @@ describe('finishes in the 3D view', () => {
       expect(new Set(levels.map((l) => JSON.stringify(lookOf(`${label}: ${l}`)))).size, label).toBe(3);
   });
   const piece = (room: string, name = 'Sofa', over = {}) => ({ id: 'x', room, name, moduleId: 'm', state: 'accepted', ...over }) as PlanPiece;
-  const line = (room: string, qty: number, spec = '', name = 'Sofa') => ({ room, name, qty, spec });
+  const line = (room: string, qty: number, spec = '', name = 'Sofa') => ({ room, name, qty, spec, taxable: 0 });
   it('takes the finish from the line in the same room, else from the same item elsewhere', () => {
-    const of = specFinder([line('Living', 1, 'A'), line('Hall', 1, 'B')]);
-    expect([of(piece('hall ')), of(piece('Study')), of(piece('Hall', 'Bed'))]).toEqual(['B', 'A', undefined]);
+    const of = lineFinder([line('Living', 1, 'A'), line('Hall', 1, 'B')]);
+    expect([of(piece('hall ')), of(piece('Study')), of(piece('Hall', 'Bed'))].map((x) => x && [x.line.spec, x.own])).toEqual([['B', true], ['A', false], undefined]);
   });
   it('shows a version only when it charges for everything on the drawing', () => {
     expect(shows([line('Living', 2)], [piece('Living'), piece('Living', 'Bed', { state: 'declined' })])).toBe(true);

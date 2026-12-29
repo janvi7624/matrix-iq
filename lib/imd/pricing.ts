@@ -1,3 +1,5 @@
+import type { LevelComparison } from './levels';
+
 // Interior & Modular Design — pricing engine and BOQ. Pure: no database, no
 // React, so the design workspace (live BOQ), the API (authoritative totals on
 // save / version / quote) and the tests all run the same code.
@@ -213,6 +215,8 @@ export interface Boq {
   hardware: BoqHardwareRow[];
   totals: BoqTotals;
   warnings: string[];
+  /** Good / Better / Best, on a saved version whose proposal shows it. */
+  levels?: LevelComparison;
 }
 
 export const SQFT_PER_SQMM = 1 / 92903.04;

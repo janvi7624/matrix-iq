@@ -1,6 +1,7 @@
 import type { OrgBranding } from '../orgBrandingShared';
 import { addPoweredByFooter, customLetterhead, docLogoSource, fitLogo, loadImageAsPng } from '../documentBranding';
 import { formatMoneyPdf, formatNumberPdf } from '../format';
+import { LEVEL_LABEL, LEVELS } from './levels';
 import type { Boq, BoqLine } from './pricing';
 
 // Client presentation PDF for a frozen interior design version (browser only).
@@ -142,6 +143,7 @@ export async function downloadPresentationPdf(input: PresentationInput): Promise
   const itemTable = {
     head: [['Sr.No', 'Description', 'Size (mm)', 'Qty', 'Unit Rate', 'GST', 'Amount']],
     theme: 'grid',
+    rowPageBreak: 'avoid',
     styles: { font: 'helvetica', fontSize: 8.8, cellPadding: 2.6, textColor: [31, 41, 55], valign: 'middle', lineColor: [209, 213, 219], lineWidth: 0.2 },
     headStyles: { fillColor: [17, 24, 39], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 9, halign: 'center' },
     alternateRowStyles: { fillColor: [248, 250, 252] },
@@ -239,6 +241,65 @@ export async function downloadPresentationPdf(input: PresentationInput): Promise
   doc.setTextColor(107, 114, 128);
   doc.text(note, marginX, y);
   y += note.length * 4 + 6;
+
+  // ---- Good / Better / Best ----
+  const levels = input.boq.levels;
+  if (levels) {
+    doc.addPage();
+    y = 20;
+    doc.setFont('times', 'bold');
+    doc.setFontSize(16);
+    doc.setTextColor(220, 38, 38);
+    doc.text('Good, Better, Best', marginX, y);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9);
+    doc.setTextColor(60, 60, 60);
+    const intro = doc.splitTextToSize(
+      `The same design and sizes with three levels of finish. Prices include GST${t.discount ? ' and the discount' : ''}. ${levels.chosen ? `This proposal uses the ${LEVEL_LABEL[levels.chosen]} finishes.` : `This proposal mixes finishes, for a Grand Total of ${formatMoneyPdf(t.grand_total)}.`}`,
+      rightX - marginX
+    );
+    doc.text(intro, marginX, y + 6);
+    const chosen = levels.chosen ? LEVELS.indexOf(levels.chosen) + 1 : -1;
+    const names = LEVELS.map((l) => LEVEL_LABEL[l]);
+    const table = {
+      theme: 'grid',
+      styles: { font: 'helvetica', fontSize: 8.8, cellPadding: 2.6, textColor: [31, 41, 55], valign: 'middle', lineColor: [209, 213, 219], lineWidth: 0.2 },
+      headStyles: { fillColor: [17, 24, 39], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 9, halign: 'center' },
+      footStyles: { fillColor: [254, 226, 226], textColor: [185, 28, 28], fontStyle: 'bold', fontSize: 9.5 },
+      rowPageBreak: 'avoid',
+      showFoot: 'lastPage',
+      margin: { left: marginX, right: marginX, bottom: 24 },
+      didParseCell: (d: { section: string; column: { index: number }; cell: { styles: Record<string, unknown> } }) => {
+        if (d.section === 'body' && d.column.index === chosen) d.cell.styles.fillColor = [254, 242, 242];
+        if (d.section === 'foot' && d.column.index > 0) Object.assign(d.cell.styles, { halign: 'right', font: 'courier' });
+      }
+    };
+    const money = { cellWidth: 38, halign: 'right', font: 'courier', fontSize: 8.5 };
+    autoTable({
+      ...table,
+      startY: y + 6 + intro.length * 4 + 2,
+      head: [['Room', ...names.map((n, i) => (i + 1 === chosen ? `${n} (this proposal)` : n))]],
+      body: levels.rooms.map((r) => [r.name, ...r.amounts.map(formatNumberPdf)]),
+      foot: [['Grand Total', ...levels.totals.map((x) => formatNumberPdf(x.grand_total))]],
+      columnStyles: { 1: money, 2: money, 3: money }
+    });
+    autoTable({
+      ...table,
+      startY: lastY() + 8,
+      head: [['Finishes', ...names]],
+      body: levels.items.map((i) => [i.qty > 1 ? `${i.name} (${i.qty} nos)` : i.name, ...i.finishes]),
+      columnStyles: { 1: { cellWidth: 42 }, 2: { cellWidth: 42 }, 3: { cellWidth: 42 } }
+    });
+    y = lastY() + 6;
+    if (levels.same) {
+      doc.setFont('helvetica', 'italic');
+      doc.setFontSize(8.5);
+      doc.setTextColor(107, 114, 128);
+      doc.text(`${levels.same} other item${levels.same === 1 ? ' is' : 's are'} the same at every level.`, marginX, y);
+      y += 6;
+    }
+    y += 4;
+  }
 
   // ---- materials schedule ----
   if (hasMaterials) {

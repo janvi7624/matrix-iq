@@ -20,8 +20,9 @@ import { priceDesign, type Boq, type MaterialRole, type PricingRoomItem } from '
 import { STATUS_TONE } from './InteriorDesignsView';
 import type { DesignDrawing } from '@/lib/imd/drawingStore';
 import { decodeDxf, mmPerUnit, parseDxf } from '@/lib/imd/dxf';
+import { compareLevels, LEVEL_LABEL, LEVELS, optionsAt, type Level } from '@/lib/imd/levels';
 import { applyPlan, counts, planMismatch, renameRoom } from '@/lib/imd/plan';
-import { shows, specFinder } from '@/lib/imd/plan3d';
+import { lineFinder, shows } from '@/lib/imd/plan3d';
 import FloorPlanModal, { type OpenPlan, type PlanResult } from './FloorPlanModal';
 import styles from './imd.module.css';
 
@@ -74,6 +75,8 @@ export default function InteriorWorkspaceView({ designId }: { designId: string }
   const [pickFamily, setPickFamily] = useState('');
   const [versionOpen, setVersionOpen] = useState(false);
   const [versionLabel, setVersionLabel] = useState('');
+  /** Show Good / Better / Best in the version's proposal. */
+  const [versionLevels, setVersionLevels] = useState(true);
   const [links, setLinks] = useState<ShareLink[]>([]);
   const [shareFor, setShareFor] = useState<DesignVersion | null>(null);
   const [shareDays, setShareDays] = useState(14);
@@ -116,13 +119,16 @@ export default function InteriorWorkspaceView({ designId }: { designId: string }
   const itemById = useMemo(() => new Map((cat?.items || []).map((i) => [i.id, i])), [cat]);
   const locked = design?.status === 'approved' || design?.status === 'cancelled';
 
-  const boq = useMemo(() => {
+  const priced = useMemo(() => {
     if (!design || !cat) return null;
     const rows: PricingRoomItem[] = design.rooms.flatMap((r) =>
       r.items.map((i) => ({ ...i, room: r.name, catalogItem: i.catalog_item_id ? itemById.get(i.catalog_item_id) ?? null : null }))
     );
-    return priceDesign(rows, cat.materials, design.settings, overridesFor(cat.priceLists, design.price_list_id));
+    const price = (r: PricingRoomItem[]) => priceDesign(r, cat.materials, design.settings, overridesFor(cat.priceLists, design.price_list_id));
+    return { boq: price(rows), levels: compareLevels(rows, price) };
   }, [design, cat, itemById]);
+  const boq = priced?.boq ?? null;
+  const levels = priced?.levels ?? null;
   const lineById = useMemo(() => new Map((boq?.lines || []).map((l) => [l.id, l])), [boq]);
 
   const mutate = (fn: (d: DesignRecord) => DesignRecord) => {
@@ -157,6 +163,12 @@ export default function InteriorWorkspaceView({ designId }: { designId: string }
     mutate((d) => ({ ...d, rooms: d.rooms.map((r) => (r.id === roomId ? { ...r, items: [...r.items, item] } : r)) }));
     setPicker(null);
     setPickQuery('');
+  }
+
+  /** Every item that has finish levels goes to this one. */
+  async function applyLevel(level: Level) {
+    if (!levels?.chosen && !(await confirm({ title: `Use ${LEVEL_LABEL[level]} finishes?`, message: `This design mixes finishes. Every item with Good, Better and Best finishes changes to ${LEVEL_LABEL[level]}. Nothing is saved until you press Save.`, confirmLabel: `Use ${LEVEL_LABEL[level]}` }))) return;
+    mutate((d) => ({ ...d, rooms: d.rooms.map((r) => ({ ...r, items: r.items.map((i) => ({ ...i, options: optionsAt(i, itemById.get(i.catalog_item_id ?? '')?.option_groups, level) })) })) }));
   }
 
   /** What one piece costs in this design before GST: price list, margin and default options included. */
@@ -261,7 +273,7 @@ export default function InteriorWorkspaceView({ designId }: { designId: string }
     if (dirty && !(await save())) return;
     setSaving(true);
     try {
-      const res = await fetch(`/api/interior/designs/${designId}/versions`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ label: versionLabel }) });
+      const res = await fetch(`/api/interior/designs/${designId}/versions`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ label: versionLabel, levels: versionLevels }) });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Could not save the version');
       toast.success(`${json.version.label} saved — ${inr(json.version.totals.grand_total)}`);
@@ -301,8 +313,9 @@ export default function InteriorWorkspaceView({ designId }: { designId: string }
       if (plan && shows(lines, plan.pieces)) {
         try {
           const drawing = await readDrawing(plan);
+          const lineOf = lineFinder(lines);
           const { planPicture } = await import('./plan3dScene');
-          picture = planPicture({ drawing, mm: mmPerUnit(plan.unit), pieces: plan.pieces, roomNames: plan.roomNames, heightOf: (id) => itemById.get(id)?.height_mm, specOf: specFinder(lines) }, PICTURE.width, PICTURE.height);
+          picture = planPicture({ drawing, mm: mmPerUnit(plan.unit), pieces: plan.pieces, roomNames: plan.roomNames, heightOf: (id) => itemById.get(id)?.height_mm, specOf: (p) => lineOf(p)?.line.spec }, PICTURE.width, PICTURE.height);
         } catch (e) {
           console.error(e);
           toast.info('The 3D picture could not be made, so the PDF is without it.');
@@ -517,6 +530,23 @@ export default function InteriorWorkspaceView({ designId }: { designId: string }
             <div className={styles.muted}>{boq.totals.item_count} items · prices recomputed on the server when you save</div>
             {boq.warnings.length > 0 && <div className={styles.warn} style={{ marginTop: 8 }}>{boq.warnings.length} warning{boq.warnings.length > 1 ? 's' : ''} — see the items above</div>}
           </div>
+          {levels && (
+            <section className={styles.card} aria-label="Good, Better, Best">
+              <div className={styles.sectionTitle} style={{ marginTop: 0 }}>Good / Better / Best</div>
+              {LEVELS.map((level, i) => (
+                <div key={level} className={styles.levelRow}>
+                  <strong>{LEVEL_LABEL[level]}</strong>
+                  <span className={styles.lineAmount}>{inr(levels.totals[i].grand_total)}</span>
+                  {levels.chosen === level ? <span className={`${styles.badge} ${styles.badgeGreen}`}>In use</span>
+                    : !locked && <CommonButton size="sm" variant="outlined" aria-label={`Use ${LEVEL_LABEL[level]} finishes`} onClick={() => void applyLevel(level)}>Use</CommonButton>}
+                </div>
+              ))}
+              <div className={styles.muted}>
+                Grand totals with GST.{!levels.chosen && ' This design mixes finishes, so its own total is different.'}{levels.same > 0 && ` ${levels.same} item${levels.same === 1 ? ' costs' : 's cost'} the same at every level.`}
+              </div>
+              {levels.typed > 0 && <div className={styles.warn}>⚠ {levels.typed} item{levels.typed === 1 ? ' has' : 's have'} a rate typed by hand, so {levels.typed === 1 ? 'its' : 'their'} price and finish stay the same at every level.</div>}
+            </section>
+          )}
           <div className={styles.card}>
             <div className={styles.sectionTitle} style={{ marginTop: 0 }}>Pricing settings</div>
             <div className={styles.grid2}>
@@ -641,6 +671,7 @@ export default function InteriorWorkspaceView({ designId }: { designId: string }
         >
           <p className={styles.muted}>Freezes the design and its BOQ ({inr(boq.totals.grand_total)}). Unsaved changes are saved first.</p>
           <label className={styles.field}>Label (optional)<input value={versionLabel} onChange={(e) => setVersionLabel(e.target.value)} placeholder={`Version ${design.current_version + 1}`} /></label>
+          {levels && <label className={styles.check} style={{ marginTop: 12 }}><input type="checkbox" checked={versionLevels} onChange={(e) => setVersionLevels(e.target.checked)} /> Show the Good / Better / Best prices in the proposal PDF</label>}
         </Modal>
       )}
       {planOpen && (

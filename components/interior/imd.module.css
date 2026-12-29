@@ -30,7 +30,7 @@
 .workspace { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; align-items: start; }
 .rooms { display: flex; flex-direction: column; gap: 14px; }
 .roomHead { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
-.roomHead input { font-size: 15px; font-weight: 700; border: 1px solid transparent; border-radius: 6px; padding: 4px 6px; flex: 1; background: transparent; }
+.roomHead input { font-size: 15px; font-weight: 700; border: 1px solid transparent; border-radius: 6px; padding: 4px 6px; flex: 1; min-width: 0; background: transparent; }
 .roomHead input:hover, .roomHead input:focus { border-color: var(--mx-border-strong, #cbd5e1); background: #fff; }
 .itemRow { border: 1px solid var(--mx-border); border-radius: var(--mx-radius-md); padding: 10px; margin-bottom: 8px; background: var(--mx-gray-50); }
 .itemTop { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
@@ -40,10 +40,12 @@
 .lineAmount { font-weight: 700; font-variant-numeric: tabular-nums; }
 .side { position: sticky; top: calc(var(--mx-header-h, 64px) + 12px); display: flex; flex-direction: column; gap: 12px; }
 .totalRow { display: flex; justify-content: space-between; font-size: 13px; padding: 4px 0; }
+.levelRow { display: grid; grid-template-columns: 1fr auto 64px; gap: 10px; align-items: center; min-height: 36px; font-size: 13px; }
+.levelRow > :nth-child(3) { justify-self: end; }
 .grand { font-size: 18px; font-weight: 800; border-top: 1px solid var(--mx-border); margin-top: 6px; padding-top: 8px; }
 .picker { max-height: 420px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
 .pickItem { display: flex; justify-content: space-between; gap: 10px; text-align: left; border: 1px solid var(--mx-border); border-radius: var(--mx-radius-md); padding: 10px; background: #fff; cursor: pointer; }
 .pickItem:hover { border-color: var(--mx-brand); background: var(--mx-brand-subtle); }
 .dirty { color: var(--mx-amber-800); font-size: 12px; font-weight: 600; }
-@media (max-width: 1100px) { .workspace { grid-template-columns: 1fr; } .side { position: static; } }
+@media (max-width: 1100px) { .workspace { grid-template-columns: minmax(0, 1fr); } .side { position: static; } }
 @media (max-width: 720px) { .grid2, .grid3, .grid4 { grid-template-columns: 1fr; } }

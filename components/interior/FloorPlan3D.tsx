@@ -61,7 +61,7 @@ export default function FloorPlan3D({ drawing, mm, pieces, roomNames, heightOf, 
     const watch = new ResizeObserver(resize);
     watch.observe(el);
     resize();
-    look(camera, middle, span);
+    look(camera, drawing, mm);
     controls.target.copy(middle);
     controls.update();
 
@@ -89,7 +89,7 @@ export default function FloorPlan3D({ drawing, mm, pieces, roomNames, heightOf, 
       renderer.domElement.remove();
       setStage(null);
     };
-  }, [middle, span]);
+  }, [middle, span, drawing, mm]);
 
   // Floor and walls. A string, so that moving a piece does not rebuild them.
   const fromFile = pieces.filter(isOriginal).map((p) => p.id).join();
@@ -119,7 +119,7 @@ export default function FloorPlan3D({ drawing, mm, pieces, roomNames, heightOf, 
   }
   function whole() {
     if (!stage) return;
-    look(stage.camera, middle, span);
+    look(stage.camera, drawing, mm);
     stage.controls.target.copy(middle);
     stage.controls.update();
   }

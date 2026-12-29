@@ -9,6 +9,7 @@ import {
   updateTemplateAssignment
 } from '@/lib/dailyReportTemplateStore';
 import { DailyReportConfigResponse } from '@/lib/dailyReportTypes';
+import { autoSweepStatus } from '@/lib/dailyReportAutoSweep';
 import { db } from '@/lib/db';
 import { logAudit } from '@/lib/auditLogStore';
 import { getClientIp } from '@/lib/requestIp';
@@ -36,7 +37,7 @@ export async function GET(request: NextRequest) {
   if (!(await canAccessDailyReportConfig(viewer))) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
   try {
-    const [config, templates, runRows, eventRows, hrRecipients, employeeRows] = await Promise.all([
+    const [config, templates, runRows, eventRows, hrRecipients, autoSweep, employeeRows] = await Promise.all([
       getDailyReportConfig(),
       listTemplateAssignmentsForAdmin(),
       db.DailyReportSchedulerRun.findAll({ order: [['started_at', 'DESC']], limit: RUN_LIMIT }),
@@ -46,6 +47,7 @@ export async function GET(request: NextRequest) {
         include: [{ model: db.User, as: 'employee', attributes: ['id', 'username', 'name'] }] as never
       }),
       resolveHrRecipients(),
+      autoSweepStatus(),
       // Every active account (Super Admin excluded below), so the picker can
       // offer anyone — including admins and test logins, which are exactly
       // who tends to need excusing and who a department-scoped list would
@@ -123,7 +125,8 @@ export async function GET(request: NextRequest) {
         path: '/api/cron/daily-report-sweep',
         secret_env: 'DAILY_REPORT_CRON_SECRET',
         configured: Boolean(process.env.DAILY_REPORT_CRON_SECRET)
-      }
+      },
+      auto_sweep: autoSweep
     };
     return NextResponse.json(response);
   } catch (error) {

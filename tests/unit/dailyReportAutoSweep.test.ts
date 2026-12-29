@@ -32,7 +32,10 @@ vi.mock('../../lib/monthlySummaryJobs', () => ({
   runMonthlySummaries: vi.fn(async () => ({ dailyReport: { error: 'stubbed' }, backOffice: { error: 'stubbed' } }))
 }));
 
-import { mergeSweepTimes, nextRunAt, startDailyReportAutoSweep, sweepClockTimes } from '../../lib/dailyReportAutoSweep';
+const lastRun = vi.fn();
+vi.mock('../../lib/db', () => ({ sequelize: {}, isUuid: () => true, db: { DailyReportSchedulerRun: { findOne: (...a: unknown[]) => lastRun(...a) } } }));
+
+import { autoSweepStatus, catchUpMissedSweep, lastRunAt, mergeSweepTimes, nextRunAt, startDailyReportAutoSweep, sweepClockTimes } from '../../lib/dailyReportAutoSweep';
 
 const CONFIG = {
   final_reminder_time: '10:00',
@@ -52,6 +55,8 @@ beforeEach(() => {
   const existing = global.__nantaDailyReportSweepTimer;
   if (existing) clearTimeout(existing);
   global.__nantaDailyReportSweepTimer = undefined;
+  global.__nantaDailyReportSweepState = undefined;
+  lastRun.mockReset();
   process.env.NEXT_RUNTIME = 'nodejs';
   delete process.env.DAILY_REPORT_AUTO_SWEEP;
   vi.spyOn(console, 'info').mockImplementation(() => {});
@@ -63,6 +68,7 @@ afterEach(() => {
   if (existing) clearTimeout(existing);
   global.__nantaDailyReportSweepTimer = undefined;
   vi.useRealTimers();
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
 
@@ -197,5 +203,85 @@ describe('mergeSweepTimes — one timer, every organization\'s schedule', () => 
 
   it('is empty when no organization has a schedule (the caller then uses its fallback)', () => {
     expect(mergeSweepTimes([])).toEqual([]);
+  });
+});
+
+describe('a run that hangs', () => {
+  // The next wake-up used to be set only after a run finished, so one hung
+  // run silently ended reminders and warnings until the server restarted.
+  it('does not stop later runs', async () => {
+    vi.setSystemTime(new Date('2026-12-24T03:30:00Z')); // 09:00 IST
+    runSweep.mockImplementationOnce(() => new Promise(() => {}));
+    startDailyReportAutoSweep();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(runSweep).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(24 * 3600_000);
+    expect(runSweep.mock.calls.length).toBeGreaterThanOrEqual(4);
+  });
+
+  it('does not run two at once, but does not lose a time that came round meanwhile', async () => {
+    vi.setSystemTime(new Date('2026-12-24T04:29:20Z')); // 09:59:20 IST; boot run at 09:59:50
+    let finish: (v: unknown) => void = () => {};
+    runSweep.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    startDailyReportAutoSweep();
+    await vi.advanceTimersByTimeAsync(60_000); // past 10:00
+    expect(runSweep).toHaveBeenCalledTimes(1);
+    finish(OK);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(runSweep).toHaveBeenCalledTimes(2);
+  });
+
+  it('still sets the next time when the configuration read hangs', async () => {
+    readConfig.mockImplementation(() => new Promise(() => {}));
+    startDailyReportAutoSweep();
+    await vi.advanceTimersByTimeAsync(24 * 3600_000 + 60_000);
+    expect(runSweep.mock.calls.length).toBeGreaterThan(2);
+  });
+});
+
+describe('noticing a missed time', () => {
+  const NOON = new Date('2026-12-29T06:30:00Z'); // 12:00 IST, after the 11:30 deadline
+  const ran = (iso: string) => ({ get: () => new Date(iso) });
+
+  it('finds the last time that has passed, going back a day when needed', () => {
+    expect(lastRunAt(['10:00', '11:30', '21:00'], NOON)!.toISOString()).toBe('2026-12-29T06:00:00.000Z');
+    expect(lastRunAt(['10:00', '21:00'], new Date('2026-12-29T03:30:00Z'))!.toISOString()).toBe('2026-12-28T15:30:00.000Z');
+    expect(lastRunAt([], NOON)).toBeNull();
+  });
+
+  it('reports the missed time, and nothing when up to date', async () => {
+    lastRun.mockResolvedValue(ran('2026-12-28T11:43:00Z'));
+    expect(await autoSweepStatus(NOON)).toEqual({ enabled: true, last_run_at: '2026-12-28T11:43:00.000Z', missed_at: '2026-12-29T06:00:00.000Z' });
+    lastRun.mockResolvedValue(ran('2026-12-29T06:00:02Z'));
+    expect((await autoSweepStatus(NOON)).missed_at).toBe('');
+  });
+
+  it('runs what was missed, once, on a production server', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.setSystemTime(NOON);
+    lastRun.mockResolvedValue(null);
+    catchUpMissedSweep();
+    catchUpMissedSweep();
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    catchUpMissedSweep(); // still within the retry wait
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(runSweep).toHaveBeenCalledTimes(1);
+  });
+
+  it('does nothing when up to date, switched off, or on a developer machine', async () => {
+    vi.setSystemTime(NOON);
+    lastRun.mockResolvedValue(null);
+    catchUpMissedSweep(); // NODE_ENV is not production
+    vi.stubEnv('NODE_ENV', 'production');
+    process.env.DAILY_REPORT_AUTO_SWEEP = 'off';
+    catchUpMissedSweep();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(lastRun).not.toHaveBeenCalled();
+    delete process.env.DAILY_REPORT_AUTO_SWEEP;
+    lastRun.mockResolvedValue(ran('2026-12-29T06:00:02Z'));
+    catchUpMissedSweep();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(lastRun).toHaveBeenCalledTimes(1);
+    expect(runSweep).not.toHaveBeenCalled();
   });
 });

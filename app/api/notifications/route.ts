@@ -3,6 +3,7 @@ import { getViewerContext } from '@/lib/viewerContext';
 import { listForUser, markAllRead, markRead } from '@/lib/notificationStore';
 import { resolveActionableNotifications } from '@/lib/notificationResolver';
 import { apiErrorResponse } from '@/lib/apiError';
+import { catchUpMissedSweep } from '@/lib/dailyReportAutoSweep';
 
 const DISPLAY_LIMIT = 30;
 
@@ -24,6 +25,10 @@ export async function GET(request: NextRequest) {
   // in the portal, and each side may only reach its own.
   const viewer = await getViewerContext(request, { allowPartner: true });
   if (!viewer) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
+  // The bell polls this route, which makes it a steady signal to notice a
+  // missed reminder/warning run by. Returns at once; does nothing when up to date.
+  catchUpMissedSweep();
 
   try {
     const raw = await listForUser(viewer.username, DISPLAY_LIMIT * 3);

@@ -573,6 +573,8 @@ export interface DailyReportConfigResponse {
   /** The excused list resolved to names, so the page never shows bare ids. */
   exempt_employees: ExemptCandidate[];
   cron_hint: { path: string; secret_env: string; configured: boolean };
+  /** Whether automatic runs are keeping to their times (lib/dailyReportAutoSweep.ts). */
+  auto_sweep: { enabled: boolean; last_run_at: string; missed_at: string };
 }
 
 export interface DailyReportAnalyticsRow {
