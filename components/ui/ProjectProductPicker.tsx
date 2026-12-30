@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Bot, Boxes, ChevronDown, Cpu, MonitorSpeaker, Search } from 'lucide-react';
 import { groupFamilies, variantLabel } from '@/lib/productFamily';
+import { fetchCached } from '@/lib/fetchCached';
+import { useProductCatalog } from './useProductCatalog';
 import CommonChip from './CommonChip';
 import styles from './projectProductPicker.module.css';
 import { PROJECT_DEPARTMENT_LABEL, type ProjectDepartment } from '@/lib/projectDepartmentOptions';
@@ -20,19 +22,13 @@ import {
 // category, plus an "Other" tick that opens a text box. The "Other"
 // department has only that box. See lib/projectDepartmentProducts.ts.
 
-// One fetch per page load, shared by every picker on the page.
-let cataloguePromise: Promise<CatalogueProduct[]> | null = null;
+// Shared with the other product pickers, and refreshed when a product is saved.
 function loadCatalogue(): Promise<CatalogueProduct[]> {
-  cataloguePromise ??= fetch('/api/products')
-    .then((r) => (r.ok ? r.json() : []))
-    .then((rows: { id: string; name: string; category: string; status?: string }[]) =>
+  return fetchCached<{ id: string; name: string; category: string; status?: string }[]>('/api/products')
+    .then((rows) =>
       (Array.isArray(rows) ? rows : []).filter((p) => p.status !== 'inactive' && p.name).map((p) => ({ id: p.id, name: p.name, category: p.category ?? '' }))
     )
-    .catch(() => {
-      cataloguePromise = null; // retry next time instead of caching the failure
-      return [];
-    });
-  return cataloguePromise;
+    .catch(() => []);
 }
 
 const ICON: Record<ProjectDepartment, typeof Cpu> = { ai: Cpu, av: MonitorSpeaker, robotics: Bot, other: Boxes };
@@ -60,6 +56,10 @@ export default function ProjectProductPicker({ departments, value, onChange, dis
       live = false;
     };
   }, []);
+  // An organization without the built-in list sells things that are none of
+  // AI / AV / Robotics (furniture…), so its products are offered under Other.
+  const { catalog: builtIn, loaded: builtInLoaded } = useProductCatalog();
+  const own = builtInLoaded && !builtIn.starter;
   const byDept = useMemo(() => productsByDepartment(catalogue ?? []), [catalogue]);
 
   if (!departments.length) return null;
@@ -72,7 +72,7 @@ export default function ProjectProductPicker({ departments, value, onChange, dis
         <DepartmentCard
           key={d}
           department={d}
-          groups={d === 'other' ? [] : byDept[d]}
+          groups={d === 'other' && !own ? [] : byDept[d]}
           loading={catalogue === null}
           pick={value[d] ?? EMPTY_PICK}
           onPick={(p) => set(d, p)}
@@ -110,14 +110,18 @@ function DepartmentCard({
     ? groups.map((g) => ({ ...g, products: g.products.filter((p) => p.name.toLowerCase().includes(needle) || g.category.toLowerCase().includes(needle)) })).filter((g) => g.products.length)
     : groups;
 
+  // Under Other the free-text box starts ticked; picking a product replaces it while it is empty.
+  const pickProducts = (products: DepartmentProductPick['products']) =>
+    onPick({ ...pick, products, other: pick.other && !(department === 'other' && products.length && !pick.otherText.trim()) });
+
   function toggle(p: CatalogueProduct) {
     const products = picked.has(p.id) ? pick.products.filter((x) => x.id !== p.id) : [...pick.products, { id: p.id, name: p.name }];
-    onPick({ ...pick, products });
+    pickProducts(products);
   }
   function toggleGroup(g: { products: CatalogueProduct[] }, on: boolean) {
     const ids = new Set(g.products.map((p) => p.id));
     const rest = pick.products.filter((x) => !ids.has(x.id));
-    onPick({ ...pick, products: on ? [...rest, ...g.products.map((p) => ({ id: p.id, name: p.name }))] : rest });
+    pickProducts(on ? [...rest, ...g.products.map((p) => ({ id: p.id, name: p.name }))] : rest);
   }
 
   return (

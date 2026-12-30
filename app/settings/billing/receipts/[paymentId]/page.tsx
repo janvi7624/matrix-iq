@@ -16,7 +16,7 @@ const inr = (n: number) => `₹${n.toLocaleString('en-IN', { minimumFractionDigi
 
 export default async function ClientReceiptPage({ params }: { params: Promise<{ paymentId: string }> }) {
   const access = await orgBillingAccess();
-  if ('denied' in access) return <AccessDenied title="Billing is restricted" message="Only a Super Admin can view this organization's invoices and receipts." />;
+  if ('denied' in access) return <AccessDenied title="MatrixIQ Subscription is restricted" message="Only a Super Admin can view this organization's invoices and receipts." />;
   const { paymentId } = await params;
   const data = isUuid(paymentId) ? await loadClientReceipt(access.orgId, paymentId) : null;
   if (!data) notFound();

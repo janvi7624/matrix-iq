@@ -366,7 +366,7 @@ a.listRow:hover { background: #fafbfd; }
 .adminItem { border: 1px solid #e6e9ef; border-radius: 12px; padding: 14px 16px 4px; background: #fff; }
 .adminHead { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding-bottom: 6px; }
 .adminItem .dl { grid-template-columns: 170px 1fr; }
-.adminEditor { border-top: 1px solid #eef1f5; padding: 14px 0 12px; margin-top: 2px; }
+.adminEditor { padding-top: 10px; }
 .credRow { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .success .credRow { display: flex; }
 .iconBtn { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; flex-shrink: 0; border: 1px solid #d5dbe5; border-radius: 8px; background: #fff; color: #334155; cursor: pointer; }

@@ -13,6 +13,7 @@ import pageStyles from './departmentsPage.module.css';
 import { SkeletonTable } from '@/components/ui/Skeleton';
 import { fetchCached, invalidatePeopleCaches } from '@/lib/fetchCached';
 import RowActions from '@/components/ui/RowActions';
+import PersonPicker from '@/components/ui/PersonPicker';
 import SearchInput from '@/components/ui/SearchInput';
 import Modal from '@/components/ui/Modal';
 import { usePersistentFilter } from '@/lib/persistentFilter';
@@ -26,7 +27,8 @@ export default function DepartmentMasterPage() {
   const [description, setDescription] = useState('');
   const [createError, setCreateError] = useState('');
   const [creating, setCreating] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editing, setEditing] = useState<DepartmentRecord | null>(null);
+  const [saving, setSaving] = useState(false);
   const [editState, setEditState] = useState<{ name: string; description: string; managerIds: string[] } | null>(null);
   const [rowError, setRowError] = useState<Record<string, string>>({});
   const [users, setUsers] = useState<{ id: string; username: string; name: string }[]>([]);
@@ -118,25 +120,32 @@ export default function DepartmentMasterPage() {
   }
 
   function startEdit(d: DepartmentRecord) {
-    setEditingId(d.id);
+    setRowError((prev) => ({ ...prev, [d.id]: '' }));
+    setEditing(d);
     setEditState({ name: d.name, description: d.description, managerIds: d.managerIds });
   }
 
-  async function saveEdit(id: string) {
-    if (!editState) return;
-    const ok = await patch(id, { name: editState.name, description: editState.description, managerIds: editState.managerIds });
-    if (ok) {
-      setEditingId(null);
-      setEditState(null);
-    }
+  function closeEdit() {
+    if (editing) setRowError((prev) => ({ ...prev, [editing.id]: '' }));
+    setEditing(null);
+    setEditState(null);
   }
 
-  function toggleEditManager(userId: string) {
-    setEditState((prev) => {
-      if (!prev) return prev;
-      const has = prev.managerIds.includes(userId);
-      return { ...prev, managerIds: has ? prev.managerIds.filter((id) => id !== userId) : [...prev.managerIds, userId] };
-    });
+  async function saveEdit(event: FormEvent) {
+    event.preventDefault();
+    if (!editing || !editState) return;
+    setSaving(true);
+    try {
+      const ok = await patch(editing.id, { name: editState.name.trim(), description: editState.description.trim(), managerIds: editState.managerIds });
+      if (ok) {
+        closeEdit();
+        toast.success('Department saved.');
+      }
+    } catch {
+      setRowError((prev) => ({ ...prev, [editing.id]: 'Could not reach the server.' }));
+    } finally {
+      setSaving(false);
+    }
   }
 
   async function toggleStatus(d: DepartmentRecord) {
@@ -207,6 +216,46 @@ export default function DepartmentMasterPage() {
           </Modal>
         )}
 
+        {editing && editState && (
+          <Modal
+            title="Edit department"
+            ariaLabel={`Edit ${editing.name}`}
+            size="wide"
+            onClose={closeEdit}
+            dismissible={!saving}
+            footer={
+              <>
+                <CommonButton variant="secondary" onClick={closeEdit} disabled={saving}>Cancel</CommonButton>
+                <CommonButton type="submit" form="edit-dept-form" variant="primary" loading={saving} loadingLabel="Saving...">Save changes</CommonButton>
+              </>
+            }
+          >
+            <form id="edit-dept-form" className={pageStyles.modalForm} onSubmit={saveEdit}>
+              {rowError[editing.id] && <div className={historyStyles.loginError} role="alert">{rowError[editing.id]}</div>}
+              <div className={calcStyles.field}>
+                <label className={calcStyles.label} htmlFor="editDeptName">Department name</label>
+                <input id="editDeptName" className={calcStyles.formControl} value={editState.name} onChange={(e) => setEditState({ ...editState, name: e.target.value })} required />
+              </div>
+              <div className={calcStyles.field}>
+                <label className={calcStyles.label} htmlFor="editDeptDesc">Description (optional)</label>
+                <input id="editDeptDesc" className={calcStyles.formControl} value={editState.description} onChange={(e) => setEditState({ ...editState, description: e.target.value })} />
+              </div>
+              {/* Enter in the people search must not submit the form. */}
+              <div className={calcStyles.field} onKeyDown={(e) => { if (e.key === 'Enter' && e.target instanceof HTMLInputElement) e.preventDefault(); }}>
+                <span className={calcStyles.label}>Managers</span>
+                <PersonPicker
+                  multiple
+                  options={users.map((u) => ({ ...u, department: '', role: '' }))}
+                  selectedIds={editState.managerIds}
+                  onChange={(managerIds) => setEditState((prev) => prev && { ...prev, managerIds })}
+                  placeholder="Search people…"
+                  emptyMessage="No users available."
+                />
+              </div>
+            </form>
+          </Modal>
+        )}
+
         {featuresFor && <DepartmentFeaturesDialog departmentId={featuresFor.id} departmentName={featuresFor.name} onClose={() => setFeaturesFor(null)} />}
 
         <div className={historyStyles.toolbar}>
@@ -225,12 +274,11 @@ export default function DepartmentMasterPage() {
                 <th>Description</th>
                 <th>Manager</th>
                 <th>Status</th>
-                <th></th>
+                <th className={historyStyles.colActionsSticky}></th>
               </tr>
             </thead>
             <tbody>
               {[...visible].sort((a, b) => a.order - b.order).map((d, i, arr) => {
-                const isEditing = editingId === d.id;
                 return (
                   <tr key={d.id}>
                     <td>
@@ -239,57 +287,26 @@ export default function DepartmentMasterPage() {
                         <CommonButton variant="outlined" size="sm" iconOnly leadingIcon={<ArrowDown />} aria-label="Move down" title="Move down" disabled={i === arr.length - 1} onClick={() => move(d.id, 1)} />
                       </div>
                     </td>
-                    {isEditing && editState ? (
-                      <>
-                        <td>
-                          <input className={calcStyles.formControl} value={editState.name} onChange={(e) => setEditState({ ...editState, name: e.target.value })} />
-                        </td>
-                        <td>
-                          <input className={calcStyles.formControl} value={editState.description} onChange={(e) => setEditState({ ...editState, description: e.target.value })} />
-                        </td>
-                        <td>
-                          <div className={pageStyles.managerPickerBox}>
-                            {users.length === 0 && <div className={calcStyles.small}>No users available.</div>}
-                            {users.map((u) => (
-                              <label key={u.id} className={pageStyles.managerCheckboxRow}>
-                                <input type="checkbox" checked={editState.managerIds.includes(u.id)} onChange={() => toggleEditManager(u.id)} />
-                                {u.name || u.username}
-                              </label>
-                            ))}
-                          </div>
-                        </td>
-                        <td>{d.status === 'active' ? 'Active' : 'Inactive'}</td>
-                        <td>
-                          <div className={pageStyles.actionsRow6}>
-                            <CommonButton variant="primary" size="sm" onClick={() => saveEdit(d.id)}>Save</CommonButton>
-                            <CommonButton variant="secondary" size="sm" onClick={() => { setEditingId(null); setEditState(null); }}>Cancel</CommonButton>
-                          </div>
-                        </td>
-                      </>
-                    ) : (
-                      <>
-                        <td>{d.name}</td>
-                        <td>{d.description || '-'}</td>
-                        <td>{d.managerNames.length ? d.managerNames.join(', ') : <span className={pageStyles.mutedNote55}>No manager set</span>}</td>
-                        <td>
-                          <span className={`${historyStyles.statusPill} ${d.status === 'active' ? historyStyles.statusPillActive : historyStyles.statusPillInactive}`}>
-                            {d.status === 'active' ? 'Active' : 'Inactive'}
-                          </span>
-                        </td>
-                        <td>
-                          <RowActions
-                            label={`Actions for ${d.name}`}
-                            actions={[
-                              { key: 'edit', label: 'Edit', icon: <Pencil />, onClick: () => startEdit(d) },
-                              { key: 'features', label: 'Features', icon: <LayoutGrid />, onClick: () => setFeaturesFor(d) },
-                              { key: 'status', label: d.status === 'active' ? 'Deactivate' : 'Activate', icon: <Power />, onClick: () => toggleStatus(d) },
-                              { key: 'delete', label: 'Delete', icon: <Trash2 />, destructive: true, onClick: () => handleDelete(d) }
-                            ]}
-                          />
-                          {rowError[d.id] && <div className={historyStyles.loginError}>{rowError[d.id]}</div>}
-                        </td>
-                      </>
-                    )}
+                    <td>{d.name}</td>
+                    <td>{d.description || '-'}</td>
+                    <td>{d.managerNames.length ? d.managerNames.join(', ') : <span className={pageStyles.mutedNote55}>No manager set</span>}</td>
+                    <td>
+                      <span className={`${historyStyles.statusPill} ${d.status === 'active' ? historyStyles.statusPillActive : historyStyles.statusPillInactive}`}>
+                        {d.status === 'active' ? 'Active' : 'Inactive'}
+                      </span>
+                    </td>
+                    <td className={historyStyles.colActionsSticky}>
+                      <RowActions
+                        label={`Actions for ${d.name}`}
+                        actions={[
+                          { key: 'edit', label: 'Edit', icon: <Pencil />, onClick: () => startEdit(d) },
+                          { key: 'features', label: 'Features', icon: <LayoutGrid />, onClick: () => setFeaturesFor(d) },
+                          { key: 'status', label: d.status === 'active' ? 'Deactivate' : 'Activate', icon: <Power />, onClick: () => toggleStatus(d) },
+                          { key: 'delete', label: 'Delete', icon: <Trash2 />, destructive: true, onClick: () => handleDelete(d) }
+                        ]}
+                      />
+                      {editing?.id !== d.id && rowError[d.id] && <div className={historyStyles.loginError}>{rowError[d.id]}</div>}
+                    </td>
                   </tr>
                 );
               })}

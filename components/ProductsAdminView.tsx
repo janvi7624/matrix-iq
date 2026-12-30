@@ -33,7 +33,7 @@ export default function ProductsAdminView() {
   );
 
   return (
-    <AppShell fillPage title="Products" subtitle="Administration › products available in quotations, and price/name overrides on the built-in AV, Robotics, AI Analytics & VisitIQ catalogs.">
+    <AppShell fillPage title="Products" subtitle="Administration › the products and prices used across quotations, projects and purchase orders.">
       {tab === 'master' ? <ProductMasterView embedded tabs={tabs} /> : <ProductCatalogView embedded tabs={tabs} />}
     </AppShell>
   );

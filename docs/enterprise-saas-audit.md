@@ -742,7 +742,7 @@ Phase 3 already handled subscriptions, add-ons, customization invoices, GST, off
   - **Per organization:** invoiced, collected, outstanding and overdue.
   - Drafts and void invoices never count.
   - The rules are pure (`lib/platform/revenueRules.ts`).
-- **Organization's own billing**, under Administration → Billing (`/settings/billing`, invoice and receipt pages, Super Admin only):
+- **Organization's own billing**, under Administration → MatrixIQ Subscription (`/settings/billing`, invoice and receipt pages, Super Admin only):
   - Shows the invoice list, what is outstanding and overdue, the printable invoice with its GST split and payment instructions, payments, and printable receipts.
   - The organization comes from the session (`requestOrgId`). Another organization's id reads as "not found".
   - The client never sees drafts, rejected payments (their reason is internal), proof file paths, internal references, or which staff member recorded or verified a payment (`lib/platform/clientBilling.ts`).

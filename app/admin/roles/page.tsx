@@ -63,7 +63,8 @@ export default function RoleManagementPage() {
   const [createError, setCreateError] = useState('');
   const [creating, setCreating] = useState(false);
 
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editing, setEditing] = useState<RoleRecord | null>(null);
+  const [saving, setSaving] = useState(false);
   const [editState, setEditState] = useState<{ label: string; description: string } | null>(null);
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
 
@@ -151,16 +152,29 @@ export default function RoleManagementPage() {
   }
 
   function startEdit(r: RoleRecord) {
-    setEditingId(r.id);
+    setEditing(r);
     setEditState({ label: r.label, description: r.description });
   }
 
-  async function saveEdit(id: string) {
-    if (!editState) return;
-    const ok = await patch(id, { label: editState.label, description: editState.description });
-    if (ok) {
-      setEditingId(null);
-      setEditState(null);
+  function closeEdit() {
+    setEditing(null);
+    setEditState(null);
+  }
+
+  async function saveEdit(event: FormEvent) {
+    event.preventDefault();
+    if (!editing || !editState) return;
+    setSaving(true);
+    try {
+      const ok = await patch(editing.id, { label: editState.label.trim(), description: editState.description.trim() });
+      if (ok) {
+        closeEdit();
+        toast.success('Role saved.');
+      }
+    } catch {
+      toast.error('Could not reach the server.');
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -293,6 +307,32 @@ export default function RoleManagementPage() {
           </Modal>
         )}
 
+        {editing && editState && (
+          <Modal
+            title="Edit role"
+            ariaLabel={`Edit role ${editing.label}`}
+            onClose={closeEdit}
+            dismissible={!saving}
+            footer={
+              <>
+                <CommonButton variant="secondary" onClick={closeEdit} disabled={saving}>Cancel</CommonButton>
+                <CommonButton type="submit" form="edit-role-form" variant="primary" loading={saving} loadingLabel="Saving...">Save changes</CommonButton>
+              </>
+            }
+          >
+            <form id="edit-role-form" className={pageStyles.modalForm} onSubmit={saveEdit}>
+              <div className={calcStyles.field}>
+                <label className={calcStyles.label} htmlFor="editRoleLabel">Role name</label>
+                <input id="editRoleLabel" className={calcStyles.formControl} value={editState.label} onChange={(e) => setEditState({ ...editState, label: e.target.value })} required />
+              </div>
+              <div className={calcStyles.field}>
+                <label className={calcStyles.label} htmlFor="editRoleDesc">Description (optional)</label>
+                <input id="editRoleDesc" className={calcStyles.formControl} value={editState.description} onChange={(e) => setEditState({ ...editState, description: e.target.value })} />
+              </div>
+            </form>
+          </Modal>
+        )}
+
         {roles.length === 0 && status === 'Loading...' ? (
           <SkeletonTable columns={5} rows={6} />
         ) : (
@@ -306,65 +346,43 @@ export default function RoleManagementPage() {
                 <th>Description</th>
                 <th>Privileged</th>
                 <th>Status</th>
-                <th></th>
+                <th className={historyStyles.colActionsSticky}></th>
               </tr>
             </thead>
             <tbody>
               {roles.map((r) => {
-                const isEditing = editingId === r.id;
                 return (
                   <tr key={r.id} className={selectedId === r.id ? pageStyles.selectedRowHighlight : undefined}>
-                    {isEditing && editState ? (
-                      <>
-                        <td>
-                          <input className={calcStyles.formControl} value={editState.label} onChange={(e) => setEditState({ ...editState, label: e.target.value })} />
-                        </td>
-                        <td>
-                          <input className={calcStyles.formControl} value={editState.description} onChange={(e) => setEditState({ ...editState, description: e.target.value })} />
-                        </td>
-                        <td colSpan={2}>
-                          <div className={pageStyles.actionsRow6}>
-                            <CommonButton variant="primary" size="sm" onClick={() => saveEdit(r.id)}>Save</CommonButton>
-                            <CommonButton variant="secondary" size="sm" onClick={() => { setEditingId(null); setEditState(null); }}>Cancel</CommonButton>
-                          </div>
-                        </td>
-                      </>
-                    ) : (
-                      <>
-                        <td>
-                          {r.label}
-                          {r.isSystem && <span className={`${historyStyles.rolePill} ${historyStyles.rolePillBackoffice} ${pageStyles.ml6}`}>Built-in</span>}
-                        </td>
-                        <td>{r.description || '-'}</td>
-                        <td>
-                          <input type="checkbox" checked={r.isPrivileged} onChange={() => togglePrivileged(r)} />
-                        </td>
-                        <td>
-                          <span className={`${historyStyles.statusPill} ${r.status === 'active' ? historyStyles.statusPillActive : historyStyles.statusPillInactive}`}>
-                            {r.status === 'active' ? 'Active' : 'Inactive'}
-                          </span>
-                        </td>
-                      </>
-                    )}
-                    {!isEditing && (
-                      <td>
-                        <RowActions
-                          label={`Actions for role ${r.label}`}
-                          actions={[
-                            {
-                              key: 'permissions',
-                              label: selectedId === r.id ? 'Hide permissions' : 'Configure permissions',
-                              icon: <ShieldCheck />,
-                              onClick: () => setSelectedId(r.id === selectedId ? null : r.id)
-                            },
-                            { key: 'edit', label: 'Edit', icon: <Pencil />, onClick: () => startEdit(r) },
-                            { key: 'clone', label: 'Clone', icon: <Copy />, onClick: () => handleClone(r) },
-                            { key: 'status', label: r.status === 'active' ? 'Deactivate' : 'Activate', icon: <Power />, onClick: () => toggleStatus(r) },
-                            { key: 'delete', label: 'Delete', icon: <Trash2 />, destructive: true, hidden: r.isSystem, onClick: () => handleDelete(r) }
-                          ]}
-                        />
-                      </td>
-                    )}
+                    <td>
+                      {r.label}
+                      {r.isSystem && <span className={`${historyStyles.rolePill} ${historyStyles.rolePillBackoffice} ${pageStyles.ml6}`}>Built-in</span>}
+                    </td>
+                    <td>{r.description || '-'}</td>
+                    <td>
+                      <input type="checkbox" checked={r.isPrivileged} onChange={() => togglePrivileged(r)} />
+                    </td>
+                    <td>
+                      <span className={`${historyStyles.statusPill} ${r.status === 'active' ? historyStyles.statusPillActive : historyStyles.statusPillInactive}`}>
+                        {r.status === 'active' ? 'Active' : 'Inactive'}
+                      </span>
+                    </td>
+                    <td className={historyStyles.colActionsSticky}>
+                      <RowActions
+                        label={`Actions for role ${r.label}`}
+                        actions={[
+                          {
+                            key: 'permissions',
+                            label: selectedId === r.id ? 'Hide permissions' : 'Configure permissions',
+                            icon: <ShieldCheck />,
+                            onClick: () => setSelectedId(r.id === selectedId ? null : r.id)
+                          },
+                          { key: 'edit', label: 'Edit', icon: <Pencil />, onClick: () => startEdit(r) },
+                          { key: 'clone', label: 'Clone', icon: <Copy />, onClick: () => handleClone(r) },
+                          { key: 'status', label: r.status === 'active' ? 'Deactivate' : 'Activate', icon: <Power />, onClick: () => toggleStatus(r) },
+                          { key: 'delete', label: 'Delete', icon: <Trash2 />, destructive: true, hidden: r.isSystem, onClick: () => handleDelete(r) }
+                        ]}
+                      />
+                    </td>
                   </tr>
                 );
               })}
