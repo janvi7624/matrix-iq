@@ -30,6 +30,7 @@ export default async function DailyReportPage({
   return (
     <Suspense fallback={null}>
       <DailyReportsPageView
+        viewerId={viewer.id}
         canViewTeam={viewer.canViewTeam}
         initialDate={date && isIsoDate(date) ? date : undefined}
         initialReportId={report}

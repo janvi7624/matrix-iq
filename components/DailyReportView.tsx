@@ -31,6 +31,9 @@ import { SkeletonForm } from './ui/Skeleton';
 import { useToast } from './ui/ToastProvider';
 import { useConfirm } from './ui/ConfirmDialog';
 import { useAutoRefresh } from '@/lib/useAutoRefresh';
+import { draftKey, formatDraftTime, readDraft, removeDraft, StoredDraft, useDraftAutosave } from '@/lib/formDraft';
+import { DAILY_REPORT_DRAFT_DAYS, DAILY_REPORT_DRAFT_FORM, DailyReportDraft, restoreDailyReportPayload, savedVersion } from '@/lib/dailyReportDraft';
+import DraftNotice from './DraftNotice';
 import { formatIstDate, formatIstDateTime, formatIstDayShort, formatIstMonth, formatIstWeekday } from '@/lib/dailyReportTime';
 import { dailyReportDayState, DailyReportDayState } from '@/lib/dailyReportDayState';
 
@@ -118,6 +121,11 @@ function payloadFromResponse(data: MyDailyReportResponse): DailyReportPayloadInp
   };
 }
 
+const isFiled = (data: MyDailyReportResponse) =>
+  data.report?.submission_status === 'SUBMITTED' || data.report?.submission_status === 'SUBMITTED_LATE';
+
+const autosaveKeyOf = (data: MyDailyReportResponse) => draftKey(data.employee.id, DAILY_REPORT_DRAFT_FORM, data.report_date);
+
 /** Dot colour per day state; the precedence lives in lib/dailyReportDayState.ts. */
 const DAY_STATE_DOT: Record<DailyReportDayState, string> = {
   warned: styles.dotWarned,
@@ -163,6 +171,10 @@ export default function DailyReportView({
   // throw away what they have typed. See useAutoRefresh's own comment on why
   // it refetches data rather than reloading the page.
   const [dirty, setDirty] = useState(false);
+  // What was typed earlier and never saved. `notice` = put back into the form;
+  // `older` = the saved report has changed since, so the user decides.
+  const [notice, setNotice] = useState<number | null>(null);
+  const [older, setOlder] = useState<StoredDraft<DailyReportDraft> | null>(null);
   const [editOpen, setEditOpen] = useState(false);
   const [editReason, setEditReason] = useState('');
   const [editSaving, setEditSaving] = useState(false);
@@ -184,10 +196,21 @@ export default function DailyReportView({
       if (!response.ok) throw new Error(body?.error || `Request failed (${response.status})`);
       const next = body as MyDailyReportResponse;
       setData(next);
-      setPayload(payloadFromResponse(next));
       setDate(next.report_date);
       setIssues({});
-      setDirty(false);
+      const fresh = payloadFromResponse(next);
+      const key = autosaveKeyOf(next);
+      let draft = readDraft<DailyReportDraft>(key);
+      // Filed and locked, or the department's format changed: nothing it can go back into.
+      if (draft && ((isFiled(next) && next.edit_request?.status !== 'APPROVED') || draft.data.template !== next.template.key)) {
+        removeDraft(key);
+        draft = null;
+      }
+      const current = !!draft && draft.data.base === savedVersion(next.revisions);
+      setPayload(draft && current ? restoreDailyReportPayload(draft.data.payload, fresh, next.template) : fresh);
+      setDirty(current);
+      setNotice(draft && current ? draft.at : null);
+      setOlder(draft && !current ? draft : null);
     } catch (error) {
       setLoadFailed(error instanceof Error ? error.message : 'Could not load your daily report.');
     } finally {
@@ -204,9 +227,34 @@ export default function DailyReportView({
     return () => window.clearInterval(timer);
   }, []);
 
-  useAutoRefresh(() => load(date), { enabled: !dirty && !loading && !leaveOpen && !editOpen });
+  // Everything typed is kept in this browser until it is saved or submitted.
+  // Not as a server draft: those are filed on their own at the deadline, and
+  // half-typed text must not be.
+  const autosaveData = useMemo<DailyReportDraft | null>(
+    () => (data ? { template: data.template.key, base: savedVersion(data.revisions), payload } : null),
+    [data, payload]
+  );
+  const autosave = useDraftAutosave(data ? autosaveKeyOf(data) : null, autosaveData, dirty, DAILY_REPORT_DRAFT_DAYS);
 
-  const submitted = data?.report?.submission_status === 'SUBMITTED' || data?.report?.submission_status === 'SUBMITTED_LATE';
+  function discardTyped() {
+    if (!data) return;
+    autosave.discard();
+    setPayload(payloadFromResponse(data));
+    setDirty(false);
+    setNotice(null);
+    setIssues({});
+  }
+
+  function restoreOlder() {
+    if (!data || !older) return;
+    setPayload(restoreDailyReportPayload(older.data.payload, payloadFromResponse(data), data.template));
+    setDirty(true);
+    setOlder(null);
+  }
+
+  useAutoRefresh(() => load(date), { enabled: !dirty && !older && !loading && !leaveOpen && !editOpen });
+
+  const submitted = !!data && isFiled(data);
   // Submitting is terminal. A filed report reopens only while an approved,
   // unspent permission from the department manager is live.
   const editRequest = data?.edit_request ?? null;
@@ -262,10 +310,8 @@ export default function DailyReportView({
 
   function goToDate(next: string | undefined) {
     if (!next) return;
-    if (dirty) {
-      toast.info('Save or discard your changes before changing the date.');
-      return;
-    }
+    // What was typed stays auto-saved under its own date, and is back when that date is opened again.
+    autosave.flush();
     load(next);
     onDateChange?.(next);
   }
@@ -303,6 +349,7 @@ export default function DailyReportView({
         if (body?.issues) setIssues(issuesToMap(body.issues));
         throw new Error(body?.error || `Could not save (${response.status})`);
       }
+      autosave.discard();
       setDirty(false);
       await load(data.report_date);
       toast.success(mode === 'submit' ? 'Report submitted.' : 'Draft saved — only you can see it.');
@@ -653,6 +700,31 @@ export default function DailyReportView({
             {tally.pending > 0 ? `, ${tally.pending} not due yet` : ''}.
           </p>
 
+          {notice && dirty && (
+            <DraftNotice
+              actions={
+                <>
+                  <CommonButton size="sm" variant="secondary" onClick={discardTyped}>Discard it</CommonButton>
+                  <CommonButton size="sm" variant="ghost" onClick={() => setNotice(null)}>OK</CommonButton>
+                </>
+              }
+            >
+              What you typed is back, as you left it at {formatDraftTime(notice)}. It is not filed yet.
+            </DraftNotice>
+          )}
+          {older && (
+            <DraftNotice
+              actions={
+                <>
+                  <CommonButton size="sm" variant="secondary" onClick={restoreOlder}>Use what I typed</CommonButton>
+                  <CommonButton size="sm" variant="ghost" onClick={() => { if (!dirty) autosave.discard(); setOlder(null); }}>Keep the saved one</CommonButton>
+                </>
+              }
+            >
+              You also typed something here at {formatDraftTime(older.at)} without saving it. This report was saved again after that, so the saved one is shown.
+            </DraftNotice>
+          )}
+
           <div className={`${calcStyles.sectionPanel} ${calcStyles.sectionPanelSpaced}`}>
             <DailyReportForm
               template={data.template}
@@ -691,7 +763,9 @@ export default function DailyReportView({
             <span className={styles.footerSpacer} />
             <span className={styles.savedHint}>
               {dirty
-                ? 'Unsaved changes.'
+                ? autosave.savedAt
+                  ? `Auto-saved on this computer ${formatDraftTime(autosave.savedAt)}. Not filed yet — use ${submitted ? 'Save the permitted change' : 'Save Draft or Submit Report'}.`
+                  : 'Unsaved changes.'
                 : submitted
                   ? editAllowed
                     ? 'Permission granted — this one save is allowed, and the original submission time is kept.'

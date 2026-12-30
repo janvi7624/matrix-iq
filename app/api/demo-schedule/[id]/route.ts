@@ -1,5 +1,6 @@
 import { storedLocationIsComplete } from '@/lib/demoAddress';
 import { NextRequest, NextResponse } from 'next/server';
+import { demoObjectiveProblem } from '@/lib/demoObjective';
 import { getViewerContext } from '@/lib/viewerContext';
 import { demoScheduleStore } from '@/lib/demoScheduleStore';
 import { appendProjectTimeline } from '@/lib/projectStore';
@@ -103,6 +104,8 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       if (!existing.products_required?.length) {
         return NextResponse.json({ error: 'Add the products going for the demo (Edit request) before submitting.' }, { status: 400 });
       }
+      const objectiveProblem = demoObjectiveProblem(body.demoObjective ?? existing.demo_objective);
+      if (objectiveProblem) return NextResponse.json({ error: `${objectiveProblem} Use Edit request to add it.` }, { status: 400 });
       patch.status = 'pending_technical';
     } else if (body.status === 'cancelled' && existing.status !== 'dc_closed') {
       patch.status = 'cancelled';
@@ -131,7 +134,12 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       patch.mode = body.mode;
     }
     if (typeof body.notes === 'string') patch.notes = body.notes.trim();
-    if (typeof body.demoObjective === 'string') patch.demo_objective = body.demoObjective.trim();
+    if (typeof body.demoObjective === 'string') {
+      // Once it has gone for approval, the objective can be reworded but not emptied.
+      const objectiveProblem = existing.status === 'draft' ? '' : demoObjectiveProblem(body.demoObjective);
+      if (objectiveProblem) return NextResponse.json({ error: objectiveProblem }, { status: 400 });
+      patch.demo_objective = body.demoObjective.trim();
+    }
     // The outcome report is for a demo that has happened — not before.
     if (body.outcome && !['demo_completed', 'material_returned', 'dc_closed'].includes(patch.status || existing.status)) {
       return NextResponse.json({ error: 'The demo outcome can be logged once the demo is completed.' }, { status: 400 });

@@ -325,6 +325,8 @@ export const CORE_ROUTE_PREFIXES: readonly string[] = [
   '/', '/login', '/change-password', '/profile', '/features', '/pricing', '/request-demo', '/about', '/contact', '/terms', '/robots.txt', '/.well-known', '/feedback', '/feedback-forms', '/employee-exit',
   '/admin', '/hr', '/platform', '/settings',
   '/api/auth', '/api/chat', '/api/config', '/api/countries', '/api/dashboard', '/api/departments', '/api/health', '/api/modules', '/api/notifications',
+  // Product names and lists shared by Quotations, Demos, Site Visits and the PO Register.
+  '/api/product-catalog',
   '/api/profile', '/api/search', '/api/sidebar', '/api/uploads', '/api/user-admin', '/api/users', '/api/announcements', '/api/cron',
   '/api/public', '/share', '/careers', '/api/platform', '/api/integrations', '/api/feedback', '/api/feedback-forms', '/api/employee-exit', '/api/hr-dashboard',
   '/api/admin', '/api/hr', '/api/settings', '/api/technical-roster'

@@ -1,4 +1,4 @@
-import { isUuidLike } from './assetShared';
+import { formatAssetDate, isUuidLike } from './assetShared';
 
 // HR → Asset Management → Office: the rooms, what can stand in them, and the
 // input rules. Pure — no db import — shared by the API routes, the screens and
@@ -69,6 +69,22 @@ export const roomKindLabel = (type: RoomItemType, kind: string): string => ROOM_
 
 /** "Chair", or the name typed for an Other item. */
 export const roomItemName = (r: Pick<RoomAssetRecord, 'item_type' | 'other_name'>): string => (r.item_type === 'other' ? r.other_name : ROOM_ITEM_LABEL[r.item_type]);
+
+export const ROOM_REPORT_HEADERS = ['Sr. No.', 'Room', 'Item', 'Type', 'Count', 'Added By', 'Added On', 'Last Updated'] as const;
+
+/** One line of the Office Assets report: the same cells on screen, in Excel and in the PDF. */
+export function roomReportRow(r: RoomAssetRecord, index: number): (string | number)[] {
+  return [
+    index + 1,
+    r.room_name,
+    roomItemName(r),
+    roomKindLabel(r.item_type, r.item_kind),
+    r.quantity,
+    r.created_by_name,
+    formatAssetDate(r.created_at),
+    formatAssetDate(r.updated_at)
+  ];
+}
 
 /** Two entries for the same thing: they share one line in a room. */
 export const roomItemKey = (type: string, kind: string, otherName: string): string => `${type}|${kind}|${otherName.trim().toLowerCase()}`;

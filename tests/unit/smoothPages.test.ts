@@ -121,7 +121,7 @@ describe('the outline shown while a page loads', () => {
 
 describe('product pictures', () => {
   it('all exist', () => {
-    const data = ['avCameraProducts', 'cableProducts', 'interactivePanelProducts', 'roboticsProducts'].map((f) => readFileSync(join(ROOT, 'lib/data', `${f}.ts`), 'utf8')).join('\n');
+    const data = ['avCameraProducts', 'cableProducts', 'interactivePanelProducts', 'roboticsProducts'].flatMap((f) => ['lib/data', 'lib/data/builtin'].map((dir) => readFileSync(join(ROOT, dir, `${f}.ts`), 'utf8'))).join('\n');
     const files = [...new Set(data.match(/(av|robot)-assets\/[\w.-]+\.\w+/g))];
     expect(files.length).toBeGreaterThan(20);
     expect(files.filter((f) => !existsSync(join(ROOT, 'public', f)))).toEqual([]);

@@ -93,7 +93,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     }
 
     if (syncedThrough) {
-      await notifyDemoApproved({ id, demo: existing, byUsername: viewer.username, assignedPersonUsername: assignedPerson?.username });
+      await notifyDemoApproved({ id, demo: updated, byUsername: viewer.username, assignedPersonUsername: assignedPerson?.username, managerUsernames: managers.map((m) => m.username) });
     } else if (body.decision === 'approved' && assignedPerson && managers.length) {
       // Notify whoever can actually approve the next step — the same
       // approversFor the manager-approval route checks: the engineer's

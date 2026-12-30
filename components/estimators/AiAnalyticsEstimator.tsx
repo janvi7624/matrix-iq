@@ -1,7 +1,9 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { AI_SLAB_LABELS, aiAnalytics, AiAnalyticsFeature, getAiSlabIndex } from '@/lib/data/aiAnalytics';
+import { useEstimatorState } from './useEstimatorState';
+import { AI_SLAB_LABELS, type AiAnalyticsFeature, getAiSlabIndex } from '@/lib/data/aiAnalytics';
+import { useBaseRecords } from '@/components/ui/useProductCatalog';
 import {
   AI_AMC_PERCENT,
   AI_CHANNEL_LABEL,
@@ -14,7 +16,6 @@ import {
   AI_WORKED_EXAMPLE,
   AiBundle,
   AiChannel,
-  aiBundles,
   bundleLicenceRate,
   resolveBundleFeatureNames
 } from '@/lib/data/aiBundles';
@@ -49,27 +50,29 @@ function channelFactor(channel: AiChannel): number {
 }
 
 export default function AiAnalyticsEstimator({ active, onResultChange, canEditPricing, overrides }: AiAnalyticsEstimatorProps) {
-  const [cameraCount, setCameraCount] = useState(20);
-  const [siteCount, setSiteCount] = useState(1);
-  const [channel, setChannel] = useState<AiChannel>('customer');
-  const [pricingMode, setPricingMode] = useState<PricingMode>('bundle');
+  const analyticsRecords = useBaseRecords<AiAnalyticsFeature>('ai-analytics');
+  const bundleRecords = useBaseRecords<AiBundle>('ai-bundles');
+  const [cameraCount, setCameraCount] = useEstimatorState('ntra.cameraCount', 20);
+  const [siteCount, setSiteCount] = useEstimatorState('ntra.siteCount', 1);
+  const [channel, setChannel] = useEstimatorState<AiChannel>('ntra.channel', 'customer');
+  const [pricingMode, setPricingMode] = useEstimatorState<PricingMode>('ntra.pricingMode', 'bundle');
   // A quotation can carry several bundles, because a bundle IS a use case:
   // "Factory – Standard" and "Retail – Plus" on one order are two use cases.
   // The analytics inside a bundle are functionalities and never add to that
   // count — see useCaseCount below.
-  const [bundleIndices, setBundleIndices] = useState<Set<number>>(new Set([0]));
-  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [bundleIndices, setBundleIndices] = useEstimatorState<Set<number>>('ntra.bundleIndices', new Set([0]));
+  const [selected, setSelected] = useEstimatorState<Set<number>>('ntra.selected', new Set());
   const [addOnSearch, setAddOnSearch] = useState('');
-  const [detectionOverrides, setDetectionOverrides] = useState<Record<number, number>>({});
-  const [installOverride, setInstallOverride] = useState<number | null>(null);
-  const [includeAmc, setIncludeAmc] = useState(false);
-  const [amcPercent, setAmcPercent] = useState(AI_AMC_PERCENT);
-  const [otherOptions, setOtherOptions] = useState<Set<number>>(new Set());
-  const [customDevIndex, setCustomDevIndex] = useState(-1);
-  const [customDevAmount, setCustomDevAmount] = useState(0);
-  const [infraCostMode, setInfraCostMode] = useState<InfraCostMode>('none');
-  const [hardwareCost, setHardwareCost] = useState(0);
-  const [cloudCost, setCloudCost] = useState(0);
+  const [detectionOverrides, setDetectionOverrides] = useEstimatorState<Record<number, number>>('ntra.detectionOverrides', {});
+  const [installOverride, setInstallOverride] = useEstimatorState<number | null>('ntra.installOverride', null);
+  const [includeAmc, setIncludeAmc] = useEstimatorState('ntra.includeAmc', false);
+  const [amcPercent, setAmcPercent] = useEstimatorState('ntra.amcPercent', AI_AMC_PERCENT);
+  const [otherOptions, setOtherOptions] = useEstimatorState<Set<number>>('ntra.otherOptions', new Set());
+  const [customDevIndex, setCustomDevIndex] = useEstimatorState('ntra.customDevIndex', -1);
+  const [customDevAmount, setCustomDevAmount] = useEstimatorState('ntra.customDevAmount', 0);
+  const [infraCostMode, setInfraCostMode] = useEstimatorState<InfraCostMode>('ntra.infraCostMode', 'none');
+  const [hardwareCost, setHardwareCost] = useEstimatorState('ntra.hardwareCost', 0);
+  const [cloudCost, setCloudCost] = useEstimatorState('ntra.cloudCost', 0);
 
   const cameras = Math.max(1, Math.round(cameraCount) || 1);
   const sites = Math.max(1, Math.round(siteCount) || 1);
@@ -77,22 +80,24 @@ export default function AiAnalyticsEstimator({ active, onResultChange, canEditPr
 
   useEffect(() => {
     if (!canEditPricing && pricingMode === 'custom-bundle') setPricingMode('bundle');
-  }, [canEditPricing, pricingMode]);
+  }, [canEditPricing, pricingMode, setPricingMode]);
 
   // Admin-added features/bundles (Product Catalog) are appended from their override record.
   const effectiveAnalytics = useMemo(() => {
+    const aiAnalytics = Object.values(analyticsRecords);
     const base = aiAnalytics.map((f) => applyOverride(f, overrides.get(overrideMapKey('ai-analytics', f.name)), null));
     const extraNames = extraProductKeys('ai-analytics', aiAnalytics.map((f) => f.name), overrides);
     const extra = extraNames.map((name) => applyOverride({} as AiAnalyticsFeature, overrides.get(overrideMapKey('ai-analytics', name)), null));
     return [...base, ...extra].filter((f) => !isDiscontinued('ai-analytics', f.name, overrides));
-  }, [overrides]);
+  }, [overrides, analyticsRecords]);
   const effectiveBundles = useMemo(() => {
+    const aiBundles = Object.values(bundleRecords);
     const base = aiBundles.map((b) => applyOverride(b, overrides.get(overrideMapKey('ai-bundles', b.name)), 'name'));
     const extraNames = extraProductKeys('ai-bundles', aiBundles.map((b) => b.name), overrides);
     const extra = extraNames.map((name) => applyOverride({} as AiBundle, overrides.get(overrideMapKey('ai-bundles', name)), 'name'));
     // Keyed by the ORIGINAL name (override rows are), so check before the rename.
     return [...base, ...extra].filter((_, i) => !isDiscontinued('ai-bundles', i < aiBundles.length ? aiBundles[i].name : extraNames[i - aiBundles.length], overrides));
-  }, [overrides]);
+  }, [overrides, bundleRecords]);
 
   // In bundle order, so the quotation lines read in the order they are listed
   // rather than the order they happened to be ticked.

@@ -109,7 +109,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     }
 
     if (body.decision === 'approved') {
-      await notifyDemoApproved({ id, demo: existing, byUsername: viewer.username, assignedPersonUsername: assignedPerson?.username });
+      await notifyDemoApproved({ id, demo: updated, byUsername: viewer.username, assignedPersonUsername: assignedPerson?.username, managerUsernames: domainManagers.map((m) => m.username) });
     }
 
     if (existing.project_id) {

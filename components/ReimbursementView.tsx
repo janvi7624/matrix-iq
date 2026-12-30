@@ -848,7 +848,7 @@ export default function ReimbursementView({ currentUser }: Props) {
 
   function startEdit(rec: ReimbursementRecord) {
     if (!canEdit) { toast.error('Cannot edit — sheet has been submitted for approval.'); return; }
-    const vehicleMatch = rec.description.match(/^Conveyance \((2 Wheeler|4 Wheeler)\)$/);
+    const vehicleMatch = rec.description.match(/^Conveyance \((2 Wheeler|4 Wheeler|Cab)\)$/);
     let descType: string;
     let vehicle = '';
     if (vehicleMatch) { descType = 'Conveyance'; vehicle = vehicleMatch[1]; }

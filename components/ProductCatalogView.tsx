@@ -4,6 +4,7 @@ import { ReactNode, useEffect, useMemo, useState } from 'react';
 import { CATALOGS, CatalogDef, CreateFieldDef, findCatalog, PriceFieldDef } from '@/lib/catalogRegistry';
 import { AI_SLAB_LABELS } from '@/lib/data/aiAnalytics';
 import { CatalogOverrideRow } from '@/lib/catalogOverrides';
+import { useProductCatalog } from './ui/useProductCatalog';
 import { usePersistentFilter } from '@/lib/persistentFilter';
 import { Plus } from 'lucide-react';
 import AppShell from '@/components/AppShell';
@@ -378,7 +379,10 @@ export default function ProductCatalogView({ embedded, tabs }: ProductCatalogVie
   const [status, setStatus] = useState('Loading…');
   // First-load flag: until the overrides arrive the tables would show base
   // catalog values, so a skeleton stands in. Reloads after a save keep the table.
-  const [loaded, setLoaded] = useState(false);
+  const [overridesLoaded, setLoaded] = useState(false);
+  // The organization's built-in products (none, for one that started empty).
+  const { catalog: builtIn, loaded: builtInLoaded, failed: builtInFailed, reload: reloadBuiltIn } = useProductCatalog();
+  const loaded = overridesLoaded && builtInLoaded;
   const [search, setSearch] = usePersistentFilter('products.catalog.search', '');
   const [addingTo, setAddingTo] = useState<string | null>(null);
 
@@ -437,14 +441,13 @@ export default function ProductCatalogView({ embedded, tabs }: ProductCatalogVie
   // override-only products — used for the "+ Add New Product" form's
   // duplicate-key warning and the conference-accessory parent picker.
   function allKeysFor(catalogId: string): string[] {
-    const catalog = findCatalog(catalogId)!;
-    const baseKeys = Object.keys(catalog.getBaseRecords());
+    const baseKeys = Object.keys(builtIn.records[catalogId] ?? {});
     const overrideKeys = overrides.filter((o) => o.catalog === catalogId).map((o) => o.productKey);
     return [...new Set([...baseKeys, ...overrideKeys])];
   }
 
   function renderCatalogTable(catalog: CatalogDef) {
-    const base = catalog.getBaseRecords();
+    const base = builtIn.records[catalog.id] ?? {};
     const allKeys = allKeysFor(catalog.id);
     const keys = allKeys.filter((key) => {
       if (!search.trim()) return true;
@@ -454,6 +457,14 @@ export default function ProductCatalogView({ embedded, tabs }: ProductCatalogVie
       return key.toLowerCase().includes(q) || name.toLowerCase().includes(q);
     });
 
+    if (builtInFailed && !builtInLoaded) {
+      return (
+        <div className={historyStyles.status} role="alert">
+          Could not load the catalog.{' '}
+          <CommonButton variant="outlined" size="sm" onClick={reloadBuiltIn}>Try again</CommonButton>
+        </div>
+      );
+    }
     if (!loaded) {
       return <SkeletonTable columns={3 + (catalog.nameField ? 1 : 0) + catalog.priceFields.length} rows={6} />;
     }
@@ -486,7 +497,7 @@ export default function ProductCatalogView({ embedded, tabs }: ProductCatalogVie
         )}
         empty={
               <tr>
-                <td colSpan={4 + catalog.priceFields.length} className={historyStyles.empty}>No products match.</td>
+                <td colSpan={4 + catalog.priceFields.length} className={historyStyles.empty}>{allKeys.length ? 'No products match.' : 'No products here yet. Use “Add New Product” to add your first one.'}</td>
               </tr>
         }
       />
@@ -531,8 +542,13 @@ export default function ProductCatalogView({ embedded, tabs }: ProductCatalogVie
         {loaded && <div className={historyStyles.status}>{status}</div>}
         <div className={historyStyles.status}>
           Changes here apply to every NEW quotation from now on — a quotation already saved keeps whatever price/name it had at the time it was created.
-          Reset a product to return it to its original catalog value.
+          {builtIn.starter && ' Reset a product to return it to its original catalog value.'}
         </div>
+        {loaded && !builtIn.starter && (
+          <div className={historyStyles.status}>
+            This catalog holds only your own organization&apos;s products. Add AV, Robotics, AI or VisitIQ items here to use their quotation calculators. Add everything else in Product Master.
+          </div>
+        )}
 
         <div className={historyStyles.toolbar}>
           <Dropdown

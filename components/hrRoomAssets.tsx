@@ -20,6 +20,8 @@ import { useToast } from './ui/ToastProvider';
 import s from './hrAssets.module.css';
 import rd from './tmsRecordDetail.module.css';
 import { api, errorText } from './hrAssetForm';
+import { OfficeReportFields } from './HrAssetExport';
+import { EMPTY_OFFICE_FILTERS, filterRoomAssets, hasFilters, type OfficeReportFilters } from '@/lib/assetReport';
 import { formatAssetDate } from '@/lib/assetShared';
 import {
   MAX_OTHER_NAME,
@@ -28,9 +30,11 @@ import {
   ROOM_ITEM_KINDS,
   ROOM_ITEM_LABEL,
   ROOM_ITEM_TYPES,
+  ROOM_REPORT_HEADERS,
   roomItemKey,
   roomItemName,
   roomKindLabel,
+  roomReportRow,
   type AssetRoom,
   type RoomAssetRecord,
   type RoomAssets,
@@ -45,7 +49,7 @@ type Pending = { pending?: boolean; message?: string } | null;
 
 const OFFICE_TAB = '/hr/assets?tab=office';
 
-const roomOptions = (data: RoomAssets): DropdownOption[] =>
+export const roomOptions = (data: RoomAssets): DropdownOption[] =>
   data.rooms.map((room) => {
     const total = data.items.reduce((n, i) => (i.room_id === room.id ? n + i.quantity : n), 0);
     return { value: room.id, label: room.name, description: total ? `${total} item${total === 1 ? '' : 's'}` : 'No items yet' };
@@ -160,7 +164,7 @@ function RoomModal({ room, onClose, onSaved }: { room: AssetRoom | null; onClose
 // ---------------------------------------------------------------------------
 
 /** The rooms and their items; `data` is null until the first load. */
-function useRoomAssets() {
+export function useRoomAssets() {
   const [data, setData] = useState<RoomAssets | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -294,6 +298,48 @@ export function RoomAssignForm({ initialRoomId }: { initialRoomId: string }) {
           }}
         />
       )}
+    </>
+  );
+}
+
+/** Assets Report → Office Assets: every item in every room. */
+export function RoomAssetsReport({ filters, onChange }: { filters: OfficeReportFilters; onChange: (filters: OfficeReportFilters) => void }) {
+  const { data, error, loading, refresh } = useRoomAssets();
+  const rows = useMemo(() => filterRoomAssets(data?.items ?? [], filters).map((record, index) => ({ record, cells: roomReportRow(record, index) })), [data, filters]);
+  const pager = usePagination(rows);
+
+  if (error && !data) return <ErrorState message={error} onRetry={refresh} />;
+  if (!data) return <SkeletonTable columns={8} rows={6} />;
+
+  const total = rows.reduce((n, { record }) => n + record.quantity, 0);
+  const columns: TableColumn<(typeof rows)[number]>[] = ROOM_REPORT_HEADERS.map((header, col) => ({
+    key: header,
+    header,
+    cellClassName: col >= 6 ? s.nowrap : undefined,
+    render: ({ cells }) => cells[col] || <span className={s.muted}>—</span>
+  }));
+
+  return (
+    <>
+      <FilterBar>
+        <OfficeReportFields rooms={roomOptions(data)} filters={filters} onChange={(patch) => onChange({ ...filters, ...patch })} />
+        {hasFilters(filters) && (
+          <CommonButton variant="link" size="sm" onClick={() => onChange(EMPTY_OFFICE_FILTERS)}>
+            Clear filters
+          </CommonButton>
+        )}
+        <RefreshButton onRefresh={refresh} loading={loading} pushRight />
+      </FilterBar>
+
+      {rows.length > 0 && <div className={s.sectionTitle}>Total count: {total}</div>}
+
+      <Table
+        columns={columns}
+        rows={pager.rows}
+        rowKey={({ record }) => record.id}
+        empty={<EmptyState icon={DoorOpen} title={data.items.length ? 'No office assets match these filters' : 'No office assets yet'} message="The report lists everything assigned to the office rooms." />}
+      />
+      <TablePager {...pager.props} noun="items" />
     </>
   );
 }

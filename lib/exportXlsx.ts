@@ -184,7 +184,11 @@ export async function exportListToXlsx(
   rows: XlsxCell[][],
   filename: string
 ): Promise<void> {
-  const buffer = await buildListXlsx(title, columns, rows);
+  downloadXlsx(await buildListXlsx(title, columns, rows), filename);
+}
+
+/** Save workbook bytes as a file. Browser only. */
+export function downloadXlsx(buffer: ArrayBuffer, filename: string): void {
   const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');

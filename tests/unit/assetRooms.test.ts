@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ROOM_ITEM_KINDS, ROOM_ITEM_TYPES, roomItemKey, roomItemName, validateRoomAssignInput, validateRoomItem, validateRoomName } from '../../lib/assetRooms';
+import { ROOM_ITEM_KINDS, ROOM_ITEM_TYPES, ROOM_REPORT_HEADERS, roomItemKey, roomItemName, roomReportRow, validateRoomAssignInput, validateRoomItem, validateRoomName } from '../../lib/assetRooms';
 
 const ROOM = '11111111-1111-4111-8111-111111111111';
 const chair = (patch: Record<string, unknown> = {}) => ({ itemType: 'chair', itemKind: 'executive', quantity: 4, ...patch });
@@ -57,6 +57,14 @@ it('treats the same Other name in any case as one item', () => {
   expect(roomItemKey('other', '', ' Whiteboard')).toBe(roomItemKey('other', '', 'whiteboard'));
   expect(roomItemKey('chair', 'executive', '')).not.toBe(roomItemKey('chair', 'manager', ''));
   expect(roomItemName({ item_type: 'other', other_name: 'Whiteboard' })).toBe('Whiteboard');
+});
+
+it('writes one report line per item, matching the headers', () => {
+  const base = { id: 'i', room_id: ROOM, room_name: 'Cabin 1', other_name: '', created_by_name: 'QA', created_at: '2026-12-01T10:00:00.000Z', updated_at: '2026-12-05T10:00:00.000Z' };
+  const row = roomReportRow({ ...base, item_type: 'chair', item_kind: 'executive', quantity: 4 }, 0);
+  expect(row).toEqual([1, 'Cabin 1', 'Chair', 'Executive', 4, 'QA', '01-12-2026', '05-12-2026']);
+  expect(row).toHaveLength(ROOM_REPORT_HEADERS.length);
+  expect(roomReportRow({ ...base, item_type: 'other', item_kind: '', other_name: 'Whiteboard', quantity: 1 }, 1).slice(0, 4)).toEqual([2, 'Cabin 1', 'Whiteboard', '']);
 });
 
 it('lists the same items and types as the database', () => {

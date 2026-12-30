@@ -38,6 +38,7 @@ export const MODULE_SOP: Record<string, ModuleSop> = {
       'Open Daily Report. It opens on the current date; the arrows and the date strip move between the user\'s working days.',
       'Complete the form assigned to the user\'s department. The form differs by department: a row per activity for most, a single narrative for AV, and a numeric grid for Sales and GEM Sales.',
       'Save as draft as often as required. Nothing is reported until the report is submitted.',
+      'Text that has been typed but not saved is kept automatically on the same computer and is restored when that date is opened again. It is not a saved draft and is not filed; use Save Draft or Submit Report.',
       'Submit before the deadline, 11:30 IST by default. The department manager is notified by email that the report was filed.',
       'A submitted report is locked. To amend it, raise an edit request from the same screen and await approval by the department manager.'
     ],
@@ -109,6 +110,7 @@ export const MODULE_SOP: Record<string, ModuleSop> = {
   quotation: {
     steps: [
       'Open Quotations. The "New Quotation" tab is the builder.',
+      'An unfinished quotation is auto-saved on the same computer for 14 days. Reopen it from "Unfinished drafts" at the top of Quotations; it is removed once the quotation is saved.',
       'Step 1 — tap the kind of quotation: Standard products (from the catalogue), Custom items (own items and prices), or Tender proposal (bid terms and an attached document).',
       'Step 2 — pick the project the quotation is for, where there is one. The client details are filled in from it. Skip this where there is no project.',
       'Step 3 — tap the product category (AV, Robotics, AI Video Analytics, System Integration, VisitIQ). For AV, Step 4 asks which AV product.',
@@ -172,7 +174,7 @@ export const MODULE_SOP: Record<string, ModuleSop> = {
     ],
     rules: [
       'A demo is visible only to its creator, its sales rep, its assigned technical person and its attending team members. Department managers see every demo.',
-      'A demo with no objective shows "No objective given" to the engineer. Always write why the demo is needed.'
+      'An older demo with no objective shows "No objective given" to the engineer. The objective is required to submit a request; write what the client needs and what to show.'
     ]
   },
   billing: {

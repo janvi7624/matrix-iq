@@ -1,7 +1,9 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
-import { visitIqAddOns, visitIqPlans, VisitIqAddOn, VisitIqPlan } from '@/lib/data/visitiq';
+import { useEffect, useMemo } from 'react';
+import { useEstimatorState } from './useEstimatorState';
+import type { VisitIqAddOn, VisitIqPlan } from '@/lib/data/visitiq';
+import { useBaseRecords } from '@/components/ui/useProductCatalog';
 import { formatMoney } from '@/lib/format';
 import { selectAllOnFocus } from '@/lib/numberInputHelpers';
 import { DomainResult, LineItem } from '@/lib/types';
@@ -25,29 +27,33 @@ function formatLimit(value: number | null): string {
 }
 
 export default function VisitIqEstimator({ active, onResultChange, overrides }: VisitIqEstimatorProps) {
-  const [planId, setPlanId] = useState('business');
-  const [billingCycle, setBillingCycle] = useState<BillingCycle>('yearly');
-  const [extraRobots, setExtraRobots] = useState(0);
-  const [extraKiosks, setExtraKiosks] = useState(0);
-  const [extraEmployeeBlocks, setExtraEmployeeBlocks] = useState(0);
-  const [addOnFlags, setAddOnFlags] = useState<Record<string, boolean>>({});
+  const planRecords = useBaseRecords<VisitIqPlan>('visitiq-plan');
+  const addOnRecords = useBaseRecords<VisitIqAddOn>('visitiq-addon');
+  const [planId, setPlanId] = useEstimatorState('visitiq.planId', 'business');
+  const [billingCycle, setBillingCycle] = useEstimatorState<BillingCycle>('visitiq.billingCycle', 'yearly');
+  const [extraRobots, setExtraRobots] = useEstimatorState('visitiq.extraRobots', 0);
+  const [extraKiosks, setExtraKiosks] = useEstimatorState('visitiq.extraKiosks', 0);
+  const [extraEmployeeBlocks, setExtraEmployeeBlocks] = useEstimatorState('visitiq.extraEmployeeBlocks', 0);
+  const [addOnFlags, setAddOnFlags] = useEstimatorState<Record<string, boolean>>('visitiq.addOnFlags', {});
 
   // Admin-added plans/add-ons (Product Catalog) have no entry in the
   // hardcoded visitIqPlans/visitIqAddOns arrays — append a synthetic entry
   // built entirely from the override's `fields` (the complete record for a
   // brand-new product, not a partial patch).
   const effectivePlans = useMemo(() => {
+    const visitIqPlans = Object.values(planRecords);
     const base = visitIqPlans.map((p) => applyOverride(p, overrides.get(overrideMapKey('visitiq-plan', p.id)), 'name'));
     const extraIds = extraProductKeys('visitiq-plan', visitIqPlans.map((p) => p.id), overrides);
     const extra = extraIds.map((id) => applyOverride({ id } as VisitIqPlan, overrides.get(overrideMapKey('visitiq-plan', id)), 'name'));
     return [...base, ...extra].filter((p) => !isDiscontinued('visitiq-plan', p.id, overrides));
-  }, [overrides]);
+  }, [overrides, planRecords]);
   const effectiveAddOns = useMemo(() => {
+    const visitIqAddOns = Object.values(addOnRecords);
     const base = visitIqAddOns.map((a) => applyOverride(a, overrides.get(overrideMapKey('visitiq-addon', a.key)), 'label'));
     const extraKeys = extraProductKeys('visitiq-addon', visitIqAddOns.map((a) => a.key), overrides);
     const extra = extraKeys.map((key) => applyOverride({ key } as VisitIqAddOn, overrides.get(overrideMapKey('visitiq-addon', key)), 'label'));
     return [...base, ...extra].filter((a) => !isDiscontinued('visitiq-addon', a.key, overrides));
-  }, [overrides]);
+  }, [overrides, addOnRecords]);
 
   const plan = useMemo(() => effectivePlans.find((p) => p.id === planId) || effectivePlans[0], [planId, effectivePlans]);
   const periodUnit = billingCycle === 'yearly' ? 'Year' : 'Month';

@@ -2,7 +2,9 @@
 
 import { DemoProductLine, DomainKey } from '@/lib/types';
 import { DOMAIN_DISPLAY_NAME } from '@/lib/domainLabels';
-import { DEMO_MODEL_SEPARATOR, getDemoProductGroups } from '@/lib/domainProducts';
+import { DEMO_MODEL_SEPARATOR } from '@/lib/domainProducts';
+import { useDemoCatalog } from './ui/useProductCatalog';
+import { useId } from 'react';
 import { Plus, X } from 'lucide-react';
 import CommonButton from './ui/CommonButton';
 import CommonChip from './ui/CommonChip';
@@ -23,7 +25,6 @@ import Select from './ui/Select';
 // Half-typed lines are cleaned (or dropped) by cleanDemoProductName on the API.
 
 const OTHER = '__other__';
-const ALL_DOMAINS = Object.keys(DOMAIN_DISPLAY_NAME) as DomainKey[];
 const OTHER_DOMAIN_RE = /^Other \(([^)]*)\): ([\s\S]*)$/;
 
 interface Parsed {
@@ -57,13 +58,20 @@ export default function DemoProductPicker({
   domains,
   onDomainsChange,
   lines,
-  onChange
+  onChange,
+  catalogUrl = '/api/product-catalog/demo-products'
 }: {
   domains: DomainKey[];
   onDomainsChange: (next: DomainKey[]) => void;
   lines: DemoProductLine[];
   onChange: (next: DemoProductLine[]) => void;
+  /** Where the organization's product names come from; the partner portal has its own. */
+  catalogUrl?: '/api/product-catalog/demo-products' | '/api/partner/demo-products';
 }) {
+  const { demoCatalog } = useDemoCatalog(catalogUrl);
+  const ownListId = useId();
+  // A domain already picked on this demo stays listed even if the organization has no products in it.
+  const shownDomains = [...demoCatalog.domains, ...domains.filter((d) => !demoCatalog.domains.includes(d))];
   const update = (index: number, product: string) => onChange(lines.map((l, i) => (i === index ? { ...l, product } : l)));
   const setQty = (index: number, quantity: number) => onChange(lines.map((l, i) => (i === index ? { ...l, quantity } : l)));
   const remove = (index: number) => onChange(lines.filter((_, i) => i !== index));
@@ -88,7 +96,7 @@ export default function DemoProductPicker({
       <div>
         <span className={styles.sectionLabel}>Domain(s) demonstrated</span>
         <div className={styles.chips}>
-          {ALL_DOMAINS.map((d) => {
+          {shownDomains.map((d) => {
             const on = domains.includes(d);
             return (
               <CommonChip
@@ -111,7 +119,7 @@ export default function DemoProductPicker({
 
       {domains.map((d) => {
         const label = DOMAIN_DISPLAY_NAME[d];
-        const groups = getDemoProductGroups(d);
+        const groups = demoCatalog.groups[d] ?? [];
         const known = new Set(groups.map((g) => g.product));
         const mine = indexed.filter(({ p }) => p?.domainLabel === label);
         const customRows = mine.filter(({ p }) => p && !known.has(p.product));
@@ -239,13 +247,16 @@ export default function DemoProductPicker({
             <span className={styles.panelHint}>For anything outside the listed domains</span>
           </div>
           <div className={styles.rows} style={{ padding: 0 }}>
+            {demoCatalog.ownProducts.length > 0 && (
+              <datalist id={ownListId}>{demoCatalog.ownProducts.map((n) => <option key={n} value={n} />)}</datalist>
+            )}
             {otherDomainRows.map(({ l, i }) => {
               const m = OTHER_DOMAIN_RE.exec(l.product)!;
               const set = (dom: string, prod: string) => update(i, `Other (${dom.replace(/[()]/g, '').replace(/^\s+/, '')}): ${prod.replace(/^\s+/, '')}`);
               return (
                 <div key={i} className={styles.row}>
                   <input className={styles.input} placeholder="Domain name (e.g. Drones)" value={m[1]} onChange={(e) => set(e.target.value, m[2])} />
-                  <input className={styles.input} placeholder="Product / model" value={m[2]} onChange={(e) => set(m[1], e.target.value)} />
+                  <input className={styles.input} list={demoCatalog.ownProducts.length ? ownListId : undefined} placeholder="Product / model" value={m[2]} onChange={(e) => set(m[1], e.target.value)} />
                   <Qty value={l.quantity} onChange={(n) => setQty(i, n)} />
                   {otherDomainRows.length > 1 && (
                     <CommonButton variant="destructive" size="sm" iconOnly onClick={() => remove(i)} aria-label="Remove"><X /></CommonButton>

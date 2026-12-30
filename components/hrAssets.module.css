@@ -121,6 +121,23 @@
 .targetText { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 12.5px; }
 .targetLabel { font-size: 14px; font-weight: 700; color: var(--mx-ink); }
 
+/* Export dialog */
+.tick { display: grid; place-items: center; flex-shrink: 0; margin-left: auto; width: 20px; height: 20px; border: 1.5px solid var(--mx-border-strong, var(--mx-border)); border-radius: 6px; }
+.tickOn { border-color: var(--mx-brand); background: var(--mx-brand); color: #fff; }
+/* The choices scroll; the title and the download buttons stay in view. */
+.exportBody { overflow-y: auto; max-height: calc(min(85vh, 720px) - 165px); margin: 0 -8px; padding: 0 8px 4px; }
+.exportFields { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
+.exportFields > * { grid-column: span 3; width: 100%; min-width: 0; max-width: none; }
+.exportFields > :first-child { grid-column: 1 / -1; }
+.exportEmployee > :nth-child(n + 2):nth-child(-n + 4) { grid-column: span 2; }
+@media (max-width: 640px) {
+  .exportFields > *, .exportEmployee > :nth-child(n + 2):nth-child(-n + 4) { grid-column: 1 / -1; }
+  .exportEmployee > :nth-child(n + 7) { grid-column: span 3; }
+  .exportBody { max-height: calc(min(85vh, 720px) - 230px); }
+}
+.formatBtn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.exportNote { margin-right: auto; align-self: center; font-size: 12.5px; font-weight: 600; color: var(--mx-ink-muted); }
+
 /* Office rooms */
 .roomPick { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
 .roomPick .field { flex: 1 1 240px; max-width: 420px; }

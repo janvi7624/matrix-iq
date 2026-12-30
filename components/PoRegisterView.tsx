@@ -43,7 +43,8 @@ import { exportPoRegisterXlsx } from '@/lib/poRegisterXlsx';
 import { downloadPoRegisterPdf } from '@/lib/poRegisterPdf';
 import { useOrgBranding } from '@/lib/shellDataStore';
 import { usePersistentFilter } from '@/lib/persistentFilter';
-import { PO_DEPARTMENTS, PoProductOption, buildPoProductOptions } from '@/lib/poRegisterProducts';
+import { PO_DEPARTMENTS, PoProductOption, buildPoProductOptions, masterProductOptions } from '@/lib/poRegisterProducts';
+import type { CatalogBaseResponse } from '@/lib/catalogBase';
 import { fetchCached, OPTIONS_TTL_MS } from '@/lib/fetchCached';
 import type { CatalogOverrideRow } from '@/lib/catalogOverrides';
 import historyStyles from './quotationHistory.module.css';
@@ -924,9 +925,17 @@ export default function PoRegisterView({ currentUserName = '' }: { currentUserNa
   const [products, setProducts] = useState<PoProductOption[]>([]);
   const [productsLoading, setProductsLoading] = useState(true);
   useEffect(() => {
-    fetchCached<CatalogOverrideRow[]>('/api/product-overrides', OPTIONS_TTL_MS)
-      .then((rows) => setProducts(buildPoProductOptions(Array.isArray(rows) ? rows : [])))
-      .catch(() => setProducts(buildPoProductOptions([])))
+    Promise.all([
+      fetchCached<CatalogBaseResponse>('/api/product-catalog'),
+      fetchCached<CatalogOverrideRow[]>('/api/product-overrides', OPTIONS_TTL_MS).catch(() => [])
+    ])
+      .then(async ([catalog, rows]) => {
+        const options = buildPoProductOptions(catalog.records, Array.isArray(rows) ? rows : []);
+        // An organization without the built-in list sells from its Product Master.
+        const own = catalog.starter ? [] : await fetchCached('/api/products').then(masterProductOptions).catch(() => []);
+        setProducts([...options, ...own]);
+      })
+      .catch(() => setProducts([]))
       .finally(() => setProductsLoading(false));
   }, []);
   const [poDateRange, setPoDateRange] = usePersistentFilter<DateRange>('poRegister.list.poDate', { from: '', to: '' });

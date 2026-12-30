@@ -83,6 +83,12 @@ export function useModalBehavior(onClose: () => void): RefObject<HTMLDivElement 
       // Not the topmost modal — leave this key event for whichever one is.
       if (modalStack[modalStack.length - 1] !== idRef.current) return;
       if (e.key === 'Escape') {
+        // An open ui/Dropdown inside this modal takes the first Escape: it
+        // closes its own list (which is portalled outside the card). Without
+        // this, Escape on a list threw away the whole form behind it.
+        const list = cardRef.current?.querySelector('button[role="combobox"][aria-haspopup="listbox"][aria-expanded="true"]');
+        const target = e.target as Node;
+        if (list && target !== document.body && (list.contains(target) || !cardRef.current?.contains(target))) return;
         e.stopPropagation();
         onClose();
         return;
