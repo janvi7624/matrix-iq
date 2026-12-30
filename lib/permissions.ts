@@ -1,3 +1,4 @@
+import { authSpan } from './perfAuth';
 import { findRoleByKey } from './roleStore';
 import { listDepartmentManagers } from './departmentStore';
 import { findUserNameAndDeptByUsername } from './userStore';
@@ -16,7 +17,10 @@ function legacyIsPrivileged(role: string): boolean {
 // function is what makes a brand-new admin-created role's isPrivileged flag
 // take effect everywhere, without touching any of the ~35 route files that
 // merely consume the resulting boolean.
-export async function resolveIsPrivileged(role: string): Promise<boolean> {
+export function resolveIsPrivileged(...args: Parameters<typeof resolveIsPrivilegedUntimed>): ReturnType<typeof resolveIsPrivilegedUntimed> {
+  return authSpan(() => resolveIsPrivilegedUntimed(...args));
+}
+async function resolveIsPrivilegedUntimed(role: string): Promise<boolean> {
   const record = await findRoleByKey(role);
   if (record) return record.status === 'active' && record.isPrivileged;
   return legacyIsPrivileged(role);

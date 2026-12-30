@@ -1,3 +1,4 @@
+import { authSpan } from './perfAuth';
 import { NextRequest } from 'next/server';
 import { getSessionFromRequest, isSessionEpochCurrent } from './auth';
 import { UserRole } from './types';
@@ -53,7 +54,10 @@ export interface ViewerContextOptions {
 // the role's record in Role Management (lib/roleStore.ts) instead of a fixed
 // 3-role check, so an admin-created role's isPrivileged flag takes effect
 // here automatically.
-export async function getViewerContext(request: NextRequest, options?: ViewerContextOptions): Promise<ViewerContext | null> {
+export function getViewerContext(...args: Parameters<typeof getViewerContextUntimed>): ReturnType<typeof getViewerContextUntimed> {
+  return authSpan(() => getViewerContextUntimed(...args));
+}
+async function getViewerContextUntimed(request: NextRequest, options?: ViewerContextOptions): Promise<ViewerContext | null> {
   const session = await getSessionFromRequest(request);
   if (!session) return null;
   // The session token has no server-side revocation of its own — this closes

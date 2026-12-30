@@ -1,3 +1,4 @@
+import { authSpan } from './perfAuth';
 import { Model } from 'sequelize';
 import { getTenantContext, runAsOrg, runUnscoped, tenantScopingMode } from './tenant/context';
 import { dedicatedDatabasesEnabled, ensureRoutingSnapshot, isDedicatedOrg } from './infrastructure/databaseRouter';
@@ -156,7 +157,10 @@ export async function listActiveInternalEmployees(): Promise<ActiveEmployeeOptio
     });
 }
 
-export async function findUserById(id: string): Promise<UserRecord | undefined> {
+export function findUserById(...args: Parameters<typeof findUserByIdUntimed>): ReturnType<typeof findUserByIdUntimed> {
+  return authSpan(() => findUserByIdUntimed(...args));
+}
+async function findUserByIdUntimed(id: string): Promise<UserRecord | undefined> {
   // A session cookie issued before the Supabase migration carries an old
   // Date.now()-based id — treat that the same as "no such user" (forces
   // re-login) instead of letting Postgres throw on the malformed UUID.

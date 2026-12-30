@@ -1,3 +1,4 @@
+import { authSpan } from './perfAuth';
 import { Model } from 'sequelize';
 import { FEEDBACK_MODULE_KEY, isFeedbackWindowOpen } from './feedbackWindow';
 import { ModuleConfigRecord, UserRole } from './types';
@@ -1283,7 +1284,10 @@ export async function listVisibleModules(viewer: {
 // enabled module restricted to certain roles only blocks non-privileged
 // viewers — so a role that isn't supposed to see a module can't reach its
 // data by hitting the API directly even if they know the URL.
-export async function isModuleAccessAllowed(
+export function isModuleAccessAllowed(...args: Parameters<typeof isModuleAccessAllowedUntimed>): ReturnType<typeof isModuleAccessAllowedUntimed> {
+  return authSpan(() => isModuleAccessAllowedUntimed(...args));
+}
+async function isModuleAccessAllowedUntimed(
   key: string,
   viewer: { role: UserRole; isPrivileged: boolean; department?: string | null; isDepartmentManager?: boolean; username?: string; partnerId?: string | null; isPartnerStakeholder?: boolean; isProductManager?: boolean }
 ): Promise<boolean> {

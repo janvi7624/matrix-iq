@@ -1,6 +1,7 @@
 // Uses the Web Crypto API (globalThis.crypto.subtle) so this works whether the
 // caller runs in the Node.js or Edge runtime (Next.js 16 Proxy defaults to Node,
 // but this stays portable either way).
+import { authSpan } from './perfAuth';
 import type { NextRequest } from 'next/server';
 import { UserRole } from './types';
 import { SESSION_IDLE_MS } from './sessionTimeout';
@@ -246,7 +247,10 @@ export function registerRequestGate(name: string, gate: RequestGate): void {
 // proxy.ts's coarse gating covers (e.g. "only superadmin may do X").
 // Every authenticated API resolves its session here (getViewerContext too),
 // so registered request gates apply to all of them.
-export async function getSessionFromRequest(request: NextRequest): Promise<SessionPayload | null> {
+export function getSessionFromRequest(...args: Parameters<typeof getSessionFromRequestUntimed>): ReturnType<typeof getSessionFromRequestUntimed> {
+  return authSpan(() => getSessionFromRequestUntimed(...args));
+}
+async function getSessionFromRequestUntimed(request: NextRequest): Promise<SessionPayload | null> {
   const session = await verifySessionToken(request.cookies.get(SESSION_COOKIE)?.value);
   if (!session) return null;
   const gates = globalThis.__mxRequestGates;
