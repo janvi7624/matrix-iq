@@ -173,7 +173,10 @@ export async function updateAppConfig(patch: Partial<AppConfig>, updatedBy: stri
     marketingOwnerUsername: _marketingOwnerUsername,
     bomFinanceApproverUsername: _bomFinanceApproverUsername,
     ...attrs
-  } = patch;
+    // Only this screen's own fields. The body comes straight from the request,
+    // and the row also holds aiSettings (provider approvals) and
+    // organization_id, which must never be written from here.
+  } = Object.fromEntries(Object.entries(patch).filter(([key]) => Object.hasOwn(DEFAULT_APP_CONFIG, key))) as Partial<AppConfig>;
   void _updatedAt;
   void _updatedBy;
   void _marketingOwnerUsername;

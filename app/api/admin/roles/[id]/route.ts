@@ -32,7 +32,7 @@ function parsePermissions(body: unknown): RolePermissions | undefined {
 // Base auth + admin-area gating happens in proxy.ts (matcher: /api/admin/:path*),
 // including a blanket "DELETE under /api/admin requires superadmin" rule.
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const viewer = await requireAdminAreaViewer(request);
+  const viewer = await requireAdminAreaViewer(request, { adminOnly: 'Only an Admin or Super Admin can change roles' });
   if (viewer instanceof NextResponse) return viewer;
 
   const { id } = await params;

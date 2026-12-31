@@ -4,6 +4,7 @@ import { requireHrModule, isHrManager } from '@/lib/hrAccess';
 import { canViewRole } from '@/lib/permissions';
 import { findUserById, updateUser } from '@/lib/userStore';
 import { listActiveRoles } from '@/lib/roleStore';
+import { hrEmployeeEditRefusal } from '@/lib/employeeAccountRules';
 import { apiErrorResponse } from '@/lib/apiError';
 import { UserRole } from '@/lib/types';
 
@@ -36,6 +37,9 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
 
     const name = typeof body.name === 'string' ? body.name.trim() : '';
     if (!name) return NextResponse.json({ error: 'Name is required' }, { status: 400 });
+
+    const refusal = await hrEmployeeEditRefusal(viewer, existing, body);
+    if (refusal) return NextResponse.json({ error: refusal.error }, { status: refusal.status });
 
     // Same non-privileged role allow-list the create form is restricted to
     // — HR fixing a wrong job-function role still can never hand out an

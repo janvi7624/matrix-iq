@@ -25,6 +25,18 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     if (body.status === 'active' || body.status === 'inactive') patch.status = body.status;
     if (Array.isArray(body.managerIds) && body.managerIds.every((x: unknown) => typeof x === 'string')) patch.managerIds = body.managerIds;
 
+    // Managing a department opens its people's records and accounts, so a
+    // manager must not hand that out, least of all to themselves. An unchanged
+    // list is fine: the screen may send it along with the other fields.
+    if (patch.managerIds && viewer.role !== 'admin' && viewer.role !== 'superadmin') {
+      const next = new Set(patch.managerIds);
+      const current = new Set(existing.managerIds);
+      if (next.size !== current.size || [...next].some((m) => !current.has(m))) {
+        return NextResponse.json({ error: 'Only an Admin or Super Admin can change who manages a department' }, { status: 403 });
+      }
+      delete patch.managerIds;
+    }
+
     const updated = await updateDepartment(id, patch, viewer.username);
 
     if (patch.managerIds && updated) {
