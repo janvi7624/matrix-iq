@@ -1,6 +1,8 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
+import { useEstimatorState } from './useEstimatorState';
+import { nextRowId } from '@/lib/quotationDraft';
 import { formatMoney } from '@/lib/format';
 import { selectAllOnFocus } from '@/lib/numberInputHelpers';
 import { DomainResult, LineItem, SiItem } from '@/lib/types';
@@ -14,8 +16,8 @@ interface SiEstimatorProps {
 }
 
 export default function SiEstimator({ active, onResultChange }: SiEstimatorProps) {
-  const [items, setItems] = useState<SiItem[]>([]);
-  const nextId = useRef(1);
+  const [items, setItems] = useEstimatorState<SiItem[]>('si.items', []);
+  const nextId = useRef(nextRowId(items));
 
   const result = useMemo<DomainResult>(() => {
     let subtotal = 0;

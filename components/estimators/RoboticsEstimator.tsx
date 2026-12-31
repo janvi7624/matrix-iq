@@ -1,8 +1,10 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo } from 'react';
+import { useEstimatorState } from './useEstimatorState';
 import Image from 'next/image';
-import { roboticsProducts, RoboticsProduct } from '@/lib/data/roboticsProducts';
+import type { RoboticsProduct } from '@/lib/data/roboticsProducts';
+import { useBaseRecords } from '@/components/ui/useProductCatalog';
 import { formatMoney } from '@/lib/format';
 import { selectAllOnFocus } from '@/lib/numberInputHelpers';
 import { DomainResult, LineItem } from '@/lib/types';
@@ -19,10 +21,11 @@ interface RoboticsEstimatorProps {
 type Tier = 'distributor' | 'partner' | 'customer';
 
 export default function RoboticsEstimator({ active, onResultChange, overrides }: RoboticsEstimatorProps) {
+  const roboticsProducts = useBaseRecords<RoboticsProduct>('robotics');
   const baseModelKeys = Object.keys(roboticsProducts);
-  const [modelKey, setModelKey] = useState(baseModelKeys[0]);
-  const [priceTier, setPriceTier] = useState<Tier>('distributor');
-  const [quantity, setQuantity] = useState(1);
+  const [modelKey, setModelKey] = useEstimatorState('robotics.modelKey', baseModelKeys[0]);
+  const [priceTier, setPriceTier] = useEstimatorState<Tier>('robotics.priceTier', 'distributor');
+  const [quantity, setQuantity] = useEstimatorState('robotics.quantity', 1);
 
   // Admin-added products (Product Catalog) have no entry in the hardcoded
   // roboticsProducts file — union their keys in and merge overrides on top
@@ -40,7 +43,7 @@ export default function RoboticsEstimator({ active, onResultChange, overrides }:
       map[key] = applyOverride(roboticsProducts[key] || ({} as RoboticsProduct), overrides.get(overrideMapKey('robotics', key)), 'description');
     });
     return map;
-  }, [modelKeys, overrides]);
+  }, [modelKeys, overrides, roboticsProducts]);
 
   const product = effectiveProducts[modelKey];
 

@@ -3,9 +3,6 @@
 .tierColumn { display: flex; flex-direction: column; gap: 3px; }
 .tierRow { display: flex; align-items: center; gap: 4px; }
 .tierLabel { font-size: 10px; color: var(--mx-ink-muted); width: 78px; flex-shrink: 0; }
-.tierInput { width: 90px; }
-.priceInput { width: 110px; }
-.actionsRow6 { display: flex; gap: 6px; }
 
 .newProductPanel { padding: 16px; margin-bottom: 16px; }
 .maxWidth320 { max-width: 320px; }
@@ -27,3 +24,17 @@
 .pushRight { margin-left: auto; }
 
 .tabActions { composes: mx-block from global; display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+
+/* Read-only rows; editing happens in a popup. The actions column is pinned
+   (.colActionsSticky) while the others scroll sideways. */
+@media (min-width: 641px) {
+    .catalogTable.catalogTable th,
+    .catalogTable.catalogTable td { white-space: nowrap; }
+    .catalogTable.catalogTable td.nameCell { min-width: 220px; white-space: normal; }
+}
+/* Not opacity on the whole row: the pinned cell must stay solid. */
+.discontinuedRow > td:not(:last-child) { opacity: 0.6; }
+.editForm { display: flex; flex-direction: column; gap: 16px; margin: 10px 0 18px; }
+.editGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 14px 16px; }
+.tierGroup { min-width: 0; margin: 0; padding: 0; border: none; }
+.tierGroup legend { margin-bottom: 10px; padding: 0; }

@@ -2,7 +2,7 @@
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Eye, FileSpreadsheet, FileText, Package, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { Download, Eye, FileSpreadsheet, FileText, Package, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import AppShell from './AppShell';
 import CommonButton from './ui/CommonButton';
 import Table, { TableColumn } from './ui/Table';
@@ -20,11 +20,12 @@ import { RefreshButton } from './ui/ListControls';
 import { useToast } from './ui/ToastProvider';
 import { useConfirm } from './ui/ConfirmDialog';
 import s from './hrAssets.module.css';
-import { AssetLineFields, EmployeeFacts, api, employeeLabel, errorText, linePayload, newLine, today, type LineForm } from './hrAssetForm';
-import { RoomAssetsTab } from './hrRoomAssets';
+import { AssetLineFields, EmployeeFacts, api, employeeLabel, errorText, linePayload, newLine, type LineForm } from './hrAssetForm';
+import HrAssetExport, { EmployeeReportFields, IssueDateFields } from './HrAssetExport';
+import { RoomAssetsReport, RoomAssetsTab } from './hrRoomAssets';
 import { usePersistentFilter } from '@/lib/persistentFilter';
 import { useOrgBranding } from '@/lib/shellDataStore';
-import { exportListToPdf } from '@/lib/exportPdf';
+import { EMPTY_EMPLOYEE_FILTERS, EMPTY_OFFICE_FILTERS, filterEmployeeAssets, hasFilters, type EmployeeReportFilters, type OfficeReportFilters } from '@/lib/assetReport';
 import { ASSET_FORM_TITLE, assetFormSections, downloadAssetFormPdf, downloadAssetFormXlsx } from '@/lib/assetHandoverForm';
 import {
   ASSET_CONDITION_LABEL,
@@ -47,7 +48,8 @@ import {
 //                    replace a record. Replacing keeps the old record.
 //   Office Assets    the office rooms and what is in them (hrRoomAssets.tsx);
 //                    also for a handler of Admin items.
-//   Assets Report    employee-wise report: view, Excel, PDF.
+//   Assets Report    issued to employees, or office (by room). Export report
+//                    puts either or both in one Excel / PDF (HrAssetExport.tsx).
 //   Assets Master    the asset names offered when assigning.
 //   Handlers         admins only — who else may handle assets, for whom.
 
@@ -75,38 +77,6 @@ function formatCreatedAt(value: string): string {
 const statusPill = (status: AssetStatus) => <span className={`${s.pill} ${s[`pill_${status}`]}`}>{ASSET_STATUS_LABEL[status]}</span>;
 
 // ---------------------------------------------------------------------------
-
-interface ReportFilters {
-  q: string;
-  employeeId: string;
-  department: string;
-  assetDepartment: string;
-  status: '' | AssetStatus;
-  from: string;
-  to: string;
-}
-const EMPTY_FILTERS: ReportFilters = { q: '', employeeId: '', department: '', assetDepartment: '', status: '', from: '', to: '' };
-
-/** The same rules as lib/assetRoute.ts's parseRecordFilters + the store's SQL, so screen and Excel agree. */
-function applyFilters(rows: EmployeeAssetRecord[], f: ReportFilters): EmployeeAssetRecord[] {
-  const q = f.q.trim().toLowerCase();
-  return rows.filter(
-    (r) =>
-      (!f.employeeId || r.employee_id === f.employeeId) &&
-      (!f.department || r.department.toLowerCase() === f.department.toLowerCase()) &&
-      (!f.assetDepartment || r.asset_department.toLowerCase() === f.assetDepartment.toLowerCase()) &&
-      (!f.status || r.status === f.status) &&
-      (!f.from || r.issue_date >= f.from) &&
-      (!f.to || r.issue_date <= f.to) &&
-      (!q || [r.employee_name, r.employee_code, r.asset_description, r.brand_model, r.serial_no].some((v) => v.toLowerCase().includes(q)))
-  );
-}
-
-function filterQuery(f: ReportFilters): string {
-  const p = new URLSearchParams();
-  for (const [k, v] of Object.entries(f)) if (v) p.set(k, v);
-  return p.toString();
-}
 
 export default function HrAssetsView({ initialTab, canManageRooms, isAdmin, canEditMaster, fullAccess, handledDepartments }: Props) {
   const toast = useToast();
@@ -345,20 +315,12 @@ export default function HrAssetsView({ initialTab, canManageRooms, isAdmin, canE
   ];
 
   // ----- Report tab ----------------------------------------------------------
-  const [filters, setFilters] = useState<ReportFilters>(EMPTY_FILTERS);
-  const reportRows = useMemo(() => applyFilters(records, filters), [records, filters]);
-  const indexedReport = useMemo(() => reportRows.map((record, index) => ({ record, index })), [reportRows]);
+  const [reportOf, setReportOf] = useState<'employees' | 'office'>('employees');
+  const [filters, setFilters] = useState<EmployeeReportFilters>(EMPTY_EMPLOYEE_FILTERS);
+  const [officeFilters, setOfficeFilters] = useState<OfficeReportFilters>(EMPTY_OFFICE_FILTERS);
+  const [exporting, setExporting] = useState(false);
+  const indexedReport = useMemo(() => filterEmployeeAssets(records, filters).map((record, index) => ({ record, index })), [records, filters]);
   const reportPager = usePagination(indexedReport);
-  const departmentOptions = useMemo(() => [...new Set(records.map((r) => r.department).filter(Boolean))].sort().map((d) => ({ value: d, label: d })), [records]);
-  const assetDepartmentOptions = useMemo(
-    () => [...new Set([...master.map((m) => m.department), ...records.map((r) => r.asset_department)])].sort().map((d) => ({ value: d, label: d })),
-    [master, records]
-  );
-  const reportEmployeeOptions = useMemo(() => {
-    const seen = new Map<string, DropdownOption>();
-    for (const r of records) if (!seen.has(r.employee_id)) seen.set(r.employee_id, { value: r.employee_id, label: employeeLabel({ employee_code: r.employee_code, name: r.employee_name }) });
-    return [...seen.values()].sort((a, b) => a.label.localeCompare(b.label));
-  }, [records]);
 
   const reportColumns: TableColumn<{ record: EmployeeAssetRecord; index: number }>[] = ASSET_REPORT_HEADERS.map((header, col) => ({
     key: header,
@@ -366,34 +328,7 @@ export default function HrAssetsView({ initialTab, canManageRooms, isAdmin, canE
     cellClassName: col >= 9 ? s.nowrap : undefined,
     render: ({ record, index }) => (header === 'Status' ? statusPill(record.status) : assetReportRow(record, index)[col] || <span className={s.muted}>—</span>)
   }));
-
-  const fileStem = `assets-report-${today()}`;
-  async function downloadPdf() {
-    try {
-      await exportListToPdf('Assets Report', [...ASSET_REPORT_HEADERS], reportRows.map(assetReportRow), `${fileStem}.pdf`);
-    } catch (err) {
-      toast.error(errorText(err));
-    }
-  }
-  const [exporting, setExporting] = useState(false);
-  async function downloadExcel() {
-    setExporting(true);
-    try {
-      const res = await fetch(`/api/hr/assets/export?${filterQuery(filters)}`);
-      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || 'Could not build the Excel file');
-      const url = URL.createObjectURL(await res.blob());
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${fileStem}.xlsx`;
-      a.click();
-      URL.revokeObjectURL(url);
-    } catch (err) {
-      toast.error(errorText(err));
-    } finally {
-      setExporting(false);
-    }
-  }
-  const setFilter = (patch: Partial<ReportFilters>) => setFilters((f) => ({ ...f, ...patch }));
+  const setFilter = (patch: Partial<EmployeeReportFilters>) => setFilters((f) => ({ ...f, ...patch }));
 
   // ----- Asset Master tab ----------------------------------------------------
   const [newMaster, setNewMaster] = useState({ department: '', description: '' });
@@ -594,7 +529,7 @@ export default function HrAssetsView({ initialTab, canManageRooms, isAdmin, canE
       subtitle={
         !fullAccess
           ? `Add, edit and replace the ${handledDepartments?.join(', ') ?? ''} assets you issue to employees — you see the entries you added.`
-          : 'Issue company assets to employees and office rooms, keep replacement history, and export the employee-wise asset report.'
+          : 'Issue company assets to employees and office rooms, keep replacement history, and export the employee and office asset reports.'
       }
     >
       {tabs.length > 1 && (
@@ -603,7 +538,26 @@ export default function HrAssetsView({ initialTab, canManageRooms, isAdmin, canE
         </div>
       )}
 
-      {tab === 'office' ? (
+      {tab === 'report' && (
+        <div className={s.tabRow}>
+          <SegmentedToggle
+            value={reportOf}
+            onChange={setReportOf}
+            options={[
+              { value: 'employees', label: 'Issued to employees' },
+              { value: 'office', label: 'Office Assets' }
+            ]}
+          />
+          <CommonButton variant="primary" className={s.pushRight} leadingIcon={<Download />} onClick={() => setExporting(true)} disabled={loading || !!loadError}>
+            Export report
+          </CommonButton>
+          {exporting && <HrAssetExport records={records} employeeFilters={filters} officeFilters={officeFilters} onClose={() => setExporting(false)} />}
+        </div>
+      )}
+
+      {tab === 'report' && reportOf === 'office' ? (
+        <RoomAssetsReport filters={officeFilters} onChange={setOfficeFilters} />
+      ) : tab === 'office' ? (
         <RoomAssetsTab canApprove={isAdmin || canEditMaster} />
       ) : loading && records.length === 0 && !loadError ? (
         <SkeletonTable columns={8} rows={6} />
@@ -660,47 +614,15 @@ export default function HrAssetsView({ initialTab, canManageRooms, isAdmin, canE
           {tab === 'report' && (
             <>
               <FilterBar>
-                <SearchInput value={filters.q} onChange={(q) => setFilter({ q })} placeholder="Search employee, asset, serial no…" />
-                <Dropdown value={filters.employeeId} onChange={(employeeId) => setFilter({ employeeId })} options={reportEmployeeOptions} placeholder="All employees" label="Employee" searchable clearable />
-                <Dropdown value={filters.department} onChange={(department) => setFilter({ department })} options={departmentOptions} placeholder="All departments" label="Department" clearable />
-                <Dropdown value={filters.assetDepartment} onChange={(assetDepartment) => setFilter({ assetDepartment })} options={assetDepartmentOptions} placeholder="All" label="Assets dept." clearable />
-                <Dropdown<AssetStatus>
-                  value={filters.status}
-                  onChange={(status) => setFilter({ status })}
-                  options={(['issued', 'returned', 'replaced'] as const).map((v) => ({ value: v, label: ASSET_STATUS_LABEL[v] }))}
-                  placeholder="Any status"
-                  label="Status"
-                  clearable
-                />
+                <EmployeeReportFields records={records} filters={filters} onChange={setFilter} />
               </FilterBar>
               <FilterBar>
-                <label className={s.field}>
-                  <span>Issued from</span>
-                  <input type="date" value={filters.from} onChange={(e) => setFilter({ from: e.target.value })} />
-                </label>
-                <label className={s.field}>
-                  <span>Issued to</span>
-                  <input type="date" value={filters.to} min={filters.from || undefined} onChange={(e) => setFilter({ to: e.target.value })} />
-                </label>
-                {Object.values(filters).some(Boolean) && (
-                  <CommonButton variant="link" size="sm" onClick={() => setFilters(EMPTY_FILTERS)}>
+                <IssueDateFields filters={filters} onChange={setFilter} />
+                {hasFilters(filters) && (
+                  <CommonButton variant="link" size="sm" onClick={() => setFilters(EMPTY_EMPLOYEE_FILTERS)}>
                     Clear filters
                   </CommonButton>
                 )}
-                <span className={s.pushRight} />
-                <CommonButton
-                  variant="secondary"
-                  leadingIcon={<FileSpreadsheet />}
-                  disabled={!reportRows.length}
-                  loading={exporting}
-                  loadingLabel="Exporting…"
-                  onClick={downloadExcel}
-                >
-                  Export Excel
-                </CommonButton>
-                <CommonButton variant="secondary" leadingIcon={<FileText />} onClick={downloadPdf} disabled={!reportRows.length}>
-                  Download PDF
-                </CommonButton>
               </FilterBar>
 
               <Table

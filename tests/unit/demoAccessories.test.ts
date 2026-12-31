@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { DEMO_ACCESSORY_RULES, formatDemoAccessories, resolveDemoAccessories } from '../../lib/demoAccessories';
-import { avCameraProducts } from '../../lib/data/avCameraProducts';
+import { avCameraProducts } from '../../lib/data/builtin/avCameraProducts';
 
 // Mirrors DEMO_MODEL_SEPARATOR in lib/domainProducts.ts. Inlined rather than
 // imported: that module pulls in the whole product catalogue, which drags a

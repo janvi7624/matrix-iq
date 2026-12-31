@@ -1,5 +1,6 @@
 import { composeDemoAddress, demoAddressProblem } from '@/lib/demoAddress';
 import { cleanDemoProductName } from '@/lib/domainProducts';
+import { demoObjectiveProblem } from '@/lib/demoObjective';
 import { NextRequest, NextResponse } from 'next/server';
 import { getViewerContext } from '@/lib/viewerContext';
 import { demoScheduleStore } from '@/lib/demoScheduleStore';
@@ -87,6 +88,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       if (toProductLines(body.productsRequired).length === 0) {
         return NextResponse.json({ error: 'Add the products going for the demo (product + quantity) — Back Office raises the challan from this list.' }, { status: 400 });
       }
+      const objectiveProblem = demoObjectiveProblem(body.demoObjective);
+      if (objectiveProblem) return NextResponse.json({ error: objectiveProblem }, { status: 400 });
     }
     const wasApproved = existing.status !== 'draft' && existing.status !== 'pending_technical';
     const restart = existing.status !== 'draft';

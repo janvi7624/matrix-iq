@@ -1,8 +1,10 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
-import { LED_INSTALLATION_RATE_PER_SQFT, ledModels, LedModel } from '@/lib/data/ledModels';
-import { aioModels, AioModel } from '@/lib/data/aioModels';
+import { useEffect, useMemo } from 'react';
+import { useEstimatorState } from './useEstimatorState';
+import { LED_INSTALLATION_RATE_PER_SQFT, type LedModel } from '@/lib/data/ledModels';
+import type { AioModel } from '@/lib/data/aioModels';
+import { useBaseRecords } from '@/components/ui/useProductCatalog';
 import {
   LED_ASPECT_PRESETS,
   LedRedundancyMode,
@@ -40,35 +42,37 @@ interface LedEstimatorProps {
   overrides: OverrideMap;
 }
 
-function firstModelForCategory(category: 'indoor' | 'outdoor'): string {
+function firstModelForCategory(ledModels: Record<string, LedModel>, category: 'indoor' | 'outdoor'): string {
   const categoriesToShow = category === 'indoor' ? ['indoor', 'cob'] : [category];
   return Object.keys(ledModels).find((key) => categoriesToShow.includes(ledModels[key].category)) || '';
 }
 
 export default function LedEstimator({ active, costInputs, onResultChange, presetModel, overrides }: LedEstimatorProps) {
-  const [ledMode, setLedMode] = useState<'cabinet' | 'aio'>('cabinet');
-  const [height, setHeight] = useState(4);
-  const [width, setWidth] = useState(6);
-  const [unit, setUnit] = useState<LedUnit>('ft');
-  const [category, setCategory] = useState<'indoor' | 'outdoor'>('indoor');
-  const [modelKey, setModelKey] = useState<string>(() => firstModelForCategory('indoor'));
-  const [priceTier, setPriceTier] = useState<'b2b' | 'b2c'>('b2b');
-  const [controlMode, setControlMode] = useState('Synchronous');
-  const [redundancy, setRedundancy] = useState<LedRedundancyMode>('auto');
-  const [aspectMode, setAspectMode] = useState<'auto' | 'custom'>('auto');
-  const [aspectPreset, setAspectPreset] = useState('16:9');
-  const [aspectCustom, setAspectCustom] = useState('16:9');
-  const [pixelPitch, setPixelPitch] = useState<number>(() => pitchesForCategory('indoor')[0]);
-  const [cabinetChoice, setCabinetChoice] = useState<'down' | 'up'>('down');
-  const [aioModelKey, setAioModelKey] = useState<string>(() => Object.keys(aioModels)[0] || '');
-  const [aioQty, setAioQty] = useState(1);
+  const ledModels = useBaseRecords<LedModel>('led');
+  const aioModels = useBaseRecords<AioModel>('aio');
+  const [ledMode, setLedMode] = useEstimatorState<'cabinet' | 'aio'>('led.ledMode', 'cabinet');
+  const [height, setHeight] = useEstimatorState('led.height', 4);
+  const [width, setWidth] = useEstimatorState('led.width', 6);
+  const [unit, setUnit] = useEstimatorState<LedUnit>('led.unit', 'ft');
+  const [category, setCategory] = useEstimatorState<'indoor' | 'outdoor'>('led.category', 'indoor');
+  const [modelKey, setModelKey] = useEstimatorState<string>('led.modelKey', () => firstModelForCategory(ledModels, 'indoor'));
+  const [priceTier, setPriceTier] = useEstimatorState<'b2b' | 'b2c'>('led.priceTier', 'b2b');
+  const [controlMode, setControlMode] = useEstimatorState('led.controlMode', 'Synchronous');
+  const [redundancy, setRedundancy] = useEstimatorState<LedRedundancyMode>('led.redundancy', 'auto');
+  const [aspectMode, setAspectMode] = useEstimatorState<'auto' | 'custom'>('led.aspectMode', 'auto');
+  const [aspectPreset, setAspectPreset] = useEstimatorState('led.aspectPreset', '16:9');
+  const [aspectCustom, setAspectCustom] = useEstimatorState('led.aspectCustom', '16:9');
+  const [pixelPitch, setPixelPitch] = useEstimatorState<number>('led.pixelPitch', () => pitchesForCategory('indoor')[0]);
+  const [cabinetChoice, setCabinetChoice] = useEstimatorState<'down' | 'up'>('led.cabinetChoice', 'down');
+  const [aioModelKey, setAioModelKey] = useEstimatorState<string>('led.aioModelKey', () => Object.keys(aioModels)[0] || '');
+  const [aioQty, setAioQty] = useEstimatorState('led.aioQty', 1);
 
   // Admin-added products (Product Catalog) have no entry in the hardcoded
   // ledModels file — union their keys in and merge overrides on top of
   // whatever base exists (or {} for a brand-new product).
   const modelKeys = useMemo(
     () => activeKeys('led', [...Object.keys(ledModels), ...extraProductKeys('led', Object.keys(ledModels), overrides)], overrides).sort((a, b) => a.localeCompare(b)),
-    [overrides]
+    [overrides, ledModels]
   );
   const effectiveModels = useMemo(() => {
     const map: Record<string, LedModel> = {};
@@ -76,16 +80,23 @@ export default function LedEstimator({ active, costInputs, onResultChange, prese
       map[key] = applyOverride(ledModels[key] || ({} as LedModel), overrides.get(overrideMapKey('led', key)), 'details');
     });
     return map;
-  }, [modelKeys, overrides]);
+  }, [modelKeys, overrides, ledModels]);
+  // Only what this organization has products for: cabinet models by category, or AIO.
+  const categories = (['indoor', 'outdoor'] as const).filter((c) => modelKeys.some((key) => (c === 'indoor' ? ['indoor', 'cob'] : [c]).includes(effectiveModels[key].category)));
 
-  const aioModelKeys = useMemo(() => activeKeys('aio', [...Object.keys(aioModels), ...extraProductKeys('aio', Object.keys(aioModels), overrides)], overrides), [overrides]);
+  const aioModelKeys = useMemo(() => activeKeys('aio', [...Object.keys(aioModels), ...extraProductKeys('aio', Object.keys(aioModels), overrides)], overrides), [overrides, aioModels]);
   const effectiveAioModels = useMemo(() => {
     const map: Record<string, AioModel> = {};
     aioModelKeys.forEach((key) => {
       map[key] = applyOverride(aioModels[key] || ({} as AioModel), overrides.get(overrideMapKey('aio', key)), 'details');
     });
     return map;
-  }, [aioModelKeys, overrides]);
+  }, [aioModelKeys, overrides, aioModels]);
+  useEffect(() => {
+    if (ledMode === 'cabinet' && !categories.length && aioModelKeys.length) setLedMode('aio');
+    else if (ledMode === 'aio' && !aioModelKeys.length) setLedMode('cabinet');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aioModelKeys, categories.length]);
 
   useEffect(() => {
     if (!aioModelKeys.includes(aioModelKey)) setAioModelKey(aioModelKeys[0] || '');
@@ -96,6 +107,7 @@ export default function LedEstimator({ active, costInputs, onResultChange, prese
     const categoriesToShow = category === 'indoor' ? ['indoor', 'cob'] : [category];
     if (!categoriesToShow.includes(effectiveModels[modelKey]?.category)) {
       const match = modelKeys.find((key) => categoriesToShow.includes(effectiveModels[key]?.category));
+      if (!match && categories.length && !categories.includes(category)) setCategory(categories[0]);
       setModelKey(match || '');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -283,8 +295,8 @@ export default function LedEstimator({ active, costInputs, onResultChange, prese
         <div className={styles.field}>
           <label className={styles.label} htmlFor="ledMode">Series</label>
           <Select id="ledMode" value={ledMode} onChange={(e) => setLedMode(e.target.value as 'cabinet' | 'aio')}>
-            <option value="cabinet">LED Wall (Cabinet Build)</option>
-            <option value="aio">AIO Series (All-In-One)</option>
+            {categories.length > 0 && <option value="cabinet">LED Wall (Cabinet Build)</option>}
+            {aioModelKeys.length > 0 && <option value="aio">AIO Series (All-In-One)</option>}
           </Select>
         </div>
       </div>
@@ -380,8 +392,8 @@ export default function LedEstimator({ active, costInputs, onResultChange, prese
         <div className={styles.field}>
           <label className={styles.label} htmlFor="ledCategory">Environment</label>
           <Select id="ledCategory" value={category} onChange={(e) => setCategory(e.target.value as 'indoor' | 'outdoor')}>
-            <option value="indoor">Indoor</option>
-            <option value="outdoor">Outdoor</option>
+            {categories.includes('indoor') && <option value="indoor">Indoor</option>}
+            {categories.includes('outdoor') && <option value="outdoor">Outdoor</option>}
           </Select>
         </div>
       </div>

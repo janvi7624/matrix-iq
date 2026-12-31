@@ -3,9 +3,11 @@
 // admin-added products from the catalog editor merged in, grouped by
 // department (AV / AI / Robotics). Client-safe: no db imports.
 import { CATALOGS } from './catalogRegistry';
+import type { CatalogBase } from './catalogBase';
 import { CatalogOverrideRow, applyOverride, buildOverrideMap, extraProductKeys, overrideMapKey } from './catalogOverrides';
 
-export const PO_DEPARTMENTS = ['AV', 'AI', 'Robotics'] as const;
+// 'Products' = the organization's own Product Master, for one that has no built-in catalog.
+export const PO_DEPARTMENTS = ['AV', 'AI', 'Robotics', 'Products'] as const;
 export type PoDepartment = (typeof PO_DEPARTMENTS)[number];
 
 // Which department sells each catalog. VisitIQ is the robot visitor-
@@ -54,13 +56,24 @@ function productName(record: Record<string, unknown>, nameField: string | null, 
   return pick(nameField) || pick('name') || pick('description') || pick('details') || key;
 }
 
-export function buildPoProductOptions(overrideRows: CatalogOverrideRow[]): PoProductOption[] {
+/** Product Master items as PO choices, grouped by their category. */
+export function masterProductOptions(products: { name: string; category?: string; sellingPrice?: number }[]): PoProductOption[] {
+  const seen = new Set<string>();
+  return products.flatMap((p) => {
+    const model = p.name.trim();
+    if (!model || seen.has(model)) return [];
+    seen.add(model);
+    return [{ department: 'Products' as const, group: `Products — ${p.category?.trim() || 'General'}`, name: model, model, price: Number(p.sellingPrice) > 0 ? Number(p.sellingPrice) : null }];
+  });
+}
+
+export function buildPoProductOptions(records: CatalogBase, overrideRows: CatalogOverrideRow[]): PoProductOption[] {
   const overrides = buildOverrideMap(overrideRows);
   const options: PoProductOption[] = [];
   for (const catalog of CATALOGS) {
     const department = CATALOG_DEPARTMENT[catalog.id];
     if (!department) continue;
-    const base = catalog.getBaseRecords();
+    const base = records[catalog.id] ?? {};
     const keys = [...Object.keys(base), ...extraProductKeys(catalog.id, Object.keys(base), overrides)];
     const seen = new Set<string>();
     for (const key of keys) {

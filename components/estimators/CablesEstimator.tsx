@@ -1,8 +1,10 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo } from 'react';
+import { useEstimatorState } from './useEstimatorState';
 import Image from 'next/image';
-import { CABLE_SERIES, cableProducts, CableProduct } from '@/lib/data/cableProducts';
+import { CABLE_SERIES, type CableProduct } from '@/lib/data/cableProducts';
+import { useBaseRecords } from '@/components/ui/useProductCatalog';
 import { formatMoney } from '@/lib/format';
 import { selectAllOnFocus } from '@/lib/numberInputHelpers';
 import { CostInputs, DomainResult, LineItem } from '@/lib/types';
@@ -21,7 +23,7 @@ interface CablesEstimatorProps {
 
 type Tier = 'distributor' | 'partner' | 'customer';
 
-function firstModelForSeries(seriesKey: string): string {
+function firstModelForSeries(cableProducts: Record<string, CableProduct>, seriesKey: string): string {
   return (
     Object.keys(cableProducts)
       .filter((key) => cableProducts[key].series === seriesKey)
@@ -30,27 +32,30 @@ function firstModelForSeries(seriesKey: string): string {
 }
 
 export default function CablesEstimator({ active, costInputs, onResultChange, presetModel, overrides }: CablesEstimatorProps) {
-  const seriesKeys = Object.keys(CABLE_SERIES);
-  const [seriesKey, setSeriesKey] = useState(seriesKeys[0]);
-  const [modelKey, setModelKey] = useState<string>(() => firstModelForSeries(seriesKeys[0]));
-  const [priceTier, setPriceTier] = useState<Tier>('distributor');
-  const [quantity, setQuantity] = useState(1);
+  const cableProducts = useBaseRecords<CableProduct>('cables');
+  const [seriesKey, setSeriesKey] = useEstimatorState('cables.seriesKey', Object.keys(CABLE_SERIES)[0]);
+  const [modelKey, setModelKey] = useEstimatorState<string>('cables.modelKey', () => firstModelForSeries(cableProducts, Object.keys(CABLE_SERIES)[0]));
+  const [priceTier, setPriceTier] = useEstimatorState<Tier>('cables.priceTier', 'distributor');
+  const [quantity, setQuantity] = useEstimatorState('cables.quantity', 1);
 
   // Admin-added products (Product Catalog) have no entry in the hardcoded
   // cableProducts file — union their keys in and merge overrides on top of
   // whatever base exists (or {} for a brand-new product).
-  const modelKeys = useMemo(() => activeKeys('cables', [...Object.keys(cableProducts), ...extraProductKeys('cables', Object.keys(cableProducts), overrides)], overrides), [overrides]);
+  const modelKeys = useMemo(() => activeKeys('cables', [...Object.keys(cableProducts), ...extraProductKeys('cables', Object.keys(cableProducts), overrides)], overrides), [overrides, cableProducts]);
   const effectiveProducts = useMemo(() => {
     const map: Record<string, CableProduct> = {};
     modelKeys.forEach((key) => {
       map[key] = applyOverride(cableProducts[key] || ({} as CableProduct), overrides.get(overrideMapKey('cables', key)), 'description');
     });
     return map;
-  }, [modelKeys, overrides]);
+  }, [modelKeys, overrides, cableProducts]);
+  // Only the cable types this organization has products for.
+  const seriesKeys = Object.keys(CABLE_SERIES).filter((s) => modelKeys.some((key) => effectiveProducts[key].series === s));
 
   useEffect(() => {
     if (effectiveProducts[modelKey]?.series !== seriesKey) {
       const match = modelKeys.filter((key) => effectiveProducts[key]?.series === seriesKey).sort((a, b) => effectiveProducts[a].lengthMeters - effectiveProducts[b].lengthMeters)[0];
+      if (!match && seriesKeys.length && !seriesKeys.includes(seriesKey)) setSeriesKey(seriesKeys[0]);
       setModelKey(match || '');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

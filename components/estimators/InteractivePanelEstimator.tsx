@@ -1,8 +1,10 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo } from 'react';
+import { useEstimatorState } from './useEstimatorState';
 import Image from 'next/image';
-import { interactivePanelProducts, InteractivePanelProduct } from '@/lib/data/interactivePanelProducts';
+import type { InteractivePanelProduct } from '@/lib/data/interactivePanelProducts';
+import { useBaseRecords } from '@/components/ui/useProductCatalog';
 import { formatMoney } from '@/lib/format';
 import { selectAllOnFocus } from '@/lib/numberInputHelpers';
 import { CostInputs, DomainResult, LineItem } from '@/lib/types';
@@ -22,10 +24,11 @@ interface InteractivePanelEstimatorProps {
 type Tier = 'distributor' | 'partner' | 'customer';
 
 export default function InteractivePanelEstimator({ active, costInputs, onResultChange, presetModel, overrides }: InteractivePanelEstimatorProps) {
+  const interactivePanelProducts = useBaseRecords<InteractivePanelProduct>('interactive-panel');
   const baseModelKeys = Object.keys(interactivePanelProducts);
-  const [modelKey, setModelKey] = useState(baseModelKeys[0]);
-  const [priceTier, setPriceTier] = useState<Tier>('distributor');
-  const [quantity, setQuantity] = useState(1);
+  const [modelKey, setModelKey] = useEstimatorState('ifp.modelKey', baseModelKeys[0]);
+  const [priceTier, setPriceTier] = useEstimatorState<Tier>('ifp.priceTier', 'distributor');
+  const [quantity, setQuantity] = useEstimatorState('ifp.quantity', 1);
 
   // Admin-added products (Product Catalog) have no entry in the hardcoded
   // interactivePanelProducts file — union their keys in and merge overrides
@@ -43,7 +46,7 @@ export default function InteractivePanelEstimator({ active, costInputs, onResult
       map[key] = applyOverride(interactivePanelProducts[key] || ({} as InteractivePanelProduct), overrides.get(overrideMapKey('interactive-panel', key)), 'name');
     });
     return map;
-  }, [modelKeys, overrides]);
+  }, [modelKeys, overrides, interactivePanelProducts]);
 
   useEffect(() => {
     if (presetModel && interactivePanelProducts[presetModel.modelKey]) setModelKey(presetModel.modelKey);

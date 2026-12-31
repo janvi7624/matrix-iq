@@ -218,6 +218,7 @@ export default function PartnerDemosView({ partner }: { partner: PartnerRecord }
           {/* Same shared domain → product → model picker as the internal form
               (unticking a domain clears the lines under it). */}
           <DemoProductPicker
+            catalogUrl="/api/partner/demo-products"
             domains={form.productDomains}
             onDomainsChange={(next) => setForm((f) => ({ ...f, productDomains: next }))}
             lines={form.productsRequired}

@@ -1,7 +1,7 @@
 'use client';
 import { normalizeTermsChoice, standardTerms } from '@/lib/quotationTerms';
 
-import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Bot, Building2, Check, History, Cable, Camera, ChevronLeft, Info, ChevronRight, FileSignature, LayoutDashboard, PhoneCall, Video, Layers, Monitor, Package, PanelTop, Plus, Presentation, ScanFace, Send, Sparkles, SquarePen, Tv, User } from 'lucide-react';
 import ChoiceCards, { ChoiceOption, StepLabel } from './ui/ChoiceCards';
 import Link from '@/components/ui/AppLink';
@@ -47,6 +47,14 @@ import pro from './quotePro.module.css';
 import { fetchCached, OPTIONS_TTL_MS, invalidateProjectCaches } from '@/lib/fetchCached';
 import Select from '@/components/ui/Select';
 import { useOrgBranding } from '@/lib/shellDataStore';
+import { draftKey, formatDraftTime, readDraft, StoredDraft, useDraftAutosave } from '@/lib/formDraft';
+import { nextRowId, QUOTATION_DRAFT_DAYS, QUOTATION_DRAFT_FORM, QuotationDraft, quotationDraftSlot } from '@/lib/quotationDraft';
+import { EstimatorMemoryContext } from './estimators/useEstimatorState';
+import { ProductCatalogContext, useProductCatalog } from './ui/useProductCatalog';
+import { quotableProducts } from '@/lib/catalogBase';
+import DraftNotice from './DraftNotice';
+import { SkeletonForm } from './ui/Skeleton';
+import { useConfirm } from './ui/ConfirmDialog';
 
 const DEFAULT_COST_INPUTS: CostInputs = { installationCost: 0, fabricationCost: 0, scaffoldingCost: 0, markupPercent: 0 };
 
@@ -119,7 +127,16 @@ interface QuotationCalculatorProps {
   embedded?: boolean;
 }
 
-function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged, embedded }: QuotationCalculatorProps) {
+interface ContentProps extends QuotationCalculatorProps {
+  /** Where this quotation is auto-saved, and what was found there on opening. */
+  autosaveKey: string;
+  draft: StoredDraft<QuotationDraft> | null;
+  onStartFresh: () => void;
+}
+
+function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged, embedded, autosaveKey, draft, onStartFresh }: ContentProps) {
+  const restored = draft?.data;
+  const confirm = useConfirm();
   const router = useRouter();
   // The organization's logo/letterhead for the quotation PDF.
   const branding = useOrgBranding();
@@ -128,50 +145,104 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
   // the domain/product-type pickers start blank so a sales rep always has to
   // make an explicit choice for the next product, instead of a leftover
   // selection looking like it's still pending or getting added twice.
-  const [domain, setDomain] = useState<DomainKey | ''>('');
-  const [avProjectType, setAvProjectType] = useState<AvProjectType | ''>('');
+  const [domain, setDomain] = useState<DomainKey | ''>((restored?.domain ?? '') as DomainKey | '');
+  const [avProjectType, setAvProjectType] = useState<AvProjectType | ''>((restored?.avProjectType ?? '') as AvProjectType | '');
   // AI department products. VisitIQ keeps its own domain key ('visitiq') so
   // saved quotations and numbering are unchanged; the rest quote under 'ai'.
-  const [aiProduct, setAiProduct] = useState<AiProduct | ''>('');
-  const [costInputs, setCostInputs] = useState<CostInputs>(DEFAULT_COST_INPUTS);
-  const [details, setDetails] = useState<QuotationDetails>(() => defaultDetails(currentUser));
-  const [cartItems, setCartItems] = useState<CartItem[]>([]);
-  const [discounts, setDiscounts] = useState<Discount[]>([]);
-  const [customProducts, setCustomProducts] = useState<CustomProduct[]>([]);
-  const [activeResult, setActiveResult] = useState<DomainResult | null>(null);
+  const [aiProduct, setAiProduct] = useState<AiProduct | ''>((restored?.aiProduct ?? '') as AiProduct | '');
+  const [costInputs, setCostInputs] = useState<CostInputs>(restored?.costInputs ?? DEFAULT_COST_INPUTS);
+  const [details, setDetails] = useState<QuotationDetails>(() => {
+    const blank = defaultDetails(currentUser);
+    if (!restored) return blank;
+    const domains = [...restored.cartItems.map((i) => i.domainKey), ...(restored.domain ? [restored.domain as DomainKey] : [])];
+    return { ...blank, ...restored.details, quotationNumber: generateDraftQuotationNumber(computeQuotationPrefix(domains)) };
+  });
+  const [cartItems, setCartItems] = useState<CartItem[]>(restored?.cartItems ?? []);
+  const [discounts, setDiscounts] = useState<Discount[]>(restored?.discounts ?? []);
+  const [customProducts, setCustomProducts] = useState<CustomProduct[]>(restored?.customProducts ?? []);
+  const [activeResult, setActiveResult] = useState<DomainResult | null>(restored?.activeResult ?? null);
   const [logStatus, setLogStatus] = useState<{ text: string; tone: 'success' | 'error' } | null>(null);
   const [pdfBusy, setPdfBusy] = useState(false);
   const [resetKey, setResetKey] = useState(0);
-  const [roomSeats, setRoomSeats] = useState(10);
+  const [roomSeats, setRoomSeats] = useState(restored?.roomSeats ?? 10);
   const [interactivePanelPreset, setInteractivePanelPreset] = useState<ModelPreset | null>(null);
   const [conferencePreset, setConferencePreset] = useState<ModelPreset | null>(null);
   const [cablesPreset, setCablesPreset] = useState<ModelPreset | null>(null);
   const [ledPreset, setLedPreset] = useState<LedModelPreset | null>(null);
   const [productCatalog, setProductCatalog] = useState<{ id: string; name: string }[]>([]);
   const [projects, setProjects] = useState<ProjectRecord[]>([]);
-  const [projectId, setProjectId] = useState(searchParams.get('projectId') || '');
+  const [projectId, setProjectId] = useState(restored?.projectId ?? (searchParams.get('projectId') || ''));
   const [savedQuotation, setSavedQuotation] = useState<{ id: string; quotation_number: string } | null>(null);
   const [movingToDemo, setMovingToDemo] = useState(false);
   const [publicConfig, setPublicConfig] = useState<PublicAppConfig | null>(null);
   const [overrides, setOverrides] = useState<OverrideMap>(new Map());
+  const [overridesLoaded, setOverridesLoaded] = useState(false);
 
   const reviseId = searchParams.get('reviseId') || '';
-  const [revisingFrom, setRevisingFrom] = useState<{ id: string; quotationNumber: string } | null>(null);
-  const [revisionReason, setRevisionReason] = useState('');
+  const [revisingFrom, setRevisingFrom] = useState<{ id: string; quotationNumber: string } | null>(restored?.revisingFrom ?? null);
+  const [revisionReason, setRevisionReason] = useState(restored?.revisionReason ?? '');
 
   const toast = useToast();
-  const [wizardStep, setWizardStep] = useState(0);
+  const [wizardStep, setWizardStep] = useState(restored?.wizardStep ?? 0);
   const [stepError, setStepError] = useState('');
   // Purely a UX affordance — collapses the standard-catalog picker out of the
   // way for a custom-only quote. Never gates saving: cartItems and
   // customProducts both always count toward "has at least one product," and
   // switching back to Standard (or just expanding the collapsed catalog
   // section) never clears anything, so mixed quotations keep working.
-  const [quotationMode, setQuotationMode] = useState<'standard' | 'custom' | 'proposal'>('standard');
+  const [quotationMode, setQuotationMode] = useState<'standard' | 'custom' | 'proposal'>(restored?.quotationMode ?? 'standard');
   // Project / Tender Proposal — the third quotation mode (lib/quotationProposal.ts).
   // Its own state, separate from cartItems/customProducts: a proposal never
   // prices line items, it records the bid's commercial terms instead.
-  const [proposalValue, setProposalValue] = useState<ProposalDetails>(EMPTY_PROPOSAL);
+  const [proposalValue, setProposalValue] = useState<ProposalDetails>(restored ? { ...EMPTY_PROPOSAL, ...restored.proposalValue } : EMPTY_PROPOSAL);
+
+  // Settings of the product being configured (see useEstimatorState).
+  const [estimatorValues, setEstimatorValues] = useState<Record<string, unknown>>(restored?.estimators ?? {});
+  const rememberEstimator = useCallback((key: string, value: unknown) => setEstimatorValues((prev) => ({ ...prev, [key]: value })), []);
+  const estimatorMemory = useMemo(() => ({ values: estimatorValues, remember: rememberEstimator }), [estimatorValues, rememberEstimator]);
+  // The organization's own product list. The calculators open once it and the
+  // overrides are in: they start on its first product, and remembered settings
+  // can name an admin-added one.
+  const { catalog, loaded: catalogLoaded, failed: catalogFailed, reload: reloadCatalog } = useProductCatalog();
+  const estimatorsReady = overridesLoaded && catalogLoaded;
+  const sells = useMemo(() => quotableProducts(catalog, overrides), [catalog, overrides]);
+
+  // Auto-save: everything typed is kept in this browser, so leaving the page
+  // by mistake never means starting again. Dropped once the quotation is saved.
+  const draftData = useMemo<QuotationDraft>(() => {
+    return {
+      domain, avProjectType, aiProduct, costInputs, details: { ...details, quotationNumber: undefined }, cartItems, discounts, customProducts, activeResult, roomSeats,
+      projectId, revisingFrom, revisionReason, wizardStep, quotationMode, proposalValue, estimators: estimatorValues
+    };
+  }, [
+    domain, avProjectType, aiProduct, costInputs, details, cartItems, discounts, customProducts, activeResult, roomSeats,
+    projectId, revisingFrom, revisionReason, wizardStep, quotationMode, proposalValue, estimatorValues
+  ]);
+  // Only once the user has changed something — opening the page, or a revision
+  // loading its original, is not work worth a draft. Prepared By is left out
+  // because it fills itself in from the project.
+  const contentPrint = useMemo(
+    () => JSON.stringify(draftData, (key, value) => (/^(preparedBy|wizardStep$|activeResult$|estimators$)/.test(key) ? undefined : value)),
+    [draftData]
+  );
+  // null = take the current content as the new starting point.
+  const [startPrint, setStartPrint] = useState<string | null>(contentPrint);
+  const [touched, setTouched] = useState(!!restored);
+  if (startPrint === null) setStartPrint(contentPrint);
+  else if (!touched && contentPrint !== startPrint) setTouched(true);
+  const autosave = useDraftAutosave(autosaveKey, draftData, touched && !savedQuotation, QUOTATION_DRAFT_DAYS);
+  const [draftNotice, setDraftNotice] = useState(!!restored);
+
+  async function handleStartFresh() {
+    const ok = await confirm({
+      title: 'Clear this draft and start fresh?',
+      message: 'Everything filled in here will be removed. It has not been saved as a quotation, so it cannot be brought back.',
+      confirmLabel: 'Clear and start fresh'
+    });
+    if (!ok) return;
+    autosave.discard();
+    onStartFresh();
+  }
 
   function goNext() {
     if (wizardStep === 0 && quotationMode === 'proposal' && !proposalValue.kind) {
@@ -194,6 +265,11 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
       return;
     }
     setStepError('');
+    // Already applied; opening this step again must not re-apply them over later changes.
+    setInteractivePanelPreset(null);
+    setConferencePreset(null);
+    setCablesPreset(null);
+    setLedPreset(null);
     setWizardStep((s) => Math.min(WIZARD_STEPS.length - 1, s + 1));
   }
 
@@ -203,7 +279,8 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
   }
 
   useEffect(() => {
-    if (!reviseId) return;
+    // A draft of this revision already holds the original's content, plus the changes made to it.
+    if (!reviseId || restored?.revisingFrom) return;
     fetch(`/api/quotations/${reviseId}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((source: QuotationRecord | null) => {
@@ -281,6 +358,7 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
         if (source.discount_total) {
           setDiscounts([{ id: -1_000_000, label: `Carried over from ${source.quotation_number}`, type: 'flat', value: source.discount_total }]);
         }
+        setStartPrint(null);
       })
       .catch(() => toast.error('Could not reach the server to load that quotation.'));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -312,7 +390,8 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
     fetch('/api/product-overrides')
       .then((r) => (r.ok ? r.json() : []))
       .then((rows: CatalogOverrideRow[]) => setOverrides(buildOverrideMap(rows)))
-      .catch(() => setOverrides(new Map()));
+      .catch(() => setOverrides(new Map()))
+      .finally(() => setOverridesLoaded(true));
   }, []);
 
   const [onBehalfOptions, setOnBehalfOptions] = useState<TeamMemberOption[] | null>(null);
@@ -337,26 +416,27 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
   const [projectOnBehalfOptions, setProjectOnBehalfOptions] = useState<TeamMemberOption[] | null>(null);
   const projectOnBehalfRequest = useRef(0);
 
-  function applyProjectOnBehalf(options: TeamMemberOption[] | null) {
+  function applyProjectOnBehalf(options: TeamMemberOption[] | null, keepPreparedBy = false) {
     const owner = options?.length === 2 ? options.find((o) => o.id !== currentUser.id) : undefined;
     setProjectOnBehalfOptions(owner ? options : null);
+    if (keepPreparedBy) return;
     setDetails((d) => {
       if (owner) return { ...d, ...preparedByFields(owner) };
       return d.preparedByUserId === currentUser.id ? d : { ...d, ...preparedByFields(currentUser) };
     });
   }
 
-  function loadProjectOnBehalf(nextProjectId: string) {
+  function loadProjectOnBehalf(nextProjectId: string, keepPreparedBy = false) {
     // Only the latest selection's response counts — switching projects
     // quickly mustn't let an earlier, slower answer default the wrong owner.
     const request = ++projectOnBehalfRequest.current;
     fetch(`/api/quotations/on-behalf-options?projectId=${encodeURIComponent(nextProjectId)}`)
       .then((r) => (r.ok ? r.json() : []))
       .then((data: TeamMemberOption[]) => {
-        if (request === projectOnBehalfRequest.current) applyProjectOnBehalf(Array.isArray(data) ? data : null);
+        if (request === projectOnBehalfRequest.current) applyProjectOnBehalf(Array.isArray(data) ? data : null, keepPreparedBy);
       })
       .catch(() => {
-        if (request === projectOnBehalfRequest.current) applyProjectOnBehalf(null);
+        if (request === projectOnBehalfRequest.current) applyProjectOnBehalf(null, keepPreparedBy);
       });
   }
 
@@ -370,9 +450,10 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
     applyProjectOnBehalf(null);
   }
 
-  // A ?projectId= deep link arrives already selected, with no onChange.
+  // A ?projectId= deep link arrives already selected, with no onChange. So does
+  // a draft, whose Prepared By was already chosen.
   useEffect(() => {
-    if (usesProjectOnBehalf && projectId) loadProjectOnBehalf(projectId);
+    if (usesProjectOnBehalf && projectId) loadProjectOnBehalf(projectId, !!restored);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -408,7 +489,7 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
     return projects.filter((p) => p.id !== projectId && norm(p.company || '') === company).slice(0, 3);
   }, [projects, projectId, details.clientCompany]);
 
-  const nextId = useRef(1);
+  const nextId = useRef(nextRowId(cartItems, discounts, customProducts));
   const presetNonce = useRef(1);
   const summaryRef = useRef<HTMLDivElement | null>(null);
 
@@ -479,6 +560,7 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
     setConferencePreset(null);
     setCablesPreset(null);
     setLedPreset(null);
+    setEstimatorValues({});
     setResetKey((k) => k + 1);
   }
 
@@ -617,6 +699,8 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
         tone: 'success'
       });
       setSavedQuotation({ id: record.id, quotation_number: record.quotation_number });
+      autosave.discard();
+      setDraftNotice(false);
       return record;
     } catch (error) {
       setLogStatus({
@@ -735,6 +819,11 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
     setSavedQuotation(null);
     setWizardStep(0);
     setStepError('');
+    setEstimatorValues({});
+    autosave.discard();
+    setDraftNotice(false);
+    setTouched(false);
+    setStartPrint(null);
   }
 
 
@@ -757,27 +846,28 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
     { value: 'custom', label: 'Custom items', hint: 'Type your own items & prices', icon: SquarePen },
     { value: 'proposal', label: 'Tender proposal', hint: 'Bid terms + attach document', icon: FileSignature }
   ];
-  const DOMAIN_OPTIONS: ChoiceOption<DomainKey>[] = [
-    { value: 'av', label: 'AV', hint: 'Displays, LED, panels, cameras, cables', icon: Tv },
-    { value: 'robotics', label: 'Robotics', hint: 'Service & delivery robots', icon: Bot },
-    { value: 'ai', label: 'AI', hint: 'NTRA, VisitIQ, MatrixIQ, MeetIQ, NTalk', icon: Sparkles },
-    { value: 'si', label: 'System Integration', hint: 'Integration projects', icon: Layers }
-  ];
-  const AI_PRODUCT_OPTIONS: ChoiceOption<AiProduct>[] = [
-    { value: 'ntra', label: 'NTRA', hint: 'AI video analytics', icon: Sparkles },
-    { value: 'visitiq', label: 'VisitIQ', hint: 'Visitor management (VMS)', icon: ScanFace },
-    { value: 'matrixiq', label: 'MatrixIQ', hint: 'Business platform — plans', icon: LayoutDashboard },
-    { value: 'meetiq', label: 'MeetIQ', hint: '₹3/min · min 5,000 min', icon: Video },
-    { value: 'ntalk', label: 'NTalk', hint: 'Callbot · ₹7/min', icon: PhoneCall }
-  ];
-  const AV_TYPE_OPTIONS: ChoiceOption<AvProjectType>[] = [
-    { value: 'av-solution', label: 'AV Solution', hint: 'Suggest by room size', icon: Building2 },
-    { value: 'standee', label: 'Standee', icon: PanelTop },
-    { value: 'led', label: 'Active LED', icon: Monitor },
-    { value: 'interactive-panel', label: 'Interactive Flat Panel', icon: Presentation },
-    { value: 'conference', label: 'Cameras & Microphones', hint: 'Conferencing', icon: Camera },
-    { value: 'cables', label: 'AV Cables', icon: Cable }
-  ];
+  // Only what this organization has products for (lib/catalogBase.ts).
+  const DOMAIN_OPTIONS = ([
+    { value: 'av', label: 'AV', hint: 'Displays, LED, panels, cameras, cables', icon: Tv, show: sells.av },
+    { value: 'robotics', label: 'Robotics', hint: 'Service & delivery robots', icon: Bot, show: sells.robotics },
+    { value: 'ai', label: 'AI', hint: sells.aiServices ? 'NTRA, VisitIQ, MatrixIQ, MeetIQ, NTalk' : 'AI analytics & visitor management', icon: Sparkles, show: sells.ai },
+    { value: 'si', label: 'System Integration', hint: 'Integration projects', icon: Layers, show: true }
+  ] as (ChoiceOption<DomainKey> & { show: boolean })[]).filter((o) => o.show);
+  const AI_PRODUCT_OPTIONS = ([
+    { value: 'ntra', label: 'NTRA', hint: 'AI video analytics', icon: Sparkles, show: sells.ntra },
+    { value: 'visitiq', label: 'VisitIQ', hint: 'Visitor management (VMS)', icon: ScanFace, show: sells.visitiq },
+    { value: 'matrixiq', label: 'MatrixIQ', hint: 'Business platform — plans', icon: LayoutDashboard, show: sells.aiServices },
+    { value: 'meetiq', label: 'MeetIQ', hint: '₹3/min · min 5,000 min', icon: Video, show: sells.aiServices },
+    { value: 'ntalk', label: 'NTalk', hint: 'Callbot · ₹7/min', icon: PhoneCall, show: sells.aiServices }
+  ] as (ChoiceOption<AiProduct> & { show: boolean })[]).filter((o) => o.show);
+  const AV_TYPE_OPTIONS = ([
+    { value: 'av-solution', label: 'AV Solution', hint: 'Suggest by room size', icon: Building2, show: sells.avSolution },
+    { value: 'standee', label: 'Standee', icon: PanelTop, show: sells.standee },
+    { value: 'led', label: 'Active LED', icon: Monitor, show: sells.led },
+    { value: 'interactive-panel', label: 'Interactive Flat Panel', icon: Presentation, show: sells.interactivePanel },
+    { value: 'conference', label: 'Cameras & Microphones', hint: 'Conferencing', icon: Camera, show: sells.conference },
+    { value: 'cables', label: 'AV Cables', icon: Cable, show: sells.cables }
+  ] as (ChoiceOption<AvProjectType> & { show: boolean })[]).filter((o) => o.show);
 
   const content = (
     <div className={pro.root}>
@@ -792,6 +882,18 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
               </CommonButton>
             )}
           </div>
+        )}
+        {draft && draftNotice && (
+          <DraftNotice
+            actions={
+              <>
+                <CommonButton size="sm" variant="secondary" onClick={handleStartFresh}>Start fresh</CommonButton>
+                <CommonButton size="sm" variant="ghost" onClick={() => setDraftNotice(false)}>OK</CommonButton>
+              </>
+            }
+          >
+            Your unfinished quotation is back, as you left it at {formatDraftTime(draft.at)}. Prices are from when each item was added.
+          </DraftNotice>
         )}
         {revisingFrom && (
           <div className={`${styles.sectionPanel} ${pro.panel} ${styles.revisionBanner}`}>
@@ -941,7 +1043,24 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
                 </details>
               ) : (
                 <>
-                <ChoiceCards step={3} title="What are you quoting?" subtitle="Tap the product category." options={DOMAIN_OPTIONS} value={domain === 'visitiq' ? 'ai' : domain} onChange={(d) => { if (!(d === 'ai' && isAiGroup)) handleDomainChange(d); }} compact />
+                {catalogFailed && !catalogLoaded && (
+                  <div className={`${styles.small} ${pro.hintLine}`} role="alert">
+                    <Info size={16} aria-hidden="true" />
+                    Could not load your product list.
+                    <CommonButton variant="outlined" size="sm" onClick={reloadCatalog}>Try again</CommonButton>
+                  </div>
+                )}
+                {estimatorsReady && !catalog.starter && !sells.av && !sells.robotics && !sells.ai && (
+                  <div className={`${styles.small} ${pro.hintLine}`}>
+                    <Info size={16} aria-hidden="true" />
+                    To quote your own products, choose &ldquo;Custom items&rdquo; above. It lists everything in your Product Master.
+                  </div>
+                )}
+                {estimatorsReady ? (
+                  <ChoiceCards step={3} title="What are you quoting?" subtitle="Tap the product category." options={DOMAIN_OPTIONS} value={domain === 'visitiq' ? 'ai' : domain} onChange={(d) => { if (!(d === 'ai' && isAiGroup)) handleDomainChange(d); }} compact />
+                ) : !catalogFailed && (
+                  <div className={`${styles.small} ${pro.hintLine}`} role="status">Loading your products…</div>
+                )}
                 <div className={`${styles.row} ${styles.columns}`}>
                   <div className={styles.field}>
                     <label className={styles.label} htmlFor="projectVertical">Client&apos;s industry (optional)</label>
@@ -1022,18 +1141,24 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
               </div>
             )}
 
-            <StandeeEstimator key={`standee-${resetKey}`} active={isAv && avProjectType === 'standee'} costInputs={costInputs} onResultChange={setActiveResult} overrides={overrides} />
-            <LedEstimator key={`led-${resetKey}`} active={isAv && avProjectType === 'led'} costInputs={costInputs} onResultChange={setActiveResult} presetModel={ledPreset} overrides={overrides} />
-            <ConferenceEstimator key={`conference-${resetKey}`} active={isAv && avProjectType === 'conference'} costInputs={costInputs} onResultChange={setActiveResult} presetModel={conferencePreset} overrides={overrides} />
-            <InteractivePanelEstimator key={`ifp-${resetKey}`} active={isAv && avProjectType === 'interactive-panel'} costInputs={costInputs} onResultChange={setActiveResult} presetModel={interactivePanelPreset} overrides={overrides} />
-            <CablesEstimator key={`cables-${resetKey}`} active={isAv && avProjectType === 'cables'} costInputs={costInputs} onResultChange={setActiveResult} presetModel={cablesPreset} overrides={overrides} />
-            <RoboticsEstimator key={`robotics-${resetKey}`} active={domain === 'robotics'} onResultChange={setActiveResult} overrides={overrides} />
-            <AiAnalyticsEstimator key={`ai-${resetKey}`} active={domain === 'ai' && aiProduct === 'ntra'} onResultChange={setActiveResult} canEditPricing={canEditPricing} overrides={overrides} />
+            {estimatorsReady && (
+            <ProductCatalogContext.Provider value={catalog}>
+            <EstimatorMemoryContext.Provider value={estimatorMemory}>
+            {sells.standee && <StandeeEstimator key={`standee-${resetKey}`} active={isAv && avProjectType === 'standee'} costInputs={costInputs} onResultChange={setActiveResult} overrides={overrides} />}
+            {sells.led && <LedEstimator key={`led-${resetKey}`} active={isAv && avProjectType === 'led'} costInputs={costInputs} onResultChange={setActiveResult} presetModel={ledPreset} overrides={overrides} />}
+            {sells.conference && <ConferenceEstimator key={`conference-${resetKey}`} active={isAv && avProjectType === 'conference'} costInputs={costInputs} onResultChange={setActiveResult} presetModel={conferencePreset} overrides={overrides} />}
+            {sells.interactivePanel && <InteractivePanelEstimator key={`ifp-${resetKey}`} active={isAv && avProjectType === 'interactive-panel'} costInputs={costInputs} onResultChange={setActiveResult} presetModel={interactivePanelPreset} overrides={overrides} />}
+            {sells.cables && <CablesEstimator key={`cables-${resetKey}`} active={isAv && avProjectType === 'cables'} costInputs={costInputs} onResultChange={setActiveResult} presetModel={cablesPreset} overrides={overrides} />}
+            {sells.robotics && <RoboticsEstimator key={`robotics-${resetKey}`} active={domain === 'robotics'} onResultChange={setActiveResult} overrides={overrides} />}
+            {sells.ntra && <AiAnalyticsEstimator key={`ai-${resetKey}`} active={domain === 'ai' && aiProduct === 'ntra'} onResultChange={setActiveResult} canEditPricing={canEditPricing} overrides={overrides} />}
             <SiEstimator key={`si-${resetKey}`} active={domain === 'si'} onResultChange={setActiveResult} />
-            <VisitIqEstimator key={`visitiq-${resetKey}`} active={domain === 'visitiq'} onResultChange={setActiveResult} overrides={overrides} />
+            {sells.visitiq && <VisitIqEstimator key={`visitiq-${resetKey}`} active={domain === 'visitiq'} onResultChange={setActiveResult} overrides={overrides} />}
             <MatrixIqEstimator key={`matrixiq-${resetKey}`} active={domain === 'ai' && aiProduct === 'matrixiq'} onResultChange={setActiveResult} />
             <MeetIqEstimator key={`meetiq-${resetKey}`} active={domain === 'ai' && aiProduct === 'meetiq'} onResultChange={setActiveResult} />
             <NtalkEstimator key={`ntalk-${resetKey}`} active={domain === 'ai' && aiProduct === 'ntalk'} onResultChange={setActiveResult} />
+            </EstimatorMemoryContext.Provider>
+            </ProductCatalogContext.Provider>
+            )}
 
             {/* The product is configured: the one action that matters now sits
                 right under it, with what is being added and its value. */}
@@ -1234,7 +1359,7 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
           <div className={historyStyles.wizardNavStatus}>
             <span className={historyStyles.wizardNavIcon}>{WIZARD_STEPS[wizardStep].icon}</span>
             <div className={historyStyles.wizardNavText}>
-              <span className={historyStyles.wizardNavKicker}>Step {wizardStep + 1} of {WIZARD_STEPS.length}</span>
+              <span className={historyStyles.wizardNavKicker}>Step {wizardStep + 1} of {WIZARD_STEPS.length}{autosave.savedAt && !savedQuotation ? ` · Draft auto-saved ${formatDraftTime(autosave.savedAt)}` : ''}</span>
               <strong>{WIZARD_STEPS[wizardStep].label}</strong>
             </div>
             <div className={historyStyles.wizardNavDots} aria-hidden="true">
@@ -1272,10 +1397,27 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
 
 type AiProduct = 'ntra' | 'visitiq' | 'matrixiq' | 'meetiq' | 'ntalk';
 
+const neverChanges = () => () => {};
+
+/** Opens the draft this address belongs to; a different address is a different quotation. */
+function QuotationCalculatorWithDraft(props: QuotationCalculatorProps) {
+  const slot = quotationDraftSlot(useSearchParams());
+  const [round, setRound] = useState(0);
+  // Drafts live in the browser, so the server (and hydration) shows the outline.
+  const inBrowser = useSyncExternalStore(neverChanges, () => true, () => false);
+  if (!inBrowser) return <SkeletonForm fields={6} />;
+  return <QuotationCalculatorLoaded key={`${slot}#${round}`} {...props} autosaveKey={draftKey(props.currentUser.id, QUOTATION_DRAFT_FORM, slot)} onStartFresh={() => setRound((r) => r + 1)} />;
+}
+
+function QuotationCalculatorLoaded(props: Omit<ContentProps, 'draft'>) {
+  const [draft] = useState(() => readDraft<QuotationDraft>(props.autosaveKey));
+  return <QuotationCalculatorContent {...props} draft={draft} />;
+}
+
 export default function QuotationCalculator({ currentUser, canEditPricing, isPrivileged, embedded }: QuotationCalculatorProps) {
   return (
     <Suspense fallback={<div className={styles.page} />}>
-      <QuotationCalculatorContent currentUser={currentUser} canEditPricing={canEditPricing} isPrivileged={isPrivileged} embedded={embedded} />
+      <QuotationCalculatorWithDraft currentUser={currentUser} canEditPricing={canEditPricing} isPrivileged={isPrivileged} embedded={embedded} />
     </Suspense>
   );
 }

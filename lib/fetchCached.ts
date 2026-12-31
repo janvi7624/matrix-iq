@@ -252,6 +252,17 @@ export function invalidateProjectCaches(): void {
 }
 
 /**
+ * After any product write, in Product Master or Product Catalog, so the
+ * quotation, project, demo, site visit and purchase order pickers show it at
+ * once instead of up to REFERENCE_TTL_MS later.
+ */
+export function invalidateProductCaches(): void {
+  invalidateCached(REFERENCE_URLS.products);
+  invalidateCachedPrefix('/api/product-catalog');
+  invalidateCachedPrefix('/api/product-overrides');
+}
+
+/**
  * After anything that changes who exists or what they may do.
  *
  * Every people-shaped endpoint at once, deliberately: they are six different

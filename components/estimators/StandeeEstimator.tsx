@@ -1,8 +1,10 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
+import { useEstimatorState, useWasRemembered } from './useEstimatorState';
 import Image from 'next/image';
-import { standeeModels, StandeeModel, STANDEE_CATEGORIES, STANDEE_PREVIEW_BY_CATEGORY } from '@/lib/data/standeeModels';
+import { type StandeeModel, STANDEE_CATEGORIES, STANDEE_PREVIEW_BY_CATEGORY } from '@/lib/data/standeeModels';
+import { useBaseRecords } from '@/components/ui/useProductCatalog';
 import { formatMoney } from '@/lib/format';
 import { selectAllOnFocus } from '@/lib/numberInputHelpers';
 import { CostInputs, DomainResult, LineItem } from '@/lib/types';
@@ -17,35 +19,39 @@ interface StandeeEstimatorProps {
   overrides: OverrideMap;
 }
 
-function firstModelForCategory(category: string): string {
+function firstModelForCategory(standeeModels: Record<string, StandeeModel>, category: string): string {
   return Object.keys(standeeModels).find((key) => standeeModels[key].category === category) || '';
 }
 
 export default function StandeeEstimator({ active, costInputs, onResultChange, overrides }: StandeeEstimatorProps) {
-  const [category, setCategory] = useState<string>(STANDEE_CATEGORIES[0]);
-  const [modelKey, setModelKey] = useState<string>(() => firstModelForCategory(STANDEE_CATEGORIES[0]));
-  const [priceTier, setPriceTier] = useState<'partner' | 'endUser'>('partner');
-  const [quantity, setQuantity] = useState(1);
-  const [installationPerUnit, setInstallationPerUnit] = useState(() => standeeModels[modelKey]?.installationPerUnit || 0);
-  const [fabricationPerUnit, setFabricationPerUnit] = useState(() => standeeModels[modelKey]?.fabricationPerUnit || 0);
-  const [scaffoldingPerUnit, setScaffoldingPerUnit] = useState(() => standeeModels[modelKey]?.scaffoldingPerUnit || 0);
+  const standeeModels = useBaseRecords<StandeeModel>('standee');
+  const [category, setCategory] = useEstimatorState<string>('standee.category', STANDEE_CATEGORIES[0]);
+  const [modelKey, setModelKey] = useEstimatorState<string>('standee.modelKey', () => firstModelForCategory(standeeModels, STANDEE_CATEGORIES[0]));
+  const [priceTier, setPriceTier] = useEstimatorState<'partner' | 'endUser'>('standee.priceTier', 'partner');
+  const [quantity, setQuantity] = useEstimatorState('standee.quantity', 1);
+  const [installationPerUnit, setInstallationPerUnit] = useEstimatorState('standee.installationPerUnit', () => standeeModels[modelKey]?.installationPerUnit || 0);
+  const [fabricationPerUnit, setFabricationPerUnit] = useEstimatorState('standee.fabricationPerUnit', () => standeeModels[modelKey]?.fabricationPerUnit || 0);
+  const [scaffoldingPerUnit, setScaffoldingPerUnit] = useEstimatorState('standee.scaffoldingPerUnit', () => standeeModels[modelKey]?.scaffoldingPerUnit || 0);
 
   // Admin-added products (Product Catalog) have no entry in the hardcoded
   // standeeModels file — union their keys in and merge overrides on top of
   // whatever base exists (or {} for a brand-new product) so they behave
   // identically to a hardcoded model everywhere below.
-  const modelKeys = useMemo(() => activeKeys('standee', [...Object.keys(standeeModels), ...extraProductKeys('standee', Object.keys(standeeModels), overrides)], overrides), [overrides]);
+  const modelKeys = useMemo(() => activeKeys('standee', [...Object.keys(standeeModels), ...extraProductKeys('standee', Object.keys(standeeModels), overrides)], overrides), [overrides, standeeModels]);
   const effectiveModels = useMemo(() => {
     const map: Record<string, StandeeModel> = {};
     modelKeys.forEach((key) => {
       map[key] = applyOverride(standeeModels[key] || ({} as StandeeModel), overrides.get(overrideMapKey('standee', key)), 'details');
     });
     return map;
-  }, [modelKeys, overrides]);
+  }, [modelKeys, overrides, standeeModels]);
+  // Only the types this organization has products for.
+  const categories = STANDEE_CATEGORIES.filter((c) => modelKeys.some((key) => effectiveModels[key].category === c));
 
   useEffect(() => {
     if (effectiveModels[modelKey]?.category !== category) {
       const match = modelKeys.find((key) => effectiveModels[key]?.category === category);
+      if (!match && categories.length && !categories.some((c) => c === category)) setCategory(categories[0]);
       setModelKey(match || '');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -53,13 +59,18 @@ export default function StandeeEstimator({ active, costInputs, onResultChange, o
 
   // Reload the per-unit cost defaults whenever the model changes, but leave
   // them editable in between so a rep can override for a specific quote.
+  // Costs that came back with a draft are such an override: keep them until
+  // the model really changes.
+  const costsRemembered = [useWasRemembered('standee.installationPerUnit'), useWasRemembered('standee.fabricationPerUnit'), useWasRemembered('standee.scaffoldingPerUnit')].some(Boolean);
+  const keepCostsFor = useRef(costsRemembered ? modelKey : null);
   useEffect(() => {
     const m = effectiveModels[modelKey];
-    if (!m) return;
+    if (!m || keepCostsFor.current === modelKey) return;
+    keepCostsFor.current = null;
     setInstallationPerUnit(m.installationPerUnit);
     setFabricationPerUnit(m.fabricationPerUnit);
     setScaffoldingPerUnit(m.scaffoldingPerUnit);
-  }, [modelKey, effectiveModels]);
+  }, [modelKey, effectiveModels, setInstallationPerUnit, setFabricationPerUnit, setScaffoldingPerUnit]);
 
   const model = effectiveModels[modelKey];
 
@@ -121,7 +132,7 @@ export default function StandeeEstimator({ active, costInputs, onResultChange, o
         <div className={styles.field}>
           <label className={styles.label} htmlFor="standeeCategory">Standee type</label>
           <Select id="standeeCategory" value={category} onChange={(e) => setCategory(e.target.value)}>
-            {STANDEE_CATEGORIES.map((c) => (
+            {categories.map((c) => (
               <option key={c} value={c}>{c}</option>
             ))}
           </Select>

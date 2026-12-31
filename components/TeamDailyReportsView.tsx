@@ -27,6 +27,9 @@ import CommonButton from './ui/CommonButton';
 import Input from './ui/Input';
 import Dropdown from './ui/Dropdown';
 import { setListParam } from '@/lib/listParam';
+import { draftKey, formatDraftTime, readDraft, removeDraft, useDraftAutosave } from '@/lib/formDraft';
+import { DAILY_REPORT_DRAFT_DAYS, DailyReportDraft, savedVersion, TEAM_REPORT_DRAFT_FORM } from '@/lib/dailyReportDraft';
+import DraftNotice from './DraftNotice';
 import SearchInput from './ui/SearchInput';
 import FilterBar from './ui/FilterBar';
 import StatTile from './ui/StatTile';
@@ -137,11 +140,14 @@ export default function TeamDailyReportsView({
   initialDate,
   initialReportId,
   embedded,
+  viewerId,
   onDateChange
 }: {
   initialDate?: string;
   initialReportId?: string;
   embedded?: boolean;
+  /** Whose browser copy of a half-filled dialog this is. */
+  viewerId: string;
   /** See the identical prop on DailyReportView. */
   onDateChange?: (date: string) => void;
 }) {
@@ -214,6 +220,56 @@ export default function TeamDailyReportsView({
   const [dialogIssues, setDialogIssues] = useState<Record<string, string>>({});
   const [dialogLoading, setDialogLoading] = useState(false);
   const [dialogSaving, setDialogSaving] = useState(false);
+
+  // Filing or editing for somebody: what is typed is kept in this browser, so
+  // closing the window or leaving the page by mistake does not lose it.
+  const [dialogDirty, setDialogDirty] = useState(false);
+  const [dialogNotice, setDialogNotice] = useState<number | null>(null);
+  const autosaveKeyFor = useCallback(
+    (row: TeamDailyReportRow, kind: string, forDate: string) => draftKey(viewerId, TEAM_REPORT_DRAFT_FORM, `${kind}:${row.employee_id}:${forDate}`),
+    [viewerId]
+  );
+  const dialogDraft = useMemo<DailyReportDraft | null>(
+    () => (dialogTemplate ? { template: dialogTemplate.key, base: savedVersion(dialogRevisions), payload: dialogPayload } : null),
+    [dialogTemplate, dialogRevisions, dialogPayload]
+  );
+  const autosave = useDraftAutosave(
+    dialog && dialog.kind !== 'view' && !dialogLoading ? autosaveKeyFor(dialog.row, dialog.kind, date) : null,
+    dialogDraft,
+    dialogDirty,
+    DAILY_REPORT_DRAFT_DAYS
+  );
+  function typeInDialog(next: DailyReportPayloadInput) {
+    setDialogPayload(next);
+    setDialogDirty(true);
+  }
+  /** Puts back what was typed before, if it still fits this format and version. */
+  const restoreDialog = useCallback((key: string, template: string, base: string) => {
+    const draft = readDraft<DailyReportDraft>(key);
+    if (!draft) return;
+    if (draft.data.template !== template || draft.data.base !== base) {
+      removeDraft(key);
+      return;
+    }
+    setDialogPayload(draft.data.payload);
+    setDialogDirty(true);
+    setDialogNotice(draft.at);
+  }, []);
+  function discardDialog() {
+    autosave.discard();
+    setDialogPayload(
+      dialogReport
+        ? { header: dialogReport.payload ?? {}, entries: dialogReport.entries.map((entry) => ({ ...entry.data })), matrix: dialogReport.matrix ?? {} }
+        : EMPTY_PAYLOAD
+    );
+    setDialogDirty(false);
+    setDialogNotice(null);
+  }
+  const dialogRestored = dialogNotice !== null && dialogDirty && (
+    <DraftNotice actions={<CommonButton size="sm" variant="secondary" onClick={discardDialog}>Discard it</CommonButton>}>
+      What you typed is back, as you left it at {formatDraftTime(dialogNotice)}. It has not been saved yet.
+    </DraftNotice>
+  );
 
   // The most recent change made AFTER this report was submitted, if there was
   // one. listRevisions orders newest first, so the first match is the latest.
@@ -293,6 +349,8 @@ export default function TeamDailyReportsView({
       setDialogLoading(true);
       setDialogIssues({});
       setDialogRevisions([]);
+      setDialogDirty(false);
+      setDialogNotice(null);
       setEditRequest(null);
       setDecisionReason('');
       try {
@@ -306,6 +364,7 @@ export default function TeamDailyReportsView({
           entries: (body.report.entries ?? []).map((entry: { data: Record<string, unknown> }) => ({ ...entry.data })),
           matrix: body.report.matrix ?? {}
         });
+        if (kind === 'edit') restoreDialog(autosaveKeyFor(row, kind, date), body.template.key, savedVersion(body.revisions));
         setDialogRevisions((body.revisions ?? []) as DailyReportRevisionRecord[]);
         // Whether this filed report is currently unlocked, and by whom. A
         // separate call so the report endpoint keeps its single job.
@@ -320,7 +379,7 @@ export default function TeamDailyReportsView({
         setDialogLoading(false);
       }
     },
-    [toast]
+    [toast, restoreDialog, autosaveKeyFor, date]
   );
 
   // Deep link from a notification: open the report the bell pointed at.
@@ -376,7 +435,10 @@ export default function TeamDailyReportsView({
     setDialogLoading(true);
     setDialogIssues({});
     setDialogReport(null);
+    setDialogRevisions([]);
     setDialogPayload(EMPTY_PAYLOAD);
+    setDialogDirty(false);
+    setDialogNotice(null);
     try {
       // The department's own resolved template — the same schema, with the
       // same admin overrides, that the employee would have been given. A
@@ -386,6 +448,7 @@ export default function TeamDailyReportsView({
       const body = await response.json().catch(() => null);
       if (!response.ok) throw new Error(body?.error || 'Could not load the report format.');
       setDialogTemplate(body.template as TemplateDefinition);
+      restoreDialog(autosaveKeyFor(row, 'file', date), body.template.key, '');
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Could not load the report format.');
       setDialog(null);
@@ -409,6 +472,7 @@ export default function TeamDailyReportsView({
         if (body?.issues) setDialogIssues(issuesToMap(body.issues));
         throw new Error(body?.error || `Could not save (${response.status})`);
       }
+      autosave.discard();
       setDialog(null);
       await load();
       toast.success('Report updated. The original submission time is unchanged.');
@@ -434,6 +498,7 @@ export default function TeamDailyReportsView({
         if (body?.issues) setDialogIssues(issuesToMap(body.issues));
         throw new Error(body?.error || `Could not file this report (${response.status})`);
       }
+      autosave.discard();
       setDialog(null);
       await load();
       toast.success(`Report filed for ${dialog.row.employee_name}. They have been notified, and it is marked as manager-filed.`);
@@ -971,11 +1036,12 @@ export default function TeamDailyReportsView({
                   </div>
                 </div>
               </div>
+              {dialogRestored}
               {dialogTemplate && (
                 <DailyReportForm
                   template={dialogTemplate}
                   value={dialogPayload}
-                  onChange={setDialogPayload}
+                  onChange={typeInDialog}
                   issues={dialogIssues}
                   reportDate={date}
                   employeeId={dialog.row.employee_id}
@@ -1091,15 +1157,18 @@ export default function TeamDailyReportsView({
                     </details>
                   </>
                 ) : (
+                  <>
+                  {dialogRestored}
                   <DailyReportForm
                     template={dialogTemplate}
                     value={dialogPayload}
-                    onChange={setDialogPayload}
+                    onChange={typeInDialog}
                     issues={dialogIssues}
                     disabled={false}
                     reportDate={dialogReport.report_date}
                     employeeId={dialog.row.employee_id}
                   />
+                  </>
                 )}
 
                 {/* Collapsed: useful when something looks wrong, noise otherwise.

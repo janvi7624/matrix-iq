@@ -1,8 +1,10 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo } from 'react';
+import { useEstimatorState } from './useEstimatorState';
 import Image from 'next/image';
-import { avCameraProducts, CameraProduct, CameraAccessory } from '@/lib/data/avCameraProducts';
+import type { CameraProduct, CameraAccessory } from '@/lib/data/avCameraProducts';
+import { useBaseRecords } from '@/components/ui/useProductCatalog';
 import { formatMoney } from '@/lib/format';
 import { selectAllOnFocus } from '@/lib/numberInputHelpers';
 import { CostInputs, DomainResult, LineItem } from '@/lib/types';
@@ -26,11 +28,12 @@ interface ConferenceEstimatorProps {
 type Tier = 'partner' | 'distributor' | 'customer';
 
 export default function ConferenceEstimator({ active, costInputs, onResultChange, presetModel, overrides }: ConferenceEstimatorProps) {
+  const avCameraProducts = useBaseRecords<CameraProduct>('conference');
   const baseModelKeys = Object.keys(avCameraProducts);
-  const [modelKey, setModelKey] = useState(baseModelKeys[0]);
-  const [priceTier, setPriceTier] = useState<Tier>('partner');
-  const [quantity, setQuantity] = useState(1);
-  const [accessoryChecked, setAccessoryChecked] = useState(false);
+  const [modelKey, setModelKey] = useEstimatorState('conference.modelKey', baseModelKeys[0]);
+  const [priceTier, setPriceTier] = useEstimatorState<Tier>('conference.priceTier', 'partner');
+  const [quantity, setQuantity] = useEstimatorState('conference.quantity', 1);
+  const [accessoryChecked, setAccessoryChecked] = useEstimatorState('conference.accessoryChecked', false);
 
   // Admin-added products (Product Catalog) have no entry in the hardcoded
   // avCameraProducts file — union their keys in.
@@ -63,7 +66,7 @@ export default function ConferenceEstimator({ active, costInputs, onResultChange
 
   useEffect(() => {
     if (!accessory) setAccessoryChecked(false);
-  }, [modelKey, accessory]);
+  }, [modelKey, accessory, setAccessoryChecked]);
 
   useEffect(() => {
     if (presetModel && avCameraProducts[presetModel.modelKey]) setModelKey(presetModel.modelKey);

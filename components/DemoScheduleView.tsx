@@ -29,6 +29,7 @@ import DemoOutcomeForm, { isOutcomeDue, isOutcomeOpen } from './DemoOutcomeForm'
 import outcomeStyles from './demoOutcome.module.css';
 import { demoAddressProblem, parseDemoAddress } from '@/lib/demoAddress';
 import briefStyles from './demoBrief.module.css';
+import { demoObjectiveProblem } from '@/lib/demoObjective';
 import { SkeletonTable } from './ui/Skeleton';
 import { fetchList, lastList } from '@/lib/listMemory';
 import RowActions from './ui/RowActions';
@@ -769,7 +770,7 @@ function DemoScheduleContent({ currentUser }: { currentUser: { username: string;
         (form.mode !== 'virtual' && demoAddressProblem(form)) ||
         (form.productsRequired.filter((l) => l.product.trim()).length === 0 && 'Add the products going for the demo (product + quantity) — not in "Demo objective".') ||
         (!form.assignedTechnicalPersonId && 'Choose the technical person — they are the one who approves this demo.') ||
-        '';
+        demoObjectiveProblem(form.demoObjective);
       if (problem) {
         toast.error(problem);
         return;
@@ -1254,8 +1255,9 @@ function DemoScheduleContent({ currentUser }: { currentUser: { username: string;
             onChange={(next) => setForm((f) => ({ ...f, technicalMembers: next }))}
           />
           <div className={calcStyles.field}>
-            <label className={calcStyles.label}>Demo objective — why this demo?</label>
-            <textarea className={calcStyles.formControl} rows={2} placeholder="e.g. Client is comparing VC room solutions for 12 meeting rooms — show auto-framing and wireless sharing" value={form.demoObjective} onChange={(e) => setForm((f) => ({ ...f, demoObjective: e.target.value }))} />
+            <label className={calcStyles.label} htmlFor="demo-objective">Demo objective — what does the client need? *</label>
+            <textarea id="demo-objective" aria-required="true" aria-describedby="demo-objective-hint" className={calcStyles.formControl} rows={2} placeholder="e.g. Client is comparing VC room solutions for 12 meeting rooms — show auto-framing and wireless sharing" value={form.demoObjective} onChange={(e) => setForm((f) => ({ ...f, demoObjective: e.target.value }))} />
+            <span id="demo-objective-hint" className={calcStyles.small}>The technical person reads this first and decides from it. Write what the client needs and what to show. Needed to submit.</span>
           </div>
           <div className={calcStyles.field}>
             <label className={calcStyles.label}>Notes</label>

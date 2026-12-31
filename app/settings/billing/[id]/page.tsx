@@ -29,7 +29,7 @@ function Party({ title, p }: { title: string; p: { name?: string; gstin?: string
 
 export default async function ClientInvoicePage({ params }: { params: Promise<{ id: string }> }) {
   const access = await orgBillingAccess();
-  if ('denied' in access) return <AccessDenied title="Billing is restricted" message="Only a Super Admin can view this organization's invoices and receipts." />;
+  if ('denied' in access) return <AccessDenied title="MatrixIQ Subscription is restricted" message="Only a Super Admin can view this organization's invoices and receipts." />;
   const { id } = await params;
   const data = isUuid(id) ? await loadClientInvoice(access.orgId, id) : null;
   if (!data) notFound();

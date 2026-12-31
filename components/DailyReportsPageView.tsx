@@ -33,12 +33,13 @@ import DailyReportPdfExport from './DailyReportPdfExport';
 // now redirects onto this page with that parameter.
 
 interface DailyReportsPageViewProps {
+  viewerId: string;
   canViewTeam: boolean;
   initialDate?: string;
   initialReportId?: string;
 }
 
-export default function DailyReportsPageView({ canViewTeam, initialDate, initialReportId }: DailyReportsPageViewProps) {
+export default function DailyReportsPageView({ viewerId, canViewTeam, initialDate, initialReportId }: DailyReportsPageViewProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -105,6 +106,7 @@ export default function DailyReportsPageView({ canViewTeam, initialDate, initial
       {tab === 'team' ? (
         <TeamDailyReportsView
           embedded
+          viewerId={viewerId}
           initialDate={initialDateOnce}
           initialReportId={initialReportIdOnce}
           onDateChange={handleDateChange}

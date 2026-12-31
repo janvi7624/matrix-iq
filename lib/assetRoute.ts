@@ -33,7 +33,7 @@ export function assetErrorResponse(error: unknown): NextResponse {
   return apiErrorResponse(error);
 }
 
-/** Report / list filters from the query string — shared by the list and the Excel export so they always match. */
+/** Report / list filters from the query string — used by the list. */
 export function parseRecordFilters(params: URLSearchParams): RecordFilters {
   const date = (v: string | null) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
   const status = params.get('status');

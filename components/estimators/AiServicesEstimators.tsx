@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { useEstimatorState } from './useEstimatorState';
 import { formatMoney } from '@/lib/format';
 import { selectAllOnFocus } from '@/lib/numberInputHelpers';
 import { DomainResult, LineItem } from '@/lib/types';
@@ -35,11 +36,11 @@ function MinutesField({ id, value, onChange, min }: { id: string; value: string;
 export function MatrixIqEstimator({ active, onResultChange }: EstimatorProps) {
   const [plans, setPlans] = useState<Plan[]>([]);
   const [loadError, setLoadError] = useState('');
-  const [planId, setPlanId] = useState('');
-  const [cycle, setCycle] = useState<'monthly' | 'yearly'>('yearly');
-  const [periods, setPeriods] = useState('1');
-  const [users, setUsers] = useState('');
-  const [customPrice, setCustomPrice] = useState('');
+  const [planId, setPlanId] = useEstimatorState('matrixiq.planId', '');
+  const [cycle, setCycle] = useEstimatorState<'monthly' | 'yearly'>('matrixiq.cycle', 'yearly');
+  const [periods, setPeriods] = useEstimatorState('matrixiq.periods', '1');
+  const [users, setUsers] = useEstimatorState('matrixiq.users', '');
+  const [customPrice, setCustomPrice] = useEstimatorState('matrixiq.customPrice', '');
   const [rules, setRules] = useState<PricingRules>(DEFAULT_PRICING_RULES);
 
   useEffect(() => {
@@ -50,10 +51,11 @@ export function MatrixIqEstimator({ active, onResultChange }: EstimatorProps) {
         setPlans(list);
         setRules({ tiers: data.tiers, annualDiscountPct: data.annualDiscountPct });
         const pick = list.find((p) => p.featured) ?? list[0];
-        if (pick) setPlanId(pick.id);
+        // A plan that came back with a draft stays, as long as it is still offered.
+        if (pick) setPlanId((current) => (list.some((p) => p.id === current) ? current : pick.id));
       })
       .catch(() => setLoadError('Could not load MatrixIQ plans. Refresh to try again.'));
-  }, []);
+  }, [setPlanId]);
 
   const plan = plans.find((p) => p.id === planId);
   const quoted = plan ? plan.monthlyPrice === null : false;
@@ -168,9 +170,9 @@ export function MatrixIqEstimator({ active, onResultChange }: EstimatorProps) {
 // 5,000 free minutes.
 // ---------------------------------------------------------------------------
 export function MeetIqEstimator({ active, onResultChange }: EstimatorProps) {
-  const [minutes, setMinutes] = useState(String(MEETIQ.minMinutes));
-  const [withHardware, setWithHardware] = useState(false);
-  const [hwQty, setHwQty] = useState('1');
+  const [minutes, setMinutes] = useEstimatorState('meetiq.minutes', String(MEETIQ.minMinutes));
+  const [withHardware, setWithHardware] = useEstimatorState('meetiq.withHardware', false);
+  const [hwQty, setHwQty] = useEstimatorState('meetiq.hwQty', '1');
 
   const result = useMemo<DomainResult>(() => {
     const billed = billedMinutes(num(minutes), MEETIQ.minMinutes);
@@ -232,7 +234,7 @@ export function MeetIqEstimator({ active, onResultChange }: EstimatorProps) {
 // NTalk (callbot) — ₹7/min, min 5,000 minutes + one-time ₹15,000 bot development.
 // ---------------------------------------------------------------------------
 export function NtalkEstimator({ active, onResultChange }: EstimatorProps) {
-  const [minutes, setMinutes] = useState(String(NTALK.minMinutes));
+  const [minutes, setMinutes] = useEstimatorState('ntalk.minutes', String(NTALK.minMinutes));
 
   const result = useMemo<DomainResult>(() => {
     const billed = billedMinutes(num(minutes), NTALK.minMinutes);

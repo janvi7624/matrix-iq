@@ -1,7 +1,7 @@
 import { BRAND } from '@/lib/branding';
 import { escapeHtml, renderButton, renderEmailShell, renderInfoBox, RenderedEmail } from './layout';
 
-export type DemoLifecycleEvent = 'technical_confirmation' | 'manager_approval' | 'backoffice_ready' | 'cancelled' | 'completed';
+export type DemoLifecycleEvent = 'technical_confirmation' | 'manager_approval' | 'backoffice_ready' | 'approved' | 'cancelled' | 'completed';
 
 export interface DemoLifecycleEmailData {
   name: string;
@@ -30,6 +30,11 @@ const EVENT_COPY: Record<DemoLifecycleEvent, { subject: string; intro: (clientLi
     subject: 'Demo Request Ready for Back Office',
     intro: (clientLine) => `A demo request for ${clientLine} has been approved and is ready for logistics.`,
     accentColor: '#2563eb'
+  },
+  approved: {
+    subject: 'Demo Request Approved',
+    intro: (clientLine) => `The demo request for ${clientLine} has been approved and scheduled.`,
+    accentColor: '#16a34a'
   },
   cancelled: {
     subject: 'Demo Request Cancelled',

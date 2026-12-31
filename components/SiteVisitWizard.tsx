@@ -7,7 +7,7 @@ import { DomainKey, ProjectRecord, QuotationRecord, DemoScheduleRecord, SiteVisi
 import { useOrgPicklists } from './ui/useOrgPicklists';
 import PhoneInput from '@/components/ui/PhoneInput';
 import { DOMAIN_DISPLAY_NAME } from '@/lib/domainLabels';
-import { getDomainProducts } from '@/lib/domainProducts';
+import { useDemoCatalog } from './ui/useProductCatalog';
 import { STAGE_LABEL, STAGE_HINT } from '@/lib/siteVisitReminder';
 import TeamCheckboxes from './TeamCheckboxes';
 import { useToast } from './ui/ToastProvider';
@@ -132,6 +132,7 @@ interface SiteVisitWizardProps {
 
 export default function SiteVisitWizard({ visits, prefillProjectId, creating, onSubmit }: SiteVisitWizardProps) {
   const { technicalTeam, salesTeam } = useOrgPicklists();
+  const { demoCatalog } = useDemoCatalog('/api/product-catalog/demo-products');
   const [step, setStep] = useState(0);
   const [form, setForm] = useState<SiteVisitWizardForm>(() => emptyForm(prefillProjectId));
   const [autofillNotice, setAutofillNotice] = useState('');
@@ -186,6 +187,7 @@ export default function SiteVisitWizard({ visits, prefillProjectId, creating, on
     }
   }
 
+  const categoryProducts = (form.category && demoCatalog.flat[form.category]) || [];
   function toggleProduct(tag: string) {
     setForm((f) => ({
       ...f,
@@ -391,11 +393,11 @@ export default function SiteVisitWizard({ visits, prefillProjectId, creating, on
               </Select>
             </div>
             {form.category && (
-              getDomainProducts(form.category).length > 0 ? (
+              categoryProducts.length > 0 ? (
                 <div className={calcStyles.field}>
                   <label className={calcStyles.label}>Products</label>
                   <div className={historyStyles.teamGrid}>
-                    {getDomainProducts(form.category).map((p) => (
+                    {categoryProducts.map((p) => (
                       <label key={p}>
                         <input type="checkbox" checked={form.productsInterested.includes(p)} onChange={() => toggleProduct(p)} />
                         {p}

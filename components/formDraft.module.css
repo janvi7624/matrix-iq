@@ -1,0 +1,39 @@
+/* Auto-saved drafts: the "brought back" notice and the unfinished-drafts list. */
+
+.notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--mx-space-3);
+  margin-bottom: var(--mx-space-4);
+  padding: var(--mx-space-3) var(--mx-space-4);
+  border-left: 4px solid var(--mx-info);
+  border-radius: var(--mx-radius-md);
+  background: var(--mx-info-subtle);
+  color: var(--mx-ink);
+  font-size: var(--mx-text-control);
+  line-height: var(--mx-leading-normal);
+}
+.notice > svg { flex: 0 0 auto; color: var(--mx-info); }
+.noticeText { flex: 1 1 260px; min-width: 0; }
+.noticeActions { display: inline-flex; flex-wrap: wrap; gap: 8px; }
+
+.panel {
+  margin-bottom: var(--mx-space-4);
+  padding: var(--mx-space-3) var(--mx-space-4);
+  border-radius: var(--mx-radius-md);
+  background: var(--mx-surface);
+  box-shadow: var(--mx-shadow-xs);
+}
+.panelHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--mx-ink);
+  font-weight: var(--mx-weight-semibold);
+}
+.muted { color: var(--mx-ink-muted); font-size: var(--mx-text-meta); font-weight: 400; }
+.list { max-height: 220px; margin: 8px 0 0; padding: 0; overflow-y: auto; list-style: none; }
+.row { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
+.rowText { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }

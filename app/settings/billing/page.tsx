@@ -8,7 +8,7 @@ import { istDate } from '@/lib/dailyReportTime';
 import calcStyles from '@/components/calculator.module.css';
 import s from '@/components/billingSettings.module.css';
 
-// Administration › Billing (docs/enterprise-saas-audit.md §16): this
+// Administration › MatrixIQ Subscription (docs/enterprise-saas-audit.md §16): this
 // organization's invoices from NANTA TECH and the receipts for its payments.
 // Read-only; Super Admin only. Payments are made offline (bank transfer, UPI,
 // cheque) and recorded by NANTA TECH, which verifies them and issues receipts.
@@ -17,7 +17,7 @@ const inr = (n: number) => `₹${n.toLocaleString('en-IN', { minimumFractionDigi
 
 export default async function BillingSettingsPage() {
   const access = await orgBillingAccess();
-  if ('denied' in access) return <AccessDenied title="Billing is restricted" message="Only a Super Admin can view this organization's invoices and receipts." />;
+  if ('denied' in access) return <AccessDenied title="MatrixIQ Subscription is restricted" message="Only a Super Admin can view this organization's invoices and receipts." />;
   const { invoices, payments } = await loadClientBilling(access.orgId);
   const today = istDate(new Date());
   const open = invoices.filter((i) => i.status === 'issued' || i.status === 'partially_paid');
@@ -25,7 +25,7 @@ export default async function BillingSettingsPage() {
   const overdue = open.filter((i) => i.due_date && i.due_date < today);
   const receipts = payments.filter((p) => p.status === 'verified');
   return (
-    <AppShell title="Billing" subtitle="Administration › your invoices from NANTA TECH and the receipts for your payments.">
+    <AppShell title="MatrixIQ Subscription" subtitle="Administration › your invoices from NANTA TECH and the receipts for your payments.">
       <div className={s.page}>
         <div className={s.stats}>
           <div className={s.stat}><div className={s.statValue}>{inr(outstanding)}</div><div className={s.muted}>Outstanding</div></div>

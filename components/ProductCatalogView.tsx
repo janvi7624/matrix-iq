@@ -1,11 +1,17 @@
 'use client';
 
-import { ReactNode, useEffect, useMemo, useState } from 'react';
+import { FormEvent, ReactNode, useEffect, useMemo, useState } from 'react';
 import { CATALOGS, CatalogDef, CreateFieldDef, findCatalog, PriceFieldDef } from '@/lib/catalogRegistry';
 import { AI_SLAB_LABELS } from '@/lib/data/aiAnalytics';
 import { CatalogOverrideRow } from '@/lib/catalogOverrides';
+import { useProductCatalog } from './ui/useProductCatalog';
+import { ownCategories } from '@/lib/catalogBase';
+import { invalidateProductCaches } from '@/lib/fetchCached';
+import type { ProductRecord } from '@/lib/types';
+import OwnProductTable from './OwnProductTable';
+import { DepartmentOption, ProductDialog } from './ProductDialogs';
 import { usePersistentFilter } from '@/lib/persistentFilter';
-import { Plus } from 'lucide-react';
+import { Ban, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import AppShell from '@/components/AppShell';
 import CommonButton from '@/components/ui/CommonButton';
 import SearchInput from '@/components/ui/SearchInput';
@@ -13,6 +19,9 @@ import Dropdown from '@/components/ui/Dropdown';
 import historyStyles from '@/components/quotationHistory.module.css';
 import calcStyles from '@/components/calculator.module.css';
 import { useToast } from '@/components/ui/ToastProvider';
+import { useConfirm } from '@/components/ui/ConfirmDialog';
+import Modal from '@/components/ui/Modal';
+import RowActions from '@/components/ui/RowActions';
 import { SkeletonTable } from '@/components/ui/Skeleton';
 import pageStyles from '@/app/admin/product-catalog/productCatalogPage.module.css';
 import Select from '@/components/ui/Select';
@@ -23,6 +32,10 @@ import TablePager, { usePagination } from './ui/TablePager';
 // (it's conceptually a sub-item of that domain, not a peer catalog).
 const TAB_CATALOGS = CATALOGS.filter((c) => c.id !== 'conference-accessory');
 const CONFERENCE_ACCESSORY = findCatalog('conference-accessory')!;
+
+// Dropdown values for an organization's own Product Master categories.
+const OWN_ALL = 'own';
+const OWN_PREFIX = 'own:';
 
 interface OverrideRecord extends CatalogOverrideRow {
   id: string;
@@ -48,45 +61,119 @@ interface CatalogRowProps {
   hasBase: boolean;
   override: OverrideRecord | undefined;
   catalog: CatalogDef;
-  onSave: (productKey: string, name: string | null, fields: Record<string, unknown>) => Promise<void>;
+  /** Resolves to false when the server refused the change (already reported in a toast). */
+  onSave: (productKey: string, name: string | null, fields: Record<string, unknown>) => Promise<boolean>;
   onReset: (overrideId: string) => Promise<void>;
 }
 
+function shown(value: unknown): string {
+  if (value === null || value === undefined || value === '') return '-';
+  return typeof value === 'number' ? value.toLocaleString('en-IN') : String(value);
+}
+
 function CatalogRow({ productKey, base, hasBase, override, catalog, onSave, onReset }: CatalogRowProps) {
+  const confirm = useConfirm();
+  const [editing, setEditing] = useState(false);
+  const [busy, setBusy] = useState(false);
   const effective = override ? { ...base, ...(override.fields || {}), ...(catalog.nameField && override.name ? { [catalog.nameField]: override.name } : {}) } : base;
-  const [name, setName] = useState<string>(catalog.nameField ? String(effective[catalog.nameField] ?? '') : '');
-  const [values, setValues] = useState<Record<string, string>>(() => {
-    const init: Record<string, string> = {};
-    catalog.priceFields.forEach((f) => {
-      if (f.arrayLabels) {
-        f.arrayLabels.forEach((_, i) => {
-          init[`${f.key}.${i}`] = fieldArrayValue(f, effective, i);
-        });
-      } else {
-        init[f.key] = fieldValue(f, effective);
-      }
-    });
-    return init;
-  });
-  const [saving, setSaving] = useState(false);
   const discontinued = override?.fields?.discontinued === true;
 
-  // Discontinue / Reactivate: flips fields.discontinued only — unsaved edits in
-  // the row are not sent. A discontinued model is hidden from new quotations
-  // (lib/catalogOverrides.ts activeKeys); saved quotations are untouched.
+  // Discontinue / Reactivate: flips fields.discontinued only. A discontinued
+  // model is hidden from new quotations (lib/catalogOverrides.ts activeKeys);
+  // saved quotations are untouched.
   async function toggleDiscontinued() {
-    setSaving(true);
+    setBusy(true);
     try {
       const fields: Record<string, unknown> = { ...(override?.fields || {}) };
       if (discontinued) delete fields.discontinued;
       else fields.discontinued = true;
       await onSave(productKey, catalog.nameField ? override?.name ?? null : null, fields);
     } finally {
-      setSaving(false);
+      setBusy(false);
     }
   }
 
-  async function handleSave() {
+  async function reset() {
+    if (!override) return;
+    const message = hasBase ? `Reset "${productKey}" to its original catalog name and price?` : `Delete "${productKey}"? This cannot be undone.`;
+    if (await confirm({ message, danger: true })) await onReset(override.id);
+  }
+
+  return (
+    <tr className={discontinued ? pageStyles.discontinuedRow : undefined}>
+      <td className={historyStyles.num}>{productKey}</td>
+      {catalog.nameField && <td className={pageStyles.nameCell}>{shown(effective[catalog.nameField])}</td>}
+      {catalog.priceFields.map((f) => (
+        <td key={f.key}>
+          {f.arrayLabels ? (
+            <div className={pageStyles.tierColumn}>
+              {f.arrayLabels.map((label, i) => (
+                <div key={label} className={pageStyles.tierRow}>
+                  <span className={pageStyles.tierLabel}>{label}</span>
+                  <span>{shown((effective[f.key] as unknown[] | undefined)?.[i])}</span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            shown(effective[f.key])
+          )}
+        </td>
+      ))}
+      <td>
+        <span className={`${historyStyles.rolePill} ${override ? historyStyles.rolePillBackoffice : ''}`} style={discontinued ? { color: 'var(--mx-danger)' } : undefined}>{discontinued ? 'Discontinued' : !hasBase ? 'Admin-added' : override ? 'Overridden' : 'Default'}</span>
+      </td>
+      <td className={historyStyles.colActionsSticky}>
+        <RowActions
+          label={`Actions for ${productKey}`}
+          actions={[
+            { key: 'edit', label: 'Edit', icon: <Pencil />, disabled: busy, onClick: () => setEditing(true) },
+            {
+              key: 'discontinue',
+              label: discontinued ? 'Reactivate' : 'Discontinue',
+              icon: discontinued ? <RotateCcw /> : <Ban />,
+              disabled: busy,
+              title: discontinued ? 'Show this model in new quotations again' : 'Hide this model from new quotations',
+              onClick: toggleDiscontinued
+            },
+            { key: 'reset', label: hasBase ? 'Reset' : 'Delete', icon: hasBase ? <RotateCcw /> : <Trash2 />, destructive: true, hidden: !override, onClick: reset }
+          ]}
+        />
+        {editing && (
+          <CatalogEditDialog
+            productKey={productKey}
+            effective={effective}
+            storedFields={override?.fields || {}}
+            catalog={catalog}
+            onSave={onSave}
+            onClose={() => setEditing(false)}
+          />
+        )}
+      </td>
+    </tr>
+  );
+}
+
+function CatalogEditDialog({ productKey, effective, storedFields, catalog, onSave, onClose }: {
+  productKey: string;
+  effective: Record<string, unknown>;
+  storedFields: Record<string, unknown>;
+  catalog: CatalogDef;
+  onSave: CatalogRowProps['onSave'];
+  onClose: () => void;
+}) {
+  const [name, setName] = useState<string>(catalog.nameField ? String(effective[catalog.nameField] ?? '') : '');
+  const [values, setValues] = useState<Record<string, string>>(() => {
+    const init: Record<string, string> = {};
+    catalog.priceFields.forEach((f) => {
+      if (f.arrayLabels) f.arrayLabels.forEach((_, i) => { init[`${f.key}.${i}`] = fieldArrayValue(f, effective, i); });
+      else init[f.key] = fieldValue(f, effective);
+    });
+    return init;
+  });
+  const [saving, setSaving] = useState(false);
+
+  async function handleSave(event: FormEvent) {
+    event.preventDefault();
     setSaving(true);
     try {
       // upsertOverride REPLACES the whole `fields` JSONB, not a deep merge —
@@ -94,73 +181,68 @@ function CatalogRow({ productKey, base, hasBase, override, catalog, onSave, onRe
       // entire record. Start from whatever's already stored so saving just
       // a price change here doesn't silently wipe category/image/etc. that
       // only exist in `fields`, not in `base`.
-      const fields: Record<string, unknown> = { ...(override?.fields || {}) };
+      const fields: Record<string, unknown> = { ...storedFields };
       catalog.priceFields.forEach((f) => {
         if (f.arrayLabels) {
           fields[f.key] = f.arrayLabels.map((_, i) => Number(values[`${f.key}.${i}`]) || 0);
+        } else if (values[f.key].trim() === '' && effective[f.key] === null) {
+          fields[f.key] = null; // still "no fixed price", not ₹0
         } else {
           fields[f.key] = Number(values[f.key]) || 0;
         }
       });
-      await onSave(productKey, catalog.nameField ? name.trim() || null : null, fields);
+      if (await onSave(productKey, catalog.nameField ? name.trim() || null : null, fields)) onClose();
     } finally {
       setSaving(false);
     }
   }
 
+  const input = (key: string, label: string) => (
+    <div key={key} className={calcStyles.field}>
+      <label className={calcStyles.label} htmlFor={`catalog-edit-${key}`}>{label}</label>
+      <input
+        id={`catalog-edit-${key}`}
+        className={calcStyles.formControl}
+        type="number"
+        step="any"
+        value={values[key]}
+        onChange={(e) => setValues((prev) => ({ ...prev, [key]: e.target.value }))}
+      />
+    </div>
+  );
+
   return (
-    <tr style={discontinued ? { opacity: 0.6 } : undefined}>
-      <td className={historyStyles.num}>{productKey}</td>
-      {catalog.nameField && (
-        <td>
-          <input className={calcStyles.formControl} value={name} onChange={(e) => setName(e.target.value)} />
-        </td>
-      )}
-      {catalog.priceFields.map((f) =>
-        f.arrayLabels ? (
-          <td key={f.key}>
-            <div className={pageStyles.tierColumn}>
-              {f.arrayLabels.map((label, i) => (
-                <div key={label} className={pageStyles.tierRow}>
-                  <span className={pageStyles.tierLabel}>{label}</span>
-                  <input
-                    className={`${calcStyles.formControl} ${pageStyles.tierInput}`}
-                    type="number"
-                    step="any"
-                    value={values[`${f.key}.${i}`]}
-                    onChange={(e) => setValues((prev) => ({ ...prev, [`${f.key}.${i}`]: e.target.value }))}
-                  />
-                </div>
-              ))}
-            </div>
-          </td>
-        ) : (
-          <td key={f.key}>
-            <input
-              className={`${calcStyles.formControl} ${pageStyles.priceInput}`}
-              type="number"
-              step="any"
-              value={values[f.key]}
-              onChange={(e) => setValues((prev) => ({ ...prev, [f.key]: e.target.value }))}
-            />
-          </td>
-        )
-      )}
-      <td>
-        <span className={`${historyStyles.rolePill} ${override ? historyStyles.rolePillBackoffice : ''}`} style={discontinued ? { color: 'var(--mx-danger)' } : undefined}>{discontinued ? 'Discontinued' : !hasBase ? 'Admin-added' : override ? 'Overridden' : 'Default'}</span>
-      </td>
-      <td>
-        <div className={pageStyles.actionsRow6}>
-          <CommonButton variant="primary" size="sm" disabled={saving} onClick={handleSave}>{saving ? 'Saving…' : 'Save'}</CommonButton>
-          <CommonButton variant={discontinued ? 'outlined' : 'secondary'} size="sm" disabled={saving} onClick={toggleDiscontinued} title={discontinued ? 'Show this model in new quotations again' : 'Hide this model from new quotations'}>
-            {discontinued ? 'Reactivate' : 'Discontinue'}
-          </CommonButton>
-          {override && (
-            <CommonButton variant="destructive" size="sm" onClick={() => onReset(override.id)}>{hasBase ? 'Reset' : 'Delete'}</CommonButton>
-          )}
-        </div>
-      </td>
-    </tr>
+    <Modal
+      title={`Edit ${productKey}`}
+      ariaLabel={`Edit ${productKey}`}
+      size="wide"
+      onClose={onClose}
+      dismissible={!saving}
+      footer={
+        <>
+          <CommonButton variant="secondary" onClick={onClose} disabled={saving}>Cancel</CommonButton>
+          <CommonButton type="submit" form="catalog-edit-form" variant="primary" loading={saving} loadingLabel="Saving...">Save changes</CommonButton>
+        </>
+      }
+    >
+      <form id="catalog-edit-form" className={pageStyles.editForm} onSubmit={handleSave}>
+        {catalog.nameField && (
+          <div className={calcStyles.field}>
+            <label className={calcStyles.label} htmlFor="catalog-edit-name">Name</label>
+            <input id="catalog-edit-name" className={calcStyles.formControl} value={name} onChange={(e) => setName(e.target.value)} />
+          </div>
+        )}
+        {catalog.priceFields.filter((f) => !f.arrayLabels).length > 0 && (
+          <div className={pageStyles.editGrid}>{catalog.priceFields.filter((f) => !f.arrayLabels).map((f) => input(f.key, f.label))}</div>
+        )}
+        {catalog.priceFields.filter((f) => f.arrayLabels).map((f) => (
+          <fieldset key={f.key} className={pageStyles.tierGroup}>
+            <legend className={calcStyles.label}>{f.label}</legend>
+            <div className={pageStyles.editGrid}>{f.arrayLabels!.map((label, i) => input(`${f.key}.${i}`, label))}</div>
+          </fieldset>
+        ))}
+      </form>
+    </Modal>
   );
 }
 
@@ -181,7 +263,7 @@ interface NewProductFormProps {
   catalog: CatalogDef;
   existingKeys: string[];
   conferenceKeys: string[];
-  onCreate: (productKey: string, name: string | null, fields: Record<string, unknown>) => Promise<void>;
+  onCreate: (productKey: string, name: string | null, fields: Record<string, unknown>) => Promise<boolean>;
   onDone: () => void;
 }
 
@@ -233,7 +315,7 @@ function NewProductForm({ catalog, existingKeys, conferenceKeys, onCreate, onDon
     }
 
     if (catalog.keySource !== 'parent-conference' && existingKeys.includes(key)) {
-      setError(`"${key}" already exists in this catalog — edit it in the table above instead of creating a duplicate.`);
+      setError(`"${key}" already exists in this catalog — edit it from its ⋮ menu instead of creating a duplicate.`);
       return;
     }
 
@@ -241,8 +323,7 @@ function NewProductForm({ catalog, existingKeys, conferenceKeys, onCreate, onDon
 
     setSaving(true);
     try {
-      await onCreate(key, name, fields);
-      onDone();
+      if (await onCreate(key, name, fields)) onDone();
     } finally {
       setSaving(false);
     }
@@ -358,7 +439,7 @@ function PagedCatalogTable({ items, head, renderRow, empty }: { items: string[];
   return (
     <>
       <div className={historyStyles.tableWrap}>
-        <table className={historyStyles.table}>
+        <table className={`${historyStyles.table} ${pageStyles.catalogTable}`}>
           <thead>{head}</thead>
           <tbody>
             {pager.rows.map(renderRow)}
@@ -378,9 +459,43 @@ export default function ProductCatalogView({ embedded, tabs }: ProductCatalogVie
   const [status, setStatus] = useState('Loading…');
   // First-load flag: until the overrides arrive the tables would show base
   // catalog values, so a skeleton stands in. Reloads after a save keep the table.
-  const [loaded, setLoaded] = useState(false);
+  const [overridesLoaded, setLoaded] = useState(false);
+  // The organization's built-in products (none, for one that started empty).
+  const { catalog: builtIn, loaded: builtInLoaded, failed: builtInFailed, reload: reloadBuiltIn } = useProductCatalog();
+  // Without the built-in list, this screen shows Product Master by category.
+  const ownOnly = builtInLoaded && !builtIn.starter;
+  const [ownProducts, setOwnProducts] = useState<ProductRecord[] | null>(null);
+  const [ownFailed, setOwnFailed] = useState(false);
+  const [departments, setDepartments] = useState<DepartmentOption[]>([]);
+  const [addingOwn, setAddingOwn] = useState(false);
+  const loaded = overridesLoaded && builtInLoaded && (!ownOnly || ownProducts !== null);
   const [search, setSearch] = usePersistentFilter('products.catalog.search', '');
   const [addingTo, setAddingTo] = useState<string | null>(null);
+
+  async function loadOwn() {
+    try {
+      const response = await fetch('/api/admin/products');
+      if (!response.ok) throw new Error(String(response.status));
+      setOwnProducts(await response.json());
+      setOwnFailed(false);
+    } catch {
+      setOwnFailed(true);
+    }
+  }
+
+  useEffect(() => {
+    if (!ownOnly) return;
+    void loadOwn();
+    fetch('/api/departments')
+      .then((r) => (r.ok ? r.json() : []))
+      .then((d) => setDepartments(Array.isArray(d) ? d : []))
+      .catch(() => setDepartments([]));
+  }, [ownOnly]);
+
+  function ownChanged() {
+    invalidateProductCaches();
+    void loadOwn();
+  }
 
   async function load() {
     setStatus('Loading…');
@@ -407,7 +522,7 @@ export default function ProductCatalogView({ embedded, tabs }: ProductCatalogVie
     return map;
   }, [overrides]);
 
-  async function handleSave(catalogId: string, productKey: string, name: string | null, fields: Record<string, unknown>) {
+  async function handleSave(catalogId: string, productKey: string, name: string | null, fields: Record<string, unknown>): Promise<boolean> {
     const response = await fetch('/api/admin/product-overrides', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -417,9 +532,11 @@ export default function ProductCatalogView({ embedded, tabs }: ProductCatalogVie
       const body = await response.json().catch(() => ({} as { error?: string }));
       const reason = typeof body.error === 'string' && body.error ? body.error : `HTTP ${response.status}`;
       toast.error(`Could not save this change — ${reason}`);
-      return;
+      return false;
     }
+    invalidateProductCaches();
     await load();
+    return true;
   }
 
   async function handleReset(overrideId: string) {
@@ -430,6 +547,7 @@ export default function ProductCatalogView({ embedded, tabs }: ProductCatalogVie
       toast.error(`Could not reset this product — ${reason}`);
       return;
     }
+    invalidateProductCaches();
     await load();
   }
 
@@ -437,14 +555,13 @@ export default function ProductCatalogView({ embedded, tabs }: ProductCatalogVie
   // override-only products — used for the "+ Add New Product" form's
   // duplicate-key warning and the conference-accessory parent picker.
   function allKeysFor(catalogId: string): string[] {
-    const catalog = findCatalog(catalogId)!;
-    const baseKeys = Object.keys(catalog.getBaseRecords());
+    const baseKeys = Object.keys(builtIn.records[catalogId] ?? {});
     const overrideKeys = overrides.filter((o) => o.catalog === catalogId).map((o) => o.productKey);
     return [...new Set([...baseKeys, ...overrideKeys])];
   }
 
   function renderCatalogTable(catalog: CatalogDef) {
-    const base = catalog.getBaseRecords();
+    const base = builtIn.records[catalog.id] ?? {};
     const allKeys = allKeysFor(catalog.id);
     const keys = allKeys.filter((key) => {
       if (!search.trim()) return true;
@@ -453,10 +570,6 @@ export default function ProductCatalogView({ embedded, tabs }: ProductCatalogVie
       const name = catalog.nameField ? String((record as Record<string, unknown>)[catalog.nameField] ?? '') : '';
       return key.toLowerCase().includes(q) || name.toLowerCase().includes(q);
     });
-
-    if (!loaded) {
-      return <SkeletonTable columns={3 + (catalog.nameField ? 1 : 0) + catalog.priceFields.length} rows={6} />;
-    }
 
     return (
       <PagedCatalogTable
@@ -469,7 +582,7 @@ export default function ProductCatalogView({ embedded, tabs }: ProductCatalogVie
                 <th key={f.key}>{f.label}</th>
               ))}
               <th>Status</th>
-              <th>Actions</th>
+              <th className={historyStyles.colActionsSticky}></th>
             </tr>
         }
         renderRow={(key) => (
@@ -486,7 +599,7 @@ export default function ProductCatalogView({ embedded, tabs }: ProductCatalogVie
         )}
         empty={
               <tr>
-                <td colSpan={4 + catalog.priceFields.length} className={historyStyles.empty}>No products match.</td>
+                <td colSpan={4 + catalog.priceFields.length} className={historyStyles.empty}>{allKeys.length ? 'No products match.' : 'No products here yet. Use “Add New Product” to add your first one.'}</td>
               </tr>
         }
       />
@@ -511,47 +624,94 @@ export default function ProductCatalogView({ embedded, tabs }: ProductCatalogVie
     );
   }
 
-  const activeCatalog = findCatalog(activeId)!;
+  const categories = ownOnly ? ownCategories(ownProducts ?? []) : [];
+  // The calculator catalogs (AV, Robotics…) are offered only where they hold something.
+  const options = ownOnly
+    ? [
+        { value: OWN_ALL, label: 'All products' },
+        ...categories.map((c) => ({ value: OWN_PREFIX + c, label: c })),
+        ...TAB_CATALOGS.filter((c) => allKeysFor(c.id).length > 0).map((c) => ({ value: c.id, label: c.label }))
+      ]
+    : TAB_CATALOGS.map((c) => ({ value: c.id, label: c.label }));
+  // The saved choice can belong to another organization or a category since renamed.
+  const selectedId = options.some((o) => o.value === activeId) ? activeId : options[0].value;
+  const activeCatalog = findCatalog(selectedId) ?? null;
+  const ownCategory = selectedId.startsWith(OWN_PREFIX) ? selectedId.slice(OWN_PREFIX.length) : null;
+  const failed = (builtInFailed && !builtInLoaded) || (ownFailed && ownProducts === null);
 
   const content = (
     <>
         <div className={pageStyles.tabActions}>
           {tabs}
-          <CommonButton
-            variant="primary"
-            size="md"
-            leadingIcon={<Plus />}
-            className={pageStyles.pushRight}
-            expanded={addingTo === activeCatalog.id}
-            onClick={() => setAddingTo(addingTo === activeCatalog.id ? null : activeCatalog.id)}
-          >
-            Add New Product
-          </CommonButton>
+          {loaded && (
+            <CommonButton
+              variant="primary"
+              size="md"
+              leadingIcon={<Plus />}
+              className={pageStyles.pushRight}
+              expanded={activeCatalog ? addingTo === activeCatalog.id : undefined}
+              onClick={() => (activeCatalog ? setAddingTo(addingTo === activeCatalog.id ? null : activeCatalog.id) : setAddingOwn(true))}
+            >
+              Add New Product
+            </CommonButton>
+          )}
         </div>
         {loaded && <div className={historyStyles.status}>{status}</div>}
         <div className={historyStyles.status}>
           Changes here apply to every NEW quotation from now on — a quotation already saved keeps whatever price/name it had at the time it was created.
-          Reset a product to return it to its original catalog value.
+          {builtIn.starter && ' Reset a product to return it to its original catalog value.'}
         </div>
+        {loaded && !builtIn.starter && (
+          <div className={historyStyles.status}>
+            These are your own products, grouped by their Product Master category. It is the same list: a change here also updates Product Master and the product lists in quotations, projects, demos, site visits and purchase orders.
+          </div>
+        )}
 
+        {failed && (
+          <div className={historyStyles.status} role="alert">
+            Could not load the catalog.{' '}
+            <CommonButton variant="outlined" size="sm" onClick={() => (builtInLoaded ? void loadOwn() : reloadBuiltIn())}>Try again</CommonButton>
+          </div>
+        )}
+        {!loaded && !failed && <SkeletonTable columns={6} rows={6} />}
+
+        {loaded && (
         <div className={historyStyles.toolbar}>
           <Dropdown
             className={pageStyles.maxWidth320}
-            value={activeId}
+            value={selectedId}
             onChange={(v) => {
               if (!v) return;
               setActiveId(v);
               setAddingTo(null);
             }}
             clearable={false}
-            label="Catalog"
-            ariaLabel="Catalog"
-            options={TAB_CATALOGS.map((c) => ({ value: c.id, label: c.label }))}
+            label={ownOnly ? 'Category' : 'Catalog'}
+            ariaLabel={ownOnly ? 'Category' : 'Catalog'}
+            options={options}
           />
           <SearchInput className={pageStyles.maxWidth260} placeholder="Search by key or name…" value={search} onChange={(v) => setSearch(v)} />
         </div>
+        )}
 
-        {addingTo === activeCatalog.id && (
+        {loaded && !activeCatalog && (
+          <>
+            <h2 className={calcStyles.h2}>{ownCategory ?? 'All products'}</h2>
+            <OwnProductTable products={ownProducts ?? []} category={ownCategory} search={search} departments={departments} categories={categories} onChanged={ownChanged} />
+          </>
+        )}
+        {addingOwn && (
+          <ProductDialog
+            product={null}
+            category={ownCategory && ownProducts?.some((p) => p.category?.trim() === ownCategory) ? ownCategory : ''}
+            departments={departments}
+            categories={categories}
+            onClose={() => setAddingOwn(false)}
+            onSaved={() => { setAddingOwn(false); toast.success('Product added.'); ownChanged(); }}
+          />
+        )}
+
+        {loaded && activeCatalog && addingTo === activeCatalog.id && (
           <NewProductForm
             catalog={activeCatalog}
             existingKeys={allKeysFor(activeCatalog.id)}
@@ -561,10 +721,14 @@ export default function ProductCatalogView({ embedded, tabs }: ProductCatalogVie
           />
         )}
 
-        <h2 className={calcStyles.h2}>{activeCatalog.label}</h2>
-        {renderCatalogTable(activeCatalog)}
+        {loaded && activeCatalog && (
+          <>
+            <h2 className={calcStyles.h2}>{activeCatalog.label}</h2>
+            {renderCatalogTable(activeCatalog)}
+          </>
+        )}
 
-        {activeId === 'conference' && (
+        {loaded && selectedId === 'conference' && (
           <>
             <h2 className={`${calcStyles.h2} ${pageStyles.mt24}`}>{CONFERENCE_ACCESSORY.label}</h2>
             {renderCatalogTable(CONFERENCE_ACCESSORY)}
@@ -576,7 +740,7 @@ export default function ProductCatalogView({ embedded, tabs }: ProductCatalogVie
 
   if (embedded) return content;
   return (
-    <AppShell fillPage={activeId !== 'conference' && !addingTo} title="Product Catalog" subtitle="Administration › rename or reprice any AV, Robotics, AI Analytics & VisitIQ product used in quotations.">
+    <AppShell fillPage={selectedId !== 'conference' && !addingTo} title="Product Catalog" subtitle="Administration › names and prices of the products used in quotations.">
       {content}
     </AppShell>
   );

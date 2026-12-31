@@ -12,6 +12,8 @@ import { Download, FileSpreadsheet, History } from 'lucide-react';
 import calcStyles from './calculator.module.css';
 import MyQuotationsView from './MyQuotationsView';
 import QuotationsOverview from './QuotationsOverview';
+import QuotationDraftsPanel from './QuotationDraftsPanel';
+import { quotationDraftSlot } from '@/lib/quotationDraft';
 import SegmentedToggle from './ui/SegmentedToggle';
 import mq from './myQuotations.module.css';
 
@@ -83,6 +85,8 @@ export default function QuotationsView({ currentUser, canEditPricing, isPrivileg
   }, []);
 
   function selectTab(next: QuotationTab) {
+    // Already building one: dropping ?projectId / ?reviseId would swap it for another.
+    if (next === 'new' && tab === 'new') return;
     // replace, not push: flipping a tab shouldn't fill the back button with
     // history. scroll:false keeps the viewport where it was.
     router.replace(next === 'overview' ? '/quotation' : `/quotation?tab=${next}`, { scroll: false });
@@ -119,6 +123,7 @@ export default function QuotationsView({ currentUser, canEditPricing, isPrivileg
           )}
         </div>
       </div>
+      <QuotationDraftsPanel userId={currentUser.id} openSlot={tab === 'new' ? quotationDraftSlot(searchParams) : undefined} />
       {tab === 'new' && (
         <QuotationCalculator currentUser={currentUser} canEditPricing={canEditPricing} isPrivileged={isPrivileged} embedded />
       )}

@@ -1,18 +1,13 @@
-// The single place that maps every hardcoded lib/data/*.ts product catalog
-// to a generic (catalog, productKey) -> {name?, priceFields} shape that
+// The single place that describes every built-in product catalog as
+// a generic (catalog, productKey) -> {name?, priceFields} shape that
 // lib/productOverrideStore.ts persists and every estimator + the admin
 // catalog editor (app/admin/product-catalog) both read through. Plain data,
-// no server-only imports — safe to import from client or server code.
-import { standeeModels, STANDEE_CATEGORIES } from './data/standeeModels';
-import { ledModels } from './data/ledModels';
-import { aioModels } from './data/aioModels';
-import { interactivePanelProducts } from './data/interactivePanelProducts';
-import { avCameraProducts } from './data/avCameraProducts';
-import { cableProducts, CABLE_SERIES } from './data/cableProducts';
-import { roboticsProducts } from './data/roboticsProducts';
-import { aiAnalytics, AI_SLAB_LABELS } from './data/aiAnalytics';
-import { aiBundles } from './data/aiBundles';
-import { visitIqPlans, visitIqAddOns } from './data/visitiq';
+// no server-only imports — safe to import from client or server code. The
+// products themselves are not here: which ones an organization has comes from
+// lib/builtinCatalog.ts (server) as a CatalogBase, keyed by the ids below.
+import { STANDEE_CATEGORIES } from './data/standeeModels';
+import { CABLE_SERIES } from './data/cableProducts';
+import { AI_SLAB_LABELS } from './data/aiAnalytics';
 
 export interface PriceFieldDef {
   key: string;
@@ -43,7 +38,6 @@ export interface CatalogDef {
   priceFields: PriceFieldDef[];
   createFields: CreateFieldDef[];
   keySource: KeySource;
-  getBaseRecords: () => Record<string, Record<string, unknown>>;
 }
 
 const threeTier = (): PriceFieldDef[] => [
@@ -80,8 +74,7 @@ export const CATALOGS: CatalogDef[] = [
       { key: 'installationPerUnit', label: 'Installation / unit', type: 'number' },
       { key: 'scaffoldingPerUnit', label: 'Scaffolding / unit', type: 'number' }
     ],
-    keySource: 'separate',
-    getBaseRecords: () => standeeModels as unknown as Record<string, Record<string, unknown>>
+    keySource: 'separate'
   },
   {
     id: 'led',
@@ -101,8 +94,7 @@ export const CATALOGS: CatalogDef[] = [
       { key: 'fabricationPerSqFt', label: 'Fabrication ₹/sq ft', type: 'number' },
       { key: 'scaffoldingFixed', label: 'Scaffolding (fixed)', type: 'number' }
     ],
-    keySource: 'separate',
-    getBaseRecords: () => ledModels as unknown as Record<string, Record<string, unknown>>
+    keySource: 'separate'
   },
   {
     id: 'aio',
@@ -115,8 +107,7 @@ export const CATALOGS: CatalogDef[] = [
       { key: 'resolutionClass', label: 'Resolution', type: 'select', options: ['FHD', '4K'] },
       { key: 'price', label: 'Price', type: 'number' }
     ],
-    keySource: 'separate',
-    getBaseRecords: () => aioModels as unknown as Record<string, Record<string, unknown>>
+    keySource: 'separate'
   },
   {
     id: 'interactive-panel',
@@ -129,8 +120,7 @@ export const CATALOGS: CatalogDef[] = [
       ...threeTierCreateFields(),
       { key: 'image', label: 'Image path/URL', type: 'text', optional: true }
     ],
-    keySource: 'separate',
-    getBaseRecords: () => interactivePanelProducts as unknown as Record<string, Record<string, unknown>>
+    keySource: 'separate'
   },
   {
     id: 'conference',
@@ -144,8 +134,7 @@ export const CATALOGS: CatalogDef[] = [
       ...threeTierCreateFields(),
       { key: 'image', label: 'Image path/URL', type: 'text', optional: true }
     ],
-    keySource: 'separate',
-    getBaseRecords: () => avCameraProducts as unknown as Record<string, Record<string, unknown>>
+    keySource: 'separate'
   },
   {
     id: 'conference-accessory',
@@ -153,13 +142,7 @@ export const CATALOGS: CatalogDef[] = [
     nameField: 'name',
     priceFields: threeTier(),
     createFields: [{ key: 'name', label: 'Name', type: 'text' }, ...threeTierCreateFields()],
-    keySource: 'parent-conference',
-    getBaseRecords: () =>
-      Object.fromEntries(
-        Object.entries(avCameraProducts)
-          .filter(([, p]) => p.accessory)
-          .map(([key, p]) => [key, p.accessory as unknown as Record<string, unknown>])
-      )
+    keySource: 'parent-conference'
   },
   {
     id: 'cables',
@@ -173,8 +156,7 @@ export const CATALOGS: CatalogDef[] = [
       { key: 'description', label: 'Description', type: 'text' },
       ...threeTierCreateFields()
     ],
-    keySource: 'separate',
-    getBaseRecords: () => cableProducts as unknown as Record<string, Record<string, unknown>>
+    keySource: 'separate'
   },
   {
     id: 'robotics',
@@ -187,8 +169,7 @@ export const CATALOGS: CatalogDef[] = [
       ...threeTierCreateFields(),
       { key: 'image', label: 'Image path/URL', type: 'text', optional: true }
     ],
-    keySource: 'separate',
-    getBaseRecords: () => roboticsProducts as unknown as Record<string, Record<string, unknown>>
+    keySource: 'separate'
   },
   {
     id: 'ai-analytics',
@@ -201,8 +182,7 @@ export const CATALOGS: CatalogDef[] = [
       { key: 'desc', label: 'Description', type: 'text' },
       tierCreateField()
     ],
-    keySource: { derivedFrom: 'name' },
-    getBaseRecords: () => Object.fromEntries(aiAnalytics.map((f) => [f.name, f as unknown as Record<string, unknown>]))
+    keySource: { derivedFrom: 'name' }
   },
   {
     id: 'ai-bundles',
@@ -217,8 +197,7 @@ export const CATALOGS: CatalogDef[] = [
       tierCreateField(),
       { key: 'savingsPercent', label: 'Savings %', type: 'number' }
     ],
-    keySource: { derivedFrom: 'name' },
-    getBaseRecords: () => Object.fromEntries(aiBundles.map((b) => [b.name, b as unknown as Record<string, unknown>]))
+    keySource: { derivedFrom: 'name' }
   },
   {
     id: 'visitiq-plan',
@@ -244,8 +223,7 @@ export const CATALOGS: CatalogDef[] = [
       { key: 'badge', label: 'Badge', type: 'text', optional: true },
       { key: 'features', label: 'Features (comma-separated)', type: 'string-list' }
     ],
-    keySource: { derivedFrom: 'id' },
-    getBaseRecords: () => Object.fromEntries(visitIqPlans.map((p) => [p.id, p as unknown as Record<string, unknown>]))
+    keySource: { derivedFrom: 'id' }
   },
   {
     id: 'visitiq-addon',
@@ -258,8 +236,7 @@ export const CATALOGS: CatalogDef[] = [
       { key: 'monthlyPrice', label: 'Price (blank = quote separately)', type: 'number', optional: true },
       { key: 'oneTime', label: 'One-time charge', type: 'boolean', optional: true }
     ],
-    keySource: { derivedFrom: 'key' },
-    getBaseRecords: () => Object.fromEntries(visitIqAddOns.map((a) => [a.key, a as unknown as Record<string, unknown>]))
+    keySource: { derivedFrom: 'key' }
   }
 ];
 
