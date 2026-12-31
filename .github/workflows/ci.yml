@@ -128,3 +128,7 @@ jobs:
 
       - name: Production build
         run: npm run build
+
+      # Starts the server just built. No database is used.
+      - name: Unknown addresses on the built server
+        run: npm run test:built

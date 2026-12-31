@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { NextRequest } from 'next/server';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { GET as robots } from '../../app/robots.txt/route';
 import { isPrivateAppPath } from '../../lib/appSections';
 import { FEATURE_PAGES } from '../../lib/featurePages';
@@ -24,6 +24,12 @@ beforeAll(async () => {
 });
 const visit = (path: string, accept = 'text/html') => proxy(new NextRequest(`https://app.test${path}`, { headers: { accept } }));
 
+// A rewrite or "next" would hand the request to the app, so neither may appear.
+function expectClosed404(res: Response, path: string) {
+  expect(res.status, path).toBe(404);
+  for (const header of ['x-middleware-next', 'x-middleware-rewrite', 'location']) expect(res.headers.get(header), `${path} ${header}`).toBeNull();
+}
+
 describe('addresses for signed-out visitors', () => {
   const OPEN = ['about', 'careers', 'contact', 'terms', 'features', 'login', 'pricing', 'request-demo', 'robots.txt', '.well-known', 'api', 'platform'];
   it('every folder under app/ is either open or in the signed-in list', () => {
@@ -36,10 +42,25 @@ describe('addresses for signed-out visitors', () => {
     for (const path of ['/no-such-page', '/a/b', '/leadsX']) {
       const res = await visit(path);
       expect(res.headers.get('location'), path).toBeNull();
-      expect(res.headers.get('x-middleware-rewrite'), path).toBe('https://app.test/_no-such-page');
+      expectClosed404(res, path);
+      expect(await res.text(), path).toContain('Page not found');
     }
     expect((await visit('/api/leads')).status).toBe(401);
     expect((await visit('/api/no-such')).status).toBe(401);
+  });
+});
+
+describe('a signed-in section missing from the list', () => {
+  it('stays closed: the proxy answers itself and never passes the request on', async () => {
+    vi.resetModules();
+    vi.doMock('../../lib/appSections', () => ({ isPrivateAppPath: () => false }));
+    try {
+      const { proxy: unlisted } = await import('../../proxy');
+      for (const path of ['/leads', '/tms/projects/1', '/admin/users']) expectClosed404(await unlisted(new NextRequest(`https://app.test${path}`)), path);
+    } finally {
+      vi.doUnmock('../../lib/appSections');
+      vi.resetModules();
+    }
   });
 });
 

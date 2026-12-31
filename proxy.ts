@@ -8,6 +8,8 @@ import { PARTNER_HOME, isPartnerPath, isPartnerPortalArea } from '@/lib/partnerR
 import { mayReachAdminArea } from '@/lib/adminAreaAccess';
 // Web Crypto only, no imports of its own.
 import { trustedOrgHeaders } from '@/lib/tenant/orgHeader';
+// Pure constants, no imports of their own.
+import { BRAND } from '@/lib/branding';
 // Pure, no imports of their own.
 import { isPrivateAppPath } from '@/lib/appSections';
 import { prefersMarkdown } from '@/lib/publicSite/accept';
@@ -121,9 +123,9 @@ export async function proxy(request: NextRequest) {
       return passThrough(request, null);
     }
     if (isApi) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    // Nothing lives here: a real 404, not a login page. Sent to an address that
-    // can never have a page, so a section missing from the list stays closed.
-    if (!isPrivateAppPath(pathname)) return passThrough(request, null, '/_no-such-page');
+    // Nothing lives here: a real 404, not a login page. Answered here and never
+    // passed on, so a section missing from the list stays closed.
+    if (!isPrivateAppPath(pathname)) return notFoundPage();
     const loginUrl = new URL('/login', request.url);
     loginUrl.searchParams.set('next', pathname);
     return NextResponse.redirect(loginUrl);
@@ -205,6 +207,33 @@ async function passThrough(request: NextRequest, orgId: string | null, rewriteTo
   const response = rewriteTo ? NextResponse.rewrite(new URL(rewriteTo, request.url), { request: { headers } }) : NextResponse.next({ request: { headers } });
   if (csp) response.headers.set(csp.key, csp.value);
   return response;
+}
+
+/**
+ * The 404 for a signed-out visitor, with the words of app/not-found.tsx.
+ *
+ * Not a rewrite to that page: Next turns 127.0.0.1 in request.url into
+ * "localhost" but keeps HOSTNAME for its own address, so on a server started
+ * with HOSTNAME=127.0.0.1 it took the rewrite for another website, fetched it
+ * from itself, and came back here without end. No script: any CSP allows it.
+ */
+function notFoundPage(): NextResponse {
+  const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Page not found | ${BRAND.appName}</title>
+</head>
+<body style="margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;box-sizing:border-box;text-align:center;font-family:system-ui,sans-serif;color:#0f172a;background:#f8fafc">
+<img src="${BRAND.logoWeb}" alt="${BRAND.appName}" height="38">
+<p style="margin:0;font-size:56px;font-weight:700">404</p>
+<h1 style="margin:0;font-size:22px">Page not found</h1>
+<p style="margin:0;color:#475569">The page you&#39;re looking for doesn&#39;t exist or may have moved.</p>
+<a href="/" style="margin-top:8px;padding:12px 20px;border-radius:10px;background:#0f172a;color:#fff;text-decoration:none">Go to home</a>
+</body>
+</html>`;
+  return new NextResponse(html, { status: 404, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
 }
 
 /** This request's nonce policy, or null when nonces are off for this build. */

@@ -11,6 +11,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
+    "test:built": "cross-env TEST_BUILT_SERVER=1 vitest run tests/unit/unknownAddress.built.test.ts",
     "test:coverage": "vitest run --coverage",
     "typecheck": "tsc -p tsconfig.test.json --noEmit",
     "typecheck:ai": "tsc -p tsconfig.ai.json --noEmit",
