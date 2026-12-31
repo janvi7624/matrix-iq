@@ -92,3 +92,8 @@
 .fieldWide { grid-column: 1 / -1; }
 .dialogBody { display: flex; flex-direction: column; gap: 14px; margin-top: 10px; }
 .dialogNote { margin: 0; font-size: 13.5px; color: var(--mx-ink-muted); }
+
+/* Product picture thumbnail + Interior-catalogue tag in the name cell. */
+.nameWithThumb { display: inline-flex; align-items: center; gap: 10px; }
+.thumb, .thumbEmpty { width: 36px; height: 36px; border-radius: 8px; flex-shrink: 0; object-fit: cover; background: var(--mx-surface-muted, #f1f5f9); border: 1px solid var(--mx-border); }
+.interiorTag { margin-left: 8px; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; background: #ede9fe; color: #6d28d9; vertical-align: middle; }

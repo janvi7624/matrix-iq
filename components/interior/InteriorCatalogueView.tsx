@@ -16,6 +16,7 @@ import type { OptionGroup } from '@/lib/imd/pricing';
 import { ITEM_COLUMNS, MATERIAL_COLUMNS, downloadSheet, itemToRow, readSheet, rowToItem } from '@/lib/imd/excel';
 import { isCabinet } from '@/lib/imd/cutList';
 import styles from './imd.module.css';
+import ProductImageAttach from '@/components/ProductImageAttach';
 
 const ITEM_TYPES = ['cabinet', 'wardrobe', 'panel', 'hardware', 'material', 'appliance', 'accessory', 'service', 'other'];
 const MATERIAL_KINDS = ['board', 'laminate', 'finish', 'edge_band', 'glass', 'other'];
@@ -252,7 +253,13 @@ export default function InteriorCatalogueView() {
                 {items.map((i) => (
                   <tr key={i.id}>
                     <td>{i.code}</td>
-                    <td><strong>{i.name}</strong>{i.category && <div className={styles.muted}>{i.category}</div>}</td>
+                    <td>
+                      <span className={styles.nameThumb}>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        {i.image_url ? <img src={i.image_url} alt="" loading="lazy" /> : <span aria-hidden="true" />}
+                        <span><strong>{i.name}</strong>{i.category && <div className={styles.muted}>{i.category}</div>}</span>
+                      </span>
+                    </td>
                     <td>{famName(i.family_id) || <span className={styles.muted}>—</span>}{i.variant_label && <div className={styles.muted}>{i.variant_label}</div>}</td>
                     <td><span className={styles.badge}>{i.item_type}</span></td>
                     <td>{i.pricing_method === 'panel' ? 'Panel build-up' : i.pricing_method === 'raw' ? 'Raw materials' : `Fixed / ${i.unit}`}</td>
@@ -348,13 +355,15 @@ export default function InteriorCatalogueView() {
                 {input('gst_percent', 'GST %', 'number', { min: 0, max: 100 })}
                 {select('status', 'Status', ['active', 'inactive'])}
                 <label className={styles.field}>
-                  Linked product (My Products)
+                  Linked product (Admin › Products)
                   <select value={(f.product_id as string) || ''} onChange={(e) => set('product_id', e.target.value || null)}>
-                    <option value=''>None</option>
+                    <option value=''>Create automatically on save</option>
                     {products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                   </select>
                 </label>
               </div>
+              <div className={styles.sectionTitle}>Picture</div>
+              <ProductImageAttach folder="interior-images" hint="Shows in the catalogue and in Admin › Products" value={(f.image_url as string) || undefined} onChange={(url) => set('image_url', url || '')} />
               <div className={styles.sectionTitle}>Default size and limits (mm)</div>
               <div className={styles.grid3}>
                 {input('width_mm', 'Width', 'number')}{input('height_mm', 'Height', 'number')}{input('depth_mm', 'Depth', 'number')}
@@ -442,7 +451,10 @@ export default function InteriorCatalogueView() {
                 </select>
               </label>
               {input('name', 'Name * (e.g. Sliding)')}
-              {input('image_url', 'Image URL')}
+              <div className={styles.field} style={{ gridColumn: '1 / -1' }}>
+                Picture
+                <ProductImageAttach folder="interior-images" hint="Shows on this family in the furniture library" value={(f.image_url as string) || undefined} onChange={(url) => set('image_url', url || '')} />
+              </div>
               {select('status', 'Status', ['active', 'inactive'])}
               <label className={styles.field} style={{ gridColumn: '1 / -1' }}>Description<textarea rows={2} value={(f.description as string) ?? ''} onChange={(e) => set('description', e.target.value)} /></label>
             </div>

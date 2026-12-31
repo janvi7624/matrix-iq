@@ -111,3 +111,7 @@ main:has(> .saveBar) { height: max-content; min-height: 100%; }
   .saveBar > .dirty { margin-left: 10px; }
   .saveGroup { display: grid; grid-template-columns: repeat(4, auto); gap: 6px; position: sticky; top: 0; z-index: 5; margin: 4px 0 6px; padding: 8px 0; background: var(--mx-page-bg); }
 }
+
+/* Item picture next to its name in the catalogue table. */
+.nameThumb { display: inline-flex; align-items: center; gap: 10px; }
+.nameThumb > img, .nameThumb > span:first-child:empty { width: 36px; height: 36px; border-radius: 8px; object-fit: cover; flex-shrink: 0; background: var(--mx-surface-muted, #f1f5f9); border: 1px solid var(--mx-border); }
