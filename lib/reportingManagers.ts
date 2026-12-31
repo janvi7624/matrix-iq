@@ -124,6 +124,11 @@ export async function approversFor(opts: {
   // so looking them up in allManagers would find nothing and silently fall
   // back — reintroducing exactly the routing this replaces.
   const row = await db.User.findByPk(managerId, { attributes: ['id', 'username', 'name', 'status'] });
+  return withReportingManager(departmentManagers, row);
+}
+
+/** The approver rule itself, shared by approversFor and approversForMany so the two cannot drift. */
+function withReportingManager(departmentManagers: ManagerRef[], row: { get(key: string): unknown } | null | undefined): ManagerRef[] {
   if (!row || (row.get('status') as string) !== 'active') return departmentManagers;
 
   // ADDITIVE (decision, Dec 2026): the reporting manager is added ALONGSIDE
@@ -137,6 +142,55 @@ export async function approversFor(opts: {
     name: row.get('name') as string
   };
   return [reportingManager, ...departmentManagers.filter((m) => m.id !== reportingManager.id)];
+}
+
+export interface ApproverWithSync extends ManagerRef {
+  /** users.demo_approval_sync, or null when that approver's own row could not be read. */
+  demoApprovalSync: boolean | null;
+}
+
+/**
+ * approversFor for many people at once, with each approver's demo approval
+ * setting: ONE query for everybody instead of three per person. For the demo
+ * list, which needs the answer for every assignee on it.
+ *
+ * `people` carry their own department and reportingManagerId, as
+ * findUsersByIds returns them. A person without a department gets no
+ * approvers, as the callers of approversFor already decide for themselves.
+ */
+export async function approversForMany(
+  people: { id: string; department?: string | null; reportingManagerId?: string | null }[],
+  allManagers: Record<string, ManagerRef[]>
+): Promise<Map<string, ApproverWithSync[]>> {
+  const departmentManagersOf = (p: { department?: string | null }) => (p.department ? allManagers[p.department] || [] : []);
+  const inDepartment = people.filter((p) => !!p.department);
+  const ids = new Set<string>();
+  for (const p of inDepartment) {
+    if (p.reportingManagerId) ids.add(p.reportingManagerId);
+    departmentManagersOf(p).forEach((m) => ids.add(m.id));
+  }
+  const rows = ids.size
+    ? await db.User.findAll({
+        where: { id: { [Op.in]: [...ids] } } as never,
+        attributes: ['id', 'username', 'name', 'status', 'demo_approval_sync']
+      })
+    : [];
+  const rowById = new Map(rows.map((r) => [r.get('id') as string, r]));
+
+  const result = new Map<string, ApproverWithSync[]>();
+  for (const p of inDepartment) {
+    const approvers = p.reportingManagerId
+      ? withReportingManager(departmentManagersOf(p), rowById.get(p.reportingManagerId))
+      : departmentManagersOf(p);
+    result.set(
+      p.id,
+      approvers.map((m) => {
+        const row = rowById.get(m.id);
+        return { ...m, demoApprovalSync: row ? row.get('demo_approval_sync') === true : null };
+      })
+    );
+  }
+  return result;
 }
 
 /** True when this viewer may act on that employee's requests. */
