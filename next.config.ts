@@ -86,6 +86,18 @@ const nextConfig: NextConfig = {
     MX_CSP_MODE: cspMode(process.env),
     MX_CSP_SCRIPT_NONCE: scriptNonceEnabled(process.env) ? 'on' : 'off',
   },
+  // The Markdown copy of a public page. proxy.ts decides who gets it and marks
+  // the request (MARKDOWN_HEADER in lib/publicSite/accept.ts), removing any
+  // mark a client sent. The proxy skips static files, so those never match.
+  async rewrites() {
+    const has = [{ type: 'header' as const, key: 'x-mx-markdown', value: '1' }];
+    return {
+      beforeFiles: [
+        { source: '/', has, destination: '/api/public/markdown' },
+        { source: '/:path((?!_next/|api/)[^.]+)', has, destination: '/api/public/markdown/:path' }
+      ]
+    };
+  },
   async headers() {
     return [
       { source: '/:path*', headers: SECURITY_HEADERS },

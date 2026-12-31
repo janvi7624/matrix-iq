@@ -13,3 +13,6 @@ export function prefersMarkdown(accept: string | null): boolean {
   const markdown = weights.get('text/markdown') ?? 0;
   return markdown > 0 && markdown >= (weights.get('text/html') ?? 0);
 }
+
+/** Set by proxy.ts on a request that gets the Markdown copy, for the rewrites in next.config.ts. */
+export const MARKDOWN_HEADER = 'x-mx-markdown';

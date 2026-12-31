@@ -50,6 +50,18 @@ describe('addresses for signed-out visitors', () => {
   });
 });
 
+it('the 404 carries the per-request policy when script nonces are on', async () => {
+  vi.stubEnv('MX_CSP_MODE', 'enforce');
+  vi.stubEnv('MX_CSP_SCRIPT_NONCE', 'on');
+  try {
+    const policy = async (path: string) => (await visit(path)).headers.get('content-security-policy')?.replace(/'nonce-[^']+'/, 'NONCE');
+    expect(await policy('/no-such-page')).toContain('NONCE');
+    expect(await policy('/no-such-page')).toBe(await policy('/login'));
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
 describe('a signed-in section missing from the list', () => {
   it('stays closed: the proxy answers itself and never passes the request on', async () => {
     vi.resetModules();
@@ -74,9 +86,16 @@ describe('Markdown copies', () => {
     expect(prefersMarkdown(null)).toBe(false);
   });
   it('the proxy serves them for public pages only', async () => {
-    expect((await visit('/', 'text/markdown')).headers.get('x-middleware-rewrite')).toBe('https://app.test/api/public/markdown');
-    expect((await visit('/features/crm', 'text/markdown')).headers.get('x-middleware-rewrite')).toBe('https://app.test/api/public/markdown/features/crm');
-    expect((await visit('/')).headers.get('x-middleware-rewrite')).toBeNull();
+    // The mark next.config.ts's rewrites look for; test:built checks the page itself.
+    const MARK = 'x-middleware-request-x-mx-markdown';
+    for (const path of ['/', '/features/crm']) {
+      expect((await visit(path, 'text/markdown')).headers.get(MARK), path).toBe('1');
+      expect((await visit(path)).headers.get(MARK), path).toBeNull();
+    }
+    for (const path of ['/', '/login', '/leads']) {
+      const forged = await proxy(new NextRequest(`https://app.test${path}`, { headers: { 'x-mx-markdown': '1' } }));
+      expect(forged.headers.get(MARK), path).toBeNull();
+    }
     expect((await visit('/leads', 'text/markdown')).headers.get('location')).toContain('/login');
   });
   it('exist for every public page, and for nothing else', async () => {

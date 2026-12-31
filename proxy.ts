@@ -12,7 +12,7 @@ import { trustedOrgHeaders } from '@/lib/tenant/orgHeader';
 import { BRAND } from '@/lib/branding';
 // Pure, no imports of their own.
 import { isPrivateAppPath } from '@/lib/appSections';
-import { prefersMarkdown } from '@/lib/publicSite/accept';
+import { MARKDOWN_HEADER, prefersMarkdown } from '@/lib/publicSite/accept';
 // Pure, no imports of its own (shared with next.config.ts).
 import { nonceCspHeader } from '@/lib/security/contentSecurityPolicy.js';
 
@@ -118,7 +118,7 @@ export async function proxy(request: NextRequest) {
     if (LOGGED_OUT_PUBLIC_PATHS.has(pathname) || isPublicFeaturePath(pathname)) {
       // An agent that asks for Markdown gets the page's Markdown copy.
       if (isPublicPage(pathname) && prefersMarkdown(request.headers.get('accept'))) {
-        return passThrough(request, null, `/api/public/markdown${pathname === '/' ? '' : pathname}`);
+        return passThrough(request, null, true);
       }
       return passThrough(request, null);
     }
@@ -200,11 +200,17 @@ export async function proxy(request: NextRequest) {
 // With CSP_SCRIPT_NONCE on (fixed at build time, next.config.ts), every page
 // request also gets a fresh nonce: the policy goes on the request, where Next
 // reads the nonce and puts it on its own scripts, and on the response.
-async function passThrough(request: NextRequest, orgId: string | null, rewriteTo?: string): Promise<NextResponse> {
+//
+// asMarkdown only marks the request; the rewrites in next.config.ts send it to
+// /api/public/markdown. A rewrite made here would not work on a server started
+// with HOSTNAME=127.0.0.1: see notFoundPage.
+async function passThrough(request: NextRequest, orgId: string | null, asMarkdown = false): Promise<NextResponse> {
   const headers = await trustedOrgHeaders(request.headers, orgId, process.env.ADMIN_SESSION_SECRET);
+  headers.delete(MARKDOWN_HEADER);
+  if (asMarkdown) headers.set(MARKDOWN_HEADER, '1');
   const csp = request.nextUrl.pathname.startsWith('/api/') ? null : pageCsp();
   if (csp) headers.set(csp.key, csp.value);
-  const response = rewriteTo ? NextResponse.rewrite(new URL(rewriteTo, request.url), { request: { headers } }) : NextResponse.next({ request: { headers } });
+  const response = NextResponse.next({ request: { headers } });
   if (csp) response.headers.set(csp.key, csp.value);
   return response;
 }
@@ -233,7 +239,11 @@ function notFoundPage(): NextResponse {
 <a href="/" style="margin-top:8px;padding:12px 20px;border-radius:10px;background:#0f172a;color:#fff;text-decoration:none">Go to home</a>
 </body>
 </html>`;
-  return new NextResponse(html, { status: 404, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
+  const response = new NextResponse(html, { status: 404, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
+  // The other security headers come from next.config.ts, as on every response.
+  const csp = pageCsp();
+  if (csp) response.headers.set(csp.key, csp.value);
+  return response;
 }
 
 /** This request's nonce policy, or null when nonces are off for this build. */
