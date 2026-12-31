@@ -13,7 +13,7 @@ const state = vi.hoisted(() => ({
   users: {} as Record<string, { role: string; email: string; status: string; name: string; partnerId?: string }>,
   orgWide: false
 }));
-const writes = vi.hoisted(() => ({ updateUser: vi.fn(), deleteUser: vi.fn(), reassignEmployeeWork: vi.fn(), logAudit: vi.fn(), sendEmail: vi.fn(), notifyUsers: vi.fn() }));
+const writes = vi.hoisted(() => ({ createUser: vi.fn(), updateDepartment: vi.fn(), updateUser: vi.fn(), deleteUser: vi.fn(), reassignEmployeeWork: vi.fn(), logAudit: vi.fn(), sendEmail: vi.fn(), notifyUsers: vi.fn() }));
 
 vi.mock('@/lib/viewerContext', () => ({ getViewerContext: async () => ({ username: state.viewer.userId, name: 'Me', partnerId: '', ...state.viewer }) }));
 vi.mock('@/lib/hrAccess', () => ({ requireHrModule: async () => true, isHrManager: async () => true }));
@@ -25,6 +25,8 @@ vi.mock('@/lib/roleStore', () => {
 vi.mock('@/lib/userStore', () => ({
   findUserById: async (i: string) => (state.users[i] ? { id: i, username: i, department: 'Sales', ...state.users[i] } : undefined),
   countSuperAdmins: async () => 2,
+  findUserByUsername: async () => null,
+  createUser: writes.createUser,
   updateUser: writes.updateUser,
   deleteUser: writes.deleteUser
 }));
@@ -35,6 +37,7 @@ vi.mock('@/lib/employeeExitStore', () => ({
   getAssignedWorkSummary: async () => ({}),
   openItemCount: () => 0
 }));
+vi.mock('@/lib/departmentStore', () => ({ findDepartmentById: async (i: string) => ({ id: i, name: 'Sales', managerIds: ['old'] }), updateDepartment: writes.updateDepartment }));
 vi.mock('@/lib/auditLogStore', () => ({ logAudit: writes.logAudit }));
 vi.mock('@/lib/email/emailService', () => ({ sendEmail: writes.sendEmail }));
 vi.mock('@/lib/notificationStore', () => ({ notifyUsers: writes.notifyUsers }));
@@ -53,12 +56,14 @@ vi.mock('@/lib/db', () => ({
   }
 }));
 
+import * as Employees from '@/app/api/hr/employees/route';
 import * as Employee from '@/app/api/hr/employees/[id]/route';
 import * as Commit from '@/app/api/employee-exit/[userId]/commit/route';
 import * as Exit from '@/app/api/employee-exit/[userId]/route';
 
 const req = (body?: unknown) => new NextRequest('http://localhost/x', { method: 'POST', body: body ? JSON.stringify(body) : undefined });
 const edit = (n: number, body: object) => Employee.PATCH(req({ name: 'Name', ...body }), { params: Promise.resolve({ id: id(n) }) });
+const create = (body: object) => Employees.POST(req({ username: 'new', password: 'secret1', name: 'New', departmentId: 'd1', ...body }));
 const WORK = { reassignments: { projects: [{ id: 'p1', newOwnerId: id(1) }], tasks: [], leads: [], quotations: [] } };
 const commit = (n: number) => Commit.POST(req(WORK), { params: Promise.resolve({ userId: id(n) }) });
 const remove = (n: number) => Exit.DELETE(req(), { params: Promise.resolve({ userId: id(n) }) });
@@ -80,6 +85,39 @@ beforeEach(() => {
     [id(0)]: user('hr'), [id(1)]: user('engineer'), [id(2)]: user('hr'), [id(3)]: user('superadmin'), [id(4)]: user('admin'),
     [id(5)]: user('manager'), [id(6)]: user('panel'), [id(7)]: user('partner-user', 'p'), [id(8)]: user('engineer', 'p'), [id(9)]: user('no-such-role')
   };
+});
+
+describe('POST /api/hr/employees', () => {
+  describe.each(['hr', 'panel'])('as %s', (role) => {
+    beforeEach(() => as(role));
+
+    it.each(['partner-user', 'partner-admin', 'admin', 'manager', 'panel', 'superadmin', 'no-such-role'])('refuses the role %s before any account exists', async (given) => {
+      const res = await create({ role: given });
+      expect(res.status).toBe(403);
+      expect(await errorOf(res)).toBe('Only an Admin can give this role');
+      nothingHappened();
+    });
+    it('refuses a new department manager before any account exists', async () => {
+      const res = await create({ role: 'engineer', isDepartmentManager: true });
+      expect(res.status).toBe(403);
+      expect(await errorOf(res)).toContain('department manager');
+      nothingHappened();
+    });
+    it.each([['engineer', 'engineer'], ['', 'user'], [undefined, 'user']])('role %s creates an ordinary %s', async (given, made) => {
+      expect((await create({ role: given, isDepartmentManager: false })).status).toBe(201);
+      expect(writes.createUser).toHaveBeenCalledWith(expect.objectContaining({ username: 'new', role: made, department: 'Sales' }));
+      expect(writes.updateDepartment).not.toHaveBeenCalled();
+    });
+  });
+
+  it.each(['admin', 'superadmin'])('%s adds a department manager and gives a partner role; an admin role is refused, not replaced', async (role) => {
+    as(role);
+    expect((await create({ role: 'partner-user', isDepartmentManager: true })).status).toBe(201);
+    expect(writes.updateDepartment).toHaveBeenCalledWith('d1', { managerIds: ['old', 'x'] }, expect.anything());
+    vi.clearAllMocks();
+    expect((await create({ role: 'admin' })).status).toBe(400);
+    nothingHappened();
+  });
 });
 
 describe('PATCH /api/hr/employees/[id]', () => {

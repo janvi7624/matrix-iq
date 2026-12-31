@@ -34,17 +34,28 @@ function changesSignIn(existing: Pick<UserRecord, 'email' | 'role' | 'status'>, 
   );
 }
 
+/** Roles nobody below admin may hand out: see protectionOf. An unknown role counts. */
+export async function protectedRoles(): Promise<(key: string) => boolean> {
+  const roles = await listRoles();
+  return (key) => RESTRICTED.has(key) || isPartnerRoleKey(key) || (roles.find((r) => r.key === key)?.isPrivileged ?? true);
+}
+
 /**
  * What counts as protected below admin: a superadmin, admin, manager, any role
  * with admin access, an unknown role, or a partner role or account.
  */
 export async function protectionOf(existing: Pick<UserRecord, 'id' | 'role'>): Promise<{ account: boolean; role: (key: string) => boolean }> {
-  const [roles, row] = await Promise.all([
-    listRoles(),
+  const [role, row] = await Promise.all([
+    protectedRoles(),
     db.User.findOne({ where: { id: existing.id } as never, attributes: ['partnerId'] })
   ]);
-  const role = (key: string) => RESTRICTED.has(key) || isPartnerRoleKey(key) || (roles.find((r) => r.key === key)?.isPrivileged ?? true);
   return { account: !row || !!row.get('partnerId') || role(existing.role), role };
+}
+
+/** POST /api/tms/users: a TMS role can be given admin access too. */
+export async function tmsUserCreateRefusal(viewer: { role: string }, role: string): Promise<{ status: 403; error: string } | null> {
+  if (viewer.role === 'superadmin' || viewer.role === 'admin' || !(await protectedRoles())(role)) return null;
+  return { status: 403, error: 'Only an Admin can give this role' };
 }
 
 /** Why this change is refused, or null. Changes nothing. */

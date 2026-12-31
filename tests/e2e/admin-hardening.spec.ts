@@ -75,6 +75,9 @@ async function refused(send: () => Promise<APIResponse>, read: () => Promise<unk
 
 const NO_WORK = { projects: [], tasks: [], leads: [], quotations: [] };
 const exit = (api: APIRequestContext, id: string) => api.post(`/api/employee-exit/${id}/commit`, { data: { reassignments: NO_WORK } });
+const hire = (api: APIRequestContext, name: string, data: Record<string, unknown> = {}) =>
+  api.post('/api/hr/employees', { data: { username: tag(name), password: 'Joined@12345', name: `QA ${name}`, email: `${tag(name)}@example.invalid`, departmentId: elsewhere.id, ...data } });
+const findNew = async (name: string) => (await db.User.findOne({ where: { username: tag(name) } as never, paranoid: false }))?.get({ plain: true }) as Record<string, unknown> | undefined;
 const remove = (api: APIRequestContext, id: string) => api.delete(`/api/employee-exit/${id}`);
 const resend = (api: APIRequestContext, id: string) => api.post(`/api/admin/users/${id}/resend-welcome-email`);
 
@@ -116,7 +119,7 @@ test.beforeAll(async ({}, testInfo) => {
   const existingHr = departments.find((d) => /^hr\b/i.test(d.name.trim()));
   hrDepartment = existingHr ? { id: existingHr.id, managerIds: existingHr.managerIds } : { id: (await makeDepartment(`HR ${tag('hr')}`)).id, managerIds: [] };
 
-  const partner = await db.Partner.create({ partner_code: `QA-${RUN}`, company_name: tag('Partner'), status: 'active', onboarding_completed_at: new Date() } as never);
+  const partner = await db.Partner.create({ partner_code: `QA-${RUN}`, company_name: tag('Partner'), status: 'active', onboarded_at: new Date() } as never);
   partnerId = partner.get('id') as string;
   created.partners.push(partnerId);
 
@@ -239,6 +242,125 @@ test.describe('refused below admin, and nothing changes', () => {
       }
     });
   }
+});
+
+test.describe('creating accounts and departments', () => {
+  /** Refused, no account exists, and the department's managers are the same. */
+  async function notCreated(send: () => Promise<APIResponse>, name: string, message?: string) {
+    const before = [await db.User.count({ paranoid: false }), await departmentRow(elsewhere.id)];
+    const res = await send();
+    expect(res.status(), await text(res)).toBe(403);
+    if (message) expect(await res.text()).toContain(message);
+    expect(await findNew(name)).toBeUndefined();
+    expect([await db.User.count({ paranoid: false }), await departmentRow(elsewhere.id)]).toEqual(before);
+  }
+
+  for (const who of BELOW_ADMIN) {
+    test(`${who}: HR Employees refuses protected and partner roles, and a new department manager`, async () => {
+      for (const role of ['superadmin', 'admin', 'manager', privilegedRole.key, 'partner-user', 'partner-admin', 'no-such-role']) {
+        await notCreated(() => hire(as[who], `hire_${who}`, { role }), `hire_${who}`, who === 'hr' ? 'Only an Admin can give this role' : undefined);
+      }
+      await notCreated(() => hire(as[who], `hire_${who}`, { isDepartmentManager: true }), `hire_${who}`, who === 'hr' ? 'Only an Admin or Super Admin can make someone a department manager' : undefined);
+    });
+
+    test(`${who}: User Management refuses protected and partner roles, and other departments`, async () => {
+      const add = (data: Record<string, unknown>) => as[who].post('/api/admin/users', { data: { username: tag(`add_${who}`), password: 'Joined@12345', name: 'QA add', department: team.name, ...data } });
+      for (const role of ['superadmin', 'admin', 'manager', privilegedRole.key, 'partner-user', 'partner-admin']) await notCreated(() => add({ role }), `add_${who}`);
+      await notCreated(() => add({ role: 'user', department: elsewhere.name }), `add_${who}`);
+    });
+
+    test(`${who}: the Excel import is closed`, async () => {
+      const before = await db.User.count({ paranoid: false });
+      const res = await as[who].post('/api/admin/users/import/commit', { multipart: { file: { name: 'x.xlsx', mimeType: 'application/octet-stream', buffer: Buffer.from('x') } } });
+      expect(res.status(), await text(res)).toBe(403);
+      expect(await db.User.count({ paranoid: false })).toBe(before);
+    });
+  }
+
+  test('partner logins and organization admins cannot be made from an ordinary account', async () => {
+    for (const who of ['hr', 'technicalManager', 'departmentHead', 'partner'] as Who[]) {
+      await notCreated(() => as[who].post(`/api/admin/partners/${partnerId}/users`, { data: { username: tag('login'), name: 'QA login', email: 'login@example.invalid', role: 'partner-admin' } }), 'login');
+    }
+    // 'partner' is a Partner User: only a Partner Admin adds their colleagues.
+    await notCreated(() => as.partner.post('/api/partner/team', { data: { username: tag('login'), name: 'QA login', email: 'login@example.invalid', role: 'partner-user' } }), 'login');
+    for (const who of Object.keys(ROLE) as Who[]) expect((await as[who].post('/api/platform/organizations', { data: {} })).status(), who).toBe(401);
+  });
+
+  test('Technical Manager: only TMS roles and departments, and never one with admin access', async () => {
+    const add = (data: Record<string, unknown>) => as.technicalManager.post('/api/tms/users', { data: { username: tag('tms_new'), password: 'Joined@12345', name: 'QA tms', role: 'technician', department: 'AI', ...data } });
+    for (const data of [{ role: 'admin' }, { role: 'partner-user' }, { department: team.name }]) {
+      expect((await add(data)).status()).toBe(400);
+      expect(await findNew('tms_new')).toBeUndefined();
+    }
+    const technician = (await db.Role.findOne({ where: { key: 'technician' } as never }))!;
+    const flag = async (isPrivileged: boolean) => expect((await as.superadmin.patch(`/api/admin/roles/${technician.get('id')}`, { data: { isPrivileged, permissions: technician.get('permissions') } })).status()).toBe(200);
+    await flag(true);
+    try {
+      await notCreated(() => add({}), 'tms_new', 'Only an Admin can give this role');
+    } finally {
+      await flag(false);
+    }
+    const made = await add({});
+    expect(made.status(), await text(made)).toBe(201);
+    created.users.push((await made.json()).id);
+  });
+
+  test('a manager who re-creates a deleted department does not bring its managers back; an admin does', async () => {
+    for (const [who, managerIds] of [['manager', []], ['admin', [users.manager.id]]] as [Who, string[]][]) {
+      const row = await db.Department.create({ name: tag(`Closed_${who}`), status: 'active', managerIds: [users.manager.id] } as never);
+      const departmentId = row.get('id') as string;
+      created.departments.push(departmentId);
+      await row.destroy();
+      const res = await as[who].post('/api/admin/departments', { data: { name: tag(`Closed_${who}`), managerIds: [users.manager.id] } });
+      expect(res.status(), await text(res)).toBe(201);
+      expect((await res.json()).id).toBe(departmentId);
+      expect((await departmentRow(departmentId)).managerIds).toEqual(managerIds);
+    }
+    const fresh = await as.manager.post('/api/admin/departments', { data: { name: tag('Fresh'), managerIds: [users.manager.id] } });
+    expect(fresh.status()).toBe(201);
+    const { id } = await fresh.json();
+    created.departments.push(id);
+    expect((await departmentRow(id)).managerIds).toEqual([]);
+  });
+
+  test('HR still creates ordinary employees, with the role asked for', async () => {
+    for (const [name, role, key] of [['joiner', plainRole.key, plainRole.key], ['joinerDefault', '', 'user']]) {
+      const res = await hire(as.hr, name, { role, isDepartmentManager: false });
+      expect(res.status(), await text(res)).toBe(201);
+      const row = (await findNew(name))!;
+      created.users.push(row.id as string);
+      expect(await roleRow(row.roleId as string)).toMatchObject({ key });
+      expect(row).toMatchObject({ status: 'active', departmentId: elsewhere.id });
+    }
+    expect((await departmentRow(elsewhere.id)).managerIds).toEqual([]);
+  });
+
+  test('admins still create a department manager from HR Employees; an admin role is refused, not replaced', async () => {
+    for (const who of ADMINS) {
+      const res = await hire(as[who], `head_${who}`, { isDepartmentManager: true });
+      expect(res.status(), await text(res)).toBe(201);
+      const { id } = await res.json();
+      created.users.push(id);
+      expect((await departmentRow(elsewhere.id)).managerIds).toContain(id);
+      expect((await as[who].patch(`/api/admin/departments/${elsewhere.id}`, { data: { managerIds: [] } })).status()).toBe(200);
+      expect((await hire(as[who], `notadmin_${who}`, { role: 'admin' })).status()).toBe(400);
+      expect(await findNew(`notadmin_${who}`)).toBeUndefined();
+    }
+  });
+
+  test('the HR form offers a department manager and partner roles to admins only', async ({ browser }) => {
+    for (const [who, offered] of [['hr', false], ['admin', true]] as [Who, boolean][]) {
+      const roles = (await (await as[who].get('/api/hr/roles')).json()) as { key: string }[];
+      expect(roles.some((r) => r.key.startsWith('partner-')), who).toBe(offered);
+      const context = await browser.newContext({ baseURL, storageState: await as[who].storageState() });
+      const page = await context.newPage();
+      await page.goto('/hr/employees');
+      await page.getByRole('button', { name: 'New Employee' }).click();
+      await expect(page.getByText('Temporary Password')).toBeVisible();
+      await expect(page.getByText('Make this person a manager of the selected department')).toHaveCount(offered ? 1 : 0);
+      await context.close();
+    }
+  });
 });
 
 test('the rules themselves refuse, not only the door in front of them', async () => {

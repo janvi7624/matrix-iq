@@ -103,6 +103,8 @@ export async function findDepartmentById(id: string): Promise<DepartmentRecord |
 export interface DepartmentInput {
   name: string;
   description?: string;
+  /** A deleted department that comes back starts without its old managers. */
+  withoutManagers?: boolean;
 }
 
 export async function createDepartment(input: DepartmentInput, createdBy: string): Promise<DepartmentRecord> {
@@ -135,6 +137,7 @@ export async function createDepartment(input: DepartmentInput, createdBy: string
       description: input.description || '',
       order: maxOrder + 1,
       status: 'active',
+      ...(input.withoutManagers && { managerIds: [] }),
       updatedBy: creator ? creator.get('id') : null
     } as never);
     invalidateCache(DEPARTMENTS_CACHE_KEY);

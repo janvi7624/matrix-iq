@@ -1,16 +1,24 @@
 import { Op } from 'sequelize';
 import { db } from './db';
-import { protectionOf } from './tmsUserRules';
+import { protectedRoles, protectionOf } from './tmsUserRules';
 import type { UserRecord } from './types';
 
 // Who HR and department heads may change from HR Employees and Employee Exit.
 // Both are open to people who are not admins. "Protected" is the rule TMS Users
-// uses (lib/tmsUserRules.ts). Both functions only read.
+// uses (lib/tmsUserRules.ts). These functions only read.
 
 type Viewer = { userId: string; role: string };
 type Refusal = { status: 403; error: string } | null;
 
 const isAdmin = (role: string) => role === 'superadmin' || role === 'admin';
+
+/** POST /api/hr/employees. Call before the account is created. */
+export async function hrEmployeeCreateRefusal(viewer: { role: string }, input: { role?: unknown; isDepartmentManager?: unknown }): Promise<Refusal> {
+  if (isAdmin(viewer.role)) return null;
+  if (typeof input.role === 'string' && input.role && (await protectedRoles())(input.role)) return { status: 403, error: 'Only an Admin can give this role' };
+  if (input.isDepartmentManager === true) return { status: 403, error: 'Only an Admin or Super Admin can make someone a department manager' };
+  return null;
+}
 
 /** PATCH /api/hr/employees/[id]: the email and role. Other fields are always fine. */
 export async function hrEmployeeEditRefusal(viewer: Viewer, existing: Pick<UserRecord, 'id' | 'email' | 'role'>, patch: { email?: unknown; role?: unknown }): Promise<Refusal> {

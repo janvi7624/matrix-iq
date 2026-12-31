@@ -28,7 +28,10 @@ export async function POST(request: NextRequest) {
     if (existing.some((d) => d.name.toLowerCase() === name.toLowerCase())) {
       return NextResponse.json({ error: 'A department with this name already exists' }, { status: 409 });
     }
-    const department = await createDepartment({ name, description: typeof body?.description === 'string' ? body.description.trim() : '' }, viewer.username);
+    // Reusing a deleted department's name brings that row back, with its old
+    // managers. Only an admin decides who manages a department.
+    const withoutManagers = viewer.role !== 'admin' && viewer.role !== 'superadmin';
+    const department = await createDepartment({ name, description: typeof body?.description === 'string' ? body.description.trim() : '', withoutManagers }, viewer.username);
     return NextResponse.json(department, { status: 201 });
   } catch (error) {
     return apiErrorResponse(error);
