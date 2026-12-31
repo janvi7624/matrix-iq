@@ -169,6 +169,12 @@
 }
 .originalLink { font-size: 12.5px; color: var(--mx-brand-hover); text-decoration: underline; }
 
+/* Panel footer: downloads on top, Hold and Pay below, two equal columns. */
+.footerGrid { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.footerWide { grid-column: 1 / -1; }
+.footerGrid .holdAction { background: var(--mx-amber-50); border-color: var(--mx-amber-500); color: var(--mx-amber-800); }
+.footerGrid .holdAction:hover:not(:disabled) { background: var(--mx-amber-100); border-color: var(--mx-amber-600); color: var(--mx-amber-900); }
+
 /* ---------- Pay / Hold forms ---------- */
 .form { display: flex; flex-direction: column; gap: 14px; }
 .formRow { display: flex; flex-direction: column; gap: 5px; }

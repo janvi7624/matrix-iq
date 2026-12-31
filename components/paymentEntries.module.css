@@ -1,8 +1,7 @@
-.head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px 14px; flex-wrap: wrap; margin-bottom: 10px; }
+.head { margin-bottom: 10px; }
 .title { margin: 0; font-size: 15px; font-weight: 700; color: var(--mx-ink); }
 .count { margin-left: 4px; padding: 1px 8px; border-radius: 999px; background: var(--mx-surface-sunken); color: var(--mx-ink-muted); font-size: 12px; }
 .note { margin: 2px 0 0; font-size: 12.5px; color: var(--mx-ink-muted); }
-.actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
 /* One card with thin lines, so a long claim stays short on screen. */
 .list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--mx-border); border-radius: 12px; background: #fff; overflow: hidden; }

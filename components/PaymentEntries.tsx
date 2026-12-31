@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react';
 import { Paperclip } from 'lucide-react';
 import { friendlyFileName } from '@/lib/format';
 import styles from './paymentEntries.module.css';
@@ -15,16 +14,13 @@ export interface PaymentEntry {
 const money = (n: number) => `₹${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 /** The lines a payment is made of, in one compact list that ends with their total. */
-export default function PaymentEntries({ entries, note, actions }: { entries: PaymentEntry[]; note?: string; actions?: ReactNode }) {
+export default function PaymentEntries({ entries, note }: { entries: PaymentEntry[]; note?: string }) {
   const total = Math.round(entries.reduce((sum, e) => sum + e.amount, 0) * 100) / 100;
   return (
     <section aria-label="Expense entries">
       <div className={styles.head}>
-        <div>
-          <h3 className={styles.title}>Expense entries <span className={styles.count}>{entries.length}</span></h3>
-          {note && <p className={styles.note}>{note}</p>}
-        </div>
-        {actions && <div className={styles.actions}>{actions}</div>}
+        <h3 className={styles.title}>Expense entries <span className={styles.count}>{entries.length}</span></h3>
+        {note && <p className={styles.note}>{note}</p>}
       </div>
       <ul className={styles.list}>
         {entries.map((e) => (

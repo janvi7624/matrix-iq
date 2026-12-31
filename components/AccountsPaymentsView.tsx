@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Download, SlidersHorizontal, X } from 'lucide-react';
+import { CirclePause, CirclePlay, Download, SlidersHorizontal, X } from 'lucide-react';
 import CommonButton from './ui/CommonButton';
 import AppShell from './AppShell';
 import StatTile from './ui/StatTile';
@@ -496,6 +496,36 @@ export default function AccountsPaymentsView({ currentUser }: Props) {
 
   const billCount = voucherData?.records.reduce((n, r) => n + r.attachment_urls.length, 0) ?? 0;
 
+  // Everything Accounts does with a payment, together at the bottom of the panel.
+  function paymentFooter() {
+    if (!selected) return undefined;
+    const isSheet = selected.source === 'reimbursement_sheet';
+    if (!isSheet && selected.status === 'paid') return undefined;
+    return (
+      <div className={styles.footerGrid}>
+        {isSheet && (
+          <>
+            <CommonButton variant="outlined" leadingIcon={<Download />} disabled={!voucherData} loading={downloadingVoucher} loadingLabel="Preparing…" onClick={downloadVoucherPdf}>
+              Expense Sheet
+            </CommonButton>
+            <CommonButton variant="outlined" leadingIcon={<Download />} disabled={!billCount} loading={mergingBills} loadingLabel="Merging…" onClick={downloadAllBills}>
+              {voucherData && !billCount ? 'No Bills' : `All Bills${billCount ? ` (${billCount})` : ''}`}
+            </CommonButton>
+          </>
+        )}
+        {selected.status === 'payment_required' && (
+          <>
+            <CommonButton variant="outlined" className={styles.holdAction} leadingIcon={<CirclePause />} onClick={() => openHold(selected)}>Put On Hold</CommonButton>
+            <CommonButton variant="primary" onClick={() => openPay(selected)}>Pay {formatMoney(selected.amount)}</CommonButton>
+          </>
+        )}
+        {selected.status === 'on_hold' && (
+          <CommonButton variant="warning" className={styles.footerWide} leadingIcon={<CirclePlay />} disabled={busy} onClick={() => resumePayment(selected)}>Resume Payment</CommonButton>
+        )}
+      </div>
+    );
+  }
+
   async function downloadAllBills() {
     if (!voucherData) return;
     const urls = voucherData.records.flatMap((r) => r.attachment_urls || []);
@@ -784,16 +814,7 @@ export default function AccountsPaymentsView({ currentUser }: Props) {
       </div>
 
       {selected && !payOpen && !holdOpen && (
-        <Drawer title={`Payment — ${SOURCE_LABELS[selected.source]}`} ariaLabel="Payment detail" onClose={() => setSelected(null)} footer={
-          selected.status === 'payment_required' ? (
-            <>
-              <CommonButton variant="secondary" size="md" onClick={() => openHold(selected)}>Put On Hold</CommonButton>
-              <CommonButton variant="primary" size="md" onClick={() => openPay(selected)}>Pay {formatMoney(selected.amount)}</CommonButton>
-            </>
-          ) : selected.status === 'on_hold' ? (
-            <CommonButton variant="warning" size="md" disabled={busy} onClick={() => resumePayment(selected)}>Resume Payment</CommonButton>
-          ) : undefined
-        }>
+        <Drawer title={`Payment — ${SOURCE_LABELS[selected.source]}`} ariaLabel="Payment detail" onClose={() => setSelected(null)} footer={paymentFooter()}>
           <div className={styles.detailGrid}>
             {selected.status === 'on_hold' && selected.holdReason && (
               <div className={styles.holdBanner}>On hold: {selected.holdReason}</div>
@@ -859,18 +880,6 @@ export default function AccountsPaymentsView({ currentUser }: Props) {
                       amount: r.amount,
                       bills: r.attachment_urls
                     }))}
-                    actions={
-                      <>
-                        <CommonButton variant="secondary" size="sm" leadingIcon={<Download />} disabled={downloadingVoucher} onClick={downloadVoucherPdf}>
-                          {downloadingVoucher ? 'Preparing…' : 'Expense sheet'}
-                        </CommonButton>
-                        {billCount > 0 && (
-                          <CommonButton variant="secondary" size="sm" leadingIcon={<Download />} disabled={mergingBills} onClick={downloadAllBills}>
-                            {mergingBills ? 'Merging…' : `All bills (${billCount})`}
-                          </CommonButton>
-                        )}
-                      </>
-                    }
                     note={billCount ? undefined : 'No bills attached'}
                   />
                 ) : (
