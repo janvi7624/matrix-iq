@@ -392,7 +392,7 @@ export default function LandingPage() {
               <h1 id="hero-title" className={styles.heroTitle}>
                 {HERO.title[0]}<br /><span>{HERO.title[1]}</span>
               </h1>
-              <p className={styles.heroLead}>{HERO.lead}</p>
+              <p className={styles.heroLead}><strong>{HERO.category}</strong> {HERO.lead}</p>
               <div className={styles.heroCtas}>
                 <Link href="/request-demo" className={styles.primaryBtnLg}>Request a demo <ArrowRight size={18} /></Link>
                 <Link href="/login" className={styles.ghostBtnLg}>Login to MatrixIQ</Link>
@@ -613,6 +613,8 @@ export function SiteFooter() {
           <Link href="/pricing">Pricing</Link>
           <Link href="/login">Login</Link>
           <Link href="/features">Features</Link>
+          <Link href="/business-management-software-india">Business management software for project-based businesses</Link>
+          <Link href="/resources">Resources</Link>
           <Link href="/about">About</Link>
           <Link href="/contact">Contact</Link>
           <Link href="/terms">Terms</Link>

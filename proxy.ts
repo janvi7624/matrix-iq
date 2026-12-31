@@ -11,6 +11,8 @@ import { trustedOrgHeaders } from '@/lib/tenant/orgHeader';
 // Pure, no imports of their own.
 import { isPrivateAppPath } from '@/lib/appSections';
 import { prefersMarkdown } from '@/lib/publicSite/accept';
+// Page text and addresses only, nothing that reads the database.
+import { PUBLIC_SEO_PAGES } from '@/lib/seo';
 // Pure, no imports of its own (shared with next.config.ts).
 import { nonceCspHeader } from '@/lib/security/contentSecurityPolicy.js';
 
@@ -86,7 +88,7 @@ const PUBLIC_PATHS = new Set([
 const PUBLIC_PREFIXES = ['/api/public/', '/share/design/', '/careers/'];
 // Reachable without a session, but still run through the normal gates for a
 // signed-in user (so '/' keeps the mustChangePassword / partner redirects).
-const LOGGED_OUT_PUBLIC_PATHS = new Set(['/', '/pricing', '/request-demo', '/about', '/contact', '/terms', '/.well-known/mcp/server-card.json', '/.well-known/ai-catalog.json', '/sitemap.xml', '/robots.txt', '/llms.txt', '/opengraph-image', '/twitter-image']);
+const LOGGED_OUT_PUBLIC_PATHS = new Set([...PUBLIC_SEO_PAGES.map((p) => p.path as string), '/.well-known/mcp/server-card.json', '/.well-known/ai-catalog.json', '/sitemap.xml', '/robots.txt', '/llms.txt', '/opengraph-image', '/twitter-image']);
 // Reachable even while a bulk-imported account is force-locked to changing
 // its temporary password — see the mustChangePassword gate below.
 const CHANGE_PASSWORD_ALLOWED_PATHS = new Set(['/change-password', '/api/auth/change-password', '/api/auth/change-password/skip', '/api/auth/me', '/api/auth/heartbeat']);
@@ -223,7 +225,7 @@ function isPublicFeaturePath(pathname: string): boolean {
   return pathname === '/features' || pathname.startsWith('/features/');
 }
 
-const PUBLIC_PAGES = new Set(['/', '/pricing', '/request-demo', '/about', '/contact', '/terms']);
+const PUBLIC_PAGES = new Set(PUBLIC_SEO_PAGES.map((p) => p.path as string));
 
 /** The public pages that also exist as Markdown (lib/publicSite/markdown.ts). */
 function isPublicPage(pathname: string): boolean {

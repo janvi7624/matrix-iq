@@ -27,9 +27,9 @@ export const SITE = {
   ],
   mapsUrl:
     'https://www.google.com/maps/search/?api=1&query=Shivalik+Sharda+Harmony+Panjarapole+Crossroads+Ambawadi+Ahmedabad+380015',
-  seoTitle: 'MatrixIQ — AI-powered business platform | Every process, connected',
+  seoTitle: 'Business Management Software for Sales, Projects & Operations | MatrixIQ',
   seoDescription:
-    'MatrixIQ by NANTA TECH LIMITED unifies CRM, AI lead intelligence, quotations, demos, project delivery, partner portal, HR, expenses and accounts in one connected platform — from first lead to final payment.'
+    'MatrixIQ connects CRM, quotations, project delivery, procurement, partner portals and finance for project-based businesses in India. Book a demo.'
 };
 
 export const CHAPTERS = [
@@ -44,6 +44,7 @@ export const CHAPTERS = [
 export const HERO = {
   badge: 'AI-powered business platform',
   title: ['Every process,', 'connected.'],
+  category: 'Business management software for project-based businesses in India.',
   lead:
     'MatrixIQ brings sales, delivery, people and money into one living system — so every lead, task, approval and payment moves on its own, and nothing falls through the gaps.',
   chaos: ['Spreadsheets', 'Chats', 'Emails', 'Sticky notes', 'Follow-ups', 'Approvals']
