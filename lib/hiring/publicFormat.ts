@@ -3,6 +3,10 @@ import type { PublicJob } from './jobStore';
 
 // Display helpers for the public careers pages (client-safe).
 
+/** The text next to the consent box on the application form. Obedien records exactly this (docs/obedien.md). */
+export const APPLICATION_CONSENT_TEXT =
+  'I agree that my application and resume may be stored and processed for recruitment, including an automated first review that the hiring team checks. Final decisions are always made by people.';
+
 export function experienceLabel(job: Pick<PublicJob, 'min_experience' | 'max_experience'>): string {
   const { min_experience: min, max_experience: max } = job;
   if (max !== null && max !== undefined) return min > 0 ? `${min}–${max} years` : `Up to ${max} years`;

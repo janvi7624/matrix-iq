@@ -32,6 +32,9 @@ export const SITE = {
     'MatrixIQ by NANTA TECH LIMITED unifies CRM, AI lead intelligence, quotations, demos, project delivery, partner portal, HR, expenses and accounts in one connected platform — from first lead to final payment.'
 };
 
+/** The text next to the contact box on "Request a demo". Obedien records exactly this (docs/obedien.md). */
+export const CONTACT_CONSENT_TEXT = `I agree to be contacted by ${SITE.company} about MatrixIQ.`;
+
 export const CHAPTERS = [
   { id: 'top', label: 'Home' },
   { id: 'connected', label: 'Connected' },

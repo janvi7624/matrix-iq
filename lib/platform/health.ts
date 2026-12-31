@@ -1,6 +1,7 @@
 import { sequelize } from '../db';
 import { isEmailConfigured } from '../email/emailService';
 import { storageBackend } from '../fileStorage';
+import { obedienSecretKey } from '../obedien/config';
 import { runUnscoped, tenantScopingMode } from '../tenant/context';
 import {
   classifyEnvironment,
@@ -101,7 +102,23 @@ async function problemsSection(): Promise<HealthSection> {
       );
       const failed = rows[0]?.failed ?? 0;
       return { status: classifyFailureCount(failed, 20), detail: failed ? `${failed} failed attempt${failed === 1 ? '' : 's'}` : 'None' };
-    })
+    }),
+    // Only with Obedien set up (docs/obedien.md).
+    ...(obedienSecretKey()
+      ? [
+          reading('consentReports', 'Consent reports refused by Obedien', async () => {
+            const rows = await select<{ failed: number; waiting: number; last_error: string | null }>(
+              `SELECT COUNT(*) FILTER (WHERE status = 'failed')::int AS failed,
+                 COUNT(*) FILTER (WHERE status = 'pending' AND last_error <> '')::int AS waiting,
+                 (SELECT last_error FROM consent_outbox WHERE last_error <> '' ORDER BY created_at DESC LIMIT 1) AS last_error
+               FROM consent_outbox`
+            );
+            const { failed = 0, waiting = 0, last_error: last } = rows[0] ?? {};
+            const status: HealthStatus = failed ? classifyFailureCount(failed, 10) : waiting ? 'warn' : 'ok';
+            return { status, detail: failed || waiting ? `${failed} refused, ${waiting} waiting to retry${last ? ` — latest: ${last}` : ''}` : 'None' };
+          })
+        ]
+      : [])
   ]);
   return { title: 'Recent problems', items };
 }

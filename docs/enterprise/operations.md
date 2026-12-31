@@ -145,6 +145,7 @@ Set the switch back and restart (`CSP_MODE` needs a rebuild). See the exception 
 | `20270107100000-imd-design-drawings` | Drops `imd_design_drawings`: uploaded floor plans and the edits made on them are lost. Designs, their rooms and items, versions and quotations are kept. |
 | `20270108100000-office-room-assets` | Drops `room_assets` and `asset_rooms`: the office rooms and the item counts in them are lost. Employee asset records are kept. |
 | `20270110100000-room-change-requests` | Drops `room_change_requests`: pending office change requests are lost; rooms and items are untouched. |
+| `20270111100000-consent-records` | Drops `consent_states` and `consent_outbox`. **First** empty `OBEDIEN_SECRET_KEY` and `OBEDIEN_WEBHOOK_SECRET` and restart. Reports not yet sent to Obedien are lost; the opt-out list stays. |
 | `20261228100000-infrastructure-file-moves` | Drops the file-move history. No file is touched: copied files stay in both places. Wait until no move is running. |
 | `20261226100000-platform-totp-replay` | Drops `totp_last_step`. Safe, but authenticator codes become reusable within their window again. |
 | `20261225100000-database-config-vault-refs` | Refuses while any database configuration uses a `vault:` password. Move those to `env:` references first. |

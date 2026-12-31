@@ -41,4 +41,8 @@ export async function register(): Promise<void> {
   // subscription ended, then the stop (lib/platform/serviceEndSweep.ts).
   const { startServiceEndSweep } = await import('./lib/platform/serviceEndSweep');
   startServiceEndSweep();
+  // Consent reports to Obedien that did not get through the first time
+  // (lib/obedien/reports.ts). Only sets a timer, and only when Obedien is set up.
+  const { startObedienReports } = await import('./lib/obedien/reports');
+  startObedienReports();
 }

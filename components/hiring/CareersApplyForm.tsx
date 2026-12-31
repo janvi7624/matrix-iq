@@ -1,6 +1,7 @@
 'use client';
 
 import { useRef, useState } from 'react';
+import { APPLICATION_CONSENT_TEXT } from '@/lib/hiring/publicFormat';
 import styles from './careers.module.css';
 
 const ACCEPT = '.pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
@@ -131,9 +132,7 @@ export default function CareersApplyForm({ slug, source }: { slug: string; sourc
       </div>
       <label className={styles.check}>
         <input type="checkbox" name="consent" required />
-        <span>
-          I agree that my application and resume may be stored and processed for recruitment, including an automated first review that the hiring team checks. Final decisions are always made by people.
-        </span>
+        <span>{APPLICATION_CONSENT_TEXT}</span>
       </label>
       {errors.consent ? <p className={styles.error} style={{ marginTop: -6 }}>{errors.consent}</p> : null}
       <div className={styles.actions}>

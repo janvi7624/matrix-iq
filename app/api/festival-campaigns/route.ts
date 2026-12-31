@@ -3,7 +3,7 @@ import { getViewerContext } from '@/lib/viewerContext';
 import { apiErrorResponse } from '@/lib/apiError';
 import { logAudit } from '@/lib/auditLogStore';
 import { getClientIp } from '@/lib/requestIp';
-import { canApproveCampaigns, isClientMailLive, listCampaignOverview, loadRecipientPlan, raiseCampaignNow } from '@/lib/festivalCampaignStore';
+import { campaignNeedsConsent, canApproveCampaigns, isClientMailLive, listCampaignOverview, loadRecipientPlan, raiseCampaignNow } from '@/lib/festivalCampaignStore';
 
 // Review screen data: upcoming festivals + their client campaign, the live
 // recipient count, and whether real sending is switched on.
@@ -13,10 +13,11 @@ export async function GET(request: NextRequest) {
   if (!(await canApproveCampaigns(viewer))) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
   try {
-    const [rows, plan] = await Promise.all([listCampaignOverview(), loadRecipientPlan()]);
+    const [rows, plan, needsConsent] = await Promise.all([listCampaignOverview(), loadRecipientPlan(), campaignNeedsConsent()]);
     return NextResponse.json({
       rows,
       recipients: { total: plan.recipients.length, invalid: plan.invalid, duplicates: plan.duplicates, unsubscribed: plan.unsubscribed },
+      needsConsent,
       liveSending: isClientMailLive()
     });
   } catch (error) {

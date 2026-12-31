@@ -49,6 +49,7 @@ interface Row {
 interface Overview {
   rows: Row[];
   recipients: { total: number; invalid: number; duplicates: number; unsubscribed: number };
+  needsConsent: boolean;
   liveSending: boolean;
 }
 
@@ -330,6 +331,7 @@ export default function FestivalCampaignsView({ embedded = false }: { embedded?:
             <span>
               Skipped: <strong>{data.recipients.invalid}</strong> invalid · <strong>{data.recipients.duplicates}</strong> duplicate ·{' '}
               <strong>{data.recipients.unsubscribed}</strong> unsubscribed
+              {data.needsConsent && ' · Clients without marketing consent in Obedien are skipped when it is sent'}
             </span>
             <RefreshButton onRefresh={load} pushRight />
           </div>

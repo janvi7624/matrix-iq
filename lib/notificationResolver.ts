@@ -81,6 +81,8 @@ const RESOLVERS: Record<string, EntityResolver> = {
   // HR → Hiring: new analysed application / interview assigned (lib/hiring/notify.ts).
   // Opening it re-checks the viewer's Hiring access, so a stale link shows "not found", not data.
   hiring_application: { href: (id) => `/hr/hiring/candidates/${id}`, exists: async (id) => isUuid(id) },
+  // Someone withdrew a consent, or it expired (lib/obedien/events.ts): the list to find that person in.
+  consent: { open: async (id, type) => (isUuid(id) ? (type === 'consent_recruitment_stopped' ? '/hr/hiring/candidates' : '/leads') : null) },
   employee_appreciation_received: { href: () => '/profile', exists: appreciationExists },
   project: { href: (id) => `/projects/${id}`, exists: (id) => existsIn('Project', id) },
   follow_up_sheet: { href: () => '/follow-ups', exists: async () => true },

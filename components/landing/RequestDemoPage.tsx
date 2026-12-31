@@ -1,15 +1,17 @@
 'use client';
 
-import { FormEvent, useState } from 'react';
+import { FormEvent, useRef, useState } from 'react';
 import Link from '@/components/ui/AppLink';
 import { ArrowLeft, CheckCircle2, Clock, Mail, Phone, Sparkles } from 'lucide-react';
-import { INDUSTRY_OPTIONS, INTEREST_OPTIONS, SITE, TEAM_SIZE_OPTIONS } from '@/lib/landingContent';
+import { CONTACT_CONSENT_TEXT, INDUSTRY_OPTIONS, INTEREST_OPTIONS, SITE, TEAM_SIZE_OPTIONS } from '@/lib/landingContent';
+import ConsentCollector, { type CollectorHandle, type CollectorStatus } from './ConsentCollector';
 import { SiteFooter } from './LandingPage';
 import SiteHeader from './SiteHeader';
 import { usePublicScene } from '@/components/landing/publicScene';
 import base from './landing.module.css';
 import styles from './requestDemo.module.css';
 import Select from '@/components/ui/Select';
+import type { CollectorConfig } from '@/lib/obedien/config';
 import type { QuoteRequestSelection, QuoteRequestSummary } from '@/lib/quoteRequest';
 
 const EMPTY = {
@@ -36,28 +38,105 @@ const AGENT_FORM = {
   tooldescription: 'Fill in the MatrixIQ demo request form. The visitor reviews it, agrees to be contacted and sends it.'
 };
 
-export default function RequestDemoPage({ quote = null }: { quote?: { selection: QuoteRequestSelection; summary: QuoteRequestSummary } | null }) {
+/** Obedien's answers that the visitor can fix by looking again and pressing send. */
+const TRY_AGAIN: Record<string, string> = {
+  FLOW_CHANGED: 'The consent options were just updated. Please review them and send again.',
+  TICKET_EXPIRED: 'That took too long. Please send it again.',
+  RATE_LIMITED: 'Too many attempts. Please wait a moment and send it again.'
+};
+
+export default function RequestDemoPage({
+  quote = null,
+  collector = null
+}: {
+  quote?: { selection: QuoteRequestSelection; summary: QuoteRequestSummary } | null;
+  /** The Obedien consent form; null = our own checkbox. */
+  collector?: CollectorConfig | null;
+}) {
   usePublicScene('request-demo');
   const [form, setForm] = useState(EMPTY);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
+  const [collectorStatus, setCollectorStatus] = useState<CollectorStatus>('loading');
+  const collectorRef = useRef<CollectorHandle>(null);
+  /** The email the consent choice was saved for, so a second try does not save it again. */
+  const consentSavedFor = useRef('');
+  // If Obedien can't be reached, our own checkbox takes over: a request is never lost to it.
+  const collectorOn = !!collector && collectorStatus !== 'unavailable';
 
   const set = <K extends keyof typeof EMPTY>(k: K, v: (typeof EMPTY)[K]) => {
     setForm((f) => ({ ...f, [k]: v }));
     setErrors((e) => ({ ...e, [k]: '' }));
   };
 
+  function showOwnCheckbox(): false {
+    setCollectorStatus('unavailable');
+    setErrors({ consent: 'Please tick this box, then send again.' });
+    return false;
+  }
+
+  /** Saves the visitor's choices in Obedien. False = not saved; the form says what to do. */
+  async function saveConsent(): Promise<boolean> {
+    const consentForm = collectorRef.current;
+    const email = form.email.trim().toLowerCase();
+    if (consentSavedFor.current && consentSavedFor.current === email) return true;
+    if (consentSavedFor.current) {
+      consentSavedFor.current = '';
+      consentForm?.startOver();
+      setErrors({ consent: 'You changed your email. Please choose your consent options again.' });
+      return false;
+    }
+    if (!consentForm || collectorStatus !== 'ready') {
+      setErrors({ consent: 'The consent options are still loading. Please try again in a moment.' });
+      return false;
+    }
+    if (consentForm.requiredMissing()) {
+      setErrors({ consent: 'Please agree to the required option so we can reply to you.' });
+      return false;
+    }
+    const res = await fetch('/api/public/demo-request/consent', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(form)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 400 || res.status === 429) {
+      setErrors(data.fields || {});
+      setError(data.error || 'Could not send your request.');
+      return false;
+    }
+    if (!res.ok) return showOwnCheckbox();
+    if (!data.assertion) return true;
+    try {
+      if ((await consentForm.save(data.assertion)) === 'reject') {
+        consentForm.startOver();
+        setErrors({ consent: 'Please agree to be contacted so we can reply to you.' });
+        return false;
+      }
+      consentSavedFor.current = email;
+      return true;
+    } catch (err) {
+      const message = TRY_AGAIN[(err as { code?: string }).code || ''];
+      if (!message) return showOwnCheckbox();
+      setError(message);
+      return false;
+    }
+  }
+
   async function submit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
     setError('');
+    setErrors({});
     try {
+      if (collectorOn && !(await saveConsent())) return;
+      const request = collectorOn ? { ...form, consent: true, consentRecorded: true } : form;
       const res = await fetch('/api/public/demo-request', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(quote ? { ...form, quote: quote.selection } : form)
+        body: JSON.stringify(quote ? { ...request, quote: quote.selection } : request)
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -195,10 +274,14 @@ export default function RequestDemoPage({ quote = null }: { quote?: { selection:
                   <input tabIndex={-1} autoComplete="off" value={form.website} onChange={(e) => set('website', e.target.value)} />
                 </label>
 
-                <label className={styles.consent}>
-                  <input type="checkbox" checked={form.consent} onChange={(e) => set('consent', e.target.checked)} />
-                  <span>I agree to be contacted by {SITE.company} about MatrixIQ.</span>
-                </label>
+                {collector && collectorOn ? (
+                  <ConsentCollector ref={collectorRef} config={collector} onStatus={setCollectorStatus} />
+                ) : (
+                  <label className={styles.consent}>
+                    <input type="checkbox" checked={form.consent} onChange={(e) => set('consent', e.target.checked)} />
+                    <span>{CONTACT_CONSENT_TEXT}</span>
+                  </label>
+                )}
                 {errors.consent && <small className={styles.err}>{errors.consent}</small>}
 
                 {error && <p className={styles.formError} role="alert">{error}</p>}

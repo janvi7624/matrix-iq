@@ -3,6 +3,8 @@ import { BRAND } from '@/lib/branding';
 import { escapeHtml } from '@/lib/email/templates/layout';
 import { verifyUnsubscribe } from '@/lib/unsubscribeToken';
 import { recordUnsubscribe } from '@/lib/festivalCampaignStore';
+import { reportMarketingWithdrawal } from '@/lib/obedien/reports';
+import { NANTA_ORG_ID } from '@/lib/tenant/organizations';
 
 // PUBLIC (no session) — the unsubscribe link in client emails (festival greetings,
 // approved pitches).
@@ -52,5 +54,7 @@ export async function POST(request: NextRequest) {
   } catch {
     return page('Something went wrong', '<p style="color:#6b7280; font-size:14px;">Please try again in a few minutes.</p>', 500);
   }
+  // Our own list above already stops the mail; this keeps the consent record in Obedien true.
+  await reportMarketingWithdrawal(email, org || NANTA_ORG_ID);
   return page('You have been unsubscribed', `<p style="color:#374151; font-size:14px;">${escapeHtml(email)} will no longer receive marketing and greeting emails from us.</p>`);
 }

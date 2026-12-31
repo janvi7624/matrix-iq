@@ -32,7 +32,7 @@ export interface DemoRequestResult {
 }
 
 /** Sales department manager(s): the department named exactly "Sales". */
-async function findSalesManagers() {
+export async function findSalesManagers() {
   const all = await listDepartmentManagers();
   const key = Object.keys(all).find((k) => /^sales$/i.test(k.trim())) ?? Object.keys(all).find((k) => /\bsales\b/i.test(k));
   return key ? all[key] : [];

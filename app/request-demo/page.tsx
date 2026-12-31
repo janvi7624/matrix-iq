@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import RequestDemoPage from '@/components/landing/RequestDemoPage';
+import { collectorConfig } from '@/lib/obedien/config';
 import { parseQuoteRequest, summarizeQuoteRequest } from '@/lib/quoteRequest';
 import { INDEXABLE, SHARE_IMAGE, breadcrumbJsonLd, jsonLdHtml } from '@/lib/seo';
 
@@ -31,7 +32,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   const summary = selection ? await summarizeQuoteRequest(selection).catch(() => null) : null;
   return (
     <>
-      <RequestDemoPage quote={selection && summary ? { selection, summary } : null} />
+      <RequestDemoPage quote={selection && summary ? { selection, summary } : null} collector={collectorConfig()} />
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={jsonLdHtml(breadcrumbJsonLd([{ name: 'Home', path: '/' }, { name: 'Request a demo', path: '/request-demo' }]))}

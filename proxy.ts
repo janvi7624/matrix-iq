@@ -56,6 +56,9 @@ const PUBLIC_PATHS = new Set([
   '/api/auth/logout',
   '/manifest.webmanifest',
   '/api/integrations/meta/webhook',
+  // Obedien consent changes: the HMAC signature over the raw body is the check,
+  // and with OBEDIEN_WEBHOOK_SECRET unset the route refuses every request.
+  '/api/integrations/obedien/webhook',
   '/api/cron/daily-report-sweep',
   '/api/cron/backoffice-monthly-summary',
   '/api/cron/daily-report-monthly-summary',
@@ -209,7 +212,10 @@ async function passThrough(request: NextRequest, orgId: string | null, rewriteTo
 
 /** This request's nonce policy, or null when nonces are off for this build. */
 function pageCsp(nonce: string = createNonce()): { key: string; value: string } | null {
-  return nonceCspHeader({ CSP_MODE: process.env.MX_CSP_MODE, CSP_SCRIPT_NONCE: process.env.MX_CSP_SCRIPT_NONCE, NODE_ENV: process.env.NODE_ENV }, nonce);
+  return nonceCspHeader(
+    { CSP_MODE: process.env.MX_CSP_MODE, CSP_SCRIPT_NONCE: process.env.MX_CSP_SCRIPT_NONCE, CONSENT_ORIGINS: process.env.MX_CSP_CONSENT_ORIGINS, NODE_ENV: process.env.NODE_ENV },
+    nonce
+  );
 }
 
 /** 128 random bits, base64: unguessable and new for every request. */

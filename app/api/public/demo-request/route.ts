@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getClientIp } from '@/lib/requestIp';
 import { takeRateLimitSlots } from '@/lib/platform/rateLimits';
+import { isHoneypotFilled, parseDemoRequest } from '@/lib/demoRequestFields';
 import { ingestDemoRequest } from '@/lib/demoRequestIntake';
 import { parseQuoteRequest, summarizeQuoteRequest } from '@/lib/quoteRequest';
 import { ingestQuoteRequest } from '@/lib/quoteRequestIntake';
-import { INDUSTRY_OPTIONS, INTEREST_OPTIONS, TEAM_SIZE_OPTIONS } from '@/lib/landingContent';
+import { CONTACT_CONSENT_TEXT } from '@/lib/landingContent';
+import { recordConsentGiven } from '@/lib/obedien/reports';
 
 // PUBLIC (no session) — the website's "Request a demo" form. Guarded by a
 // honeypot field, a per-IP rate limit and strict field validation. The reply
@@ -15,55 +17,23 @@ import { INDUSTRY_OPTIONS, INTEREST_OPTIONS, TEAM_SIZE_OPTIONS } from '@/lib/lan
 // app instance and kept across restarts, docs/enterprise-saas-audit.md §20).
 const DEMO_REQUEST_LIMIT = { max: 5, windowMs: 60 * 60 * 1000 };
 
-const str = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '');
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-
 export async function POST(request: NextRequest) {
   const body = await request.json().catch(() => null);
   if (!body || typeof body !== 'object') return NextResponse.json({ error: 'Invalid request' }, { status: 400 });
 
-  // Honeypot: real visitors never see or fill this field. Pretend success.
-  if (str(body.website, 200)) return NextResponse.json({ ok: true });
+  // Honeypot: pretend success.
+  if (isHoneypotFilled(body)) return NextResponse.json({ ok: true });
 
   const ip = getClientIp(request) || 'unknown';
   if (!(await takeRateLimitSlots([`demo-request:${ip}`], DEMO_REQUEST_LIMIT))) {
     return NextResponse.json({ error: 'Too many requests. Please try again later, or call us.' }, { status: 429 });
   }
 
-  const name = str(body.name, 120);
-  const company = str(body.company, 160);
-  const email = str(body.email, 160).toLowerCase();
-  const mobileDigits = str(body.mobile, 30).replace(/[^\d+]/g, '');
-  const errors: Record<string, string> = {};
-  if (name.length < 2) errors.name = 'Please enter your name.';
-  if (company.length < 2) errors.company = 'Please enter your company.';
-  if (!EMAIL_RE.test(email)) errors.email = 'Please enter a valid email.';
-  if (mobileDigits.replace(/\D/g, '').length < 8 || mobileDigits.replace(/\D/g, '').length > 15) errors.mobile = 'Please enter a valid mobile number.';
+  const { contact, errors } = parseDemoRequest(body);
   if (body.consent !== true) errors.consent = 'Please agree to be contacted.';
   if (Object.keys(errors).length) return NextResponse.json({ error: 'Please check the highlighted fields.', fields: errors }, { status: 400 });
 
-  const interests = Array.isArray(body.interests) ? body.interests.filter((i: unknown): i is string => typeof i === 'string' && INTEREST_OPTIONS.includes(i)) : [];
-  // Allow-list, never free text: this is a public endpoint, and these three
-  // values are stored as structured columns that rules read, so anything not
-  // on the list becomes '' rather than being persisted as typed.
-  const industry = INDUSTRY_OPTIONS.includes(body.industry) ? (body.industry as string) : '';
-  const teamSize = TEAM_SIZE_OPTIONS.includes(body.teamSize) ? (body.teamSize as string) : '';
-  const preferredDate = /^\d{4}-\d{2}-\d{2}$/.test(str(body.preferredDate, 10)) ? str(body.preferredDate, 10) : '';
-
   try {
-    const contact = {
-      name,
-      company,
-      mobile: mobileDigits,
-      email,
-      designation: str(body.designation, 120),
-      city: str(body.city, 80),
-      industry,
-      teamSize,
-      interests,
-      preferredDate,
-      message: typeof body.message === 'string' ? body.message.trim().slice(0, 2000) : ''
-    };
     // From /pricing "Request a quotation": keys and numbers only, priced here.
     // A quotation request goes to the Platform (Plans → Quotation requests),
     // its own row every time — not a lead in any organization. If the choice
@@ -77,6 +47,9 @@ export async function POST(request: NextRequest) {
       : null;
     if (selection && summary) await ingestQuoteRequest({ ...contact, selection, summary, ip });
     else await ingestDemoRequest(contact, ip);
+    // The Obedien form records the visitor's choices itself; our own checkbox
+    // (Obedien not set up for the page, or not reachable) is recorded here.
+    if (body.consentRecorded !== true) await recordConsentGiven('contact', contact.email, CONTACT_CONSENT_TEXT);
     return NextResponse.json({ ok: true });
   } catch (error) {
     console.error('[demo-request] failed:', error instanceof Error ? error.message : error);

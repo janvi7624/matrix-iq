@@ -81,6 +81,7 @@ Customer-supplied hosts (database hosts) are resolved, checked and **pinned** be
 | An organization's connection tests and verifications | 5 per organization per 10 minutes |
 | An organization's new infrastructure requests | 10 per organization per hour |
 | The public demo-request form | 5 per IP per hour |
+| The consent step before it (`/api/public/demo-request/consent`) | 10 per IP per hour |
 | CSP reports | 60 logged per minute; bodies over 16 KB refused |
 | Organization sign-in | 8 failures in a row per username in 15 minutes (`login_history`, in the organization's own database) |
 

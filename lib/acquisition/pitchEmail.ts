@@ -5,6 +5,8 @@ import { sendEmail, isEmailConfigured } from '../email/emailService';
 import { renderPitchEmail } from './pitchEmailTemplate';
 import { buildUnsubscribeUrl } from '../unsubscribeToken';
 import { normalizeEmail } from '../festivalCampaignPlan';
+import { isPermitted } from '../obedien/client';
+import { marketingPurposeKey } from '../obedien/config';
 import { clientContacts } from './clientMaster';
 import { getProspect, latestReply, listPitches } from './store';
 
@@ -21,6 +23,8 @@ import { getProspect, latestReply, listPitches } from './store';
 //     quotations and reports at risk. A salesperson sends those from their own
 //     mailbox (pitchMailto.ts).
 //   - the address has not unsubscribed (shared email_unsubscribes list).
+//   - with Obedien set up, the person has agreed to marketing mail; no answer
+//     from Obedien counts as no (docs/obedien.md).
 //   - the company has not replied that it is not interested.
 //   - never twice for the same pitch (the audit row is the marker; it holds no
 //     address, because audit rows are permanent).
@@ -59,6 +63,8 @@ export async function emailApprovedPitch(org: string, prospectId: string, actorU
     if (await alreadyEmailed(prospectId, marker)) return { sent: false, note: 'Already emailed.' };
     const optedOut = await db.EmailUnsubscribe.count({ where: { email: to } as never });
     if ((optedOut as unknown as number) > 0) return { sent: false, note: `${to} has unsubscribed — not sent.` };
+    const purpose = marketingPurposeKey(org);
+    if (purpose && !(await isPermitted(to, purpose))) return { sent: false, note: `${to} has not agreed to marketing emails (Obedien) — not sent.` };
 
     const live = isPitchEmailLive();
     if (live) {

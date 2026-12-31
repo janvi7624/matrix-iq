@@ -1,11 +1,14 @@
 import { after } from 'next/server';
 import { runAsOrg } from '../tenant/context';
+import { OBEDIEN_ORG_ID } from '../obedien/config';
+import { recordConsentGiven } from '../obedien/reports';
 import { HiringError } from './db';
 import { createApplication, parseApplicant } from './applicationStore';
 import { getHiringSettings } from './settingsStore';
 import { processApplication } from './analysis';
 import { sendCandidateEmail } from './notify';
 import { recordConnectorApplication, type ConnectorRecord } from './connectorStore';
+import { APPLICATION_CONSENT_TEXT } from './publicFormat';
 import { RESUME_MAX_BYTES } from './resumeText';
 import { jobAcceptsApplications, type ApplicationSource } from './pipeline';
 import type { JobRecord } from './jobStore';
@@ -69,6 +72,8 @@ export async function submitApplication(input: {
     createdById: input.createdById
   });
   if (input.connector) await recordConnectorApplication(input.connector.id).catch(() => undefined);
+  // Only our own careers form: a company website shows its own wording, which we never saw.
+  if (input.source === 'careers_page' && input.orgId === OBEDIEN_ORG_ID) await recordConsentGiven('recruitment', parsed.input.email, APPLICATION_CONSENT_TEXT);
 
   const settings = await getHiringSettings();
   const orgId = input.orgId;

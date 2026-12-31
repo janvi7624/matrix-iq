@@ -18,6 +18,8 @@ import { emailLogoUrl, withEmailBranding } from './email/templates/layout';
 import { safeCurrentOrgBranding } from './safeOrgBranding';
 import type { OrgBranding } from './orgBrandingShared';
 import { buildUnsubscribeUrl } from './unsubscribeToken';
+import { isPermitted } from './obedien/client';
+import { marketingPurposeKey } from './obedien/config';
 import { MarketingRequestRecord } from './types';
 import {
   FestivalCampaignStatus,
@@ -35,7 +37,8 @@ import {
   normalizeEmail,
   pickBannerPath,
   readPositiveInt,
-  shouldRaiseRequest
+  shouldRaiseRequest,
+  splitEmails
 } from './festivalCampaignPlan';
 
 // Client festival greeting campaigns.
@@ -479,7 +482,7 @@ export function previewCampaign(campaign: FestivalCampaignRecord, branding?: Org
  * every active internal employee — staff receive the exact same festival mail
  * as clients. An address that is both is de-duplicated by buildRecipients.
  */
-export async function loadRecipientPlan(): Promise<RecipientPlan> {
+export async function loadRecipientPlan(): Promise<RecipientPlan & { staff: Set<string> }> {
   const [projects, leads, unsubscribes, users] = await Promise.all([
     db.Project.findAll({ attributes: ['email', 'client_name', 'company'] }),
     db.Lead.findAll({ attributes: ['email', 'name', 'company'] }),
@@ -492,7 +495,14 @@ export async function loadRecipientPlan(): Promise<RecipientPlan> {
     ...leads.map((l) => ({ email: String(l.get('email') || ''), name: String(l.get('name') || ''), company: String(l.get('company') || '') }))
   ];
   const optedOut = new Set(unsubscribes.map((u) => normalizeEmail(String(u.get('email')))));
-  return buildRecipients(contacts, optedOut);
+  // Employees are greeted as employees, not as people we market to: no consent check for them.
+  const staff = new Set(users.filter((u) => u.status === 'active').flatMap((u) => splitEmails(u.email || '')).map(normalizeEmail));
+  return { ...buildRecipients(contacts, optedOut), staff };
+}
+
+/** With Obedien set up, clients get the greeting only if they agreed to marketing mail (docs/obedien.md). */
+export async function campaignNeedsConsent(): Promise<boolean> {
+  return !!marketingPurposeKey(await sqlOrgId('festival consent'));
 }
 
 /** A real test send to the reviewer's own address — never to a client. */
@@ -545,15 +555,31 @@ export async function executeCampaignSend(id: string, now: Date = new Date()): P
   // Resolved once for the whole send, not per recipient.
   const branding = await safeCurrentOrgBranding();
   const orgId = await sqlOrgId('unsubscribe link');
+  const purpose = marketingPurposeKey(orgId);
 
   await db.FestivalCampaign.update({ recipient_count: plan.recipients.length, dry_run: !live } as never, { where: { id } as never });
 
   let sent = 0;
   let failed = 0;
   let alreadyDone = 0;
+  let notAgreed = 0;
 
   for (let i = 0; i < plan.recipients.length; i += BATCH_SIZE) {
-    const batch = plan.recipients.slice(i, i + BATCH_SIZE);
+    let batch = plan.recipients.slice(i, i + BATCH_SIZE);
+    if (purpose) {
+      // Asked right before each batch goes out, so a withdrawal counts even mid-send.
+      let agreed: boolean[];
+      try {
+        agreed = await Promise.all(batch.map((r) => plan.staff.has(r.email) || isPermitted(r.email, purpose)));
+      } catch (error) {
+        // Obedien can't be asked: nobody is mailed on a guess. Back to approved, so
+        // the next sweep today goes on from here (recipients already done are skipped).
+        await db.FestivalCampaign.update({ status: 'approved' } as never, { where: { id, status: 'sending' } as never });
+        throw error;
+      }
+      notAgreed += agreed.filter((ok) => !ok).length;
+      batch = batch.filter((_, n) => agreed[n]);
+    }
     await Promise.all(batch.map(async (recipient) => {
       let sendRow: InstanceType<typeof db.FestivalCampaignSend>;
       try {
@@ -597,8 +623,8 @@ export async function executeCampaignSend(id: string, now: Date = new Date()): P
     id,
     `${live ? 'Festival email sent' : 'Festival email DRY RUN'}: ${campaign.festival_name}`,
     live
-      ? `Sent to ${totalSent} recipient${totalSent === 1 ? '' : 's'} (clients + employees)${totalFailed ? `, ${totalFailed} failed` : ''}. Skipped ${plan.invalid} invalid and ${plan.unsubscribed} unsubscribed address(es).`
-      : `Real client mail is switched off (FESTIVAL_CLIENT_MAIL_ENABLED), so nothing was sent. It would have gone to ${totalSent} client(s).`,
+      ? `Sent to ${totalSent} recipient${totalSent === 1 ? '' : 's'} (clients + employees)${totalFailed ? `, ${totalFailed} failed` : ''}. Skipped ${plan.invalid} invalid and ${plan.unsubscribed} unsubscribed address(es)${purpose ? `, and ${notAgreed} without marketing consent in Obedien` : ''}.`
+      : `Real client mail is switched off (FESTIVAL_CLIENT_MAIL_ENABLED), so nothing was sent. It would have gone to ${totalSent} client(s)${purpose ? `; ${notAgreed} have no marketing consent in Obedien` : ''}.`,
     'festival_campaign_sent'
   );
 
@@ -610,7 +636,9 @@ async function skipCampaign(row: InstanceType<typeof db.FestivalCampaign>, festi
     where: { id: row.get('id'), status: { [Op.in]: ['awaiting_creative', 'pending_approval', 'approved'] } } as never
   });
   if (!count) return false;
-  await notifyApprovers(row.get('id') as string, `Festival email NOT sent: ${festivalName}`, `It was not approved in time, so no client was emailed for ${festivalName}.`, 'festival_campaign_skipped');
+  await notifyApprovers(row.get('id') as string, `Festival email NOT sent: ${festivalName}`, row.get('status') === 'approved'
+    ? `It was approved but could not be sent on the day, so not every client was emailed for ${festivalName}.`
+    : `It was not approved in time, so no client was emailed for ${festivalName}.`, 'festival_campaign_skipped');
   return true;
 }
 

@@ -1,6 +1,6 @@
 import os from 'node:os';
 import type { NextConfig } from "next";
-import { cspHeaders, cspMode, scriptNonceEnabled } from "./lib/security/contentSecurityPolicy.js";
+import { consentOrigins, cspHeaders, cspMode, scriptNonceEnabled } from "./lib/security/contentSecurityPolicy.js";
 
 // How many worker processes `next build` may fork for compilation and static
 // generation. Left alone, Next forks one per CPU — which is the right answer on
@@ -85,6 +85,7 @@ const nextConfig: NextConfig = {
   env: {
     MX_CSP_MODE: cspMode(process.env),
     MX_CSP_SCRIPT_NONCE: scriptNonceEnabled(process.env) ? 'on' : 'off',
+    MX_CSP_CONSENT_ORIGINS: consentOrigins(process.env).join(' '),
   },
   async headers() {
     return [
