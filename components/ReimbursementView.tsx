@@ -29,7 +29,8 @@ import EmptyState from './ui/EmptyState';
 import Dropdown from './ui/Dropdown';
 import { useFileDrop } from './ui/useFileDrop';
 import { useOrgBranding } from '@/lib/shellDataStore';
-import StageTimeline, { StageTimelineStep } from '@/components/StageTimeline';
+import StageTimeline from '@/components/StageTimeline';
+import { reimbursementTimeline } from '@/lib/reimbursementTimeline';
 
 interface Props {
   currentUser: { username: string; role: UserRole; isPrivileged: boolean; isReviewer: boolean; isTopAdmin: boolean };
@@ -202,19 +203,11 @@ function SheetDetailHeader({
   );
 }
 
-/** The sheet's dated stages — submitted, manager, HR, paid — with who and when. */
+/** The sheet's approval steps — submitted, manager, HR, payment — with who and when. */
 function ApprovalTrail({ sheet }: { sheet: ReimbursementSheetRecord }) {
-  if (sheet.status === 'draft') return null;
-  // A department manager's own sheet skips manager review (submitDirectToHr):
-  // no manager stage was ever owed, so none is shown as pending.
-  const skippedManager = !sheet.manager_name && !!sheet.hr_reviewed_at || (sheet.status === 'manager_approved' && !sheet.manager_name);
-  const steps: StageTimelineStep[] = [
-    { label: 'Submitted', at: sheet.submitted_at, by: sheet.creator_name },
-    ...(skippedManager ? [] : [{ label: 'Manager approved', at: sheet.manager_action_at, by: sheet.manager_name, note: sheet.manager_remarks ? `“${sheet.manager_remarks}”` : null }]),
-    { label: 'HR approved', at: sheet.hr_reviewed_at, by: sheet.hr_reviewer_name, note: sheet.hr_remarks ? `“${sheet.hr_remarks}”` : null },
-    { label: 'Paid', at: sheet.accounts_completed_at, by: sheet.accounts_handler_name, note: sheet.payment_reference ? `Ref: ${sheet.payment_reference}` : null }
-  ];
-  return <div className={styles.sdTrail}><StageTimeline title="Timeline" steps={steps} /></div>;
+  const steps = reimbursementTimeline(sheet);
+  if (!steps.length) return null;
+  return <div className={styles.sdTrail}><StageTimeline title="Approval timeline" steps={steps} /></div>;
 }
 
 export default function ReimbursementView({ currentUser }: Props) {

@@ -4,7 +4,8 @@ import type { ChatProvider } from '../../ai/chat/types';
 
 // One ai_runs row per provider attempt. Tokens, cost and a FIXED status/code
 // only: output_json is {} (the column is NOT NULL, db/models/aiRun.js:56),
-// raw_prompt stays NULL, error_message is a ChatErrorCode — never provider
+// raw_prompt stays NULL, error_message is a ChatErrorCode plus the HTTP status and
+// known error words (lib/ai/providerFailure.ts) — never provider
 // text, chat text or tool results.
 
 const STATUS: Record<string, string> = { ok: 'ok', timeout: 'timeout', refused: 'refused', no_key: 'no_key' };
@@ -33,7 +34,7 @@ export async function logChatAttempts(opts: {
       latency_ms: 0,
       usage_unknown: !a.usage,
       status: STATUS[a.outcome] ?? 'provider_error',
-      error_message: a.outcome === 'ok' ? '' : a.outcome,
+      error_message: a.outcome === 'ok' ? '' : [a.outcome, a.detail].filter(Boolean).join(' · '),
       attempts: 1,
       retrieval_mode: 'chat',
       output_json: {},

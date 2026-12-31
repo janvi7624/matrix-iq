@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { providerAllowedForDataClass, CHAT_HARD_BLOCKED_PROVIDERS } from '../../lib/ai/providerPolicy';
 import { AI_PROVIDER_NAMES, AI_SETTINGS_DEFAULTS, type AIDataClass, type AIProviderName } from '../../lib/ai/types';
 import { normalizeAiSettings } from '../../lib/ai/aiSettingsStore';
-import { filterChatCandidates, guardedChatStream } from '../../lib/ai/chat/guardedChat';
+import { filterChatCandidates, guardedChatStream, type GuardedChatOutcome } from '../../lib/ai/chat/guardedChat';
 import { createStubChatProvider, stubProviderAllowed } from '../../lib/ai/chat/stubProvider';
 import { createAnthropicChatProvider, createOpenAiCompatibleChatProvider, type ChatFetch } from '../../lib/ai/chat/adapters';
 import { type PricingLookup, InMemoryCostLedger, pricingFor, reservationUsd, settledUsd } from '../../lib/ai/chat/cost';
@@ -257,13 +257,38 @@ describe('streaming adapters (fake fetch, no network)', () => {
     ]);
   });
 
-  it('HTTP error → fixed code only; provider body never read', async () => {
+  it('HTTP error → fixed code and status only; provider text never leaves', async () => {
     const body = sseBody(['{"error":"your prompt was: SECRET LEAD NOTES"}']);
     const fetch: ChatFetch = vi.fn(async () => ({ ok: false, status: 400, body }));
     const p = createOpenAiCompatibleChatProvider('openai', 'm', { fetch, env: { OPENAI_API_KEY: 'k' } });
     const events = await collect(p.stream(req));
-    expect(events).toEqual([{ type: 'error', code: 'provider_error' }]);
+    expect(events).toEqual([{ type: 'error', code: 'provider_error', detail: 'HTTP 400' }]);
     expect(JSON.stringify(events)).not.toMatch(/SECRET/);
+  });
+
+  it('HTTP error → known error words reach the run log, never the chat', async () => {
+    const error = { message: 'SECRET LEAD NOTES', type: 'invalid_request_error', code: 'SECRET CODE', param: 'reasoning_effort' };
+    const fetch: ChatFetch = async () => ({ ok: false, status: 400, body: new Response(JSON.stringify({ error })).body });
+    const p = createOpenAiCompatibleChatProvider('openai', 'm', { fetch, env: { OPENAI_API_KEY: 'k' } });
+    const outcome: GuardedChatOutcome = { provider: null, attempts: [] };
+    const settings = { realLeadDataApprovedProviders: [] as AIProviderName[], internalChatApprovedProviders: ['openai'] as AIProviderName[] };
+    const events = await collect(guardedChatStream('internal_chat', [p], req, settings, mkCost(), outcome, PROD_ENV));
+    expect(events).toEqual([{ type: 'error', code: 'provider_error' }]);
+    expect(outcome.attempts[0]).toMatchObject({ outcome: 'provider_error', detail: 'HTTP 400 · invalid_request_error · reasoning_effort' });
+  });
+
+  it('sends reasoning_effort none with tools, only to the models that need it', async () => {
+    const sent = async (model: string, tools: ChatRequest['tools'], name: 'openai' | 'groq' = 'openai') => {
+      let body: Record<string, unknown> = {};
+      const fetch: ChatFetch = async (_u, i) => { body = JSON.parse(i.body); return { ok: false, status: 500, body: null }; };
+      await collect(createOpenAiCompatibleChatProvider(name, model, { fetch, env: { OPENAI_API_KEY: 'k', GROQ_API_KEY: 'k' } }).stream({ ...req, tools }));
+      return body.reasoning_effort;
+    };
+    const tools = [{ name: 't', description: 'd', parameters: {} }];
+    for (const m of ['gpt-6-luna', 'gpt-6-sol', 'gpt-6-luna-2026-08-01', 'gpt-5.6', 'gpt-5.6-terra']) expect(await sent(m, tools), m).toBe('none');
+    for (const m of ['gpt-6.1-sol', 'gpt-6-astra', 'gpt-4.1-mini', 'gpt-5']) expect(await sent(m, tools), m).toBeUndefined();
+    expect(await sent('gpt-6-luna', [])).toBeUndefined();
+    expect(await sent('gpt-6-luna', tools, 'groq')).toBeUndefined();
   });
 
   it('no key → no_key, fetch never called', async () => {

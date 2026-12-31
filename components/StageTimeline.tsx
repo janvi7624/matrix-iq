@@ -1,11 +1,11 @@
+'use client';
+
+import { useState } from 'react';
+import { Check, Clock, Minus, Undo2 } from 'lucide-react';
+import type { TimelineStep } from '@/lib/types';
 import styles from './stageTimeline.module.css';
 
-export interface StageTimelineStep {
-  label: string;
-  at: string | null;
-  by?: string | null;
-  note?: string | null;
-}
+const ICON = { done: Check, current: Clock, returned: Undo2, skipped: Minus } as const;
 
 function formatStamp(iso: string): string {
   const d = new Date(iso);
@@ -13,48 +13,44 @@ function formatStamp(iso: string): string {
   return d.toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
-function daysBetween(a: string, b: string): number | null {
-  const ms = new Date(b).getTime() - new Date(a).getTime();
-  return Number.isFinite(ms) && ms >= 0 ? Math.floor(ms / 86_400_000) : null;
+/** " · 9 days so far": days since the last dated step. Empty when under a day or unknown. */
+function sinceLastStep(steps: TimelineStep[], now: number): string {
+  const last = steps.reduce((max, s) => Math.max(max, s.at ? new Date(s.at).getTime() || 0 : 0), 0);
+  const days = last ? Math.floor((now - last) / 86_400_000) : 0;
+  return days > 0 ? ` · ${days} day${days === 1 ? '' : 's'} so far` : '';
 }
 
 /**
- * The dated stages of a request, oldest first: done stages show who and when
- * (with the days taken since the previous stage); the next undone stage is
- * marked "Pending", later ones are greyed out.
+ * Where a request is now, in one line, then every step with its status, who
+ * did it and when. `hold` = payment is on hold.
  */
-export default function StageTimeline({ steps, title }: { steps: StageTimelineStep[]; title?: string }) {
+export default function StageTimeline({ steps, title, hold }: { steps: TimelineStep[]; title?: string; hold?: boolean }) {
+  const [openedAt] = useState(() => Date.now());
   if (!steps.length) return null;
-  const firstPending = steps.findIndex((s) => !s.at);
-  // Days since the previous dated stage, worked out up front.
-  const gaps = steps.map((s, i) => {
-    if (!s.at) return null;
-    const prev = steps.slice(0, i).reverse().find((p) => p.at);
-    return prev?.at ? daysBetween(prev.at, s.at) : null;
-  });
+  const active = steps.find((s) => s.state === 'current' || s.state === 'returned');
+  const onHold = !!hold && active?.state === 'current';
+  const tone = !active ? styles.ok : active.state === 'returned' || onHold ? styles.bad : styles.wait;
   return (
     <div className={styles.wrap}>
       {title && <div className={styles.title}>{title}</div>}
+      <div className={`${styles.now} ${tone}`}>
+        {active ? onHold ? 'Payment is on hold' : `${active.headline}${sinceLastStep(steps, openedAt)}` : 'All steps finished'}
+      </div>
       <ol className={styles.list}>
         {steps.map((s, i) => {
-          const done = !!s.at;
-          const state = done ? styles.done : i === firstPending ? styles.current : styles.later;
-          const gap = gaps[i];
+          const Icon = s.state === 'later' ? null : ICON[s.state];
+          const when = s.at ? formatStamp(s.at) : '';
+          const who = s.state === 'done' || s.state === 'returned' ? [s.by, when || 'Date not recorded'].filter(Boolean).join(' · ') : '';
           return (
-            <li key={s.label} className={`${styles.step} ${state}`}>
-              <span className={styles.dot} aria-hidden="true" />
+            <li key={s.label} className={`${styles.step} ${styles[s.state]}`} aria-current={s === active ? 'step' : undefined}>
+              <span className={styles.dot} aria-hidden="true">{Icon ? <Icon size={14} strokeWidth={2.5} /> : i + 1}</span>
               <div className={styles.body}>
                 <div className={styles.top}>
                   <span className={styles.label}>{s.label}</span>
-                  {done ? <span className={styles.when}>{formatStamp(s.at!)}</span> : <span className={styles.when}>{i === firstPending ? 'Pending' : '—'}</span>}
+                  <span className={styles.pill}>{onHold && s === active ? 'On hold' : s.status}</span>
                 </div>
-                {(done && s.by) || gap !== null ? (
-                  <div className={styles.meta}>
-                    {done && s.by ? <>by {s.by}</> : null}
-                    {gap !== null ? <span className={styles.gap}>{gap === 0 ? 'same day' : `+${gap} day${gap === 1 ? '' : 's'}`}</span> : null}
-                  </div>
-                ) : null}
-                {s.note && <div className={styles.note}>{s.note}</div>}
+                {who && <div className={styles.meta}>{who}</div>}
+                {s.note && <div className={styles.meta}>{s.note}</div>}
               </div>
             </li>
           );
