@@ -109,5 +109,5 @@ describe('the built-in records stay on the server', () => {
       }
     }
     expect(bad).toEqual([]);
-  });
+  }, 30_000); // reads every client file; slow on a busy machine
 });
