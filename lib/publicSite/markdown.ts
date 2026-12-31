@@ -3,6 +3,7 @@ import { planLines } from '../chat/public/siteGuide';
 import { FEATURE_PAGES, findFeaturePage, type FeaturePageContent } from '../featurePages';
 import { CONTROL, FLOW, HERO, MODULES, SITE } from '../landingContent';
 import type { PublicPricingCatalog } from '../publicPricing';
+import { CATEGORY_PAGE, GUIDE_PAGES, RESOURCES_PAGE } from './guidePages';
 import { INFO_PAGES, type InfoPageContent } from './infoPages';
 
 // Markdown copies of the public pages, for agents that ask for text/markdown
@@ -15,11 +16,13 @@ const bullets = (items: { title: string; body: string }[]) => items.map((i) => `
 const questions = (faq: { q: string; a: string }[]) => faq.map((f) => `### ${f.q}\n\n${f.a}`).join('\n\n');
 const join = (...blocks: string[]) => `${blocks.join('\n\n')}\n`;
 
+const TEXT_PAGES = [...INFO_PAGES, CATEGORY_PAGE, RESOURCES_PAGE, ...GUIDE_PAGES];
+
 const PAGES_LIST = [
   `- ${link('Features', '/features')}`,
   `- ${link('Pricing', '/pricing')}`,
   `- ${link('Request a demo', '/request-demo')}`,
-  ...INFO_PAGES.map((p) => `- ${link(p.navLabel, p.path)}`)
+  ...TEXT_PAGES.map((p) => `- ${link(p.navLabel, p.path)}`)
 ].join('\n');
 
 function home(): string {
@@ -85,7 +88,7 @@ function info(p: InfoPageContent): string {
   return join(
     `# ${p.h1}`,
     p.lead,
-    ...p.sections.flatMap((s) => [`## ${s.title}`, ...(s.body ?? []), ...(s.links ? [s.links.map((l) => `- ${link(l.label, l.href)}`).join('\n')] : [])])
+    ...p.sections.flatMap((s) => [`## ${s.title}`, ...(s.body ?? []), ...(s.points ? [s.points.map((t, i) => `${s.steps ? `${i + 1}.` : '-'} ${t}`).join('\n')] : []), ...(s.links ? [s.links.map((l) => `- ${link(l.label, l.href)}`).join('\n')] : [])])
   );
 }
 
@@ -95,7 +98,7 @@ export async function publicPageMarkdown(path: string, loadCatalog: () => Promis
   if (path === '/features') return features();
   if (path === '/pricing') return pricing(await loadCatalog());
   if (path === '/request-demo') return requestDemo();
-  const page = INFO_PAGES.find((p) => p.path === path);
+  const page = TEXT_PAGES.find((p) => p.path === path);
   if (page) return info(page);
   const slug = /^\/features\/([^/]+)$/.exec(path)?.[1];
   const found = slug ? findFeaturePage(slug) : undefined;

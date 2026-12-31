@@ -1,6 +1,7 @@
 import Link from '@/components/ui/AppLink';
 import { ArrowRight, Check, ChevronRight, Sparkles } from 'lucide-react';
 import type { FeaturePageContent } from '@/lib/featurePages';
+import { guideForFeature } from '@/lib/publicSite/guidePages';
 import { SiteFooter } from './LandingPage';
 import SiteHeader from './SiteHeader';
 import FeatureMotion from './FeatureMotion';
@@ -11,6 +12,7 @@ import styles from './featurePage.module.css';
 // One public product page (/features/<slug>). Same tokens, header, footer and
 // buttons as the landing and pricing pages; content from lib/featurePages.ts.
 export default function FeaturePage({ page, related }: { page: FeaturePageContent; related: FeaturePageContent[] }) {
+  const guide = guideForFeature(page.slug);
   return (
     <div className={base.page} data-feature-root>
       <a href="#main" className={base.skip}>Skip to content</a>
@@ -133,6 +135,7 @@ export default function FeaturePage({ page, related }: { page: FeaturePageConten
                 </details>
               ))}
             </div>
+            {guide && <p className={styles.lead}>Read the guide: <Link href={guide.path} style={{ textDecoration: 'underline' }}>{guide.h1}</Link></p>}
           </div>
         </section>
 
