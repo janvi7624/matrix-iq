@@ -185,7 +185,6 @@ export const PAGE_ROUTES: readonly string[] = [
   '/settings/billing',
   '/settings/billing/[id]',
   '/settings/billing/receipts/[paymentId]',
-  '/settings/infrastructure',
   '/share/design/[token]',
   '/site-visits',
   '/support',
