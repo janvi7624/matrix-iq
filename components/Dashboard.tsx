@@ -357,6 +357,12 @@ export default function Dashboard({ currentUser }: DashboardProps) {
     void loadDashboard(true).finally(() => setMainSettled(true));
   }, []);
 
+  useEffect(() => {
+    if (!mainSettled) return;
+    void loadWidgets(true);
+    void loadHealth();
+  }, [mainSettled]);
+
   // Both dashboard payloads refreshed together on focus / slow interval, so
   // the KPI row and the health grid never show different moments in time.
   // Doubled from the shared DEFAULT_REFRESH_MS (60s) specifically for this
@@ -370,8 +376,7 @@ export default function Dashboard({ currentUser }: DashboardProps) {
   useAutoRefresh(
     async () => {
       await loadDashboard();
-      await loadWidgets();
-      await loadHealth();
+      await Promise.all([loadWidgets(), loadHealth()]);
     },
     { intervalMs: DEFAULT_REFRESH_MS * 2 }
   );
@@ -382,8 +387,9 @@ export default function Dashboard({ currentUser }: DashboardProps) {
   const [celebrationsAlreadySeen] = useState<boolean | null>(() =>
     typeof window === 'undefined' ? null : hasSeenCelebrationPopup(currentUser.username)
   );
-  async function loadCelebrations() {
-    return fetch('/api/dashboard/celebrations')
+  useEffect(() => {
+    if (!mainSettled) return;
+    fetch('/api/dashboard/celebrations')
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         setCelebrations(data?.celebrations ?? []);
@@ -393,14 +399,6 @@ export default function Dashboard({ currentUser }: DashboardProps) {
         setCelebrations([]);
         setFestival(null);
       });
-  }
-
-  // Department health is the heaviest read on the page, so it goes last: after
-  // the widgets and the celebrations, never competing with them for the
-  // server's few database connections.
-  useEffect(() => {
-    if (!mainSettled) return;
-    void Promise.allSettled([loadWidgets(true), loadCelebrations()]).then(() => loadHealth());
   }, [mainSettled]);
 
   const showCelebrations = (celebrations.length > 0 || !!festival) && celebrationsAlreadySeen === false && !celebrationsDismissed;
