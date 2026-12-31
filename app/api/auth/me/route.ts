@@ -3,6 +3,7 @@ import { SESSION_COOKIE, verifySessionToken, isSessionEpochCurrent } from '@/lib
 import { findUserById, findUserStatusById } from '@/lib/userStore';
 import { apiErrorResponse } from '@/lib/apiError';
 import { NANTA_ORG_ID } from '@/lib/tenant/organizations';
+import { isTopRole } from '@/lib/orgTopRole';
 
 export async function GET(request: NextRequest) {
   const session = await verifySessionToken(request.cookies.get(SESSION_COOKIE)?.value);
@@ -27,6 +28,7 @@ export async function GET(request: NextRequest) {
       phone: user.phone,
       email: user.email,
       role: user.role,
+      isTopAdmin: isTopRole(user.role, liveStatus.organizationId),
       isPrivileged: session.isPrivileged ?? (user.role === 'manager' || user.role === 'admin' || user.role === 'superadmin'),
       department: user.department,
       designation: user.designation

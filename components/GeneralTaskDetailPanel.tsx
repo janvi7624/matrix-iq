@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { AuditLogEntry, GeneralTaskDeadlineChangeRecord, GeneralTaskPriority, GeneralTaskRecord, GeneralTaskUpdateRecord } from '@/lib/types';
 import { GENERAL_TASK_PRIORITY_LABEL, GENERAL_TASK_PRIORITY_TONE, GENERAL_TASK_SOURCE_LABEL, GENERAL_TASK_STATUS_LABEL, GENERAL_TASK_STATUS_TONE } from '@/lib/generalTaskLabels';
@@ -46,6 +46,8 @@ type PendingAction = 'submit' | 'decline' | 'review-approve' | 'review-rework' |
 
 export interface GeneralTaskDetailPanelProps {
   taskId: string;
+  // Shown before the title, by the full-page wrapper only.
+  back?: ReactNode;
   // Fired once per successful load with (title, a short subtitle) — lets a
   // full-page wrapper (MyTaskDetailView) put the real task title into its
   // own AppShell header without a second fetch.
@@ -67,7 +69,7 @@ export interface GeneralTaskDetailPanelProps {
 // deadline-change logic renders identically whether it's reached via the
 // full-page /my-tasks/[id] route or Task Planner's slide-over Drawer. Do
 // not duplicate this logic anywhere else.
-export default function GeneralTaskDetailPanel({ taskId, onTitleChange, onChanged, onDeleted }: GeneralTaskDetailPanelProps) {
+export default function GeneralTaskDetailPanel({ taskId, back, onTitleChange, onChanged, onDeleted }: GeneralTaskDetailPanelProps) {
   const router = useRouter();
   const toast = useToast();
   const [data, setData] = useState<DetailResponse | null>(null);
@@ -337,8 +339,8 @@ export default function GeneralTaskDetailPanel({ taskId, onTitleChange, onChange
   }
 
   if (!data) {
-    if (!status || status === 'Loading...') return <SkeletonDetail panels={3} pairs={6} withTopRow={false} />;
-    return <div className={historyStyles.status}>{status}</div>;
+    if (!status || status === 'Loading...') return <>{back && <div className={gt.titleRow}>{back}</div>}<SkeletonDetail panels={3} pairs={6} withTopRow={false} /></>;
+    return <>{back && <div className={gt.titleRow}>{back}</div>}<div className={historyStyles.status}>{status}</div></>;
   }
 
   const { task, updates, deadlineChanges, activity, permissions } = data;
@@ -357,6 +359,7 @@ export default function GeneralTaskDetailPanel({ taskId, onTitleChange, onChange
     <div className={gt.wrap}>
       {/* ---- Title + labels ---- */}
       <div className={gt.titleRow}>
+        {back}
         <h2 className={gt.title}>{task.title}</h2>
         <StatusBadge tone={GENERAL_TASK_STATUS_TONE[task.status]} label={GENERAL_TASK_STATUS_LABEL[task.status]} />
         <PriorityBadge tone={GENERAL_TASK_PRIORITY_TONE[task.priority]} label={GENERAL_TASK_PRIORITY_LABEL[task.priority]} />

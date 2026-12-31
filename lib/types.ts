@@ -708,6 +708,14 @@ export interface PaymentQueueItem {
   paymentReference: string | null;
   holdReason: string | null;
   createdAt: string;
+  /** Dated stages of the request, oldest first, where the source records them (e.g. submitted → manager → HR → paid). */
+  timeline?: PaymentTimelineStep[];
+}
+
+export interface PaymentTimelineStep {
+  label: string;
+  at: string | null;
+  by?: string | null;
 }
 
 // One line item inside an Office Operation Expense monthly sheet, as shown
@@ -759,6 +767,7 @@ export interface ReimbursementSheetRecord {
   month: number;
   year: number;
   status: ReimbursementSheetStatus;
+  submitted_at: string | null;
   manager_id: string | null;
   manager_name: string | null;
   manager_action_at: string | null;

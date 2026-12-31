@@ -45,7 +45,7 @@ const GROUPS: { title: string; rows: ModuleRow[] }[] = [
 
 const PROBLEM: Record<Exclude<ChatProblem, 'off'>, string> = {
   no_module: 'No module is on, so the chat button stays hidden.',
-  no_provider: 'No AI provider is approved for staff chat, so built-in answers are used. An admin or superadmin can approve one in Settings > Chat provider.',
+  no_provider: 'No AI provider is approved for staff chat, so built-in answers are used. An admin can approve one in Settings > Chat provider.',
   no_model: 'The approved AI provider has no model set.',
   no_key: 'The approved AI provider has no API key on this server.',
   no_pricing: 'The approved AI provider has no price set.',
@@ -53,7 +53,7 @@ const PROBLEM: Record<Exclude<ChatProblem, 'off'>, string> = {
 };
 
 const PUBLIC_PROBLEM: Partial<Record<ChatProblem, string>> = {
-  no_provider: 'No AI provider is approved for public chat, so the published website text answers instead. An admin or superadmin can approve one in Settings > Chat provider.',
+  no_provider: 'No AI provider is approved for public chat, so the published website text answers instead. An admin can approve one in Settings > Chat provider.',
   no_budget: 'The website spend limit is 0, so the published website text answers instead.'
 };
 

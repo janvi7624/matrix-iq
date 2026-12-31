@@ -21,7 +21,7 @@ export default async function TrashPage() {
     return (
       <AccessDenied
         title="Trash is restricted"
-        message="Only Super Admin and Admin accounts can restore or permanently delete records. Ask an Admin if something needs to come back."
+        message="Only Admin accounts can restore or permanently delete records. Ask an Admin if something needs to come back."
       />
     );
   }

@@ -1,14 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { countSuperAdmins, deleteUser, findUserById, updateUser } from '@/lib/userStore';
+import { deleteUser, findUserById, isLastTopAdmin, updateUser } from '@/lib/userStore';
 import { listActiveRoles } from '@/lib/roleStore';
 import { UserRole, UserStatus } from '@/lib/types';
 import { apiErrorResponse } from '@/lib/apiError';
 import { resolveUserAdminAuthority, canActOnRole } from '@/lib/userAdminScope';
 import { canViewRole } from '@/lib/permissions';
+import { SUPERADMIN_NOT_ASSIGNABLE } from '@/lib/orgTopRole';
 import { requireAdminAreaViewer } from '@/lib/adminRouteViewer';
 
 // Base auth + admin/superadmin gating happens in proxy.ts (matcher: /api/admin/:path*),
-// including a blanket "DELETE under /api/admin requires superadmin" rule.
+// including a blanket "DELETE under /api/admin requires the top admin" rule.
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const viewer = await requireAdminAreaViewer(request, { departmentHead: true });
   if (viewer instanceof NextResponse) return viewer;
@@ -58,17 +59,16 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       }
     }
 
-    // An "admin" (non-superadmin) must not be able to grant superadmin to
-    // anyone — existing.role === 'superadmin' is already handled above.
-    if (viewer.role !== 'superadmin' && role === 'superadmin') {
-      return NextResponse.json({ error: 'Only a superadmin can grant the superadmin role' }, { status: 403 });
+    // Nobody is promoted to Super Admin; saving the one that exists is fine.
+    if (role === 'superadmin' && existing.role !== 'superadmin') {
+      return NextResponse.json({ error: SUPERADMIN_NOT_ASSIGNABLE }, { status: 403 });
     }
 
-    if (existing.role === 'superadmin' && role && role !== 'superadmin' && (await countSuperAdmins()) <= 1) {
-      return NextResponse.json({ error: 'Cannot demote the last remaining superadmin' }, { status: 400 });
+    if (role && role !== existing.role && (await isLastTopAdmin(existing))) {
+      return NextResponse.json({ error: 'This is the only top admin account left, so its role cannot be changed' }, { status: 400 });
     }
-    if (existing.role === 'superadmin' && status === 'inactive' && (await countSuperAdmins()) <= 1) {
-      return NextResponse.json({ error: 'Cannot deactivate the last remaining superadmin' }, { status: 400 });
+    if (status === 'inactive' && (await isLastTopAdmin(existing))) {
+      return NextResponse.json({ error: 'This is the only top admin account left, so it cannot be deactivated' }, { status: 400 });
     }
     if (typeof body.password === 'string' && body.password && body.password.length < 6) {
       return NextResponse.json({ error: 'Password must be at least 6 characters' }, { status: 400 });
@@ -98,15 +98,15 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
 }
 
 export async function DELETE(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const viewer = await requireAdminAreaViewer(request, { superadminOnly: true });
+  const viewer = await requireAdminAreaViewer(request, { topAdminOnly: true });
   if (viewer instanceof NextResponse) return viewer;
   try {
     const { id } = await params;
     const existing = await findUserById(id);
     if (!existing) return NextResponse.json({ error: 'User not found' }, { status: 404 });
 
-    if (existing.role === 'superadmin' && (await countSuperAdmins()) <= 1) {
-      return NextResponse.json({ error: 'Cannot delete the last remaining superadmin' }, { status: 400 });
+    if (await isLastTopAdmin(existing)) {
+      return NextResponse.json({ error: 'This is the only top admin account left, so it cannot be deleted' }, { status: 400 });
     }
 
     await deleteUser(id);

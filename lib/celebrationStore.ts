@@ -10,6 +10,7 @@ export interface CelebrationToday {
   username: string;
   name: string;
   department: string;
+  designation: string;
   type: CelebrationType;
   years?: number; // anniversary only
 }
@@ -31,7 +32,7 @@ export async function getTodaysCelebrations(): Promise<CelebrationToday[]> {
     if (u.status !== 'active') continue;
 
     if (u.birthday && isTodayMonthDay(u.birthday, today)) {
-      results.push({ userId: u.id, username: u.username, name: u.name || u.username, department: u.department, type: 'birthday' });
+      results.push({ userId: u.id, username: u.username, name: u.name || u.username, department: u.department, designation: u.designation, type: 'birthday' });
     }
 
     if (u.dateOfJoining && isTodayMonthDay(u.dateOfJoining, today)) {
@@ -39,7 +40,7 @@ export async function getTodaysCelebrations(): Promise<CelebrationToday[]> {
       const years = today.getFullYear() - dojYear;
       // Joining today (0 years) isn't an anniversary yet.
       if (years > 0) {
-        results.push({ userId: u.id, username: u.username, name: u.name || u.username, department: u.department, type: 'anniversary', years });
+        results.push({ userId: u.id, username: u.username, name: u.name || u.username, department: u.department, designation: u.designation, type: 'anniversary', years });
       }
     }
   }
@@ -120,8 +121,8 @@ export async function processTodaysCelebrations(): Promise<CelebrationToday[]> {
     );
 
     const title = c.type === 'birthday'
-      ? `🎉 It's ${celebrantName}'s birthday today!`
-      : `🎊 ${celebrantName} completes ${c.years} year${c.years === 1 ? '' : 's'} today!`;
+      ? `${celebrantName}'s birthday is today`
+      : `${celebrantName} completes ${c.years} year${c.years === 1 ? '' : 's'} today`;
     const body = c.type === 'birthday'
       ? 'Wish them a happy birthday!'
       : `Celebrating ${c.years} year${c.years === 1 ? '' : 's'} with the company.`;

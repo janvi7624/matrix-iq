@@ -45,7 +45,7 @@ export default function AppreciationWall({ mode }: { mode: 'company' | 'mine' })
 
   return (
     <section className={styles.wall} aria-label={mode === 'mine' ? 'My appreciations' : 'Employee appreciations'}>
-      <div className={styles.wallTitle}>{mode === 'mine' ? '🏆 My Appreciations' : '🏆 Employee Appreciations'}</div>
+      <div className={styles.wallTitle}>{mode === 'mine' ? 'My Appreciations' : 'Employee Appreciations'}</div>
       <div className={styles.wallGrid}>
         {items.map((a) => (
           <article key={a.id} className={styles.wallCard}>

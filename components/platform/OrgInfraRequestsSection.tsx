@@ -75,7 +75,7 @@ export default function OrgInfraRequestsSection({ orgId, canEdit }: { orgId: str
       <div style={{ padding: '14px 20px' }}>
         <strong>Requests from the organization</strong>
         <div className={styles.muted} style={{ fontSize: 13, marginTop: 4 }}>
-          Raised by the organization&apos;s Super Admin. Passwords they submitted are sealed in the vault and are never displayed. Before approving an on-premises or
+          Raised by the organization&apos;s Admin. Passwords they submitted are sealed in the vault and are never displayed. Before approving an on-premises or
           private-network database, check its address is the one agreed for that customer&apos;s VPN.
         </div>
         {error && <div className={styles.error} style={{ marginTop: 8 }}>{error}</div>}

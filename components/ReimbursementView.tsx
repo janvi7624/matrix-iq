@@ -29,9 +29,10 @@ import EmptyState from './ui/EmptyState';
 import Dropdown from './ui/Dropdown';
 import { useFileDrop } from './ui/useFileDrop';
 import { useOrgBranding } from '@/lib/shellDataStore';
+import StageTimeline, { StageTimelineStep } from '@/components/StageTimeline';
 
 interface Props {
-  currentUser: { username: string; role: UserRole; isPrivileged: boolean; isReviewer: boolean };
+  currentUser: { username: string; role: UserRole; isPrivileged: boolean; isReviewer: boolean; isTopAdmin: boolean };
 }
 
 interface UserOption { id: string; username: string; name: string }
@@ -201,37 +202,19 @@ function SheetDetailHeader({
   );
 }
 
-/** Who acted on the sheet, in order — manager, HR, accounts. */
+/** The sheet's dated stages — submitted, manager, HR, paid — with who and when. */
 function ApprovalTrail({ sheet }: { sheet: ReimbursementSheetRecord }) {
-  const items = [
-    sheet.manager_name
-      ? { who: 'Manager', name: sheet.manager_name, at: sheet.manager_action_at, note: sheet.manager_remarks ? `“${sheet.manager_remarks}”` : '' }
-      : null,
-    sheet.hr_reviewer_name
-      ? { who: 'HR', name: sheet.hr_reviewer_name, at: sheet.hr_reviewed_at, note: sheet.hr_remarks ? `“${sheet.hr_remarks}”` : '' }
-      : null,
-    sheet.accounts_handler_name
-      ? { who: 'Accounts', name: sheet.accounts_handler_name, at: sheet.accounts_completed_at, note: sheet.payment_reference ? `Ref: ${sheet.payment_reference}` : '' }
-      : null
-  ].filter(Boolean) as { who: string; name: string; at: string | null; note: string }[];
-  if (items.length === 0) return null;
-  return (
-    <div className={styles.sdTrail}>
-      {items.map((it) => (
-        <div key={it.who} className={styles.sdTrailItem}>
-          <span className={styles.sdTrailDot} aria-hidden="true" />
-          <div className={styles.sdTrailBody}>
-            <div className={styles.sdTrailTop}>
-              <span className={styles.sdTrailWho}>{it.who}</span>
-              <span className={styles.sdTrailName}>{it.name}</span>
-              {it.at && <span className={styles.sdTrailDate}>{formatDate(it.at)}</span>}
-            </div>
-            {it.note && <div className={styles.sdTrailNote}>{it.note}</div>}
-          </div>
-        </div>
-      ))}
-    </div>
-  );
+  if (sheet.status === 'draft') return null;
+  // A department manager's own sheet skips manager review (submitDirectToHr):
+  // no manager stage was ever owed, so none is shown as pending.
+  const skippedManager = !sheet.manager_name && !!sheet.hr_reviewed_at || (sheet.status === 'manager_approved' && !sheet.manager_name);
+  const steps: StageTimelineStep[] = [
+    { label: 'Submitted', at: sheet.submitted_at, by: sheet.creator_name },
+    ...(skippedManager ? [] : [{ label: 'Manager approved', at: sheet.manager_action_at, by: sheet.manager_name, note: sheet.manager_remarks ? `“${sheet.manager_remarks}”` : null }]),
+    { label: 'HR approved', at: sheet.hr_reviewed_at, by: sheet.hr_reviewer_name, note: sheet.hr_remarks ? `“${sheet.hr_remarks}”` : null },
+    { label: 'Paid', at: sheet.accounts_completed_at, by: sheet.accounts_handler_name, note: sheet.payment_reference ? `Ref: ${sheet.payment_reference}` : null }
+  ];
+  return <div className={styles.sdTrail}><StageTimeline title="Timeline" steps={steps} /></div>;
 }
 
 export default function ReimbursementView({ currentUser }: Props) {
@@ -1066,20 +1049,7 @@ export default function ReimbursementView({ currentUser }: Props) {
               filing the sheet had no way to see WHEN their own manager or HR
               acted, only that they had. Shown to everyone viewing this card,
               same as the payment summary already is. */}
-          {(sheet.manager_action_at || sheet.hr_reviewed_at) && (
-            <div className={styles.approvalTimeline}>
-              {sheet.manager_action_at && (
-                <div className={styles.approvalTimelineRow}>
-                  Manager approved{sheet.manager_name ? ` by ${sheet.manager_name}` : ''} on {formatDate(sheet.manager_action_at)}
-                </div>
-              )}
-              {sheet.hr_reviewed_at && (
-                <div className={styles.approvalTimelineRow}>
-                  HR approved{sheet.hr_reviewer_name ? ` by ${sheet.hr_reviewer_name}` : ''} on {formatDate(sheet.hr_reviewed_at)}
-                </div>
-              )}
-            </div>
-          )}
+          <ApprovalTrail sheet={sheet} />
 
           {/* Change request remarks */}
           {sheet.change_request_remarks && (sheetStatus === 'manager_change_requested' || sheetStatus === 'hr_change_requested') && (
@@ -1641,6 +1611,8 @@ export default function ReimbursementView({ currentUser }: Props) {
                       </div>
                     )}
 
+                    <ApprovalTrail sheet={sp} />
+
                     {/* Manager decision panel */}
                     {sp.status === 'submitted' && (
                       <div className={styles.decisionPanel}>
@@ -1727,7 +1699,7 @@ export default function ReimbursementView({ currentUser }: Props) {
                         not the normal ending, and is styled as a hazard so it
                         reads differently from every other action here. The
                         server re-checks both the role and the status. */}
-                    {currentUser.role === 'superadmin' && sp.status === 'hr_approved' && (
+                    {currentUser.isTopAdmin && sp.status === 'hr_approved' && (
                       <div className={styles.dangerPanel}>
                         <div className={styles.dangerPanelTitle}>Delete this claim permanently</div>
                         <div className={styles.dangerPanelBody}>

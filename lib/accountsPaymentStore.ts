@@ -124,7 +124,13 @@ async function getReimbursementSheetItems(): Promise<PaymentQueueItem[]> {
       paymentMethod: null,
       paymentReference: s.payment_reference,
       holdReason: null,
-      createdAt: s.created_at
+      createdAt: s.created_at,
+      timeline: [
+        { label: 'Submitted', at: s.submitted_at, by: s.creator_name },
+        { label: 'Manager approved', at: s.manager_action_at, by: s.manager_name },
+        { label: 'HR approved', at: s.hr_reviewed_at, by: s.hr_reviewer_name },
+        { label: 'Paid', at: s.accounts_completed_at, by: s.accounts_handler_name }
+      ]
     };
   });
 }

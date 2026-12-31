@@ -4,6 +4,7 @@ import { ModuleConfigRecord, UserRole } from './types';
 import { db, isUuid } from './db';
 import { cached, invalidateCache } from './memoCache';
 import { configOrgId } from './tenant/configOrg';
+import { isTopRole } from './orgTopRole';
 import { blockedPrefixesForOrg, checkNavKeyEntitlement, filterEntitledTiles } from './entitlements';
 import { modulePath } from './modulePathGate';
 import { TMS_ROLE_KEYS, TMS_DEPARTMENTS } from './tmsConstants';
@@ -1213,6 +1214,9 @@ export async function listVisibleModules(viewer: {
   const assetUser = !isPartner && all.some((m) => m.key === ASSET_MODULE_KEY && m.enabled) ? await canAccessAssets(viewer) : false;
   // Hiring is granted by role, department management or interview assignment (lib/hiring/access.ts).
   const hiringUser = !isPartner && all.some((m) => m.key === HIRING_MODULE_KEY && m.enabled) ? await canAccessHiring(viewer) : false;
+  // The top admin of an organization without a Super Admin sees what one would (lib/orgTopRole.ts).
+  const topAdmin = !isPartner && viewer.role === 'admin' && isTopRole(viewer.role, await configOrgId('module list'));
+  const roleSees = (m: ModuleConfigRecord) => m.visibleToRoles.includes(viewer.role) || (topAdmin && m.visibleToRoles.includes('superadmin'));
   const visible = all.filter((m) => {
     if (!m.enabled) return false;
     if (ABSORBED_INTO_MERGED_PAGE.has(m.key)) return false;
@@ -1263,7 +1267,7 @@ export async function listVisibleModules(viewer: {
     // See SALES_ATTRIBUTION_KEY: a technical department never has sold
     // projects. Kept in step with isModuleAccessAllowed's identical check.
     if (m.key === SALES_ATTRIBUTION_KEY && isTechnicalDepartment(viewer.department)) return false;
-    return m.visibleToRoles.includes(viewer.role) && departmentAllowsModule(m, viewer.department, viewer.isPrivileged);
+    return roleSees(m) && departmentAllowsModule(m, viewer.department, viewer.isPrivileged);
   });
   // AI Settings and AI Knowledge are one page for whoever has both (a
   // Knowledge tab inside AI Settings), so the sidebar shows one entry. A

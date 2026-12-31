@@ -6,6 +6,7 @@ import { ArrowRightLeft, Building2, CheckCircle2, ClipboardCopy, FileText, Gauge
 import AppShell from '../AppShell';
 import { AiNotice, AiSection } from '../ai/AiUi';
 import CommonButton from '../ui/CommonButton';
+import PageBackButton from '../ui/PageBackButton';
 import Input from '../ui/Input';
 import Select from '../ui/Select';
 import Textarea from '../ui/Textarea';
@@ -157,10 +158,10 @@ export default function ProspectDetail({ id }: { id: string }) {
     <AppShell
       title={p.company_name}
       subtitle="AI Client Acquisition · prospect"
-      headerActions={[{ key: 'back', label: 'All prospects', href: '/acquisition', variant: 'ghost' }]}
     >
       <div className={styles.stack}>
         <div className={styles.actions}>
+          <PageBackButton fallbackRoute="/acquisition" label="Back to all prospects" />
           <StatusChip status={p.status} />
           {p.source === 'client_master' && <ClientChip />}
           <span className={styles.muted}>Added by {p.created_by_name || '—'} on {new Date(p.created_at).toLocaleDateString()} · source: {p.source}</span>

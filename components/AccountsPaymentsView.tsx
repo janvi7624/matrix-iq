@@ -27,6 +27,7 @@ import { useAutoRefresh } from '@/lib/useAutoRefresh';
 import { setListParam } from '@/lib/listParam';
 import { usePersistentFilter } from '@/lib/persistentFilter';
 import { useOrgBranding } from '@/lib/shellDataStore';
+import StageTimeline from '@/components/StageTimeline';
 
 interface Props {
   currentUser: { username: string; name: string; role: UserRole; isPrivileged: boolean };
@@ -802,7 +803,11 @@ export default function AccountsPaymentsView({ currentUser }: Props) {
               <span className={styles.detailLabel}>Requested By</span>
               <span className={styles.detailValue}>{selected.requestedBy}</span>
             </div>
-            {selected.approvedBy && (
+            {selected.timeline?.length ? (
+              <div className={styles.detailRow} style={{ display: 'block' }}>
+                <StageTimeline title="Approval timeline" steps={selected.timeline} />
+              </div>
+            ) : selected.approvedBy && (
               <div className={styles.detailRow}>
                 <span className={styles.detailLabel}>Approved By</span>
                 <span className={styles.detailValue}>{selected.approvedBy}{selected.approvedAt ? ` — ${formatDate(selected.approvedAt)}` : ''}</span>

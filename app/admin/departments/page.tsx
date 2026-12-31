@@ -18,6 +18,7 @@ import SearchInput from '@/components/ui/SearchInput';
 import Modal from '@/components/ui/Modal';
 import { usePersistentFilter } from '@/lib/persistentFilter';
 import DepartmentFeaturesDialog from '@/components/DepartmentFeaturesDialog';
+import DepartmentSuggestions from '@/components/DepartmentSuggestions';
 
 export default function DepartmentMasterPage() {
   const [departments, setDepartments] = useState<DepartmentRecord[]>([]);
@@ -188,6 +189,9 @@ export default function DepartmentMasterPage() {
           <h2 className={`${calcStyles.h2} ${calcStyles.h2Flush}`}>Departments</h2>
           <CommonButton variant="primary" size="md" leadingIcon={<Plus />} onClick={() => setShowAdd(true)}>Add department</CommonButton>
         </div>
+
+        {/* Only after the list has loaded, keyed on the department set so it refreshes after any add/remove. The server still enforces who may delete. */}
+        {!firstLoad && <DepartmentSuggestions refreshKey={departments.map((d) => d.id).sort().join(',')} onChanged={load} canDelete />}
 
         {showAdd && (
           <Modal

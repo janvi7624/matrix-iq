@@ -9,6 +9,7 @@ import CustomizationDetail from '@/components/platform/CustomizationDetail';
 import { CustomizationStatusBadge } from '@/components/platform/CustomizationStatusBadge';
 import Link from '@/components/ui/AppLink';
 import styles from '@/components/platform/platform.module.css';
+import PageBackButton from '@/components/ui/PageBackButton';
 
 export default async function CustomizationPage({ params }: { params: Promise<{ id: string }> }) {
   const viewer = await getPlatformViewerFromCookies();
@@ -25,6 +26,7 @@ export default async function CustomizationPage({ params }: { params: Promise<{ 
     <>
       <div className={styles.pageHead}>
         <div className={styles.pageHeadMain}>
+          <PageBackButton fallbackRoute="/platform/customizations" />
           <span className={styles.pageIcon} aria-hidden="true"><PageGlyph size={22} /></span>
           <div>
             <h1 className={styles.title}>{r.title}</h1>

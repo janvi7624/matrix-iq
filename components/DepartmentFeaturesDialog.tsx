@@ -132,7 +132,7 @@ export default function DepartmentFeaturesDialog({ departmentId, departmentName,
       <div className={styles.featuresBody}>
         <p className={styles.featuresHint}>
           Tick what employees in <strong>{departmentName}</strong> can see. Their role still decides the rest (Module Manager).
-          Admins and Super Admins always see everything. Turned-off modules aren&apos;t listed.
+          Admins always see everything. Turned-off modules aren&apos;t listed.
         </p>
         {error && <div className={styles.featuresError}>{error}</div>}
         {!rows && !error && <p className={styles.featuresHint}>Loading…</p>}

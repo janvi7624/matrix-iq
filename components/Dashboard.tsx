@@ -31,7 +31,6 @@ import {
   IndianRupee,
   ListChecks,
   Users as UsersIcon,
-  X,
   Plus,
   CheckCircle2,
   Calendar,
@@ -54,7 +53,7 @@ import {
   Check,
   ClipboardList
 } from 'lucide-react';
-import Modal from './ui/Modal';
+import CelebrationsDialog, { type CelebrationPerson } from './CelebrationsDialog';
 import { hasSeenCelebrationPopup, markCelebrationPopupSeen } from '@/lib/celebrationPopupSeen';
 import Table from './ui/Table';
 import StatusBadge from './ui/StatusBadge';
@@ -381,7 +380,7 @@ export default function Dashboard({ currentUser }: DashboardProps) {
     { intervalMs: DEFAULT_REFRESH_MS * 2 }
   );
 
-  const [celebrations, setCelebrations] = useState<{ userId: string; name: string; type: 'birthday' | 'anniversary'; years?: number }[]>([]);
+  const [celebrations, setCelebrations] = useState<CelebrationPerson[]>([]);
   const [festival, setFestival] = useState<{ key: string; name: string; greeting: string } | null>(null);
   const [celebrationsDismissed, setCelebrationsDismissed] = useState(false);
   const [celebrationsAlreadySeen] = useState<boolean | null>(() =>
@@ -736,56 +735,12 @@ export default function Dashboard({ currentUser }: DashboardProps) {
   return (
     <AppShell title={BRAND.appName} subtitle={BRAND.tagline}>
       {showCelebrations && (
-        <Modal
-          title={
-            <div className={styles.celebrationHeader}>
-              <span>🎉 Today&apos;s Celebrations</span>
-              <CommonButton
-                variant="ghost"
-                size="sm"
-                iconOnly
-                leadingIcon={<X size={18} />}
-                onClick={() => setCelebrationsDismissed(true)}
-                aria-label="Close"
-              />
-            </div>
-          }
-          ariaLabel="Today's birthdays, work anniversaries, and festival greetings"
+        <CelebrationsDialog
+          celebrations={celebrations}
+          festival={festival}
+          viewerId={currentUser.id}
           onClose={() => setCelebrationsDismissed(true)}
-          footer={
-            <CommonButton variant="primary" size="md" onClick={() => setCelebrationsDismissed(true)}>
-              Close
-            </CommonButton>
-          }
-        >
-          <div className={styles.celebrationList}>
-            {festival && (
-              <div className={`${styles.celebrationCard} ${styles.celebrationCardAnniversary}`}>
-                <span className={styles.celebrationBadge}>🎉</span>
-                <div className={styles.celebrationText}>
-                  <div className={styles.celebrationName}>{festival.name}</div>
-                  <div className={styles.celebrationSub}>{festival.greeting}</div>
-                </div>
-              </div>
-            )}
-            {celebrations.map((c) => (
-              <div
-                key={`${c.userId}-${c.type}`}
-                className={`${styles.celebrationCard} ${c.type === 'birthday' ? styles.celebrationCardBirthday : styles.celebrationCardAnniversary}`}
-              >
-                <span className={styles.celebrationBadge}>{c.type === 'birthday' ? '🎂' : '🏆'}</span>
-                <div className={styles.celebrationText}>
-                  <div className={styles.celebrationName}>{c.name}</div>
-                  <div className={styles.celebrationSub}>
-                    {c.type === 'birthday'
-                      ? 'has a birthday today! 🎈'
-                      : `completes ${c.years} year${c.years === 1 ? '' : 's'} with us today! 🎊`}
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </Modal>
+        />
       )}
 
       {/* 1. HERO BANNER & GREETING HEADER */}
@@ -1308,7 +1263,7 @@ export default function Dashboard({ currentUser }: DashboardProps) {
 
       {/* 7. CELEBRATIONS SECTION */}
       <div className={styles.sectionHeading}>
-        <span>🎉 Company Celebrations</span>
+        <span>Company Celebrations</span>
       </div>
       <CelebrationsSection data={upcomingCelebrations} />
 

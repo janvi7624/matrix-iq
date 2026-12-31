@@ -7,6 +7,7 @@ import AppShell from './AppShell';
 import CommonButton from './ui/CommonButton';
 import Dropdown, { DropdownOption } from './ui/Dropdown';
 import PageBackButton from './ui/PageBackButton';
+import BackTitle from './ui/BackTitle';
 import ErrorState from './ui/ErrorState';
 import { SkeletonForm } from './ui/Skeleton';
 import { useToast } from './ui/ToastProvider';
@@ -98,15 +99,15 @@ export default function HrAssetAssignForm({ initialEmployeeId, canManageRooms, i
     }
   }
 
+  const back = <PageBackButton fallbackRoute={LIST_ROUTE} label="Back to assets" />;
+
   return (
     <AppShell title="Assign assets" subtitle={canManageRooms ? 'Issue company assets to an employee, or place them in an office room' : 'Issue one or more company assets to an employee'}>
-      <div className={rd.topBar}>
-        <PageBackButton fallbackRoute={LIST_ROUTE} label="Back to assets" />
-      </div>
+      {!canManageRooms && (loading || loadError) && <div className={rd.topBar}>{back}</div>}
 
       {canManageRooms && (
         <section className={`${rd.panel} ${s.targetPanel}`}>
-          <h3 className={rd.panelTitle}>Assign to</h3>
+          <BackTitle back={back}><h3 className={rd.panelTitle}>Assign to</h3></BackTitle>
           <div className={s.targetRow} role="radiogroup" aria-label="Assign to">
             {TARGETS.map(({ value, label, text, Icon }) => (
               <button key={value} type="button" role="radio" aria-checked={target === value} className={`${s.target} ${target === value ? s.targetActive : ''}`} onClick={() => setTarget(value)}>
@@ -136,9 +137,11 @@ export default function HrAssetAssignForm({ initialEmployeeId, canManageRooms, i
       ) : (
         <form onSubmit={submit} className={s.page}>
           <section className={rd.panel}>
-            <h3 className={rd.panelTitle}>
-              <UserRound size={16} aria-hidden="true" /> Employee
-            </h3>
+            <BackTitle back={canManageRooms ? undefined : back}>
+              <h3 className={rd.panelTitle}>
+                <UserRound size={16} aria-hidden="true" /> Employee
+              </h3>
+            </BackTitle>
             <div className={s.grid}>
               <label className={s.field}>
                 <span>Employee ID *</span>

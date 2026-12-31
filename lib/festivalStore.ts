@@ -141,7 +141,7 @@ export async function processTodaysFestival(): Promise<FestivalRecord | null> {
   // notification is posted here.
 
   await notifyUsers(activeUsers.map((u) => u.username), {
-    title: `🎉 ${festival.name}!`,
+    title: festival.name,
     body: festival.greeting,
     type: markerType,
     entityType: 'festival',

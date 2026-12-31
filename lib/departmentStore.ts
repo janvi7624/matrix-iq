@@ -3,6 +3,9 @@ import { DepartmentRecord } from './types';
 import { db, isUuid } from './db';
 import { userIdByUsername } from './userIdLookup';
 import { cached, invalidateCache } from './memoCache';
+import { currentOrgId } from './tenant/context';
+import { NANTA_ORG_ID } from './tenant/organizations';
+import { CORE_DEPARTMENTS } from './departmentSuggestions';
 
 // Departments change only via admin edits (rare) but are read on demo-
 // schedule queue visibility checks, dashboard manager-routing, and approval
@@ -28,12 +31,27 @@ const SEED_NAMES = ['Sales', 'Technical', 'Back Office', 'Accounts', 'HR', 'Purc
 // already exists in SEED_NAMES above and is intentionally NOT re-added here.
 const TMS_DEPARTMENT_NAMES = ['Robotics', 'AI', 'AV'];
 
+// NANTA TECH's own organization keeps the full list above. Every other
+// organization starts with only the core departments and is offered the rest
+// on /admin/departments according to the modules it has switched on
+// (lib/departmentSuggestions.ts) — an interior-design company was otherwise
+// handed AV, Robotics and Back Office it never asked for.
+function isNantaOrg(): boolean {
+  const org = currentOrgId();
+  return !org || org === NANTA_ORG_ID;
+}
+
 async function ensureSeeded(): Promise<void> {
+  const nanta = isNantaOrg();
   const count = await db.Department.count();
   if (count === 0) {
-    await db.Department.bulkCreate([...SEED_NAMES, ...TMS_DEPARTMENT_NAMES].map((name, i) => ({ name, description: '', order: i + 1, status: 'active' })) as never);
+    const names = nanta ? [...SEED_NAMES, ...TMS_DEPARTMENT_NAMES] : [...CORE_DEPARTMENTS];
+    await db.Department.bulkCreate(names.map((name, i) => ({ name, description: '', order: i + 1, status: 'active' })) as never);
     return;
   }
+  // The TMS reconcile below is NANTA-only: re-adding AI/AV/Robotics to other
+  // organizations on every read is what made them reappear.
+  if (!nanta) return;
   // paranoid: false — same reasoning as createDepartment's deletedMatch
   // handling below: the unique index on `name` isn't partial, so a
   // soft-deleted row with a matching name would still collide on bulkCreate.

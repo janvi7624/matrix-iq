@@ -95,9 +95,11 @@ export default function HiringConnectorsView({ access }: { access: HiringAccess 
     <AppShell
       title="Connectors"
       subtitle="Where applications come from"
-      headerActions={[{ key: 'add', label: 'Connect a website', icon: <Plus size={16} />, onClick: () => setEditing('new'), variant: 'primary', disabled: !data }]}
     >
-      <HiringNav access={access} />
+      <HiringNav
+        access={access}
+        action={<CommonButton size="sm" variant="primary" leadingIcon={<Plus size={16} />} onClick={() => setEditing('new')} disabled={!data}>Connect a website</CommonButton>}
+      />
       {error ? (
         <ErrorState message={error} onRetry={load} />
       ) : !data ? (

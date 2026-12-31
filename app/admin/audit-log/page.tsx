@@ -28,7 +28,7 @@ export default async function AuditLogPage() {
     return (
       <AccessDenied
         title="Audit Log is restricted"
-        message="Only Super Admin and Admin accounts can read the audit trail. Ask a Super Admin if you need access."
+        message="Only Admin accounts can read the audit trail. Ask an Admin if you need access."
       />
     );
   }

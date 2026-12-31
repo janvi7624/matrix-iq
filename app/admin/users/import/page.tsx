@@ -6,6 +6,7 @@ import { Download } from 'lucide-react';
 import AppShell from '@/components/AppShell';
 import CommonButton from '@/components/ui/CommonButton';
 import PageBackButton from '@/components/ui/PageBackButton';
+import BackTitle from '@/components/ui/BackTitle';
 import historyStyles from '@/components/quotationHistory.module.css';
 import calcStyles from '@/components/calculator.module.css';
 import { useToast } from '@/components/ui/ToastProvider';
@@ -247,19 +248,18 @@ export default function ImportEmployeesPage() {
   const activeResult = stage === 'done' ? committed : preview;
   const createdRows = committed?.rows.filter((r) => (r.status === 'created' || r.status === 'needsReview') && r.tempPassword) || [];
 
+  const back = <PageBackButton fallbackRoute="/admin/users" />;
+
   return (
     <AppShell title={`${BRAND.appName} — Import Employees`} subtitle="Administration › User Management › bulk-create accounts from Excel.">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}>
-          <PageBackButton fallbackRoute="/admin/users" />
-        </div>
         {currentRole !== null && !authorized ? (
           <div className={calcStyles.sectionPanel}>
-            <p>Bulk employee import is available to Admin and Super Admin accounts only.</p>
+            <BackTitle back={back}><p>Bulk employee import is available to Admin accounts only.</p></BackTitle>
           </div>
         ) : (
           <>
             <div className={calcStyles.sectionPanel}>
-              <h2 className={`${calcStyles.h2} ${calcStyles.h2Flush}`}>1. Choose file</h2>
+              <BackTitle back={back}><h2 className={`${calcStyles.h2} ${calcStyles.h2Flush}`}>1. Choose file</h2></BackTitle>
               <p className={calcStyles.small}>
                 Upload an .xlsx file with employee columns (e.g. Emp. ID, Emp. Name, Department, Designation, Location, E-mail, Phone Number).
                 Nothing is created yet — the next step previews exactly what would happen.

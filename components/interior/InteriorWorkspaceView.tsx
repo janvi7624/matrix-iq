@@ -31,6 +31,8 @@ import PurchaseListModal from './PurchaseListModal';
 import { roomFit } from '@/lib/imd/roomFit';
 import { hasBoards, isCabinet } from '@/lib/imd/cutList';
 import styles from './imd.module.css';
+import PageBackButton from '@/components/ui/PageBackButton';
+import { sameOffer } from '@/lib/imd/sameOffer';
 
 const inr = (n: number) => `₹${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const ROOM_TYPES = ['Kitchen', 'Master Bedroom', 'Bedroom', 'Kids Room', 'Living Room', 'Dining', 'Pooja', 'Study', 'Bathroom', 'Utility', 'Office', 'Other'];
@@ -94,6 +96,10 @@ export default function InteriorWorkspaceView({ designId }: { designId: string }
   const [cutOpen, setCutOpen] = useState(false);
   const [buyOpen, setBuyOpen] = useState(false);
   const [versionOpen, setVersionOpen] = useState(false);
+  /** What the top bar's PDF or Share goes on to do once the version is saved. */
+  const [versionThen, setVersionThen] = useState<'pdf' | 'share' | null>(null);
+  /** The PDF is being made. */
+  const [making, setMaking] = useState(false);
   const [versionLabel, setVersionLabel] = useState('');
   /** Show Good / Better / Best in the version's proposal. */
   const [versionLevels, setVersionLevels] = useState(true);
@@ -306,6 +312,7 @@ export default function InteriorWorkspaceView({ designId }: { designId: string }
       setVersionOpen(false);
       setVersionLabel('');
       await load();
+      if (versionThen) await send(versionThen, json.version);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Could not save the version');
     } finally {
@@ -328,8 +335,38 @@ export default function InteriorWorkspaceView({ designId }: { designId: string }
     }
   }
 
+  /** Hands a saved version to the client: its PDF, or a link to it. */
+  async function send(kind: 'pdf' | 'share', v: DesignVersion) {
+    if (kind === 'pdf') return downloadPdf(v);
+    setShareUrl('');
+    setShareFor(v);
+  }
+
+  /** PDF and Share in the top bar: the latest version, or a new one first when the design has moved on from it. */
+  async function sendLatest(kind: 'pdf' | 'share') {
+    const latest = versions[0];
+    if (latest && locked) return send(kind, latest);
+    if (latest && !dirty) {
+      setMaking(true);
+      try {
+        const res = await fetch(`/api/interior/designs/${designId}/versions?versionId=${latest.id}`);
+        const json = await res.json();
+        if (!res.ok) throw new Error(json.error || 'Could not load the version');
+        if (boq && sameOffer(json.version.boq, boq)) return await send(kind, latest);
+      } catch (e) {
+        toast.error(e instanceof Error ? e.message : 'Could not load the version');
+        return;
+      } finally {
+        setMaking(false);
+      }
+    }
+    setVersionThen(kind);
+    setVersionOpen(true);
+  }
+
   async function downloadPdf(v: DesignVersion) {
     if (!design) return;
+    setMaking(true);
     try {
       const res = await fetch(`/api/interior/designs/${designId}/versions?versionId=${v.id}`);
       const json = await res.json();
@@ -358,6 +395,8 @@ export default function InteriorWorkspaceView({ designId }: { designId: string }
       });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Could not create the PDF');
+    } finally {
+      setMaking(false);
     }
   }
 
@@ -387,6 +426,10 @@ export default function InteriorWorkspaceView({ designId }: { designId: string }
 
   const s = design.settings;
   const setS = (k: keyof typeof s, v: string) => mutate((d) => ({ ...d, settings: { ...d.settings, [k]: v === '' ? 0 : Number(v) } }));
+  const latest = versions[0];
+  // A version needs at least one item, and a locked design takes no new version.
+  const canSend = !!latest || (!locked && boq.lines.length > 0);
+  const sendHint = canSend ? undefined : locked ? 'This design has no saved version' : 'Add an item first';
   const mismatch = plan ? planMismatch(design.rooms, plan.pieces) : [];
   const pq = pickQuery.trim().toLowerCase();
   const families = cat.families || [];
@@ -402,22 +445,30 @@ export default function InteriorWorkspaceView({ designId }: { designId: string }
     <AppShell
       title={design.name}
       subtitle={`${design.project_name || design.client_name} · ${design.current_version ? `v${design.current_version}` : 'no version yet'}`}
-      headerActions={[
-        { key: 'save', label: saving ? 'Saving…' : 'Save', icon: <Save size={16} />, onClick: () => void save(), disabled: saving || !dirty || locked, variant: 'outlined' },
-        { key: 'version', label: 'Save version', icon: <History size={16} />, onClick: () => setVersionOpen(true), disabled: saving || locked, variant: 'primary' }
-      ]}
     >
-      <div className={styles.toolbar}>
+      {/* Stays in view while the rooms scroll, so Save is always in reach. */}
+      <div className={styles.saveBar}>
+        <PageBackButton fallbackRoute={design.project_id ? `/projects/${design.project_id}` : undefined} />
         <span className={`${styles.badge} ${STATUS_TONE[design.status] ? styles[STATUS_TONE[design.status]] : ''}`}>{design.status.replace('_', ' ')}</span>
         <Link href={`/projects/${design.project_id}`} className={styles.muted}>Open project →</Link>
         {dirty && <span className={styles.dirty}>Unsaved changes</span>}
         <div className={styles.grow} />
-        {priced.rows.some((r) => isCabinet(r.catalogItem)) && (
-          <CommonButton variant="outlined" leadingIcon={<Scissors size={16} />} onClick={() => setCutOpen(true)}>Cutting list</CommonButton>
-        )}
-        {priced.rows.length > 0 && <CommonButton variant="outlined" leadingIcon={<ShoppingCart size={16} />} onClick={() => setBuyOpen(true)}>Purchase list</CommonButton>}
-        {!locked && !plan && <CommonButton variant="outlined" leadingIcon={<FileUp size={16} />} disabled={planError} onClick={() => setPlanOpen(true)}>Import CAD</CommonButton>}
-        {!locked && <CommonButton variant="outlined" leadingIcon={<Plus size={16} />} onClick={addRoom}>Add room</CommonButton>}
+        <div className={styles.toolRow}>
+          {priced.rows.some((r) => isCabinet(r.catalogItem)) && (
+            <CommonButton size="sm" variant="outlined" leadingIcon={<Scissors size={16} />} title="Cutting list" onClick={() => setCutOpen(true)}>Cutting list</CommonButton>
+          )}
+          {priced.rows.length > 0 && <CommonButton size="sm" variant="outlined" leadingIcon={<ShoppingCart size={16} />} title="Purchase list" onClick={() => setBuyOpen(true)}>Purchase list</CommonButton>}
+          {!locked && !plan && <CommonButton size="sm" variant="outlined" leadingIcon={<FileUp size={16} />} disabled={planError} title="Import CAD" onClick={() => setPlanOpen(true)}>Import CAD</CommonButton>}
+          {!locked && <CommonButton size="sm" variant="outlined" leadingIcon={<Plus size={16} />} title="Add room" onClick={addRoom}>Add room</CommonButton>}
+        </div>
+        <span className={styles.barLine} aria-hidden="true" />
+        <div className={`${styles.barGroup} ${styles.saveGroup}`}>
+          <CommonButton size="sm" variant="outlined" leadingIcon={<FileDown size={16} />} disabled={saving || making || !canSend} title={sendHint ?? 'Download the client proposal'} onClick={() => void sendLatest('pdf')}>PDF</CommonButton>
+          <CommonButton size="sm" variant="outlined" leadingIcon={<Share2 size={16} />} disabled={saving || making || !canSend || design.status === 'cancelled'} title={sendHint ?? 'Create a link for the client'} onClick={() => void sendLatest('share')}>Share</CommonButton>
+          <span className={styles.barLine} aria-hidden="true" />
+          <CommonButton size="sm" variant="outlined" leadingIcon={<Save size={16} />} disabled={saving || !dirty || locked} onClick={() => void save()}>{saving ? 'Saving…' : 'Save'}</CommonButton>
+          <CommonButton size="sm" variant="primary" leadingIcon={<History size={16} />} disabled={saving || locked} onClick={() => { setVersionThen(null); setVersionOpen(true); }}>Save version</CommonButton>
+        </div>
       </div>
 
       <div className={styles.workspace}>
@@ -630,20 +681,21 @@ export default function InteriorWorkspaceView({ designId }: { designId: string }
             <div className={styles.sectionTitle} style={{ marginTop: 0 }}>Versions</div>
             {versions.length === 0 ? <p className={styles.muted}>No versions yet. Save a version to freeze the BOQ for the quotation and client share.</p> : (
               versions.map((v) => (
-                <div key={v.id} className={styles.totalRow}>
-                  <span><strong>v{v.version_no}</strong> {v.label !== `Version ${v.version_no}` ? v.label : ''}<div className={styles.muted}>{v.created_by_name} · {new Date(v.created_at).toLocaleString('en-IN')}</div></span>
-                  <span style={{ textAlign: 'right' }}>
-                    {inr(v.totals.grand_total)}
-                    <div style={{ display: 'flex', gap: 4, justifyContent: 'flex-end', marginTop: 4 }}>
-                      {v.quotation_id ? (
-                        <CommonButton size="sm" variant="ghost" href="/my-quotations" leadingIcon={<FileText size={14} />}>Quoted</CommonButton>
-                      ) : (
-                        <CommonButton size="sm" variant="outlined" disabled={saving || design.status === 'cancelled'} leadingIcon={<FileText size={14} />} onClick={() => void createQuotation(v)}>Quotation</CommonButton>
-                      )}
-                      <CommonButton size="sm" variant="outlined" leadingIcon={<FileDown size={14} />} onClick={() => void downloadPdf(v)}>PDF</CommonButton>
-                      <CommonButton size="sm" variant="outlined" disabled={design.status === 'cancelled'} leadingIcon={<Share2 size={14} />} onClick={() => { setShareFor(v); setShareUrl(''); }}>Share</CommonButton>
-                    </div>
-                  </span>
+                <div key={v.id} className={styles.version}>
+                  <div className={styles.totalRow}>
+                    <span><strong>v{v.version_no}</strong> {v.label !== `Version ${v.version_no}` ? v.label : ''}</span>
+                    <strong>{inr(v.totals.grand_total)}</strong>
+                  </div>
+                  <div className={styles.muted}>{v.created_by_name} · {new Date(v.created_at).toLocaleString('en-IN')}</div>
+                  <div className={styles.versionActions}>
+                  {v.quotation_id ? (
+                    <CommonButton size="sm" variant="ghost" href="/my-quotations" leadingIcon={<FileText size={14} />}>Quoted</CommonButton>
+                  ) : (
+                    <CommonButton size="sm" variant="outlined" disabled={saving || design.status === 'cancelled'} leadingIcon={<FileText size={14} />} onClick={() => void createQuotation(v)}>Quotation</CommonButton>
+                  )}
+                  <CommonButton size="sm" variant="outlined" disabled={making} leadingIcon={<FileDown size={14} />} onClick={() => void downloadPdf(v)}>PDF</CommonButton>
+                  <CommonButton size="sm" variant="outlined" disabled={design.status === 'cancelled'} leadingIcon={<Share2 size={14} />} onClick={() => { setShareFor(v); setShareUrl(''); }}>Share</CommonButton>
+                  </div>
                 </div>
               ))
             )}
@@ -728,11 +780,12 @@ export default function InteriorWorkspaceView({ designId }: { designId: string }
 
       {versionOpen && (
         <Modal
-          title="Save version"
+          title={versionThen === 'pdf' ? 'Download PDF' : versionThen === 'share' ? 'Share with the client' : 'Save version'}
           ariaLabel="Save version"
           onClose={() => setVersionOpen(false)}
-          footer={<><ModalCancelButton onClick={() => setVersionOpen(false)}>Cancel</ModalCancelButton><ModalOkButton onClick={saveVersion} disabled={saving}>{saving ? 'Saving…' : `Save v${design.current_version + 1}`}</ModalOkButton></>}
+          footer={<><ModalCancelButton onClick={() => setVersionOpen(false)}>Cancel</ModalCancelButton>{versionThen && latest && <ModalCancelButton disabled={saving} onClick={() => { setVersionOpen(false); void send(versionThen, latest); }}>Use v{latest.version_no}</ModalCancelButton>}<ModalOkButton onClick={saveVersion} disabled={saving}>{saving ? 'Saving…' : `Save v${design.current_version + 1}${versionThen === 'pdf' ? ' and download' : versionThen === 'share' ? ' and share' : ''}`}</ModalOkButton></>}
         >
+          {versionThen && <p>{latest ? `This design has changed since v${latest.version_no}.` : 'This design has no saved version yet.'} The client always gets a saved version.</p>}
           <p className={styles.muted}>Freezes the design and its BOQ ({inr(boq.totals.grand_total)}). Unsaved changes are saved first.</p>
           <label className={styles.field}>Label (optional)<input value={versionLabel} onChange={(e) => setVersionLabel(e.target.value)} placeholder={`Version ${design.current_version + 1}`} /></label>
           {levels && <label className={styles.check} style={{ marginTop: 12 }}><input type="checkbox" checked={versionLevels} onChange={(e) => setVersionLevels(e.target.checked)} /> Show the client the Good / Better / Best prices (proposal PDF and client link)</label>}

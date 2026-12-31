@@ -17,7 +17,7 @@ const inr = (n: number) => `₹${n.toLocaleString('en-IN', { minimumFractionDigi
 
 export default async function BillingSettingsPage() {
   const access = await orgBillingAccess();
-  if ('denied' in access) return <AccessDenied title="MatrixIQ Subscription is restricted" message="Only a Super Admin can view this organization's invoices and receipts." />;
+  if ('denied' in access) return <AccessDenied title="MatrixIQ Subscription is restricted" message="Only your organization's top admin can view its invoices and receipts." />;
   const { invoices, payments } = await loadClientBilling(access.orgId);
   const today = istDate(new Date());
   const open = invoices.filter((i) => i.status === 'issued' || i.status === 'partially_paid');
