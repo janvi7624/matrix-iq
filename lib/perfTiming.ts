@@ -3,9 +3,11 @@
 //   total ms, auth ms, db ms (time with at least one query in flight), number
 //   of queries, longest chain of one-after-another queries, rows, bytes sent.
 // Queries are recorded as "<verb> <table>" only — never their text or values,
-// because Sequelize writes values into the SQL.
+// because Sequelize writes values into the SQL. Addresses are recorded as their
+// route only (lib/perfRoutes.ts): some, like share links, contain a live token.
 import { AsyncLocalStorage } from 'node:async_hooks';
 import http from 'node:http';
+import { builtRoutes, safePerfId, safeRoute } from './perfRoutes';
 
 type Span = [start: number, end: number];
 interface Timing {
@@ -67,6 +69,7 @@ export function shapeOf(sql: string): string {
 export function timeHttpRequests(): void {
   if (!perfTimingOn() || globalThis.__mxPerfHttp) return;
   globalThis.__mxPerfHttp = true;
+  const routes = builtRoutes();
   const emit = http.Server.prototype.emit;
   http.Server.prototype.emit = function (this: http.Server, event: string, ...args: unknown[]) {
     if (event !== 'request') return emit.apply(this, [event, ...args] as never);
@@ -97,9 +100,9 @@ export function timeHttpRequests(): void {
       console.log(
         `[perf] ${JSON.stringify({
           method: req.method,
-          path: path.replace(/[0-9a-f]{8}-[0-9a-f-]{27}/gi, ':id'),
+          path: safeRoute(path, routes),
           status: res.statusCode,
-          id: req.headers['x-perf-id'],
+          id: safePerfId(req.headers['x-perf-id']),
           ms: Math.round(total - start),
           firstByteMs: first ? Math.round(first - start) : null,
           authMs: Math.round(coverage(timing.auth).ms),
