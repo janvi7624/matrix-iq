@@ -87,17 +87,24 @@ async function readAll(): Promise<DemoScheduleRecord[]> {
   return rows.map(toRecord);
 }
 
+/**
+ * Own demos, plus those of anyone who reports to this viewer
+ * (users.reportingManagerId) — a reporting manager follows their team's
+ * demos the way a department manager (privileged) already does. Shared by the
+ * list and the menu badge (lib/menuBadges.ts).
+ */
+export function ownDemosWhere(userId: string, directReportIds: string[]): Record<string, unknown> {
+  const { Op } = db.Sequelize as unknown as { Op: Record<string, symbol> };
+  return { created_by: directReportIds.length ? { [Op.in]: [userId, ...directReportIds] } : userId };
+}
+
 async function list(viewerUsername: string, viewerIsPrivileged: boolean): Promise<DemoScheduleRecord[]> {
-  const where: Record<string, unknown> = {};
+  let where: Record<string, unknown> = {};
   if (!viewerIsPrivileged) {
     const knownId = await userIdByUsername(viewerUsername);
     const userId = knownId ?? '00000000-0000-0000-0000-000000000000';
-    // Own demos, plus those of anyone who reports to this viewer
-    // (users.reportingManagerId) — a reporting manager follows their team's
-    // demos the way a department manager (privileged) already does.
     const directReportIds = knownId ? await directReportIdsFor(userId) : [];
-    const { Op } = db.Sequelize as unknown as { Op: Record<string, symbol> };
-    where.created_by = directReportIds.length ? { [Op.in]: [userId, ...directReportIds] } : userId;
+    where = ownDemosWhere(userId, directReportIds);
   }
   const rows = await db.DemoSchedule.findAll({ where: where as never, include: [creatorInclude, productLinesInclude, demoPartnerInclude], order: [['created_at', 'DESC']] });
   return rows.map(toRecord);
