@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { canManageAllTmsTasks, getTmsViewer, requireTmsAction } from '@/lib/tmsAccess';
-import { canAccessTask, EngineerTaskAction, isValidEngineerTransition, listTaskUpdates, recordTaskUpdate, statusForEngineerAction, tmsTaskStore } from '@/lib/tmsTaskStore';
+import { canAccessTask, EngineerTaskAction, isValidEngineerTransition, listTaskUpdates, recordTaskUpdate, resolveEngineerAction, statusForEngineerAction, tmsTaskStore } from '@/lib/tmsTaskStore';
 import { apiErrorResponse } from '@/lib/apiError';
 import { logAudit } from '@/lib/auditLogStore';
 import { notifyUsers } from '@/lib/notificationStore';
@@ -45,7 +45,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 
-    const action: EngineerTaskAction = body.action;
+    const progressPercent = typeof body.progressPercent === 'number' ? body.progressPercent : undefined;
+    const action = resolveEngineerAction(body.action, progressPercent);
     const isManagerTier = await canManageAllTmsTasks(viewer);
     if (!isManagerTier && !isValidEngineerTransition(task.status, action)) {
       return NextResponse.json({ error: `Cannot go from "${task.status}" to this action` }, { status: 400 });
@@ -56,7 +57,6 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
     const newStatus = statusForEngineerAction(action);
     const remark = typeof body.remark === 'string' ? body.remark.trim() : '';
-    const progressPercent = typeof body.progressPercent === 'number' ? body.progressPercent : undefined;
     const actor = viewer.userId;
 
     const updated = await recordTaskUpdate({

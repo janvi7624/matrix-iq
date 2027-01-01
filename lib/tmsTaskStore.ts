@@ -158,6 +158,16 @@ async function create(record: TmsTaskRecord): Promise<TmsTaskRecord> {
   return toRecord(withAssoc as Model);
 }
 
+// Where a reopened task goes back to: the last progress logged before it was
+// completed, or 0 when none was ever logged.
+async function progressBeforeCompletion(taskId: string): Promise<number> {
+  const last = await db.TmsTaskUpdate.findOne({
+    where: { task_id: taskId, status_at_update: { [Op.ne]: 'completed' }, progress_percent: { [Op.lt]: 100 } } as never,
+    order: [['created_at', 'DESC']]
+  });
+  return last ? Number(last.get('progress_percent')) || 0 : 0;
+}
+
 async function update(id: string, patch: Partial<TmsTaskRecord>, expectedStatus?: TmsTaskStatus): Promise<TmsTaskRecord | null> {
   if (!isUuid(id)) return null;
   const row = await db.TmsTask.findByPk(id);
@@ -170,6 +180,12 @@ async function update(id: string, patch: Partial<TmsTaskRecord>, expectedStatus?
   }
   // Whatever path completes a task, a completed task is 100% done.
   if (attrs.status === 'completed') attrs.progress_percent = 100;
+  // ...a task put back to To Do has not started, and a reopened one is no
+  // longer 100%.
+  else if (attrs.status === 'to_do') attrs.progress_percent = 0;
+  else if (typeof attrs.status === 'string' && row.get('status') === 'completed' && !('progress_percent' in attrs)) {
+    attrs.progress_percent = await progressBeforeCompletion(id);
+  }
 
   // Auto-set/clear completion_date on transitions into/out of 'completed' —
   // "when" the task was completed, not "how long it took" (no duration/hours
@@ -284,6 +300,11 @@ export function isValidEngineerTransition(currentStatus: TmsTaskStatus, action: 
 export function isValidNonManagerStatusChange(from: TmsTaskStatus, to: TmsTaskStatus): boolean {
   if (from === to) return true;
   return (VALID_TRANSITIONS[from] || []).some((action) => ACTION_STATUS[action] === to);
+}
+
+// Logging 100% progress is the same as marking the task complete.
+export function resolveEngineerAction(action: EngineerTaskAction, progressPercent?: number): EngineerTaskAction {
+  return action === 'progress' && progressPercent !== undefined && progressPercent >= 100 ? 'ready_for_review' : action;
 }
 
 export function statusForEngineerAction(action: EngineerTaskAction): TmsTaskStatus {

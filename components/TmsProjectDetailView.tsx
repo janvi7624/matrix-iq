@@ -5,7 +5,7 @@ import { usePersistentFilter } from '@/lib/persistentFilter';
 import Link from '@/components/ui/AppLink';
 import { AlertTriangle, CalendarClock, Check, ClipboardCheck, ChevronRight, ExternalLink, FileText, Layers, Pencil, Plus, ShoppingCart, Trash2, X } from 'lucide-react';
 import { DeadlineExtensionReason, DeadlineExtensionStatus, TmsBomRequestRecord, TmsDeadlineExtensionRecord, TmsPriority, TmsProcurementRecord, TmsProjectPhaseRecord, TmsProjectPhaseStatus, TmsProjectRecord, TmsProjectStatus, TmsTaskRecord, UserRole } from '@/lib/types';
-import { TMS_BOM_STATUS_LABEL, TMS_BOM_STATUS_TONE, TMS_PRIORITY_LABEL, TMS_PRIORITY_TONE, TMS_PROJECT_STATUS_LABEL, TMS_PROJECT_STATUS_TONE, TMS_PURCHASE_STATUS_LABEL, TMS_PURCHASE_STATUS_TONE, TMS_ROLE_LABEL, TMS_TASK_STATUS_LABEL, TMS_TASK_STATUS_TONE, tmsProjectProgress, todayIso } from '@/lib/tmsLabels';
+import { TMS_BOM_STATUS_LABEL, TMS_BOM_STATUS_TONE, TMS_PRIORITY_LABEL, TMS_PRIORITY_TONE, TMS_PROJECT_STATUS_LABEL, TMS_PROJECT_STATUS_TONE, TMS_PURCHASE_STATUS_LABEL, TMS_PURCHASE_STATUS_TONE, TMS_ROLE_LABEL, TMS_TASK_STATUS_LABEL, TMS_TASK_STATUS_TONE, progressForStatus, statusForProgress, tmsProjectProgress, todayIso } from '@/lib/tmsLabels';
 import AppShell from './AppShell';
 import CommonButton from './ui/CommonButton';
 import PageBackButton from './ui/PageBackButton';
@@ -367,7 +367,7 @@ export default function TmsProjectDetailView({ projectId, currentUser }: TmsProj
     setEditForm({
       status: data.project.status,
       priority: data.project.priority,
-      progressPercent: data.project.progress_percent,
+      progressPercent: tmsProjectProgress(data.project),
       remarks: data.project.remarks,
       // Start Date / Estimated Close / Budget were never editable from this
       // page at all (only settable, inconsistently, at creation) — a Sales
@@ -382,6 +382,24 @@ export default function TmsProjectDetailView({ projectId, currentUser }: TmsProj
     setEditing(true);
   }
 
+  // Status and Progress % move together (rules in lib/tmsLabels.ts). Undoing
+  // Completed goes back to what the project had; if it was saved as Completed,
+  // to the share of its tasks that are done.
+  function changeEditStatus(next: TmsProjectStatus) {
+    if (!data) return;
+    const saved = tmsProjectProgress(data.project);
+    const fromTasks = data.taskDerivedProgress ?? 0;
+    const reopenProgress = data.project.status !== 'completed' ? saved : fromTasks < 100 ? fromTasks : 0;
+    setEditForm((f) => f && { ...f, status: next, progressPercent: progressForStatus(f, next, reopenProgress) });
+  }
+
+  function changeEditProgress(raw: number) {
+    if (!data) return;
+    const value = Math.max(0, Math.min(100, raw || 0));
+    const reopenStatus = data.project.status === 'completed' ? 'in_progress' : data.project.status;
+    setEditForm((f) => f && { ...f, progressPercent: value, status: statusForProgress(f.status, value, reopenStatus) });
+  }
+
   async function saveEdit() {
     if (!editForm) return;
     setSaving(true);
@@ -393,9 +411,10 @@ export default function TmsProjectDetailView({ projectId, currentUser }: TmsProj
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          ...(completing ? {} : { status: editForm.status }),
+          // The 100% is saved with Completed, so closing the handover form
+          // without saving doesn't leave an open project at 100%.
+          ...(completing ? {} : { status: editForm.status, progressPercent: editForm.progressPercent }),
           priority: editForm.priority,
-          progressPercent: editForm.progressPercent,
           remarks: editForm.remarks,
           startDate: editForm.startDate,
           estimatedCloseDate: editForm.estimatedCloseDate,
@@ -767,7 +786,7 @@ export default function TmsProjectDetailView({ projectId, currentUser }: TmsProj
         >
           <FieldRow>
             <Field label="Status">
-              <Select value={editForm.status} onChange={(e) => setEditForm((f) => f && { ...f, status: e.target.value as TmsProjectStatus })}>
+              <Select value={editForm.status} onChange={(e) => changeEditStatus(e.target.value as TmsProjectStatus)}>
                 {(Object.keys(TMS_PROJECT_STATUS_LABEL) as TmsProjectStatus[]).map((s) => (
                   <option key={s} value={s}>{TMS_PROJECT_STATUS_LABEL[s]}</option>
                 ))}
@@ -781,7 +800,7 @@ export default function TmsProjectDetailView({ projectId, currentUser }: TmsProj
               </Select>
             </Field>
             <Field label="Progress %">
-              <Input type="number" min="0" max="100" value={editForm.progressPercent} onChange={(e) => setEditForm((f) => f && { ...f, progressPercent: Number(e.target.value) })} />
+              <Input type="number" min="0" max="100" value={editForm.progressPercent} onChange={(e) => changeEditProgress(Number(e.target.value))} />
             </Field>
           </FieldRow>
           <FieldRow>
