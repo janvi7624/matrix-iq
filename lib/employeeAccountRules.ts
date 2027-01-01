@@ -1,5 +1,7 @@
 import { Op } from 'sequelize';
 import { db } from './db';
+import { isTopRole } from './orgTopRole';
+import { configOrgId } from './tenant/configOrg';
 import { protectedRoles, protectionOf } from './tmsUserRules';
 import type { UserRecord } from './types';
 
@@ -20,9 +22,13 @@ export async function hrEmployeeCreateRefusal(viewer: { role: string }, input: {
   return null;
 }
 
-/** PATCH /api/hr/employees/[id]: the email and role. Other fields are always fine. */
+/**
+ * PATCH /api/hr/employees/[id]: the email and role. Other fields are fine, except
+ * on the organization's top admin. (NANTA's, the Super Admin, HR can't even see.)
+ */
 export async function hrEmployeeEditRefusal(viewer: Viewer, existing: Pick<UserRecord, 'id' | 'email' | 'role'>, patch: { email?: unknown; role?: unknown }): Promise<Refusal> {
   if (isAdmin(viewer.role)) return null;
+  if (isTopRole(existing.role, await configOrgId('employee edit'))) return { status: 403, error: 'Only an Admin can change this account' };
   // The form sends every field, so an unchanged value is not a change.
   const newRole = typeof patch.role === 'string' && patch.role && patch.role !== existing.role ? patch.role : null;
   const newEmail = typeof patch.email === 'string' && patch.email.trim() !== (existing.email ?? '').trim();

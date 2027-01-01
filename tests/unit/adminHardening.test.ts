@@ -9,9 +9,11 @@ const state = vi.hoisted(() => ({
   viewer: { userId: '', role: 'manager', isPrivileged: true },
   users: {} as Record<string, { role: string; email: string; status: string; department: string; partnerId?: string }>,
   managerIds: [] as string[],
+  last: false,
+  departments: [] as { id: string; name: string; order: number }[],
   row: {} as Record<string, unknown>
 }));
-const writes = vi.hoisted(() => ({ createRole: vi.fn(), updateRole: vi.fn(), cloneRole: vi.fn(), updateUser: vi.fn(), updateDepartment: vi.fn(), updateConfig: vi.fn() }));
+const writes = vi.hoisted(() => ({ createRole: vi.fn(), updateRole: vi.fn(), cloneRole: vi.fn(), updateUser: vi.fn(), updateDepartment: vi.fn(), reorderDepartments: vi.fn(), updateConfig: vi.fn() }));
 
 vi.mock('@/lib/viewerContext', () => ({ getViewerContext: async () => ({ username: 'me', name: 'Me', partnerId: '', ...state.viewer }) }));
 vi.mock('@/lib/roleStore', () => {
@@ -26,14 +28,17 @@ vi.mock('@/lib/roleStore', () => {
     cloneRole: writes.cloneRole
   };
 });
-vi.mock('@/lib/userStore', () => ({ findUserById: async (i: string) => (state.users[i] ? { id: i, username: i, ...state.users[i] } : undefined), updateUser: writes.updateUser }));
+vi.mock('@/lib/userStore', () => ({ findUserById: async (i: string) => (state.users[i] ? { id: i, username: i, ...state.users[i] } : undefined), updateUser: writes.updateUser, isLastTopAdmin: async () => state.last }));
 vi.mock('@/lib/tmsAccess', async () => ({
   ...(await vi.importActual<object>('@/lib/tmsConstants')),
   getTmsViewer: async () => ({ username: 'me', ...state.viewer }),
   requireTmsAction: async () => true
 }));
 vi.mock('@/lib/departmentStore', () => ({
-  findDepartmentById: async (i: string) => ({ id: i, name: 'Sales', managerIds: state.managerIds, managerNames: state.managerIds }),
+  isHrDepartmentName: (name: string) => /^hr\b/i.test(name.trim()),
+  listDepartments: async () => state.departments,
+  reorderDepartments: writes.reorderDepartments,
+  findDepartmentById: async (i: string) => ({ id: i, name: 'Sales', status: 'active', managerIds: state.managerIds, managerNames: state.managerIds }),
   updateDepartment: writes.updateDepartment,
   deleteDepartment: vi.fn()
 }));
@@ -52,6 +57,7 @@ import * as Role from '@/app/api/admin/roles/[id]/route';
 import * as Clone from '@/app/api/admin/roles/[id]/clone/route';
 import * as TmsUser from '@/app/api/tms/users/[id]/route';
 import * as Department from '@/app/api/admin/departments/[id]/route';
+import * as Reorder from '@/app/api/admin/departments/reorder/route';
 import * as Settings from '@/app/api/admin/settings/route';
 
 type Handler = (r: NextRequest, c: { params: Promise<{ id: string }> }) => Promise<Response>;
@@ -141,20 +147,55 @@ describe('PATCH /api/admin/departments/[id]', () => {
   const edit = (body: unknown) => call(Department.PATCH, body, id(1));
   it('a manager cannot change who manages a department', async () => {
     as('manager');
-    for (const managerIds of [[id(0)], [id(1), id(0)], []]) expect((await edit({ name: 'New', managerIds })).status).toBe(403);
+    for (const managerIds of [[id(0)], [id(1), id(0)], []]) expect((await edit({ description: 'd', managerIds })).status).toBe(403);
     nothingWritten();
   });
-  it('a manager keeps the other edits, and an unchanged list is fine', async () => {
+  // HR, Accounts and Administration rights follow the name and the status.
+  it.each([{ name: 'HR' }, { name: 'sales' }, { name: 'Accounts', description: 'd' }, { status: 'inactive' }])('a manager cannot send %j', async (body) => {
     as('manager');
-    expect((await edit({ name: 'New', description: 'd', status: 'inactive' })).status).toBe(200);
-    expect((await edit({ name: 'New', managerIds: [id(1)] })).status).toBe(200);
-    expect(writes.updateDepartment.mock.calls.map((c) => c[1])).toEqual([{ name: 'New', description: 'd', status: 'inactive' }, { name: 'New' }]);
+    expect((await edit(body)).status).toBe(403);
+    nothingWritten();
+  });
+  it('a manager edits the description; the unchanged fields are fine, and not written', async () => {
+    as('manager');
+    expect((await edit({ description: 'd' })).status).toBe(200);
+    expect((await edit({ name: ' Sales ', description: 'd', status: 'active', managerIds: [id(1)] })).status).toBe(200);
+    expect(writes.updateDepartment.mock.calls.map((c) => c[1])).toEqual([{ description: 'd' }, { description: 'd' }]);
   });
   it.each(['admin', 'superadmin'])('%s changes it', async (role) => {
     as(role);
-    expect((await edit({ managerIds: [id(0)] })).status).toBe(200);
-    expect(writes.updateDepartment).toHaveBeenCalledWith(id(1), { managerIds: [id(0)] }, 'me');
+    const body = { name: 'New', status: 'inactive', managerIds: [id(0)] };
+    expect((await edit(body)).status).toBe(200);
+    expect(writes.updateDepartment).toHaveBeenCalledWith(id(1), body, 'me');
   });
+});
+
+describe('POST /api/admin/departments/reorder', () => {
+  const reorder = (...orderedIds: string[]) => call(Reorder.POST, { orderedIds });
+  beforeEach(() => void (state.departments = [['hr', 'HR', 1], ['sales', 'Sales', 2], ['train', 'HR Training', 3]].map(([i, name, order]) => ({ id: i, name, order }) as { id: string; name: string; order: number })));
+  it('a manager cannot move another HR-named department level with or above HR', async () => {
+    as('manager');
+    // The last two leave departments out, or name one twice.
+    for (const ids of [['train', 'hr', 'sales'], ['train'], ['hr', 'train', 'hr']]) expect((await reorder(...ids)).status, ids.join()).toBe(403);
+    nothingWritten();
+  });
+  it('a manager orders the rest; an admin orders everything', async () => {
+    as('manager');
+    expect((await reorder('sales', 'hr', 'train')).status).toBe(200);
+    as('admin');
+    expect((await reorder('train', 'hr', 'sales')).status).toBe(200);
+    expect(writes.reorderDepartments).toHaveBeenCalledTimes(2);
+  });
+});
+
+it('TMS Users leaves the last top admin in place', async () => {
+  as('superadmin');
+  state.users[id(5)] = { role: 'superadmin', email: '', status: 'active', department: 'AI' };
+  state.last = true;
+  for (const body of [{ role: 'engineer' }, { status: 'inactive' }]) expect((await call(TmsUser.PATCH, body, id(5))).status).toBe(400);
+  nothingWritten();
+  state.last = false;
+  expect((await call(TmsUser.PATCH, { role: 'engineer' }, id(5))).status).toBe(200);
 });
 
 it.each(['manager', 'admin', 'superadmin'])('PATCH /api/admin/settings as %s saves only its own fields', async (role) => {

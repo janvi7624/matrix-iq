@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getTmsViewer, requireTmsAction, TMS_DEPARTMENTS, TMS_ROLE_KEYS } from '@/lib/tmsAccess';
-import { findUserById, updateUser } from '@/lib/userStore';
+import { findUserById, isLastTopAdmin, updateUser } from '@/lib/userStore';
 import { tmsUserEditRefusal } from '@/lib/tmsUserRules';
 import { apiErrorResponse } from '@/lib/apiError';
 
@@ -30,6 +30,10 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     }
     if (body.department !== undefined && !TMS_DEPARTMENTS.includes(body.department)) {
       return NextResponse.json({ error: 'Department must be one of Robotics, AI, AV, or R&D' }, { status: 400 });
+    }
+
+    if (((body.role !== undefined && body.role !== existing.role) || body.status === 'inactive') && (await isLastTopAdmin(existing))) {
+      return NextResponse.json({ error: 'This is the only top admin account left, so its role cannot be changed and it cannot be deactivated' }, { status: 400 });
     }
 
     const updated = await updateUser(id, {
