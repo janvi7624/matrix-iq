@@ -1,5 +1,6 @@
 'use client';
 
+import type { ReactNode } from 'react';
 import Link from '@/components/ui/AppLink';
 import { usePathname } from 'next/navigation';
 import { BriefcaseBusiness, CalendarClock, Columns3, LayoutDashboard, Plug, Settings, Users } from 'lucide-react';
@@ -8,7 +9,8 @@ import s from './hiring.module.css';
 
 // The Hiring sub-navigation — only the screens this viewer's access level can use.
 // Interviewers see just Interviews.
-export default function HiringNav({ access }: { access: Pick<HiringAccess, 'canManageConnectors' | 'canConfigure' | 'level'> | null }) {
+// `action` is the screen's main button, at the right end of the tab row.
+export default function HiringNav({ access, action }: { access: Pick<HiringAccess, 'canManageConnectors' | 'canConfigure' | 'level'> | null; action?: ReactNode }) {
   const pathname = usePathname() || '';
   // Interviewers work only on their own interviews: that is their one screen.
   const staff = access?.level !== 'interviewer';
@@ -34,6 +36,7 @@ export default function HiringNav({ access }: { access: Pick<HiringAccess, 'canM
             </Link>
           );
         })}
+      {action ? <span className={s.navAction}>{action}</span> : null}
     </nav>
   );
 }

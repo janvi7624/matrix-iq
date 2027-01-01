@@ -6,6 +6,7 @@ import { listOrganizations } from '@/lib/platform/store';
 import ModuleEditor from '@/components/platform/ModuleEditor';
 import ModuleReleases from '@/components/platform/ModuleReleases';
 import styles from '@/components/platform/platform.module.css';
+import PageBackButton from '@/components/ui/PageBackButton';
 
 export default async function EditModulePage({ params }: { params: Promise<{ key: string }> }) {
   const viewer = await getPlatformViewerFromCookies();
@@ -17,6 +18,7 @@ export default async function EditModulePage({ params }: { params: Promise<{ key
   return (
     <>
       <div className={styles.pageHeadMain}>
+        <PageBackButton fallbackRoute="/platform/modules" />
         <span className={styles.pageIcon} aria-hidden="true"><PageGlyph size={22} /></span>
         <div>
           <h1 className={styles.title}>{mod.name}</h1>

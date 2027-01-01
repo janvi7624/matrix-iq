@@ -6,6 +6,8 @@ module.exports = (sequelize, DataTypes) => {
     month: { type: DataTypes.INTEGER, allowNull: false },
     year: { type: DataTypes.INTEGER, allowNull: false },
     status: { type: DataTypes.STRING(40), allowNull: false, defaultValue: 'draft' },
+    // When the sheet was (last) submitted for approval.
+    submitted_at: { type: DataTypes.DATE },
     // Stage 2: Department Manager
     manager_id: { type: DataTypes.UUID },
     manager_action_at: { type: DataTypes.DATE },

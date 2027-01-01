@@ -1,5 +1,6 @@
 import { AIRequest, AIResult, AIRunStatus, AIUsage, AIProviderName, Sanitizer } from './types';
 import { parseJsonReply, renderBlocks } from './prompt';
+import { describeHttpFailure, retryAfterMs } from './providerFailure';
 
 // The one HTTP/retry/validate loop every adapter shares. Each provider
 // contributes only its URL, headers, request shape, the extractors, and
@@ -11,6 +12,7 @@ import { parseJsonReply, renderBlocks } from './prompt';
 export interface HttpResponseLike {
   ok: boolean;
   status: number;
+  headers?: { get(name: string): string | null };
   json(): Promise<unknown>;
 }
 
@@ -164,6 +166,8 @@ interface AttemptOutcome {
   status?: AIRunStatus;
   message?: string;
   retryable?: boolean;
+  /** How long the provider asked us to wait before trying again. */
+  waitMs?: number | null;
 }
 
 /**
@@ -185,7 +189,8 @@ async function attemptOnce(
   userText: string,
   repromptNote: string,
   timeoutMs: number,
-  fetchImpl: FetchLike
+  fetchImpl: FetchLike,
+  now: () => number
 ): Promise<AttemptOutcome> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -201,8 +206,9 @@ async function attemptOnce(
       return {
         kind: 'fail',
         status: 'provider_error',
-        message: `HTTP ${response.status}`,
-        retryable: isRetryableStatus(response.status)
+        message: describeHttpFailure(response.status, await response.json().catch(() => null)),
+        retryable: isRetryableStatus(response.status),
+        waitMs: retryAfterMs(response.headers?.get('retry-after'), now())
       };
     }
 
@@ -359,7 +365,7 @@ export async function runJsonCompletion<T>(
       const perAttemptTimeout = Math.min(attemptBudget, remaining);
 
       attempts++;
-      const outcome = await attemptOnce(spec, apiKey, req, userText, repromptNote, perAttemptTimeout, fetchImpl);
+      const outcome = await attemptOnce(spec, apiKey, req, userText, repromptNote, perAttemptTimeout, fetchImpl, now);
       addUsage(outcome.usage);
       if (outcome.status === 'timeout') usageUnknown = true;
 
@@ -372,7 +378,10 @@ export async function runJsonCompletion<T>(
       message = outcome.message as string;
       if (!outcome.retryable || tryIndex === MAX_HTTP_ATTEMPTS_PER_ROUND - 1) break;
 
-      const backoff = BACKOFF_MS[tryIndex];
+      // A per-minute limit does not clear in two seconds, so a wait the
+      // provider asks for replaces our own shorter one.
+      const asked = outcome.waitMs ?? 0;
+      const backoff = Math.max(BACKOFF_MS[tryIndex], asked);
       // Don't sleep a backoff that leaves no room for the retry it precedes.
       // Accounts for both the sleep and the minimum useful attempt after it.
       if (deadlineAt - now() - backoff < minUsefulAttemptMs) {
@@ -380,7 +389,9 @@ export async function runJsonCompletion<T>(
           ok: false,
           data: null,
           status,
-          errorMessage: `${message} — skipped: insufficient time for another attempt`
+          errorMessage: asked > BACKOFF_MS[tryIndex]
+            ? `${message} — not retried: provider asked to wait ${Math.ceil(asked / 1000)}s`
+            : `${message} — skipped: insufficient time for another attempt`
         });
       }
       await sleep(backoff);

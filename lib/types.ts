@@ -708,6 +708,21 @@ export interface PaymentQueueItem {
   paymentReference: string | null;
   holdReason: string | null;
   createdAt: string;
+  /** Approval steps of the request, in order, where the source records them (lib/reimbursementTimeline.ts). */
+  timeline?: TimelineStep[];
+}
+
+/** One approval step, as components/StageTimeline.tsx shows it. */
+export interface TimelineStep {
+  label: string;
+  state: 'done' | 'current' | 'returned' | 'skipped' | 'later';
+  /** The word on the step's badge: Approved, Waiting, Not needed… */
+  status: string;
+  /** One line saying where the request is. On the current or returned step only. */
+  headline?: string;
+  at: string | null;
+  by?: string | null;
+  note?: string | null;
 }
 
 // One line item inside an Office Operation Expense monthly sheet, as shown
@@ -759,6 +774,7 @@ export interface ReimbursementSheetRecord {
   month: number;
   year: number;
   status: ReimbursementSheetStatus;
+  submitted_at: string | null;
   manager_id: string | null;
   manager_name: string | null;
   manager_action_at: string | null;

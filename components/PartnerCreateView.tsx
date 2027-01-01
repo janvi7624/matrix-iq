@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import AppShell from './AppShell';
 import CommonButton from './ui/CommonButton';
 import PageBackButton from './ui/PageBackButton';
+import BackTitle from './ui/BackTitle';
 import StateCitySelect from './ui/StateCitySelect';
 import { useToast } from './ui/ToastProvider';
 import { PROJECT_DEPARTMENTS, PROJECT_DEPARTMENT_LABEL, ProjectDepartment } from '@/lib/projectDepartmentOptions';
@@ -87,14 +88,13 @@ export default function PartnerCreateView() {
 
   return (
     <AppShell title="New partner" subtitle="Partner › create a partner account you will manage.">
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}>
-        <PageBackButton fallbackRoute="/partners" />
-      </div>
       <form className={calcStyles.sectionPanel} onSubmit={submit}>
-        <p className={calcStyles.small}>
-          You will be recorded as this partner&apos;s relationship manager, so it appears in your Partner list and you approve its
-          Agreement, NDA, GST and PAN. The partner cannot use the portal until all of them are approved.
-        </p>
+        <BackTitle back={<PageBackButton fallbackRoute="/partners" />}>
+          <p className={calcStyles.small}>
+            You will be recorded as this partner&apos;s relationship manager, so it appears in your Partner list and you approve its
+            Agreement, NDA, GST and PAN. The partner cannot use the portal until all of them are approved.
+          </p>
+        </BackTitle>
 
         <div className={calcStyles.field}>
           <label className={calcStyles.label} htmlFor="company_name">Company name *</label>

@@ -1,3 +1,5 @@
+import { isTopRole } from '@/lib/orgTopRole';
+import { configOrgId } from '@/lib/tenant/configOrg';
 import { NextRequest, NextResponse } from 'next/server';
 import { deleteRole, findRoleById, updateRole } from '@/lib/roleStore';
 import { RolePermissions } from '@/lib/types';
@@ -30,7 +32,7 @@ function parsePermissions(body: unknown): RolePermissions | undefined {
 }
 
 // Base auth + admin-area gating happens in proxy.ts (matcher: /api/admin/:path*),
-// including a blanket "DELETE under /api/admin requires superadmin" rule.
+// including a blanket "DELETE under /api/admin requires the top admin" rule.
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const viewer = await requireAdminAreaViewer(request, { adminOnly: 'Only an Admin or Super Admin can change roles' });
   if (viewer instanceof NextResponse) return viewer;
@@ -42,13 +44,13 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   try {
     const existing = await findRoleById(id);
     if (!existing) return NextResponse.json({ error: 'Role not found' }, { status: 404 });
-    // Superadmin is meant to always carry full access by definition — nothing
+    // The top role (Super Admin, or Admin where there is none) is meant to always carry full access by definition — nothing
     // about it (permissions, isPrivileged, status, label) is ever editable
     // through this route, by anyone, including another superadmin. Flipping
     // isPrivileged off or deactivating it here would lock every future
     // superadmin login out of /admin/* with no UI path back in.
-    if (existing.key === 'superadmin') {
-      return NextResponse.json({ error: 'The Super Admin role is protected and cannot be edited.' }, { status: 403 });
+    if (isTopRole(existing.key, await configOrgId('role edit'))) {
+      return NextResponse.json({ error: `The ${existing.label} role is protected and cannot be edited.` }, { status: 403 });
     }
 
     const patch: { label?: string; description?: string; isPrivileged?: boolean; status?: 'active' | 'inactive'; permissions?: RolePermissions } = {};
@@ -67,7 +69,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
 }
 
 export async function DELETE(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const viewer = await requireAdminAreaViewer(request, { superadminOnly: true });
+  const viewer = await requireAdminAreaViewer(request, { topAdminOnly: true });
   if (viewer instanceof NextResponse) return viewer;
   try {
     const { id } = await params;

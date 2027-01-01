@@ -130,9 +130,11 @@ export default function HiringCandidatesView({ access }: { access: HiringAccess 
     <AppShell
       title="Candidates"
       subtitle="Every application, with its AI screening and pipeline stage"
-      headerActions={access.canDecide ? [{ key: 'add', label: 'Add candidate', icon: <Plus size={16} />, onClick: () => setAdding(true), variant: 'primary', disabled: !options }] : []}
     >
-      <HiringNav access={access} />
+      <HiringNav
+        access={access}
+        action={access.canDecide ? <CommonButton size="sm" variant="primary" leadingIcon={<Plus size={16} />} onClick={() => setAdding(true)} disabled={!options}>Add candidate</CommonButton> : undefined}
+      />
       <div className={s.stack}>
         <div className={s.toolbar}>
           <SearchInput value={filters.q} onChange={(v) => setParams({ q: v })} placeholder="Search name, email, phone, title" debounceMs={300} size="sm" loading={loading} />

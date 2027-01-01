@@ -169,30 +169,11 @@
 }
 .originalLink { font-size: 12.5px; color: var(--mx-brand-hover); text-decoration: underline; }
 
-/* ---------- Reimbursement line-item breakdown (Accounts detail Drawer) ---------- */
-.entryList { display: flex; flex-direction: column; gap: 8px; }
-.entryRow {
-    padding: 10px 12px;
-    border-radius: var(--mx-radius-sm);
-    background: var(--mx-surface);
-    box-shadow: var(--mx-shadow-sm);
-}
-.entryHead { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font-size: 13.5px; color: var(--mx-ink); }
-.entryMeta { font-size: 12px; color: var(--mx-ink-muted); margin-top: 4px; }
-.entryActions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
-.billLink {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    padding: 4px 10px;
-    background: var(--mx-info-subtle);
-    color: var(--mx-info);
-    border-radius: var(--mx-radius-xs, 6px);
-    font-size: 12px;
-    font-weight: 600;
-    text-decoration: none;
-    white-space: nowrap;
-}
+/* Panel footer: downloads on top, Hold and Pay below, two equal columns. */
+.footerGrid { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.footerWide { grid-column: 1 / -1; }
+.footerGrid .holdAction { background: var(--mx-amber-50); border-color: var(--mx-amber-500); color: var(--mx-amber-800); }
+.footerGrid .holdAction:hover:not(:disabled) { background: var(--mx-amber-100); border-color: var(--mx-amber-600); color: var(--mx-amber-900); }
 
 /* ---------- Pay / Hold forms ---------- */
 .form { display: flex; flex-direction: column; gap: 14px; }
@@ -379,7 +360,6 @@
 .cardHead,
 .cardActions,
 .detailActions,
-.entryHead,
 .clearFilters {
     flex-wrap: wrap;
     row-gap: 8px;

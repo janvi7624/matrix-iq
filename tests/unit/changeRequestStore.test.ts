@@ -1,10 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { NextRequest } from 'next/server';
 import type { DatabaseConfigRow, DatabaseTarget } from '../../lib/infrastructure/databaseConfigStore';
 import type { ChangeRequestDeps } from '../../lib/infrastructure/changeRequestStore';
 
-// Phase 7 — infrastructure change requests end to end without a database
-// (docs/enterprise-saas-audit.md §15): the control plane is an in-memory
+// Phase 7 â€” infrastructure change requests end to end without a database
+// (docs/enterprise-saas-audit.md Â§15): the control plane is an in-memory
 // table, the vault and the configuration stores are fakes.
 
 const ORG = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -159,7 +158,7 @@ describe('change requests', () => {
     expect(st.vault.get(row.secret_ref!)).toEqual({ orgId: ORG, value: 'P@ss-123', revoked: false });
   });
 
-  it('no vault → no password accepted; a failed insert revokes the sealed secret; one open request per kind', async () => {
+  it('no vault â†’ no password accepted; a failed insert revokes the sealed secret; one open request per kind', async () => {
     st.vaultOn = false;
     await expect(store.createChangeRequest(ORG, parseChangeRequest({ kind: 'database', details: DB, password: 'x' }), 'u')).rejects.toThrow(/vault is not configured/);
     st.vaultOn = true;
@@ -257,34 +256,18 @@ vi.mock('../../lib/platform/store', () => ({ logPlatformAction: vi.fn(async () =
 vi.mock('../../lib/db', () => ({ isUuid: (v: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v) }));
 
 describe('organization routes', () => {
-  const req = (url: string, body: unknown) => new NextRequest(`http://acme.localhost${url}`, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } });
 
   beforeEach(() => {
     viewer.role = 'superadmin';
     viewer.org = ORG;
   });
 
-  it('only a Super Admin may raise a request', async () => {
-    const { POST } = await import('../../app/api/settings/infrastructure/requests/route');
-    viewer.role = 'admin';
-    expect((await POST(req('/api/settings/infrastructure/requests', { kind: 'other', message: 'x' }))).status).toBe(403);
-  });
-
-  it('the organization comes from the session, never the body; the password never comes back', async () => {
-    const { POST } = await import('../../app/api/settings/infrastructure/requests/route');
-    const res = await POST(req('/api/settings/infrastructure/requests', { kind: 'database', details: DB, password: 'route-secret', organization_id: OTHER, organizationId: OTHER }));
-    expect(res.status).toBe(201);
-    const text = await res.text();
-    expect(text).not.toMatch(/route-secret|vault:/);
-    expect(JSON.parse(text).request.passwordSubmitted).toBe(true);
-    expect([...st.requests.values()][0].organization_id).toBe(ORG);
-  });
-
-  it('another organization’s request is "not found"', async () => {
-    const r = await store.createChangeRequest(OTHER, parseChangeRequest({ kind: 'other', message: 'x' }), 'u');
-    const { POST } = await import('../../app/api/settings/infrastructure/requests/[id]/route');
-    const res = await POST(req(`/api/settings/infrastructure/requests/${r.id}`, { action: 'cancel' }), { params: Promise.resolve({ id: r.id }) });
-    expect(res.status).toBe(404);
-    expect(st.requests.get(r.id)!.status).toBe('submitted');
+  it('the organization-side infrastructure APIs are switched off', async () => {
+    const list = await import('../../app/api/settings/infrastructure/route');
+    const raise = await import('../../app/api/settings/infrastructure/requests/route');
+    const act = await import('../../app/api/settings/infrastructure/requests/[id]/route');
+    const verify = await import('../../app/api/settings/infrastructure/verify/route');
+    for (const res of [await list.GET(), await raise.POST(), await act.POST(), await verify.POST()]) expect(res.status).toBe(404);
+    expect(st.requests.size).toBe(0);
   });
 });

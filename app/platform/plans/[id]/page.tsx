@@ -7,6 +7,7 @@ import PlanActions from '@/components/platform/PlanActions';
 import PlanEditor from '@/components/platform/PlanEditor';
 import { getPricingModel } from '@/lib/platform/pricing';
 import styles from '@/components/platform/platform.module.css';
+import PageBackButton from '@/components/ui/PageBackButton';
 
 const str = (n: number | null | undefined) => (n === null || n === undefined ? '' : String(n));
 
@@ -24,6 +25,7 @@ export default async function EditPlanPage({ params }: { params: Promise<{ id: s
     <>
       <div className={styles.pageHead}>
         <div className={styles.pageHeadMain}>
+          <PageBackButton fallbackRoute="/platform/plans" />
           <span className={styles.pageIcon} aria-hidden="true"><PageGlyph size={22} /></span>
           <div>
             <h1 className={styles.title}>{plan.name}</h1>

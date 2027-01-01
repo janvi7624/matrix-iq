@@ -9,6 +9,8 @@ import styles from './calculator.module.css';
 import CommonButton from './ui/CommonButton';
 import listStyles from './customProductsList.module.css';
 import { fetchCached } from '@/lib/fetchCached';
+import { ownCategories, ownCategoryOf } from '@/lib/catalogBase';
+import { useProductCatalog } from './ui/useProductCatalog';
 import { Skeleton } from './ui/Skeleton';
 import Select from '@/components/ui/Select';
 
@@ -70,8 +72,13 @@ export default function CustomProductsList({ products, onAdd, onAddFromCatalog, 
   // Step 1 picks the master category (AV, AI, Robotics…), step 2 only lists
   // that category's products — instead of one endless list of every name.
   const [category, setCategory] = useState('');
-  const catOf = masterCategoryOf;
-  const categories = MASTER_ORDER.filter((m) => catalog.some((p) => catOf(p) === m));
+  // AV / Robotics / AI are the built-in list's lines of business. An
+  // organization without that list picks from its own Product Master categories.
+  const { catalog: builtIn, loaded: builtInLoaded, failed: builtInFailed } = useProductCatalog();
+  const own = builtInLoaded && !builtIn.starter;
+  const ready = catalogLoaded && (builtInLoaded || builtInFailed);
+  const catOf = own ? ownCategoryOf : masterCategoryOf;
+  const categories: string[] = own ? ownCategories(catalog) : MASTER_ORDER.filter((m) => catalog.some((p) => catOf(p) === m));
   // Sub-category (Product Master's own "category", e.g. Delivery Robot) then name.
   const inCategory = category
     ? catalog.filter((p) => catOf(p) === category).sort((a, b) => subGroupOf(a).localeCompare(subGroupOf(b)) || a.name.localeCompare(b.name))
@@ -103,13 +110,13 @@ export default function CustomProductsList({ products, onAdd, onAddFromCatalog, 
     <div className={styles.row}>
       <div className={styles.field}>
         <label className={styles.label}>Custom products</label>
-        <div className={styles.small}>Use this to build tailor-made / preplanned AV projects (e.g. auditorium or theatre seating layouts) line by line, or to add any item not in the standard catalogs.</div>
-        {!catalogLoaded && onAddFromCatalog && (
+        <div className={styles.small}>{own ? 'Add products from your Product Master, or type any other item line by line.' : 'Use this to build tailor-made / preplanned AV projects (e.g. auditorium or theatre seating layouts) line by line, or to add any item not in the standard catalogs.'}</div>
+        {!ready && onAddFromCatalog && (
           <div className={listStyles.picker}>
             <Skeleton height={44} radius={12} />
           </div>
         )}
-        {catalog.length > 0 && onAddFromCatalog && (
+        {ready && catalog.length > 0 && onAddFromCatalog && (
           <div className={listStyles.picker}>
             <div className={listStyles.pickerHead}>
               <strong>Add from Product Master</strong>

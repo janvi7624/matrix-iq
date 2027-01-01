@@ -24,7 +24,7 @@ vi.mock('@/lib/roleStore', () => {
 });
 vi.mock('@/lib/userStore', () => ({
   findUserById: async (i: string) => (state.users[i] ? { id: i, username: i, department: 'Sales', ...state.users[i] } : undefined),
-  countSuperAdmins: async () => 2,
+  isLastTopAdmin: async () => false,
   findUserByUsername: async () => null,
   createUser: writes.createUser,
   updateUser: writes.updateUser,

@@ -306,10 +306,6 @@ export default function PartnerDetailView({ id }: { id: string }) {
 
   return (
     <AppShell title={partner.company_name} subtitle={`Sales › partner ${partner.partner_code}`}>
-      <div className={pd.topRow}>
-        <PageBackButton fallbackRoute={allPartnersHref} />
-      </div>
-
       {error && <div className={historyStyles.loginError}>{error}</div>}
 
       {credential && (
@@ -326,6 +322,7 @@ export default function PartnerDetailView({ id }: { id: string }) {
 
       {/* Who this partner is, and what can be done to the record. */}
       <section className={pd.header}>
+        <PageBackButton fallbackRoute={allPartnersHref} />
         <span className={pd.avatar} aria-hidden="true">{initials}</span>
         <div className={pd.headerText}>
           <div className={pd.nameRow}>

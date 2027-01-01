@@ -43,7 +43,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
 }
 
 export async function DELETE(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const viewer = await requireAdminAreaViewer(request, { superadminOnly: true });
+  const viewer = await requireAdminAreaViewer(request, { topAdminOnly: true });
   if (viewer instanceof NextResponse) return viewer;
   try {
     const { id } = await params;

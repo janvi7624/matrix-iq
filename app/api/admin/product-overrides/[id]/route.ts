@@ -6,7 +6,7 @@ import { requireAdminAreaViewer } from '@/lib/adminRouteViewer';
 // Base auth + admin/superadmin/manager gating happens in proxy.ts (matcher: /api/admin/:path*).
 // DELETE = reset a product back to its hardcoded catalog default.
 export async function DELETE(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const viewer = await requireAdminAreaViewer(request, { superadminOnly: true });
+  const viewer = await requireAdminAreaViewer(request, { topAdminOnly: true });
   if (viewer instanceof NextResponse) return viewer;
   try {
     const { id } = await params;

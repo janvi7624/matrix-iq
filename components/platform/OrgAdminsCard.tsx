@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useState } from 'react';
 import { Check, Copy, Eye, EyeOff, KeyRound, Pencil, RefreshCw } from 'lucide-react';
+import Modal from '../ui/Modal';
 import { Section, StatusBadge } from './ui';
 import styles from './platform.module.css';
 
@@ -161,7 +162,7 @@ export default function OrgAdminsCard({ orgId, slug, loginUrl, canEdit }: { orgI
                 </div>
                 <div className={styles.inlineRow}>
                   {a.status !== 'active' && <StatusBadge status={a.status} />}
-                  {canEdit && editing !== a.id && (
+                  {canEdit && (
                     <button type="button" className={styles.smallBtn} onClick={() => { setEditing(a.id); setRevealed(null); }}>
                       <Pencil size={13} style={{ marginRight: 5, verticalAlign: '-2px' }} />Edit
                     </button>
@@ -179,7 +180,11 @@ export default function OrgAdminsCard({ orgId, slug, loginUrl, canEdit }: { orgI
                 <dt>Last sign-in</dt>
                 <dd>{a.lastLoginAt ? new Date(a.lastLoginAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : <span className={styles.muted}>Never signed in</span>}</dd>
               </dl>
-              {editing === a.id && <AdminEditor orgId={orgId} slug={slug} admin={a} onDone={done} onCancel={() => setEditing(null)} />}
+              {editing === a.id && (
+                <Modal title={`Edit sign-in for ${a.name || a.username}`} ariaLabel="Edit admin sign-in" size="wide" onClose={() => setEditing(null)}>
+                  <AdminEditor orgId={orgId} slug={slug} admin={a} onDone={done} onCancel={() => setEditing(null)} />
+                </Modal>
+              )}
             </div>
           ))}
         </div>

@@ -6,6 +6,7 @@ import { UNALLOCATED_EMPLOYEE_ID } from '@/lib/adminExpenseUnallocated';
 import AppShell from './AppShell';
 import CommonButton from './ui/CommonButton';
 import PageBackButton from './ui/PageBackButton';
+import BackTitle from './ui/BackTitle';
 import SearchInput from './ui/SearchInput';
 import { useToast } from './ui/ToastProvider';
 import { SkeletonForm } from './ui/Skeleton';
@@ -293,13 +294,17 @@ export default function AdminExpenseForm({ editBatchId }: AdminExpenseFormProps)
     : date ? `${date}${isReturnFlight && checkOutDate ? ` ⇄ ${checkOutDate}` : ''}` : '—';
   const whereText = isTicket ? (fromLocation || toLocation ? `${fromLocation || '…'} → ${toLocation || '…'}` : '—') : location || '—';
 
+  const back = <PageBackButton fallbackRoute="/admin-expenses" />;
+  // A new expense has nothing else for the top row, so Back goes in the first card.
+  const backInCard = !loadingEntry && !editBatchId && !isDraftEntry;
+
   return (
     <AppShell title={editBatchId ? 'Edit Expense' : 'Add Expense'} subtitle="Add hotel & ticket expenses split across employees">
-      <div className={rd.topBar}>
-        <PageBackButton fallbackRoute="/admin-expenses" />
+      {!backInCard && <div className={rd.topBar}>
+        {back}
         {editBatchId && !isDraftEntry && <span className={rd.pendingPill}><Pencil size={13} aria-hidden="true" /> Editing — changes update every employee row in this batch</span>}
         {isDraftEntry && <span className={rd.pendingPill}><Pencil size={13} aria-hidden="true" /> Draft — nobody has been notified. Submit it when it&apos;s ready.</span>}
-      </div>
+      </div>}
 
       {loadingEntry ? (
         <SkeletonForm fields={8} />
@@ -308,7 +313,7 @@ export default function AdminExpenseForm({ editBatchId }: AdminExpenseFormProps)
           <div className={ae.main}>
             {/* ---- Type ---- */}
             <section className={rd.panel}>
-              <h3 className={rd.panelTitle}>Expense type</h3>
+              <BackTitle back={backInCard ? back : undefined}><h3 className={rd.panelTitle}>Expense type</h3></BackTitle>
               <div className={ae.typeGrid} role="radiogroup" aria-label="Expense type">
                 {EXPENSE_TYPES.map((t) => {
                   const Icon = TYPE_ICON[t] || Receipt;

@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Download, SlidersHorizontal, X } from 'lucide-react';
+import { CirclePause, CirclePlay, Download, SlidersHorizontal, X } from 'lucide-react';
 import CommonButton from './ui/CommonButton';
 import AppShell from './AppShell';
 import StatTile from './ui/StatTile';
@@ -17,7 +17,6 @@ import { useToast } from './ui/ToastProvider';
 import { AdminExpenseSheetEntry, OfficeExpenseSheetEntry, PaymentQueueItem, PaymentSource, PaymentSummary, UserRole } from '@/lib/types';
 import type { ReimbursementPivot } from '@/lib/reimbursementSheetStore';
 import { BRAND } from '@/lib/branding';
-import { friendlyFileName } from '@/lib/format';
 import { VoucherData } from '@/lib/expenseVoucherPdf';
 import { currentFiscalYear, fiscalYearOptions, listPeriodOptions, periodContainingDate, TargetPeriodType } from '@/lib/targetPeriod';
 import styles from './accountsPayments.module.css';
@@ -27,6 +26,8 @@ import { useAutoRefresh } from '@/lib/useAutoRefresh';
 import { setListParam } from '@/lib/listParam';
 import { usePersistentFilter } from '@/lib/persistentFilter';
 import { useOrgBranding } from '@/lib/shellDataStore';
+import StageTimeline from '@/components/StageTimeline';
+import PaymentEntries from '@/components/PaymentEntries';
 
 interface Props {
   currentUser: { username: string; name: string; role: UserRole; isPrivileged: boolean };
@@ -493,6 +494,38 @@ export default function AccountsPaymentsView({ currentUser }: Props) {
     }
   }
 
+  const billCount = voucherData?.records.reduce((n, r) => n + r.attachment_urls.length, 0) ?? 0;
+
+  // Everything Accounts does with a payment, together at the bottom of the panel.
+  function paymentFooter() {
+    if (!selected) return undefined;
+    const isSheet = selected.source === 'reimbursement_sheet';
+    if (!isSheet && selected.status === 'paid') return undefined;
+    return (
+      <div className={styles.footerGrid}>
+        {isSheet && (
+          <>
+            <CommonButton variant="outlined" leadingIcon={<Download />} disabled={!voucherData} loading={downloadingVoucher} loadingLabel="Preparing…" onClick={downloadVoucherPdf}>
+              Expense Sheet
+            </CommonButton>
+            <CommonButton variant="outlined" leadingIcon={<Download />} disabled={!billCount} loading={mergingBills} loadingLabel="Merging…" onClick={downloadAllBills}>
+              {voucherData && !billCount ? 'No Bills' : `All Bills${billCount ? ` (${billCount})` : ''}`}
+            </CommonButton>
+          </>
+        )}
+        {selected.status === 'payment_required' && (
+          <>
+            <CommonButton variant="outlined" className={styles.holdAction} leadingIcon={<CirclePause />} onClick={() => openHold(selected)}>Put On Hold</CommonButton>
+            <CommonButton variant="primary" onClick={() => openPay(selected)}>Pay {formatMoney(selected.amount)}</CommonButton>
+          </>
+        )}
+        {selected.status === 'on_hold' && (
+          <CommonButton variant="warning" className={styles.footerWide} leadingIcon={<CirclePlay />} disabled={busy} onClick={() => resumePayment(selected)}>Resume Payment</CommonButton>
+        )}
+      </div>
+    );
+  }
+
   async function downloadAllBills() {
     if (!voucherData) return;
     const urls = voucherData.records.flatMap((r) => r.attachment_urls || []);
@@ -781,7 +814,7 @@ export default function AccountsPaymentsView({ currentUser }: Props) {
       </div>
 
       {selected && !payOpen && !holdOpen && (
-        <Drawer title={`Payment — ${SOURCE_LABELS[selected.source]}`} ariaLabel="Payment detail" onClose={() => setSelected(null)}>
+        <Drawer title={`Payment — ${SOURCE_LABELS[selected.source]}`} ariaLabel="Payment detail" onClose={() => setSelected(null)} footer={paymentFooter()}>
           <div className={styles.detailGrid}>
             {selected.status === 'on_hold' && selected.holdReason && (
               <div className={styles.holdBanner}>On hold: {selected.holdReason}</div>
@@ -802,7 +835,11 @@ export default function AccountsPaymentsView({ currentUser }: Props) {
               <span className={styles.detailLabel}>Requested By</span>
               <span className={styles.detailValue}>{selected.requestedBy}</span>
             </div>
-            {selected.approvedBy && (
+            {selected.timeline?.length ? (
+              <div className={styles.detailRow} style={{ display: 'block' }}>
+                <StageTimeline title="Approval timeline" steps={selected.timeline} hold={selected.status === 'on_hold'} />
+              </div>
+            ) : selected.approvedBy && (
               <div className={styles.detailRow}>
                 <span className={styles.detailLabel}>Approved By</span>
                 <span className={styles.detailValue}>{selected.approvedBy}{selected.approvedAt ? ` — ${formatDate(selected.approvedAt)}` : ''}</span>
@@ -831,41 +868,20 @@ export default function AccountsPaymentsView({ currentUser }: Props) {
                 {voucherLoading ? (
                   <SkeletonList rows={3} avatar={false} boxed={false} />
                 ) : voucherData ? (
-                  <>
-                    <div className={styles.detailRow}>
-                      <span className={styles.detailLabel}>Expense entries ({voucherData.records.length}) — same breakdown the manager approved</span>
-                    </div>
-                    <div className={styles.entryList}>
-                      {voucherData.records.map((r) => (
-                        <div key={r.id} className={styles.entryRow}>
-                          <div className={styles.entryHead}>
-                            <span>{formatDate(r.date)} — {r.description}</span>
-                            <span className={styles.amountCell}>{formatMoney(r.amount)}</span>
-                          </div>
-                          {(r.from_location || r.to_location) && (
-                            <div className={styles.entryMeta}>{r.from_location}{r.to_location ? ` → ${r.to_location}` : ''}{r.kilometers ? ` · ${r.kilometers} km` : ''}</div>
-                          )}
-                          {r.attachment_urls.length > 0 && (
-                            <div className={styles.entryActions}>
-                              {r.attachment_urls.map((url, i) => (
-                                <a key={i} href={url} target="_blank" rel="noopener noreferrer" className={styles.billLink} title={friendlyFileName(url)}>
-                                  View Bill{r.attachment_urls.length > 1 ? ` ${i + 1}` : ''}
-                                </a>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                    <div className={styles.detailActions}>
-                      <CommonButton variant="secondary" size="md" disabled={downloadingVoucher} onClick={downloadVoucherPdf}>
-                        {downloadingVoucher ? 'Preparing…' : 'Download Expense Sheet (PDF)'}
-                      </CommonButton>
-                      <CommonButton variant="secondary" size="md" disabled={mergingBills} onClick={downloadAllBills}>
-                        {mergingBills ? 'Merging…' : 'Download All Bills (PDF)'}
-                      </CommonButton>
-                    </div>
-                  </>
+                  <PaymentEntries
+                    entries={voucherData.records.map((r) => ({
+                      id: r.id,
+                      title: r.description,
+                      meta: [
+                        formatDate(r.date),
+                        [r.from_location, r.to_location].filter(Boolean).join(' → '),
+                        r.kilometers ? `${r.kilometers} km` : ''
+                      ],
+                      amount: r.amount,
+                      bills: r.attachment_urls
+                    }))}
+                    note={billCount ? undefined : 'No bills attached'}
+                  />
                 ) : (
                   <div className={styles.detailValue}>Could not load the expense entries for this sheet.</div>
                 )}
@@ -878,33 +894,22 @@ export default function AccountsPaymentsView({ currentUser }: Props) {
                 {officeEntriesLoading ? (
                   <SkeletonList rows={3} avatar={false} boxed={false} />
                 ) : officeEntries ? (
-                  <>
-                    <div className={styles.detailRow}>
-                      <span className={styles.detailLabel}>Expense entries ({officeEntries.length}) — paid together as one sheet</span>
-                    </div>
-                    <div className={styles.entryList}>
-                      {officeEntries.map((entry) => {
-                        const meta = [
-                          entry.itemSubNames.length ? entry.itemSubNames.join(', ') : '',
-                          entry.itemQty !== null ? `Qty ${entry.itemQty}` : '',
-                          entry.description,
-                          entry.remarks
-                        ].filter(Boolean);
-                        return (
-                          <div key={entry.id} className={styles.entryRow}>
-                            <div className={styles.entryHead}>
-                              <span>
-                                {formatDate(entry.date)} — {entry.usecase}{entry.usecaseDetail ? ` (${entry.usecaseDetail})` : ''}{entry.itemName ? ` · ${entry.itemName}` : ''}
-                              </span>
-                              <span className={styles.amountCell}>{formatMoney(entry.amount)}</span>
-                            </div>
-                            {meta.length > 0 && <div className={styles.entryMeta}>{meta.join(' · ')}</div>}
-                            {entry.createdBy && <div className={styles.entryMeta}>Logged by {entry.createdBy}</div>}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </>
+                  <PaymentEntries
+                    note="Paid together as one sheet"
+                    entries={officeEntries.map((entry) => ({
+                      id: entry.id,
+                      title: `${entry.usecase}${entry.usecaseDetail ? ` (${entry.usecaseDetail})` : ''}${entry.itemName ? ` · ${entry.itemName}` : ''}`,
+                      meta: [
+                        formatDate(entry.date),
+                        entry.itemSubNames.join(', '),
+                        entry.itemQty !== null ? `Qty ${entry.itemQty}` : '',
+                        entry.description,
+                        entry.remarks,
+                        entry.createdBy ? `Logged by ${entry.createdBy}` : ''
+                      ],
+                      amount: entry.amount
+                    }))}
+                  />
                 ) : (
                   <div className={styles.detailValue}>Could not load the expense entries for this sheet.</div>
                 )}
@@ -917,22 +922,15 @@ export default function AccountsPaymentsView({ currentUser }: Props) {
                 {adminEntriesLoading ? (
                   <SkeletonList rows={3} avatar={false} boxed={false} />
                 ) : adminEntries ? (
-                  <>
-                    <div className={styles.detailRow}>
-                      <span className={styles.detailLabel}>Expense entries ({adminEntries.length}) — paid together as one sheet</span>
-                    </div>
-                    <div className={styles.entryList}>
-                      {adminEntries.map((entry) => (
-                        <div key={entry.id} className={styles.entryRow}>
-                          <div className={styles.entryHead}>
-                            <span>{formatDate(entry.date)} — {entry.expenseType}</span>
-                            <span className={styles.amountCell}>{formatMoney(entry.amount)}</span>
-                          </div>
-                          {entry.employeeName && <div className={styles.entryMeta}>For {entry.employeeName}</div>}
-                        </div>
-                      ))}
-                    </div>
-                  </>
+                  <PaymentEntries
+                    note="Paid together as one sheet"
+                    entries={adminEntries.map((entry) => ({
+                      id: entry.id,
+                      title: entry.expenseType,
+                      meta: [formatDate(entry.date), entry.employeeName ? `For ${entry.employeeName}` : ''],
+                      amount: entry.amount
+                    }))}
+                  />
                 ) : (
                   <div className={styles.detailValue}>Could not load the expense entries for this sheet.</div>
                 )}
@@ -959,17 +957,6 @@ export default function AccountsPaymentsView({ currentUser }: Props) {
                   </div>
                 )}
               </>
-            )}
-            {selected.status === 'payment_required' && (
-              <div className={styles.detailActions}>
-                <CommonButton variant="secondary" size="md" onClick={() => openHold(selected)}>Put On Hold</CommonButton>
-                <CommonButton variant="primary" size="md" onClick={() => openPay(selected)}>Make Payment</CommonButton>
-              </div>
-            )}
-            {selected.status === 'on_hold' && (
-              <div className={styles.detailActions}>
-                <CommonButton variant="warning" size="md" disabled={busy} onClick={() => resumePayment(selected)}>Resume Payment</CommonButton>
-              </div>
             )}
           </div>
         </Drawer>

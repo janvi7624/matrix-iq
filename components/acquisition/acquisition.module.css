@@ -2,6 +2,7 @@
    screens' card language (components/ai/aiUi.module.css). */
 
 .stack { display: flex; flex-direction: column; gap: 16px; }
+.pageActions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; }
 .banner {
   display: flex; gap: 10px; align-items: flex-start;
   padding: 10px 14px; border-radius: 10px; font-size: 13px; line-height: 1.45;

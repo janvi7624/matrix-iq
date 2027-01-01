@@ -1,3 +1,4 @@
+import { isTopAdmin } from '@/lib/orgTopRole';
 import { NextRequest, NextResponse } from 'next/server';
 import { getViewerContext } from '@/lib/viewerContext';
 import { marketingRequestStore } from '@/lib/marketingRequestStore';
@@ -33,7 +34,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
     // If assigned to a specific marketing member: ONLY that member (or superadmin) can complete final submission
     if (existing.assigned_to) {
-      if (!isAssigned && viewer.role !== 'superadmin') {
+      if (!isAssigned && !isTopAdmin(viewer)) {
         return NextResponse.json(
           {
             error: `Forbidden — this request is assigned to ${existing.assigned_to_name || existing.assigned_to}. Only the assigned marketing member can submit the final result to the requester.`

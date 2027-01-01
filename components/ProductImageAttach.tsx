@@ -12,7 +12,14 @@ const MAX_MB = 5;
  * the dashed box → it uploads and shows as a preview card with Change /
  * Remove. With no picture the PDF is exactly as before.
  */
-export default function ProductImageAttach({ value, onChange }: { value?: string; onChange: (url: string | undefined) => void; label?: string }) {
+export default function ProductImageAttach({ value, onChange, hint = 'Shows next to this item in the PDF', folder = 'quotation-images' }: {
+  value?: string;
+  onChange: (url: string | undefined) => void;
+  label?: string;
+  /** Where the picture appears — shown under the preview and the drop box. */
+  hint?: string;
+  folder?: string;
+}) {
   const toast = useToast();
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -25,14 +32,14 @@ export default function ProductImageAttach({ value, onChange }: { value?: string
     setBusy(true);
     try {
       const form = new FormData();
-      form.append('folder', 'quotation-images');
+      form.append('folder', folder);
       form.append('files', file);
       const res = await fetch('/api/uploads', { method: 'POST', body: form });
       if (!res.ok) throw new Error(String(res.status));
       const { urls } = (await res.json()) as { urls: string[] };
       if (!urls?.[0]) throw new Error('no url');
       onChange(urls[0]);
-      toast.success('Picture added — it will show next to this item in the PDF.');
+      toast.success('Picture added.');
     } catch {
       toast.error('Could not upload the picture. Try again.');
     } finally {
@@ -52,7 +59,7 @@ export default function ProductImageAttach({ value, onChange }: { value?: string
         <img className={s.thumb} src={value} alt="Product picture" />
         <div className={s.cardBody}>
           <span className={s.cardTitle}>Picture added</span>
-          <span className={s.cardHint}>Shows next to this item in the PDF</span>
+          <span className={s.cardHint}>{hint}</span>
           <div className={s.cardActions}>
             <button type="button" className={s.action} onClick={pick} disabled={busy}>
               {busy ? <Loader2 size={13} className={s.spin} /> : <RefreshCw size={13} />} Change
@@ -87,7 +94,7 @@ export default function ProductImageAttach({ value, onChange }: { value?: string
       <span className={s.icon}>{busy ? <Loader2 size={18} className={s.spin} /> : <ImagePlus size={18} />}</span>
       <span className={s.dropText}>
         <span className={s.dropTitle}>{busy ? 'Uploading picture…' : 'Add product picture'}<span className={s.optional}>Optional</span></span>
-        <span className={s.dropHint}>Click or drop an image · JPG / PNG / WebP up to {MAX_MB} MB · printed in the PDF</span>
+        <span className={s.dropHint}>Click or drop an image · JPG / PNG / WebP up to {MAX_MB} MB · {hint.toLowerCase()}</span>
       </span>
     </button>
   );

@@ -1,0 +1,20 @@
+.head { margin-bottom: 10px; }
+.title { margin: 0; font-size: 15px; font-weight: 700; color: var(--mx-ink); }
+.count { margin-left: 4px; padding: 1px 8px; border-radius: 999px; background: var(--mx-surface-sunken); color: var(--mx-ink-muted); font-size: 12px; }
+.note { margin: 2px 0 0; font-size: 12.5px; color: var(--mx-ink-muted); }
+
+/* One card with thin lines, so a long claim stays short on screen. */
+.list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--mx-border); border-radius: 12px; background: #fff; overflow: hidden; }
+.row { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; padding: 10px 14px; }
+.row + .row { border-top: 1px solid var(--mx-border); }
+.text { min-width: 0; }
+.name { font-size: 14px; font-weight: 600; color: var(--mx-ink); overflow-wrap: anywhere; }
+.meta { margin-top: 1px; font-size: 12.5px; color: var(--mx-ink-muted); overflow-wrap: anywhere; }
+.amount { flex-shrink: 0; font-size: 14px; font-weight: 700; color: var(--mx-ink); font-variant-numeric: tabular-nums; }
+
+.bills { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 4px; }
+.bill { display: inline-flex; align-items: center; gap: 4px; padding: 3px 0; font-size: 12.5px; font-weight: 600; color: var(--mx-info); }
+.bill:hover { text-decoration: underline; }
+
+.total { background: var(--mx-gray-50); font-size: 14px; font-weight: 700; color: var(--mx-ink); }
+.total .amount { font-size: 15px; }

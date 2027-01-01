@@ -5,6 +5,7 @@ import { getAiSettings } from '../ai/aiSettingsStore';
 import { createProvider } from '../ai/registry';
 import { guardedComplete } from '../ai/providerPolicy';
 import { costUsdFor, retentionUntil } from '../ai/cost';
+import { isRateLimitMessage } from '../ai/providerFailure';
 import type { AIProvider, AIProviderName, AIResult } from '../ai/types';
 import { select, inTransaction, num, str, arr, isId } from './db';
 import { getHiringSettings, type HiringSettings } from './settingsStore';
@@ -239,7 +240,7 @@ async function runModel(org: string, row: ClaimedRow, resumeText: string, settin
 
   if (!result.ok || !result.data) {
     const reason =
-      result.errorMessage === 'HTTP 429'
+      isRateLimitMessage(result.errorMessage)
         ? 'The AI service is rate-limited right now. Re-run the analysis in a minute or two.'
         : result.errorMessage || `AI call ended with status ${result.status}.`;
     return { ok: false, data: null, reason, runId, provider: result.provider, model: result.model };

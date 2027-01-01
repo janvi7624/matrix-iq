@@ -1,0 +1,10 @@
+import InfoPage, { infoMetadata } from '@/components/landing/InfoPage';
+import { CATEGORY_PAGE } from '@/lib/publicSite/guidePages';
+
+// Per request for the same CDN-caching reason as app/login/page.tsx.
+export const dynamic = 'force-dynamic';
+export const metadata = infoMetadata(CATEGORY_PAGE);
+
+export default function Page() {
+  return <InfoPage page={CATEGORY_PAGE} />;
+}

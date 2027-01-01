@@ -1,8 +1,8 @@
 /* app/admin/roles/page.tsx — was inline style={{}} objects. */
 
 .privilegedCheckboxLabel { display: flex; align-items: center; gap: 8px; font-size: 13.5px; margin-bottom: 12px; }
-.selectedRowHighlight { background: var(--mx-red-50); }
-.actionsRow6 { display: flex; gap: 6px; }
+.selectedRowHighlight,
+.selectedRowHighlight > td { background: var(--mx-red-50); }
 .ml6 { margin-left: 6px; }
 .mt24 { margin-top: 24px; }
 .toolbarDivider { width: 1px; align-self: stretch; background: var(--mx-border); }

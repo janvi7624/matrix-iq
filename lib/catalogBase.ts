@@ -15,6 +15,17 @@ export interface CatalogBaseResponse {
 
 export const EMPTY_CATALOG: CatalogBaseResponse = { starter: false, records: {} };
 
+/** Product Master category as an organization without the built-in list sees it. */
+export function ownCategoryOf(product: { category?: string | null }): string {
+  return product.category?.trim() || 'No category';
+}
+
+/** Its categories, A to Z, "No category" last. */
+export function ownCategories(products: { category?: string | null }[]): string[] {
+  const last = ownCategoryOf({});
+  return [...new Set(products.map(ownCategoryOf))].sort((a, b) => Number(a === last) - Number(b === last) || a.localeCompare(b));
+}
+
 /** The keys of one catalog that can be sold: built-in + the organization's own, minus discontinued. */
 export function sellableKeys(catalogId: string, base: CatalogBase, overrides: OverrideMap): string[] {
   const keys = Object.keys(base[catalogId] || {});

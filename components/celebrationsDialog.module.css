@@ -1,0 +1,125 @@
+/* components/CelebrationsDialog.tsx — the notice for today's birthdays, work
+   anniversaries and festivals. Neutral on purpose: it reads like any other
+   company notice, so the colour comes only from the app's own tokens. */
+
+.header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--mx-border-strong);
+}
+
+.title {
+    margin: 0;
+    font-size: var(--mx-text-title);
+    font-weight: 700;
+    line-height: var(--mx-leading-tight);
+    color: var(--mx-ink);
+}
+
+.date {
+    margin: 4px 0 0;
+    font-size: 13px;
+    font-weight: 400;
+    color: var(--mx-ink-muted);
+}
+
+.body {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    padding-top: 8px;
+    /* Only the list scrolls, so the heading and Close stay in view. */
+    max-height: min(48vh, 440px);
+    overflow-y: auto;
+}
+
+.groupTitle {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin: 0 0 8px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--mx-ink-muted);
+}
+
+.list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border: 1px solid var(--mx-border-strong);
+    border-radius: var(--mx-radius-sm);
+    background: #fff;
+}
+
+.row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 14px;
+}
+
+.row + .row { border-top: 1px solid var(--mx-border); }
+
+.avatar {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 40px;
+    height: 40px;
+    border-radius: var(--mx-radius-full);
+    background: var(--mx-surface-sunken);
+    color: var(--mx-ink);
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.person { flex: 1; min-width: 0; }
+
+.name {
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--mx-ink);
+    overflow-wrap: anywhere;
+}
+
+.you { font-weight: 400; color: var(--mx-ink-muted); }
+
+.meta {
+    margin-top: 2px;
+    font-size: 13px;
+    line-height: var(--mx-leading-normal);
+    color: var(--mx-ink-muted);
+    overflow-wrap: anywhere;
+}
+
+.years {
+    flex-shrink: 0;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--mx-ink);
+    white-space: nowrap;
+}
+
+.festival {
+    padding: 12px 14px;
+    border: 1px solid var(--mx-border-strong);
+    border-radius: var(--mx-radius-sm);
+    background: #fff;
+}
+
+.greeting {
+    margin: 4px 0 0;
+    font-size: 13.5px;
+    line-height: var(--mx-leading-relaxed);
+    color: var(--mx-ink-muted);
+}
+
+.note {
+    margin: 16px 0 0;
+    font-size: 13px;
+    color: var(--mx-ink-muted);
+}

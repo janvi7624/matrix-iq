@@ -170,6 +170,7 @@ export default function ManageUsersPage() {
   const [currentRole, setCurrentRole] = useState<UserRole | null>(null);
   const [currentUsername, setCurrentUsername] = useState<string | null>(null);
   const [currentPrivileged, setCurrentPrivileged] = useState(false);
+  const [isTopAdmin, setIsTopAdmin] = useState(false);
   // What THIS viewer may assign (GET /api/user-admin/authority). Below admin —
   // manager-role accounts and department heads — it is non-admin roles and the
   // departments they manage. Only shapes the form; the routes enforce it.
@@ -256,6 +257,7 @@ export default function ManageUsersPage() {
         setCurrentRole(me?.role || null);
         setCurrentUsername(me?.username || null);
         setCurrentPrivileged(!!me?.isPrivileged);
+        setIsTopAdmin(!!me?.isTopAdmin);
       })
       .catch(() => setCurrentRole(null));
     fetch('/api/user-admin/authority')
@@ -275,7 +277,7 @@ export default function ManageUsersPage() {
   // Every department manager may add people to their own department.
   const canAddUsers = isAdminTier || managedDepartments.length > 0;
   const roleOptions = isAdminTier
-    ? roles.filter((r) => r.key !== 'superadmin' || isSuperadmin)
+    ? roles.filter((r) => r.key !== 'superadmin')
     : roles.filter((r) => authority?.assignableRoleKeys.includes(r.key));
   const departmentOptions = isAdminTier ? departments : departments.filter((d) => managedDepartments.includes(d.name));
   function canManageUser(user: PublicUser): boolean {
@@ -606,11 +608,11 @@ export default function ManageUsersPage() {
                 ...(user.status === 'active' ? [{ label: 'Exit employee', onClick: () => setExitingUser(user) }] : [])
               ]
             : []),
-          // A superadmin deletes through the admin route regardless of
+          // The top admin deletes through the admin route regardless of
           // status. Everybody else only once the employee has been exited —
           // deleting an active person would skip the reassignment step and
           // strand their open work with no owner.
-          ...(isSuperadmin
+          ...(isTopAdmin
             ? [{ label: 'Delete employee', onClick: () => handleDelete(user), danger: true }]
             : canManage && user.status === 'inactive'
               ? [{ label: 'Delete employee', onClick: () => handleDeleteExited(user), danger: true }]
@@ -733,7 +735,6 @@ export default function ManageUsersPage() {
           roles={isAdminTier ? roles : roles.filter((r) => r.key === editingUser.role || authority?.assignableRoleKeys.includes(r.key))}
           departments={isAdminTier ? departments : departments.filter((d) => d.name === editingUser.department || managedDepartments.includes(d.name))}
           allUsers={users}
-          includeSuperadmin={isSuperadmin}
           error={editError}
           saving={savingEdit}
           onSave={handleSaveEdit}

@@ -39,7 +39,7 @@ beforeEach(() => {
 
 describe('automatic sweep', () => {
   it('stops at the first rate limit, without marking the prospect\'s history', async () => {
-    st.complete.mockResolvedValue(fail('HTTP 429'));
+    st.complete.mockResolvedValue(fail('HTTP 429 · tokens · rate_limit_exceeded'));
     const { processed } = await runAcquisitionSweep('org-a');
     expect(processed).toHaveLength(1);
     expect(processed[0]).toMatchObject({ prospectId: 'a', status: 'skipped', rateLimited: true });
@@ -47,7 +47,7 @@ describe('automatic sweep', () => {
     expect(st.complete).toHaveBeenCalledTimes(1);
     expect(st.audit).not.toHaveBeenCalled();
     expect(st.query.mock.calls.some(([sql]) => /HAVING/.test(sql))).toBe(false);
-    expect(st.runUpdate).toHaveBeenCalledWith(expect.objectContaining({ error_message: 'HTTP 429' }), expect.anything());
+    expect(st.runUpdate).toHaveBeenCalledWith(expect.objectContaining({ error_message: 'HTTP 429 · tokens · rate_limit_exceeded' }), expect.anything());
   });
   it('carries on past any other failure, and records it', async () => {
     st.complete.mockResolvedValue(fail('HTTP 500'));
