@@ -1,13 +1,13 @@
 // Real LED controller (sending/receiving system) selection dataset, generated
-// from public/AV/Controller_Selection_Rules.json + public/AV/Controller_Knowledge_Base.csv
-// (see public/AV/LED_Engineering_Formula_Documentation.md for the selection algorithm
+// from a controller rules file and a controller list that are not in this repository
+// (see docs/led-engineering-formulas.md for the selection algorithm
 // and formulas). 1082 rules across 90 controller
 // models (NovaStar, Colorlight, Huidu). Prices are indicative — verify with an
-// authorized distributor before quoting (see LED_Engineering_Formula_Documentation.md
+// authorized distributor before quoting (see docs/led-engineering-formulas.md
 // section 10).
 //
-// Regenerate with the script used to build this file if the source dataset in
-// public/AV/ changes (see conversation history / project notes).
+// Regenerate with the script used to build this file if the source dataset
+// changes (see conversation history / project notes).
 
 export interface LedControllerRuleCondition {
   gt: number;
