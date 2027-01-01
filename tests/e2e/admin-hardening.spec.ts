@@ -1,6 +1,7 @@
 import { APIRequestContext, APIResponse, expect, request, test } from '@playwright/test';
 import { db } from '../../lib/db';
 import { hashPassword } from '../../lib/passwords';
+import { NANTA_ORG_ID } from '../../lib/tenant/organizations';
 import { QA_PASSWORD } from './helpers/fixtures';
 
 // The admin, HR, TMS and Employee Exit rules, against the real app: a real
@@ -36,7 +37,7 @@ let privilegedRole: { id: string; key: string };
 let plainRole: { id: string; key: string };
 
 async function addUser(name: string, roleKey: string, departmentId: string, department: string, extra: Record<string, unknown> = {}) {
-  const role = await db.Role.findOne({ where: { key: roleKey } as never });
+  const role = await db.Role.findOne({ where: { key: roleKey, organization_id: NANTA_ORG_ID } as never });
   if (!role) throw new Error(`No role "${roleKey}"`);
   // .invalid can never receive mail.
   const row = { username: tag(name), email: `${tag(name)}@example.invalid` };
@@ -123,7 +124,7 @@ test.beforeAll(async ({}, testInfo) => {
   partnerId = partner.get('id') as string;
   created.partners.push(partnerId);
 
-  let ai = await db.Department.findOne({ where: { name: 'AI' } as never });
+  let ai = await db.Department.findOne({ where: { name: 'AI', organization_id: NANTA_ORG_ID } as never });
   if (!ai) {
     ai = await db.Department.create({ name: 'AI', status: 'active' } as never);
     created.departments.push(ai.get('id') as string);
@@ -176,7 +177,7 @@ test.afterAll(async () => {
 test.describe('refused below admin, and nothing changes', () => {
   for (const who of BELOW_ADMIN) {
     test(`${who}: roles cannot be created, edited or cloned`, async () => {
-      const own = (await db.Role.findOne({ where: { key: ROLE[who] } as never }))!.get('id') as string;
+      const own = (await db.Role.findOne({ where: { key: ROLE[who], organization_id: NANTA_ORG_ID } as never }))!.get('id') as string;
       const everything = { viewAllDepartments: true, manageUsers: true, manageRoles: true, modules: {} };
       const message = who === 'manager' ? 'Only an Admin or Super Admin can change roles' : undefined;
       await refused(() => as[who].post('/api/admin/roles', { data: { label: tag(`by_${who}`), isPrivileged: true, permissions: everything } }), roleCount, 'create', message);
@@ -292,7 +293,7 @@ test.describe('creating accounts and departments', () => {
       expect((await add(data)).status()).toBe(400);
       expect(await findNew('tms_new')).toBeUndefined();
     }
-    const technician = (await db.Role.findOne({ where: { key: 'technician' } as never }))!;
+    const technician = (await db.Role.findOne({ where: { key: 'technician', organization_id: NANTA_ORG_ID } as never }))!;
     const flag = async (isPrivileged: boolean) => expect((await as.superadmin.patch(`/api/admin/roles/${technician.get('id')}`, { data: { isPrivileged, permissions: technician.get('permissions') } })).status()).toBe(200);
     await flag(true);
     try {
@@ -555,7 +556,7 @@ test.describe('normal work still passes', () => {
       expect(await userRow(name)).toMatchObject({ status: 'inactive' });
     }
     // Only when no other Super Admin is active here: otherwise it would succeed.
-    const roleId = (await db.Role.findOne({ where: { key: 'superadmin' } as never }))!.get('id');
+    const roleId = (await db.Role.findOne({ where: { key: 'superadmin', organization_id: NANTA_ORG_ID } as never }))!.get('id');
     const active = await db.User.count({ where: { roleId, status: 'active' } as never });
     test.info().annotations.push({ type: 'last Super Admin case', description: active === 1 ? 'checked' : `skipped, ${active} active` });
     if (active === 1) await refused(() => exit(as.superadmin, users.superadmin.id), () => userRow('superadmin'), 'last one', 'The last active Super Admin cannot be exited');
