@@ -58,12 +58,14 @@ export type ChatStreamEvent =
   | { type: 'text'; delta: string }
   | { type: 'tool_call'; call: ChatToolCall }
   | { type: 'done'; usage: ChatUsage | null; stopReason: 'end' | 'tool_calls' | 'length'; anthropicContent?: unknown[] }
-  | { type: 'error'; code: ChatErrorCode };
+  /** `detail` is for ai_runs only (lib/ai/providerFailure.ts); guardedChatStream never passes it on. */
+  | { type: 'error'; code: ChatErrorCode; detail?: string };
 
 /**
  * Fixed codes only. A provider's own error text can echo the prompt or tool
  * data back, so it is never surfaced, logged or stored (ai_runs.error_message
- * gets one of these strings, nothing else).
+ * gets one of these strings, plus the HTTP status and words from the fixed
+ * lists in lib/ai/providerFailure.ts, nothing else).
  */
 export type ChatErrorCode =
   | 'refused' // policy: no approved provider

@@ -51,6 +51,7 @@ interface CurrentViewer {
   username: string;
   role: string;
   isPrivileged: boolean;
+  isTopAdmin: boolean;
 }
 
 const ORG_WIDE_ROLES = new Set(['superadmin', 'admin']);
@@ -95,7 +96,8 @@ export default function MyQuotationsView({ embedded }: MyQuotationsViewProps = {
           setViewer({
             username: me.username,
             role: me.role,
-            isPrivileged: !!me.isPrivileged
+            isPrivileged: !!me.isPrivileged,
+            isTopAdmin: !!me.isTopAdmin
           });
         }
       })
@@ -103,7 +105,7 @@ export default function MyQuotationsView({ embedded }: MyQuotationsViewProps = {
   }, []);
 
   const isPrivileged = viewer?.isPrivileged ?? false;
-  const canDelete = viewer?.role === 'superadmin';
+  const canDelete = viewer?.isTopAdmin ?? false;
 
   const load = useCallback(async () => {
     setStatus('Loading...');

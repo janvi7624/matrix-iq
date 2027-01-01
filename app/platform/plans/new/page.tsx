@@ -5,6 +5,7 @@ import PlanEditor from '@/components/platform/PlanEditor';
 import { getPricingModel } from '@/lib/platform/pricing';
 import { listModules } from '@/lib/platform/entitlementStore';
 import styles from '@/components/platform/platform.module.css';
+import PageBackButton from '@/components/ui/PageBackButton';
 
 export default async function NewPlanPage() {
   const viewer = await getPlatformViewerFromCookies();
@@ -13,6 +14,7 @@ export default async function NewPlanPage() {
   return (
     <>
       <div className={styles.pageHeadMain}>
+        <PageBackButton fallbackRoute="/platform/plans" />
         <span className={styles.pageIcon} aria-hidden="true"><PageGlyph size={22} /></span>
         <div>
         <h1 className={styles.title}>New plan</h1>

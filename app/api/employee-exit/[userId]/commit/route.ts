@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getViewerContext } from '@/lib/viewerContext';
 import { resolveDepartmentOnlyScope } from '@/lib/departmentScope';
-import { findUserById } from '@/lib/userStore';
+import { findUserById, isLastTopAdmin } from '@/lib/userStore';
 import { listActiveEmployeesExcept, reassignEmployeeWork, ReassignmentValidationError, ReassignmentItem } from '@/lib/employeeExitStore';
 import { apiErrorResponse } from '@/lib/apiError';
 
@@ -57,6 +57,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     }
 
     const setInactive = body.setInactive !== false;
+    if (setInactive && (await isLastTopAdmin(exitingEmployee))) {
+      return NextResponse.json({ error: 'This is the only top admin account left, so it cannot be exited' }, { status: 400 });
+    }
     const result = await reassignEmployeeWork({
       exitingUserId: userId,
       exitingUsername: exitingEmployee.username,

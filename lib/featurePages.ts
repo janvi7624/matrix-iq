@@ -40,7 +40,7 @@ export const FEATURE_PAGES: FeaturePageContent[] = [
     slug: 'crm',
     navLabel: 'CRM & Lead Management',
     summary: 'Capture leads from events, ads and imports, assign them, and follow every one up.',
-    seoTitle: 'CRM & Lead Management Software — MatrixIQ',
+    seoTitle: 'CRM & Lead Management Software for B2B Sales | MatrixIQ',
     seoDescription:
       'MatrixIQ CRM captures leads from business cards, Facebook & Instagram lead ads and CSV imports, assigns them to reps, tracks follow-ups and site visits, and turns qualified leads into projects.',
     keywords: ['CRM software', 'lead management software', 'sales CRM for B2B', 'lead capture app', 'Facebook lead ads CRM integration', 'sales follow-up tracker'],
@@ -97,7 +97,7 @@ export const FEATURE_PAGES: FeaturePageContent[] = [
     slug: 'quotation-management',
     navLabel: 'Quotation Management',
     summary: 'Build accurate quotations with product estimators, versions and follow-ups.',
-    seoTitle: 'Quotation Management Software with Product Estimators — MatrixIQ',
+    seoTitle: 'Quotation Management Software for Configurable Products | MatrixIQ',
     seoDescription:
       'Create professional quotations in MatrixIQ: configurable product estimators, quotation versions and revisions, status and follow-up tracking, Excel export, and quotations shared with channel partners.',
     keywords: ['quotation management software', 'quotation software', 'quote builder for B2B', 'sales quotation tracking', 'product configurator quotation', 'quotation follow-up'],
@@ -152,7 +152,7 @@ export const FEATURE_PAGES: FeaturePageContent[] = [
     slug: 'project-management',
     navLabel: 'Project & Task Management',
     summary: 'Track sales projects to the order, then deliver them with phases, tasks and deadlines.',
-    seoTitle: 'Project & Task Management Software for Sales and Delivery — MatrixIQ',
+    seoTitle: 'Project & Task Management Software for Sales & Delivery | MatrixIQ',
     seoDescription:
       'MatrixIQ tracks every sales project from prospect to purchase order, then hands won deals to the technical team with phases, tasks, deadlines, extension approvals and per-person dashboards.',
     keywords: ['project management software', 'task management software', 'sales pipeline management', 'project delivery tracking', 'technical project management', 'deadline extension approval'],
@@ -209,7 +209,7 @@ export const FEATURE_PAGES: FeaturePageContent[] = [
     slug: 'procurement',
     navLabel: 'BOM & Procurement',
     summary: 'Approve bills of materials, then track procurement, purchase orders and delivery.',
-    seoTitle: 'BOM & Procurement Management Software — MatrixIQ',
+    seoTitle: 'BOM & Procurement Management Software | MatrixIQ',
     seoDescription:
       'Manage bills of materials and procurement in MatrixIQ: BOM requests with an approval trail, procurement and delivery tracking, a purchase-order register with Excel export, delivery challans and vendor assessment approvals.',
     keywords: ['procurement management software', 'BOM management software', 'bill of materials approval', 'purchase order register', 'vendor assessment process', 'delivery challan software'],
@@ -263,7 +263,7 @@ export const FEATURE_PAGES: FeaturePageContent[] = [
     slug: 'partner-portal',
     navLabel: 'Partner Portal',
     summary: 'Give channel partners their own portal for leads, quotations, demos and support.',
-    seoTitle: 'Partner Portal & Channel Partner Management Software — MatrixIQ',
+    seoTitle: 'Channel Partner Portal & Management Software | MatrixIQ',
     seoDescription:
       'MatrixIQ’s partner portal gives distributors and dealers their own logins to submit leads, request quotations, book demos, raise support tickets and download marketing materials — with onboarding approvals and partner analytics.',
     keywords: ['partner portal software', 'channel partner management', 'partner relationship management', 'dealer portal', 'distributor management software', 'partner onboarding'],
@@ -319,7 +319,7 @@ export const FEATURE_PAGES: FeaturePageContent[] = [
     slug: 'workflow-automation',
     navLabel: 'Workflow Automation',
     summary: 'Approvals, reminders, escalations and daily reports that run without chasing.',
-    seoTitle: 'Business Workflow Automation & Approval Software — MatrixIQ',
+    seoTitle: 'Workflow Automation & Approval Software for Business | MatrixIQ',
     seoDescription:
       'Automate approvals, reminders and escalations with MatrixIQ: approval chains for BOMs, vendors, payments and deadlines, daily reports with automatic reminders, email and in-app notifications, and custom modules without code.',
     keywords: ['business workflow automation', 'approval workflow software', 'daily report software', 'automated reminders and escalation', 'no-code custom modules', 'enterprise management platform'],

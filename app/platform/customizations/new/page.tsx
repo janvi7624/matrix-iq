@@ -4,6 +4,7 @@ import { getPlatformViewerFromCookies, platformCan } from '@/lib/platform/viewer
 import { listOrganizations } from '@/lib/platform/store';
 import NewCustomizationForm from '@/components/platform/NewCustomizationForm';
 import styles from '@/components/platform/platform.module.css';
+import PageBackButton from '@/components/ui/PageBackButton';
 
 export default async function NewCustomizationPage({ searchParams }: { searchParams: Promise<{ org?: string }> }) {
   const viewer = await getPlatformViewerFromCookies();
@@ -14,6 +15,7 @@ export default async function NewCustomizationPage({ searchParams }: { searchPar
   return (
     <>
       <div className={styles.pageHeadMain}>
+        <PageBackButton fallbackRoute="/platform/customizations" />
         <span className={styles.pageIcon} aria-hidden="true"><PageGlyph size={22} /></span>
         <div>
           <h1 className={styles.title}>New customization request</h1>

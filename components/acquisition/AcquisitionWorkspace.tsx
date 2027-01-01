@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import type { CommonHeaderAction } from '../ui/CommonHeader';
 import { Activity, Building2, Info, Lock, MapPin, Plus, Search, Target, Upload, Users } from 'lucide-react';
 import AppShell from '../AppShell';
 import { AiSection } from '../ai/AiUi';
@@ -159,15 +158,6 @@ export default function AcquisitionWorkspace() {
     ];
   }, [summary]);
 
-  const headerActions: CommonHeaderAction[] = perms?.edit
-    ? [
-        ...(perms.clientMaster ? [{ key: 'clients', label: 'From Client Master', icon: <Users size={16} />, onClick: () => setShowClients(true) }] : []),
-        { key: 'discover', label: 'Find companies', icon: <MapPin size={16} />, onClick: () => setShowDiscover(true) },
-        { key: 'import', label: 'Import CSV', icon: <Upload size={16} />, onClick: () => setShowImport(true) },
-        { key: 'new', label: 'New prospect', icon: <Plus size={16} />, onClick: () => setShowNew(true), variant: 'primary' as const }
-      ]
-    : [];
-
   if (denied) {
     return (
       <AppShell title="AI Client Acquisition" subtitle="Find, qualify and pitch the right companies — AI researches, scores and pitches on its own — you just approve.">
@@ -177,8 +167,16 @@ export default function AcquisitionWorkspace() {
   }
 
   return (
-    <AppShell title="AI Client Acquisition" subtitle="Find, qualify and pitch the right companies — AI researches, scores and pitches on its own — you just approve." headerActions={headerActions}>
+    <AppShell title="AI Client Acquisition" subtitle="Find, qualify and pitch the right companies — AI researches, scores and pitches on its own — you just approve.">
       <div className={styles.stack}>
+        {perms?.edit && (
+          <div className={styles.pageActions}>
+            {perms.clientMaster && <CommonButton size="sm" variant="secondary" leadingIcon={<Users size={16} />} onClick={() => setShowClients(true)}>From Client Master</CommonButton>}
+            <CommonButton size="sm" variant="secondary" leadingIcon={<MapPin size={16} />} onClick={() => setShowDiscover(true)}>Find companies</CommonButton>
+            <CommonButton size="sm" variant="secondary" leadingIcon={<Upload size={16} />} onClick={() => setShowImport(true)}>Import CSV</CommonButton>
+            <CommonButton size="sm" variant="primary" leadingIcon={<Plus size={16} />} onClick={() => setShowNew(true)}>New prospect</CommonButton>
+          </div>
+        )}
         <div className={styles.banner}>
           <Info size={16} style={{ flex: 'none', marginTop: 2 }} />
           <span>

@@ -3,6 +3,8 @@ import { redirect } from 'next/navigation';
 import { SESSION_COOKIE, verifySessionToken } from '@/lib/auth';
 import { findUserById } from '@/lib/userStore';
 import { resolveIsPrivileged } from '@/lib/permissions';
+import { isTopRole } from '@/lib/orgTopRole';
+import { requestOrgId } from '@/lib/tenant/requestOrg';
 import { listDepartmentManagers } from '@/lib/departmentStore';
 import ReimbursementView from '@/components/ReimbursementView';
 
@@ -25,5 +27,5 @@ export default async function ReimbursementPage() {
   const isDeptManager = Object.values(allManagers).some((managers) => managers.some((m) => m.username === user.username));
   const isReviewer = isPrivileged || isDeptManager;
 
-  return <ReimbursementView currentUser={{ username: user.username, role: user.role, isPrivileged, isReviewer }} />;
+  return <ReimbursementView currentUser={{ username: user.username, role: user.role, isPrivileged, isReviewer, isTopAdmin: isTopRole(user.role, await requestOrgId()) }} />;
 }

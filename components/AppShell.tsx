@@ -12,15 +12,12 @@ import FilterModuleWatcher from './FilterModuleWatcher';
 import Sidebar from './Sidebar';
 import ChatWidget from './chat/ChatWidget';
 import ModuleAccessGate from './ModuleAccessGate';
-import type { CommonHeaderAction, CommonHeaderMenuItem } from './ui/CommonHeader';
 import historyStyles from './quotationHistory.module.css';
 import shellStyles from './sidebar.module.css';
 
 interface AppShellProps {
   title: string;
   subtitle: string;
-  headerActions?: CommonHeaderAction[];
-  headerMenu?: CommonHeaderMenuItem[];
   children: React.ReactNode;
   /**
    * List pages: the page itself doesn't scroll — the content fills exactly
@@ -37,8 +34,10 @@ interface AppShellProps {
 // adds the role-authorized Sidebar around every page that uses it, without
 // each page needing its own layout logic. The header is the shared
 // CommonHeader (via PortalHeader) and has no back button: sub-pages put
-// components/ui/PageBackButton first in their own top row.
-export default function AppShell({ title, subtitle, headerActions, headerMenu, fillPage = false, children }: AppShellProps) {
+// components/ui/PageBackButton first in their own top row. It takes no page
+// buttons either: they belong in the page, so search, the bell and Log out
+// stay in the same place on every screen.
+export default function AppShell({ title, subtitle, fillPage = false, children }: AppShellProps) {
   // A clicked link's page is on its way: show its name and a placeholder. This
   // page stays mounted underneath, so a cancelled click loses nothing typed.
   const pathname = usePathname();
@@ -57,7 +56,7 @@ export default function AppShell({ title, subtitle, headerActions, headerMenu, f
       {next?.title ? (
         <PortalHeader title={next.title} subtitle={next.subtitle || '\u00a0'} />
       ) : (
-        <PortalHeader title={title} subtitle={subtitle} headerActions={headerActions} headerMenu={headerMenu} />
+        <PortalHeader title={title} subtitle={subtitle} />
       )}
       <div className={shellStyles.layout}>
         <Sidebar />

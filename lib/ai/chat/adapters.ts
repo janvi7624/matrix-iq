@@ -1,12 +1,14 @@
 import type { ChatErrorCode, ChatMessage, ChatProvider, ChatRequest, ChatStreamEvent, ChatToolCall } from './types';
 import type { AIProviderName } from '../types';
+import { describeHttpFailure } from '../providerFailure';
 import { readSseData } from './sse';
 
 // Streaming, tool-calling chat adapters. New exports only — the existing
 // createGroqProvider/createOpenAIProvider/createAnthropicProvider and
 // runJsonCompletion are untouched. Keys are read from the same env vars the
-// existing adapters use and never logged. Provider error bodies are never
-// read into an event or message: only a fixed ChatErrorCode leaves here.
+// existing adapters use and never logged. A provider's error text
+// never leaves here: only a fixed ChatErrorCode, and for the run log the HTTP
+// status with words from a fixed list (../providerFailure.ts).
 
 export type ChatFetch = (url: string, init: { method: string; headers: Record<string, string>; body: string; signal?: AbortSignal }) => Promise<{
   ok: boolean;
@@ -27,6 +29,39 @@ function statusCode(status: number): ChatErrorCode {
   if (status === 401 || status === 403) return 'no_key';
   return 'provider_error';
 }
+
+const MAX_ERROR_BYTES = 16_384;
+
+/** Status and known error words of a refused call. The body is read only to look those words up. */
+async function refusedCall(res: { status: number; body: ReadableStream<Uint8Array> | null }): Promise<ChatStreamEvent> {
+  let body: unknown = null;
+  const reader = res.body?.getReader();
+  try {
+    const decoder = new TextDecoder();
+    let text = '';
+    for (let size = 0; reader && size < MAX_ERROR_BYTES; ) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      text += decoder.decode(value, { stream: true });
+    }
+    body = JSON.parse(text);
+  } catch {
+    // Unreadable: the status alone is reported.
+  } finally {
+    void reader?.cancel().catch(() => {});
+  }
+  return { type: 'error', code: statusCode(res.status), detail: describeHttpFailure(res.status, body) };
+}
+
+/**
+ * These models take tools on /chat/completions only with reasoning effort
+ * 'none', and default to 'medium', so leaving it out is refused with a 400
+ * (developers.openai.com/docs/models/gpt-6-luna). Listed by name because other
+ * models refuse 'none' (reported for gpt-6.1-sol and gpt-6-astra) or do not
+ * know the setting.
+ */
+const TOOLS_NEED_EFFORT_NONE = /^gpt-(5\.6|6-(sol|luna))(-|$)/;
 
 /**
  * One AbortController per attempt, aborted by: the timeout, the caller's
@@ -102,13 +137,14 @@ export function createOpenAiCompatibleChatProvider(
             ...(req.tools.length
               ? { tools: req.tools.map((tool) => ({ type: 'function', function: { name: tool.name, description: tool.description, parameters: tool.parameters } })),
                   // developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create
-                  ...(req.toolChoice ? { tool_choice: 'none' } : {}) }
+                  ...(req.toolChoice ? { tool_choice: 'none' } : {}),
+                  ...(name === 'openai' && TOOLS_NEED_EFFORT_NONE.test(model) ? { reasoning_effort: 'none' } : {}) }
               : {})
           }),
           signal: t.signal
         });
         if (!res.ok || !res.body) {
-          yield { type: 'error', code: statusCode(res.status) };
+          yield await refusedCall(res);
           return;
         }
         const calls = new Map<number, ChatToolCall>();
@@ -160,7 +196,7 @@ export function createOpenAiCompatibleChatProvider(
         for (const call of calls.values()) yield { type: 'tool_call', call };
         yield { type: 'done', usage, stopReason: calls.size ? 'tool_calls' : 'end' };
       } catch {
-        yield { type: 'error', code: t.signal.aborted ? (t.callerAborted() ? 'aborted' : 'timeout') : 'provider_error' };
+        yield t.signal.aborted ? { type: 'error', code: t.callerAborted() ? 'aborted' : 'timeout' } : { type: 'error', code: 'provider_error', detail: 'connection failed' };
       } finally {
         t.clear();
       }
@@ -238,7 +274,7 @@ export function createAnthropicChatProvider(model: string, deps: { fetch?: ChatF
           signal: t.signal
         });
         if (!res.ok || !res.body) {
-          yield { type: 'error', code: statusCode(res.status) };
+          yield await refusedCall(res);
           return;
         }
         // Every content block in arrival order, so the assistant turn can be
@@ -339,7 +375,7 @@ export function createAnthropicChatProvider(model: string, deps: { fetch?: ChatF
           ...(isToolTurn ? { anthropicContent: ordered.map(([, b]) => b) } : {})
         };
       } catch {
-        yield { type: 'error', code: t.signal.aborted ? (t.callerAborted() ? 'aborted' : 'timeout') : 'provider_error' };
+        yield t.signal.aborted ? { type: 'error', code: t.callerAborted() ? 'aborted' : 'timeout' } : { type: 'error', code: 'provider_error', detail: 'connection failed' };
       } finally {
         t.clear();
       }

@@ -20,12 +20,9 @@ export default function MyTaskDetailView({ taskId, currentUser }: MyTaskDetailVi
 
   return (
     <AppShell title={header.title} subtitle={header.subtitle}>
-      {/* Back lives here rather than inside GeneralTaskDetailPanel, which is
+      {/* Back is passed in, not built into GeneralTaskDetailPanel, which is
           also rendered in Task Planner's drawer where a back button is wrong. */}
-      <div style={{ display: 'flex', alignItems: 'center', marginBottom: 16 }}>
-        <PageBackButton fallbackRoute="/my-tasks" />
-      </div>
-      <GeneralTaskDetailPanel taskId={taskId} onTitleChange={(title, subtitle) => setHeader({ title, subtitle })} />
+      <GeneralTaskDetailPanel back={<PageBackButton fallbackRoute="/my-tasks" />} taskId={taskId} onTitleChange={(title, subtitle) => setHeader({ title, subtitle })} />
     </AppShell>
   );
 }

@@ -1,0 +1,11 @@
+.row { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+.row:last-child { margin-bottom: 0; }
+.text { flex: 1; min-width: 0; }
+/* The row spaces itself; the heading's own margins would push it off centre. */
+.text > :first-child { margin-top: 0; }
+.text > :last-child { margin-bottom: 0; }
+
+/* On phones the text beside Back wraps tall; keep Back at its top. */
+@media (max-width: 640px) {
+  .row { align-items: flex-start; }
+}

@@ -8,6 +8,7 @@ import { FEATURE_PAGES } from '../../lib/featurePages';
 import type { PublicPricingCatalog } from '../../lib/publicPricing';
 import { prefersMarkdown } from '../../lib/publicSite/accept';
 import { AGENT_TOOLS } from '../../lib/publicSite/agentTools';
+import { CATEGORY_PAGE, GUIDE_PAGES, RESOURCES_PAGE } from '../../lib/publicSite/guidePages';
 import { INFO_PAGES } from '../../lib/publicSite/infoPages';
 import { publicPageMarkdown } from '../../lib/publicSite/markdown';
 import { SERVER_CARD, WELL_KNOWN_CARD, answerMcp } from '../../lib/publicSite/mcp';
@@ -31,7 +32,7 @@ function expectClosed404(res: Response, path: string) {
 }
 
 describe('addresses for signed-out visitors', () => {
-  const OPEN = ['about', 'careers', 'contact', 'terms', 'features', 'login', 'pricing', 'request-demo', 'robots.txt', '.well-known', 'api', 'platform'];
+  const OPEN = ['about', 'business-management-software-india', 'careers', 'contact', 'terms', 'features', 'login', 'pricing', 'request-demo', 'resources', 'robots.txt', '.well-known', 'api', 'platform'];
   it('every folder under app/ is either open or in the signed-in list', () => {
     const folders = readdirSync(join(ROOT, 'app'), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name);
     expect(folders.filter((f) => !OPEN.includes(f) && !isPrivateAppPath(`/${f}`))).toEqual([]);
@@ -47,6 +48,17 @@ describe('addresses for signed-out visitors', () => {
     }
     expect((await visit('/api/leads')).status).toBe(401);
     expect((await visit('/api/no-such')).status).toBe(401);
+  });
+});
+
+describe('public pages', () => {
+  it('each opens without a login, has a real route, and links only to public pages', async () => {
+    const paths = new Set<string>([...PUBLIC_SEO_PAGES.map((p) => p.path), ...FEATURE_PAGES.map((p) => `/features/${p.slug}`), '/login']);
+    for (const path of paths) expect((await visit(path)).headers.get('location'), path).toBeNull();
+    for (const page of [...INFO_PAGES, CATEGORY_PAGE, RESOURCES_PAGE, ...GUIDE_PAGES]) {
+      for (const href of page.sections.flatMap((s) => s.links ?? []).map((l) => l.href)) if (href.startsWith('/')) expect(paths.has(href), `${page.path} -> ${href}`).toBe(true);
+    }
+    expectClosed404(await visit('/resources/no-such-guide'), '/resources/no-such-guide');
   });
 });
 
@@ -133,6 +145,10 @@ describe('robots.txt and llms.txt', () => {
   const text = (host: string) => robots(new Request('https://app.test/robots.txt', { headers: { host } })).text();
   it('declares content signals on the main site; other addresses disallow everything', async () => {
     expect(await text('matrix-iq.nantatech.com')).toContain('\nContent-Signal: search=yes, ai-input=yes, ai-train=no\n');
+    // Open by default: a public page must never need adding to robots.txt.
+    const main = await text('matrix-iq.nantatech.com');
+    expect(main).toContain('\nAllow: /\n');
+    expect(main.match(/^Disallow: .*/gm)).toEqual(['Disallow: /api/']);
     expect(await text('acme.example.com')).toBe('User-Agent: *\nDisallow: /\n');
   });
   it('llms.txt has a title, a summary and links to every public page', () => {

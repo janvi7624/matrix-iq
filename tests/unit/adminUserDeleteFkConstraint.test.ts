@@ -8,7 +8,7 @@ import { NextRequest } from 'next/server';
 // instead, never a raw DB error.
 
 vi.mock('@/lib/userStore', () => ({
-  countSuperAdmins: vi.fn(async () => 2),
+  isLastTopAdmin: vi.fn(async () => false),
   deleteUser: vi.fn(),
   findUserById: vi.fn(async () => ({ id: 'u1', role: 'engineer' })),
   updateUser: vi.fn()

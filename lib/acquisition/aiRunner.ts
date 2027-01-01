@@ -2,6 +2,7 @@ import { db } from '../db';
 import { getAiSettings } from '../ai/aiSettingsStore';
 import { resolveProvider } from '../ai/registry';
 import { guardedComplete } from '../ai/providerPolicy';
+import { isRateLimitMessage } from '../ai/providerFailure';
 import { costUsdFor, retentionUntil } from '../ai/cost';
 import type { AIDataClass, AIPromptBlock, AIResult, Sanitizer } from '../ai/types';
 import { ACQ_PROMPT_VERSION } from './intelligence';
@@ -100,8 +101,8 @@ export async function runAcquisitionAi<T>(input: {
   );
 
   if (!result.ok || !result.data) {
-    // jsonCall reports a refused call as "HTTP <status>"; ai_runs above keeps that raw text.
-    if (result.errorMessage === 'HTTP 429') return { ok: false, status: 'unavailable', reason: RATE_LIMITED, runId, rateLimited: true };
+    // jsonCall reports a refused call as "HTTP <status> …"; ai_runs above keeps that raw text.
+    if (isRateLimitMessage(result.errorMessage)) return { ok: false, status: 'unavailable', reason: RATE_LIMITED, runId, rateLimited: true };
     const unavailable = result.status === 'refused' || result.status === 'no_key';
     return { ok: false, status: unavailable ? 'unavailable' : 'failed', reason: result.errorMessage || `AI call ended with status ${result.status}.`, runId };
   }

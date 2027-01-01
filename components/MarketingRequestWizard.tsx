@@ -1,6 +1,7 @@
 'use client';
 
 import { useRef, useState, type ReactNode } from 'react';
+import BackTitle from './ui/BackTitle';
 import {
   Megaphone, CheckCircle2, Plus,
   FileText, Share2, Image as ImageIcon, Video, Mail, Globe, Camera, Calendar, MoreHorizontal,
@@ -76,6 +77,8 @@ export interface SubmittedRequestSummary {
 }
 
 interface MarketingRequestWizardProps {
+  /** The page's Back button, shown beside the form's heading. */
+  back?: ReactNode;
   creating: boolean;
   /** `notify` is false only when "Don't notify" was ticked (offered when onSaveDraft is given). */
   onSubmit: (form: MarketingRequestForm, opts?: { notify: boolean }) => Promise<SubmittedRequestSummary | null>;
@@ -122,7 +125,7 @@ interface MarketingRequestWizardProps {
  * portal's reuse of this component changes — this is the same request, asked
  * for in less work.
  */
-export default function MarketingRequestWizard({ creating, onSubmit, onSaveDraft, initialForm, editingDraft = false, onViewAllRequests, renderProjectPicker }: MarketingRequestWizardProps) {
+export default function MarketingRequestWizard({ back, creating, onSubmit, onSaveDraft, initialForm, editingDraft = false, onViewAllRequests, renderProjectPicker }: MarketingRequestWizardProps) {
   const toast = useToast();
   const [form, setForm] = useState<MarketingRequestForm>(initialForm ?? emptyMarketingRequestForm());
   // "Don't notify" — send without telling Marketing (e.g. logging an old
@@ -230,12 +233,14 @@ export default function MarketingRequestWizard({ creating, onSubmit, onSaveDraft
 
   return (
     <div className={historyStyles.wizardCard}>
-      <h2 className={historyStyles.wizardCardTitle}><Megaphone size={22} /> {editingDraft ? 'Continue your draft' : 'Ask Marketing for something'}</h2>
-      <div className={historyStyles.wizardCardHint}>
-        {editingDraft
-          ? 'This draft hasn’t been sent — nobody has seen it yet. Submit it when it’s ready.'
-          : 'Three things to fill in. Everything else is optional.'}
-      </div>
+      <BackTitle back={back}>
+        <h2 className={historyStyles.wizardCardTitle}><Megaphone size={22} /> {editingDraft ? 'Continue your draft' : 'Ask Marketing for something'}</h2>
+        <div className={historyStyles.wizardCardHint}>
+          {editingDraft
+            ? 'This draft hasn’t been sent — nobody has seen it yet. Submit it when it’s ready.'
+            : 'Three things to fill in. Everything else is optional.'}
+        </div>
+      </BackTitle>
 
       {errors.length > 0 && (
         <div className={historyStyles.loginError} role="alert">

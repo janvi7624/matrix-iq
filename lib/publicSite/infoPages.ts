@@ -1,4 +1,4 @@
-import { CONNECTED, HERO, SITE } from '../landingContent';
+import { CONNECTED, CONTROL, HERO, SITE } from '../landingContent';
 
 // The About, Contact and Terms pages. One source for the web page
 // (components/landing/InfoPage.tsx) and its Markdown copy (./markdown.ts).
@@ -13,12 +13,15 @@ export interface InfoLink {
 export interface InfoSection {
   title: string;
   body?: string[];
+  points?: string[];
+  /** Number the points: they are done in this order. */
+  steps?: boolean;
   links?: InfoLink[];
 }
 export interface InfoPageContent {
-  path: '/about' | '/contact' | '/terms';
+  path: string;
   navLabel: string;
-  schemaType: 'AboutPage' | 'ContactPage' | 'WebPage';
+  schemaType: 'AboutPage' | 'ContactPage' | 'WebPage' | 'CollectionPage' | 'Article';
   seoTitle: string;
   seoDescription: string;
   h1: string;
@@ -40,7 +43,11 @@ export const INFO_PAGES: InfoPageContent[] = [
       {
         title: 'Who it is for',
         body: ['Businesses that sell, deliver and support projects, products or solutions, and want sales, delivery, partners and back office on one system.'],
-        links: [{ label: 'See all features', href: '/features' }, { label: 'See pricing', href: '/pricing' }]
+        links: [{ label: 'Business management software for project-based businesses', href: '/business-management-software-india' }, { label: 'See all features', href: '/features' }, { label: 'See pricing', href: '/pricing' }]
+      },
+      {
+        title: 'How your data is protected',
+        points: CONTROL.items.filter((i) => ['shield', 'history', 'lock', 'stamp'].includes(i.icon)).map((i) => `${i.title}: ${i.body}`)
       },
       {
         title: 'The company',
@@ -85,6 +92,6 @@ export const INFO_PAGES: InfoPageContent[] = [
   }
 ];
 
-export function infoPage(path: InfoPageContent['path']): InfoPageContent {
+export function infoPage(path: '/about' | '/contact' | '/terms'): InfoPageContent {
   return INFO_PAGES.find((p) => p.path === path)!;
 }

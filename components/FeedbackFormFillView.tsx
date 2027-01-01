@@ -96,6 +96,7 @@ export default function FeedbackFormFillView({ formId }: FeedbackFormFillViewPro
       <div className={ff.card}>
         {/* ---- Header ---- */}
         <header className={ff.head}>
+          <PageBackButton />
           <span className={ff.headIcon}><MessageSquareText size={22} aria-hidden="true" /></span>
           <div className={ff.headText}>
             <h2 className={ff.title}>{form.title}</h2>
@@ -196,9 +197,12 @@ export default function FeedbackFormFillView({ formId }: FeedbackFormFillViewPro
 
   return (
     <AppShell title="Feedback form" subtitle="Your answers go straight to the Product Manager who asked.">
-      <div className={ff.topBar}>
-        <PageBackButton />
-      </div>
+      {/* While the form itself is open, Back is in its header. */}
+      {(loadError || !form || submitted || form.status === 'closed') && (
+        <div className={ff.topBar}>
+          <PageBackButton />
+        </div>
+      )}
       <div className={ff.wrap}>{content}</div>
     </AppShell>
   );

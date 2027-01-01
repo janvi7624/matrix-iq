@@ -3,7 +3,7 @@
 import { FormEvent, ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { ProductRecord, ProductStatus } from '@/lib/types';
 import { selectAllOnFocusIfZero } from '@/lib/numberInputHelpers';
-import { Download, Plus, Pencil, Copy, Power, Trash2, Upload, UserRoundPen, X } from 'lucide-react';
+import { Download, Plus, Pencil, Copy, Power, Trash2, Upload, UserRoundPen } from 'lucide-react';
 import AppShell from '@/components/AppShell';
 import CommonButton from '@/components/ui/CommonButton';
 import historyStyles from '@/components/quotationHistory.module.css';
@@ -15,45 +15,12 @@ import { SkeletonTable } from '@/components/ui/Skeleton';
 import RowActions from './ui/RowActions';
 import SearchInput from './ui/SearchInput';
 import Dropdown from './ui/Dropdown';
+import { invalidateProductCaches } from '@/lib/fetchCached';
 import { setListParam } from '@/lib/listParam';
 import { usePersistentFilter } from '@/lib/persistentFilter';
 import Select from '@/components/ui/Select';
+import { BLANK_PRODUCT_FORM, DepartmentOption, ManagerOption, ProductDialog, ProductFields, ProductForm, ReassignManagerDialog } from './ProductDialogs';
 import TablePager, { usePagination } from '@/components/ui/TablePager';
-
-interface ProductForm {
-  name: string;
-  sku: string;
-  category: string;
-  brand: string;
-  description: string;
-  unit: string;
-  defaultQty: number;
-  basePrice: number;
-  sellingPrice: number;
-  taxPercent: number;
-  hsnSac: string;
-  discountPercent: number;
-  status: ProductStatus;
-  /** '' = no department. Which department SELLS it, independent of who manages it. */
-  departmentId: string;
-}
-
-const BLANK_FORM: ProductForm = {
-  name: '', sku: '', category: '', brand: '', description: '', unit: 'Nos',
-  defaultQty: 1, basePrice: 0, sellingPrice: 0, taxPercent: 0, hsnSac: '', discountPercent: 0, status: 'active',
-  departmentId: ''
-};
-
-interface ManagerOption {
-  id: string;
-  username: string;
-  name: string;
-}
-
-interface DepartmentOption {
-  id: string;
-  name: string;
-}
 
 interface ProductMasterViewProps {
   /** Renders without its own AppShell/Sidebar — for hosting inside a tabbed
@@ -76,11 +43,10 @@ export default function ProductMasterView({ embedded, tabs }: ProductMasterViewP
   const confirm = useConfirm();
   const [products, setProducts] = useState<ProductRecord[]>([]);
   const [status, setStatus] = useState('Loading...');
-  const [form, setForm] = useState<ProductForm>(BLANK_FORM);
+  const [form, setForm] = useState<ProductForm>(BLANK_PRODUCT_FORM);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState('');
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editState, setEditState] = useState<ProductForm | null>(null);
+  const [editing, setEditing] = useState<ProductRecord | null>(null);
   const [q, setQ] = usePersistentFilter('products.master.search', '');
   const [panel, setPanel] = useState<'' | 'add' | 'import'>('');
   // Multi-select filters: an empty list means "all".
@@ -102,8 +68,7 @@ export default function ProductMasterView({ embedded, tabs }: ProductMasterViewP
   // departments — never another tenant's row of the same name.
   const [departments, setDepartments] = useState<DepartmentOption[]>([]);
   const [managerId, setManagerId] = useState('');
-  const [reassigningId, setReassigningId] = useState<string | null>(null);
-  const [reassignValue, setReassignValue] = useState('');
+  const [reassigning, setReassigning] = useState<ProductRecord | null>(null);
 
   useEffect(() => {
     fetch('/api/admin/products/managers')
@@ -120,6 +85,8 @@ export default function ProductMasterView({ embedded, tabs }: ProductMasterViewP
   const firstLoad = status === 'Loading...' && products.length === 0;
 
   async function load() {
+    // Every write here reloads the list, so the pickers elsewhere refresh too.
+    invalidateProductCaches();
     setStatus('Loading...');
     try {
       const params = new URLSearchParams();
@@ -168,7 +135,7 @@ export default function ProductMasterView({ embedded, tabs }: ProductMasterViewP
         setCreateError(body?.error || 'Could not create product.');
         return;
       }
-      setForm(BLANK_FORM);
+      setForm(BLANK_PRODUCT_FORM);
       setManagerId('');
       await load();
     } catch {
@@ -176,49 +143,6 @@ export default function ProductMasterView({ embedded, tabs }: ProductMasterViewP
     } finally {
       setCreating(false);
     }
-  }
-
-  function startEdit(p: ProductRecord) {
-    setEditingId(p.id);
-    setEditState({
-      name: p.name, sku: p.sku, category: p.category, brand: p.brand, description: p.description, unit: p.unit,
-      defaultQty: p.defaultQty, basePrice: p.basePrice, sellingPrice: p.sellingPrice, taxPercent: p.taxPercent,
-      hsnSac: p.hsnSac, discountPercent: p.discountPercent, status: p.status,
-      departmentId: p.department_id
-    });
-  }
-
-  async function saveEdit(id: string) {
-    if (!editState) return;
-    const response = await fetch(`/api/admin/products/${id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(editState)
-    });
-    if (!response.ok) {
-      toast.error('Could not save changes.');
-      return;
-    }
-    setEditingId(null);
-    setEditState(null);
-    await load();
-  }
-
-  async function saveReassign(id: string, managerId = reassignValue) {
-    if (!managerId) return;
-    const response = await fetch(`/api/admin/products/${id}/manager`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ managerId })
-    });
-    if (!response.ok) {
-      toast.error('Could not reassign the Product Manager.');
-      return;
-    }
-    toast.success('Product Manager updated.');
-    setReassigningId(null);
-    setReassignValue('');
-    await load();
   }
 
   async function toggleStatus(p: ProductRecord) {
@@ -312,79 +236,15 @@ export default function ProductMasterView({ embedded, tabs }: ProductMasterViewP
           <h2 className={`${calcStyles.h2} ${calcStyles.h2Flush}`}>Add product</h2>
           <form className={calcStyles.sectionPanel} onSubmit={handleCreate}>
             {createError && <div className={historyStyles.loginError}>{createError}</div>}
-            <div className={`${calcStyles.row} ${calcStyles.columns}`}>
+            <ProductFields form={form} onChange={(patch) => setForm((f) => ({ ...f, ...patch }))} departments={departments} categories={categories}>
               <div className={calcStyles.field}>
-                <label className={calcStyles.label}>Product name</label>
-                <input className={calcStyles.formControl} value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} required />
-              </div>
-              <div className={calcStyles.field}>
-                <label className={calcStyles.label}>SKU / Product code</label>
-                <input className={calcStyles.formControl} value={form.sku} onChange={(e) => setForm((f) => ({ ...f, sku: e.target.value }))} />
-              </div>
-            </div>
-            <div className={`${calcStyles.row} ${calcStyles.columns}`}>
-              <div className={calcStyles.field}>
-                <label className={calcStyles.label}>Category</label>
-                <input className={calcStyles.formControl} value={form.category} onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))} />
-              </div>
-              <div className={calcStyles.field}>
-                {/* Which department the product belongs to — not the same as
-                    its Product Manager, who may sit elsewhere. Optional:
-                    "No department" is a legitimate answer. */}
-                <label className={calcStyles.label}>Department</label>
-                <select className={calcStyles.formControl} value={form.departmentId} onChange={(e) => setForm((f) => ({ ...f, departmentId: e.target.value }))}>
-                  <option value="">No department</option>
-                  {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-                </select>
-              </div>
-              <div className={calcStyles.field}>
-                <label className={calcStyles.label}>Brand</label>
-                <input className={calcStyles.formControl} value={form.brand} onChange={(e) => setForm((f) => ({ ...f, brand: e.target.value }))} />
-              </div>
-              <div className={calcStyles.field}>
-                <label className={calcStyles.label}>Unit</label>
-                <input className={calcStyles.formControl} value={form.unit} onChange={(e) => setForm((f) => ({ ...f, unit: e.target.value }))} />
-              </div>
-              <div className={calcStyles.field}>
-                <label className={calcStyles.label}>Product Manager (optional — defaults to you)</label>
-                <Select value={managerId} onChange={(e) => setManagerId(e.target.value)}>
+                <label className={calcStyles.label} htmlFor="new-product-manager">Product Manager</label>
+                <Select id="new-product-manager" value={managerId} onChange={(e) => setManagerId(e.target.value)}>
                   <option value="">— Myself —</option>
                   {managers.map((m) => <option key={m.id} value={m.id}>{m.name || m.username}</option>)}
                 </Select>
               </div>
-            </div>
-            <div className={calcStyles.field}>
-              <label className={calcStyles.label}>Description</label>
-              <input className={calcStyles.formControl} value={form.description} onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} />
-            </div>
-            <div className={`${calcStyles.row} ${calcStyles.columns}`}>
-              <div className={calcStyles.field}>
-                <label className={calcStyles.label}>Default Qty</label>
-                <input className={calcStyles.formControl} type="number" min={1} value={form.defaultQty === 0 ? '' : form.defaultQty} onFocus={selectAllOnFocusIfZero} onChange={(e) => setForm((f) => ({ ...f, defaultQty: parseInt(e.target.value, 10) || 1 }))} />
-              </div>
-              <div className={calcStyles.field}>
-                <label className={calcStyles.label}>Base Price</label>
-                <input className={calcStyles.formControl} type="number" placeholder="Enter Base Price" value={form.basePrice === 0 ? '' : form.basePrice} onFocus={selectAllOnFocusIfZero} onChange={(e) => setForm((f) => ({ ...f, basePrice: parseFloat(e.target.value) || 0 }))} />
-              </div>
-              <div className={calcStyles.field}>
-                <label className={calcStyles.label}>Selling Price</label>
-                <input className={calcStyles.formControl} type="number" placeholder="Enter Selling Price" value={form.sellingPrice === 0 ? '' : form.sellingPrice} onFocus={selectAllOnFocusIfZero} onChange={(e) => setForm((f) => ({ ...f, sellingPrice: parseFloat(e.target.value) || 0 }))} />
-              </div>
-            </div>
-            <div className={`${calcStyles.row} ${calcStyles.columns}`}>
-              <div className={calcStyles.field}>
-                <label className={calcStyles.label}>Tax %</label>
-                <input className={calcStyles.formControl} type="number" value={form.taxPercent === 0 ? '' : form.taxPercent} onFocus={selectAllOnFocusIfZero} onChange={(e) => setForm((f) => ({ ...f, taxPercent: parseFloat(e.target.value) || 0 }))} />
-              </div>
-              <div className={calcStyles.field}>
-                <label className={calcStyles.label}>HSN/SAC (optional)</label>
-                <input className={calcStyles.formControl} value={form.hsnSac} onChange={(e) => setForm((f) => ({ ...f, hsnSac: e.target.value }))} />
-              </div>
-              <div className={calcStyles.field}>
-                <label className={calcStyles.label}>Discount %</label>
-                <input className={calcStyles.formControl} type="number" value={form.discountPercent === 0 ? '' : form.discountPercent} onFocus={selectAllOnFocusIfZero} onChange={(e) => setForm((f) => ({ ...f, discountPercent: parseFloat(e.target.value) || 0 }))} />
-              </div>
-            </div>
+            </ProductFields>
             <CommonButton type="submit" variant="primary" size="md" leadingIcon={<Plus />} loading={creating} loadingLabel="Adding...">Add Product</CommonButton>
           </form>
           </>
@@ -454,7 +314,7 @@ export default function ProductMasterView({ embedded, tabs }: ProductMasterViewP
         ) : (
         <>
         <div className={historyStyles.tableWrap}>
-          <table className={historyStyles.table}>
+          <table className={`${historyStyles.table} ${pageStyles.productTable}`}>
             <thead>
               <tr>
                 <th></th>
@@ -469,125 +329,67 @@ export default function ProductMasterView({ embedded, tabs }: ProductMasterViewP
                 <th>Tax %</th>
                 <th>Manager</th>
                 <th>Status</th>
-                <th></th>
+                <th className={historyStyles.colActionsSticky}></th>
               </tr>
             </thead>
             <tbody>
               {productPager.rows.map((p) => {
-                const isEditing = editingId === p.id;
                 return (
                   <tr key={p.id}>
-                    <td><input type="checkbox" checked={selected.has(p.id)} onChange={() => toggleSelect(p.id)} /></td>
-                    {isEditing && editState ? (
-                      <>
-                        <td><input className={calcStyles.formControl} value={editState.name} onChange={(e) => setEditState({ ...editState, name: e.target.value })} /></td>
-                        <td><input className={calcStyles.formControl} value={editState.sku} onChange={(e) => setEditState({ ...editState, sku: e.target.value })} /></td>
-                        <td><input className={calcStyles.formControl} value={editState.category} onChange={(e) => setEditState({ ...editState, category: e.target.value })} /></td>
-                        <td>
-                          <Select dropdownSize="sm" auto value={editState.departmentId} onChange={(e) => setEditState({ ...editState, departmentId: e.target.value })}>
-                            <option value="">No department</option>
-                            {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-                          </Select>
-                        </td>
-                        <td><input className={calcStyles.formControl} value={editState.brand} onChange={(e) => setEditState({ ...editState, brand: e.target.value })} /></td>
-                        <td><input className={calcStyles.formControl} value={editState.unit} onChange={(e) => setEditState({ ...editState, unit: e.target.value })} /></td>
-                        <td><input className={calcStyles.formControl} type="number" value={editState.basePrice} onChange={(e) => setEditState({ ...editState, basePrice: parseFloat(e.target.value) || 0 })} /></td>
-                        <td><input className={calcStyles.formControl} type="number" value={editState.sellingPrice} onChange={(e) => setEditState({ ...editState, sellingPrice: parseFloat(e.target.value) || 0 })} /></td>
-                        <td><input className={calcStyles.formControl} type="number" value={editState.taxPercent} onChange={(e) => setEditState({ ...editState, taxPercent: parseFloat(e.target.value) || 0 })} /></td>
-                        <td>{p.manager_name || '-'}</td>
-                        <td>
-                          <Select dropdownSize="sm" auto value={editState.status} onChange={(e) => setEditState({ ...editState, status: e.target.value as ProductStatus })}>
-                            <option value="active">Active</option>
-                            <option value="inactive">Inactive</option>
-                          </Select>
-                        </td>
-                        <td>
-                          <div className={pageStyles.actionsRow6}>
-                            <CommonButton variant="primary" size="sm" onClick={() => saveEdit(p.id)}>Save</CommonButton>
-                            <CommonButton variant="secondary" size="sm" onClick={() => { setEditingId(null); setEditState(null); }}>Cancel</CommonButton>
-                          </div>
-                        </td>
-                      </>
-                    ) : (
-                      <>
-                        <td>{p.name}</td>
-                        <td className={historyStyles.num}>{p.sku || '-'}</td>
-                        <td>{p.category || '-'}</td>
-                        <td>{p.department_name || '-'}</td>
-                        <td>{p.brand || '-'}</td>
-                        <td>{p.unit}</td>
-                        <td className={historyStyles.amount}>{p.basePrice.toFixed(2)}</td>
-                        <td className={historyStyles.amount}>{p.sellingPrice.toFixed(2)}</td>
-                        <td>{p.taxPercent}%</td>
-                        <td>
-                          {/* Manager: avatar + name on one line; the pen swaps in the common
-                              dropdown, and picking a person saves straight away. */}
-                          {reassigningId === p.id ? (
-                            <div className={pageStyles.managerEdit}>
-                              <Dropdown
-                                size="sm"
-                                ariaLabel="Product Manager"
-                                placeholder="Select manager…"
-                                clearable={false}
-                                value={reassignValue}
-                                onChange={(v) => {
-                                  setReassignValue(v);
-                                  if (v && v !== p.manager_id) void saveReassign(p.id, v);
-                                  else setReassigningId(null);
-                                }}
-                                options={managers.map((m) => ({ value: m.id, label: m.name || m.username, icon: <span className={pageStyles.managerAvatarSm}>{initialsOf(m.name || m.username)}</span> }))}
-                              />
-                              <CommonButton
-                                variant="ghost"
-                                size="sm"
-                                iconOnly
-                                leadingIcon={<X />}
-                                aria-label="Cancel"
-                                onClick={() => { setReassigningId(null); setReassignValue(''); }}
-                              />
-                            </div>
-                          ) : (
-                            <div className={pageStyles.managerCell}>
-                              {p.manager_name ? (
-                                <>
-                                  <span className={pageStyles.managerAvatar} aria-hidden="true">{initialsOf(p.manager_name)}</span>
-                                  <span className={pageStyles.managerName} title={p.manager_name}>{p.manager_name}</span>
-                                </>
-                              ) : (
-                                <span className={pageStyles.managerNone}>Unassigned</span>
-                              )}
-                              {/* Always visible as an icon chip; on hover/focus it opens
-                                  out to read "Reassign". */}
-                              <button
-                                type="button"
-                                className={pageStyles.managerChange}
-                                aria-label={`Reassign Product Manager for ${p.name}`}
-                                onClick={() => { setReassigningId(p.id); setReassignValue(p.manager_id); }}
-                              >
-                                <UserRoundPen aria-hidden="true" />
-                                <span className={pageStyles.managerChangeText}>Reassign</span>
-                              </button>
-                            </div>
-                          )}
-                        </td>
-                        <td>
-                          <span className={`${historyStyles.statusPill} ${p.status === 'active' ? historyStyles.statusPillActive : historyStyles.statusPillInactive}`}>
-                            {p.status === 'active' ? 'Active' : 'Inactive'}
-                          </span>
-                        </td>
-                        <td>
-                          <RowActions
-                            label={`Actions for ${p.name}`}
-                            actions={[
-                              { key: 'edit', label: 'Edit', icon: <Pencil />, onClick: () => startEdit(p) },
-                              { key: 'duplicate', label: 'Duplicate', icon: <Copy />, onClick: () => handleDuplicate(p) },
-                              { key: 'status', label: p.status === 'active' ? 'Deactivate' : 'Activate', icon: <Power />, onClick: () => toggleStatus(p) },
-                              { key: 'delete', label: 'Delete', icon: <Trash2 />, destructive: true, onClick: () => handleDelete(p) }
-                            ]}
-                          />
-                        </td>
-                      </>
-                    )}
+                    <td><input type="checkbox" aria-label={`Select ${p.name}`} checked={selected.has(p.id)} onChange={() => toggleSelect(p.id)} /></td>
+                    <td className={pageStyles.nameCell}>
+                      <span className={pageStyles.nameWithThumb}>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        {p.imageUrl ? <img className={pageStyles.thumb} src={p.imageUrl} alt="" loading="lazy" /> : <span className={pageStyles.thumbEmpty} aria-hidden="true" />}
+                        <span>{p.name}{p.category?.startsWith('Interior') && <span className={pageStyles.interiorTag} title="Linked to the Interior catalogue">Interior</span>}</span>
+                      </span>
+                    </td>
+                    <td className={historyStyles.num}>{p.sku || '-'}</td>
+                    <td>{p.category || '-'}</td>
+                    <td>{p.department_name || '-'}</td>
+                    <td>{p.brand || '-'}</td>
+                    <td>{p.unit}</td>
+                    <td className={historyStyles.amount}>{p.basePrice.toFixed(2)}</td>
+                    <td className={historyStyles.amount}>{p.sellingPrice.toFixed(2)}</td>
+                    <td>{p.taxPercent}%</td>
+                    <td>
+                      <div className={pageStyles.managerCell}>
+                        {p.manager_name ? (
+                          <>
+                            <span className={pageStyles.managerAvatar} aria-hidden="true">{initialsOf(p.manager_name)}</span>
+                            <span className={pageStyles.managerName} title={p.manager_name}>{p.manager_name}</span>
+                          </>
+                        ) : (
+                          <span className={pageStyles.managerNone}>Unassigned</span>
+                        )}
+                        <button
+                          type="button"
+                          className={pageStyles.managerChange}
+                          aria-label={`${p.manager_name ? 'Reassign' : 'Assign'} Product Manager for ${p.name}`}
+                          onClick={() => setReassigning(p)}
+                        >
+                          <UserRoundPen aria-hidden="true" />
+                          {p.manager_name ? 'Reassign' : 'Assign'}
+                        </button>
+                      </div>
+                    </td>
+                    <td>
+                      <span className={`${historyStyles.statusPill} ${p.status === 'active' ? historyStyles.statusPillActive : historyStyles.statusPillInactive}`}>
+                        {p.status === 'active' ? 'Active' : 'Inactive'}
+                      </span>
+                    </td>
+                    <td className={historyStyles.colActionsSticky}>
+                      <RowActions
+                        label={`Actions for ${p.name}`}
+                        actions={[
+                          { key: 'edit', label: 'Edit', icon: <Pencil />, onClick: () => setEditing(p) },
+                          { key: 'reassign', label: p.manager_name ? 'Reassign manager' : 'Assign manager', icon: <UserRoundPen />, onClick: () => setReassigning(p) },
+                          { key: 'duplicate', label: 'Duplicate', icon: <Copy />, onClick: () => handleDuplicate(p) },
+                          { key: 'status', label: p.status === 'active' ? 'Deactivate' : 'Activate', icon: <Power />, onClick: () => toggleStatus(p) },
+                          { key: 'delete', label: 'Delete', icon: <Trash2 />, destructive: true, onClick: () => handleDelete(p) }
+                        ]}
+                      />
+                    </td>
                   </tr>
                 );
               })}
@@ -599,6 +401,24 @@ export default function ProductMasterView({ embedded, tabs }: ProductMasterViewP
         </div>
         <TablePager {...productPager.props} noun="products" />
         </>
+        )}
+
+        {editing && (
+          <ProductDialog
+            product={editing}
+            departments={departments}
+            categories={categories}
+            onClose={() => setEditing(null)}
+            onSaved={() => { setEditing(null); toast.success('Product saved.'); void load(); }}
+          />
+        )}
+        {reassigning && (
+          <ReassignManagerDialog
+            product={reassigning}
+            managers={managers}
+            onClose={() => setReassigning(null)}
+            onSaved={() => { setReassigning(null); toast.success('Product Manager updated.'); void load(); }}
+          />
         )}
     </>
   );

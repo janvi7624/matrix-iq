@@ -1,4 +1,16 @@
 .toolbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
+.saveBar { position: sticky; top: 0; z-index: 5; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 8px 0; margin-bottom: 6px; background: var(--mx-page-bg); container-type: inline-size; }
+/* The content box is one screen tall by default, which would unstick the bar
+   (and the totals) after one screen of scrolling. */
+main:has(> .saveBar) { height: max-content; min-height: 100%; }
+.barGroup { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.barLine { width: 1px; height: 24px; background: var(--mx-border-strong); }
+/* A saved version in the side column. */
+.version + .version { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--mx-border); }
+.versionActions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+/* Tools for the design itself, in the same row as Save. */
+.toolRow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.toolRow:empty, .toolRow:empty + .barLine { display: none; }
 .grow { flex: 1; }
 .card { background: var(--mx-surface, #fff); border: 1px solid var(--mx-border); border-radius: var(--mx-radius-lg); box-shadow: var(--mx-shadow-xs); padding: 16px; }
 .tableWrap { overflow-x: auto; border: 1px solid var(--mx-border); border-radius: var(--mx-radius-lg); background: var(--mx-surface, #fff); }
@@ -63,7 +75,7 @@
 .under { color: var(--mx-green-800); }
 .over { color: var(--mx-danger); }
 .lineAmount { font-weight: 700; font-variant-numeric: tabular-nums; }
-.side { position: sticky; top: calc(var(--mx-header-h, 64px) + 12px); display: flex; flex-direction: column; gap: 12px; }
+.side { position: sticky; top: 62px; display: flex; flex-direction: column; gap: 12px; }
 .totalRow { display: flex; justify-content: space-between; font-size: 13px; padding: 4px 0; }
 .levelRow { display: grid; grid-template-columns: 1fr auto 64px; gap: 10px; align-items: center; min-height: 42px; font-size: 13px; }
 .levelRow > :nth-child(3) { justify-self: end; }
@@ -74,3 +86,32 @@
 .dirty { color: var(--mx-amber-800); font-size: 12px; font-weight: 600; }
 @media (max-width: 1100px) { .workspace { grid-template-columns: minmax(0, 1fr); } .side { position: static; } }
 @media (max-width: 720px) { .grid2, .grid3, .grid4 { grid-template-columns: 1fr; } }
+/* Too narrow for every label: the tools show their icon, and the name on hover,
+   so the bar stays one row. How wide that is depends on how many tools show. */
+@container (max-width: 1240px) {
+  .toolRow:has(> :nth-child(4)) > * { position: relative; width: var(--mx-btn-h-sm); padding: 0; }
+  .toolRow:has(> :nth-child(4)) > * > :last-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+@container (max-width: 1110px) {
+  .toolRow:has(> :nth-child(3)) > * { position: relative; width: var(--mx-btn-h-sm); padding: 0; }
+  .toolRow:has(> :nth-child(3)) > * > :last-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+@container (max-width: 980px) {
+  .toolRow.toolRow > * { position: relative; width: var(--mx-btn-h-sm); padding: 0; }
+  .toolRow.toolRow > * > :last-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+/* Phones: only PDF, Share and the Save buttons stay in view, not the whole bar. */
+@media (max-width: 720px) {
+  .saveBar { display: contents; }
+  .barLine { display: none; }
+  .saveGroup.saveGroup svg { display: none; }
+  .saveGroup.saveGroup > * { padding-inline: 6px; gap: 0; }
+  .toolRow { margin-top: 10px; }
+  .saveBar > .badge { margin-inline: 8px; }
+  .saveBar > .dirty { margin-left: 10px; }
+  .saveGroup { display: grid; grid-template-columns: repeat(4, auto); gap: 6px; position: sticky; top: 0; z-index: 5; margin: 4px 0 6px; padding: 8px 0; background: var(--mx-page-bg); }
+}
+
+/* Item picture next to its name in the catalogue table. */
+.nameThumb { display: inline-flex; align-items: center; gap: 10px; }
+.nameThumb > img, .nameThumb > span:first-child:empty { width: 36px; height: 36px; border-radius: 8px; object-fit: cover; flex-shrink: 0; background: var(--mx-surface-muted, #f1f5f9); border: 1px solid var(--mx-border); }

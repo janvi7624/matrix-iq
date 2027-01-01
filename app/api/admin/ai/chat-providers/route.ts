@@ -29,7 +29,7 @@ export async function GET(request: NextRequest) {
 export async function PATCH(request: NextRequest) {
   const viewer = await getViewerContext(request);
   if (!viewer) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  if (!canAdministerAi(viewer.role)) return NextResponse.json({ error: 'Only an admin or superadmin can change chat providers' }, { status: 403 });
+  if (!canAdministerAi(viewer.role)) return NextResponse.json({ error: 'Only an admin can change chat providers' }, { status: 403 });
   const patch = ChatProviderPatch.safeParse(await request.json().catch(() => null));
   if (!patch.success) return NextResponse.json({ error: 'Invalid chat provider setting' }, { status: 400 });
 

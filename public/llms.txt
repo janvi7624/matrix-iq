@@ -34,6 +34,16 @@ MatrixIQ is offered to organizations as a hosted, multi-user web application tha
 - [Partner portal](https://matrix-iq.nantatech.com/features/partner-portal): Partner leads, quotations, demos and support
 - [Workflow automation](https://matrix-iq.nantatech.com/features/workflow-automation): Approvals, reminders and records created automatically
 
+## Guides
+
+- [Business management software for project-based businesses in India](https://matrix-iq.nantatech.com/business-management-software-india): Who MatrixIQ is for, the flow from lead to payment, billing and getting started
+- [Resources](https://matrix-iq.nantatech.com/resources): All guides
+- [Lead follow-up process](https://matrix-iq.nantatech.com/resources/crm-lead-follow-up-process): Keeping trade show and ad leads from going cold
+- [Sales-to-delivery handover](https://matrix-iq.nantatech.com/resources/sales-to-delivery-handover): Handover checklist
+- [Quotation version control](https://matrix-iq.nantatech.com/resources/quotation-version-control): Versions for configurable products
+- [BOM and procurement approval](https://matrix-iq.nantatech.com/resources/bom-procurement-approval-workflow): Approval steps and checks
+- [Managing dealer leads](https://matrix-iq.nantatech.com/resources/channel-partner-portal): Dealer and distributor leads in one portal
+
 ## How work flows
 
 Lead → Project → Demo → Quotation → Purchase order → Delivery → Billing & payment. Each step hands over to the next team with approvals, emails and records created automatically.

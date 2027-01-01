@@ -1,3 +1,4 @@
+import { isTopAdmin } from '@/lib/orgTopRole';
 import { NextRequest, NextResponse } from 'next/server';
 import { getViewerContext } from '@/lib/viewerContext';
 import { reimbursementSheetStore } from '@/lib/reimbursementSheetStore';
@@ -16,13 +17,13 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
   const viewer = await getViewerContext(request);
   if (!viewer) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  // Super admin ONLY — deliberately the role key, not viewer.isPrivileged.
+  // Top admin ONLY (lib/orgTopRole.ts) — deliberately not viewer.isPrivileged.
   // 'admin' and 'manager' are both privileged in this deployment (and a
   // department manager can be made privileged from Role Management), so
   // isPrivileged would hand an irreversible delete of someone else's approved
   // expenses to roughly a dozen people. There is exactly one superadmin.
-  if (viewer.role !== 'superadmin') {
-    return NextResponse.json({ error: 'Forbidden — only a super admin can delete a reimbursement claim' }, { status: 403 });
+  if (!isTopAdmin(viewer)) {
+    return NextResponse.json({ error: 'Forbidden — only the top admin can delete a reimbursement claim' }, { status: 403 });
   }
 
   const { id } = await params;

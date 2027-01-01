@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getViewerContext } from '@/lib/viewerContext';
 import { resolveDepartmentOnlyScope } from '@/lib/departmentScope';
-import { countSuperAdmins, deleteUser, findUserById } from '@/lib/userStore';
+import { deleteUser, findUserById, isLastTopAdmin } from '@/lib/userStore';
 import { getAssignedWorkSummary, openItemCount } from '@/lib/employeeExitStore';
 import { apiErrorResponse } from '@/lib/apiError';
 import { logAudit } from '@/lib/auditLogStore';
@@ -64,8 +64,8 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
       return NextResponse.json({ error: 'A superadmin cannot be deleted here.' }, { status: 403 });
     }
     // Belt and braces — mirrors the guard on the admin delete route.
-    if (target.role === 'superadmin' && (await countSuperAdmins()) <= 1) {
-      return NextResponse.json({ error: 'Cannot delete the last remaining superadmin' }, { status: 400 });
+    if (await isLastTopAdmin(target)) {
+      return NextResponse.json({ error: 'This is the only top admin account left, so it cannot be deleted' }, { status: 400 });
     }
 
     // Still-open work means the exit was never finished (or new work landed on

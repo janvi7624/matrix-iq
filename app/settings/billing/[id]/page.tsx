@@ -9,6 +9,7 @@ import { loadClientInvoice } from '@/lib/platform/clientBilling';
 import { GST_STATES } from '@/lib/platform/gst';
 import { INVOICE_KIND_LABEL, INVOICE_STATUS_LABEL, PAYMENT_METHOD_LABEL } from '@/lib/platform/invoiceRules';
 import s from '@/components/billingSettings.module.css';
+import PageBackButton from '@/components/ui/PageBackButton';
 
 // One invoice of this organization, as issued (docs/enterprise-saas-audit.md
 // §16). An id that isn't this organization's, or a draft, is not found.
@@ -29,7 +30,7 @@ function Party({ title, p }: { title: string; p: { name?: string; gstin?: string
 
 export default async function ClientInvoicePage({ params }: { params: Promise<{ id: string }> }) {
   const access = await orgBillingAccess();
-  if ('denied' in access) return <AccessDenied title="Billing is restricted" message="Only a Super Admin can view this organization's invoices and receipts." />;
+  if ('denied' in access) return <AccessDenied title="MatrixIQ Subscription is restricted" message="Only your organization's top admin can view its invoices and receipts." />;
   const { id } = await params;
   const data = isUuid(id) ? await loadClientInvoice(access.orgId, id) : null;
   if (!data) notFound();
@@ -40,7 +41,7 @@ export default async function ClientInvoicePage({ params }: { params: Promise<{ 
     <AppShell title={`Invoice ${invoice.number}`} subtitle={`${INVOICE_KIND_LABEL[invoice.kind] ?? invoice.kind} invoice · ${INVOICE_STATUS_LABEL[invoice.status]}`}>
       <div className={s.page}>
         <div className={`${s.actions} ${s.noPrint}`}>
-          <Link href="/settings/billing">← All invoices</Link>
+          <PageBackButton fallbackRoute="/settings/billing" label="All invoices" />
           <BillingPrintButton />
         </div>
         <article className={s.doc}>

@@ -1,3 +1,4 @@
+import { isTopAdmin } from '@/lib/orgTopRole';
 import { NextRequest, NextResponse } from 'next/server';
 import { hasExternalTeam, parseExternalTeam } from '@/lib/externalTechnicalTeam';
 import { parseDepartmentAmounts, parseProjectDepartments, type ProjectDepartment } from '@/lib/projectDepartmentOptions';
@@ -569,8 +570,8 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
 export async function DELETE(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const viewer = await getViewerContext(request);
   if (!viewer) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  if (viewer.role !== 'superadmin') {
-    return NextResponse.json({ error: 'Forbidden — superadmin only' }, { status: 403 });
+  if (!isTopAdmin(viewer)) {
+    return NextResponse.json({ error: 'Forbidden — only the top admin can delete a project' }, { status: 403 });
   }
 
   const { id } = await params;

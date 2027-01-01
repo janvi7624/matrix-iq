@@ -226,7 +226,7 @@ export default function NewOrganizationForm({ plans, modules, sections, defaultT
         </div>
       </div>
 
-      <div className={styles.section}>4. First admin (Org Super Admin)</div>
+      <div className={styles.section}>4. First admin</div>
       <div className={styles.field}>
         <label htmlFor="o-admin-name">Name *</label>
         <input id="o-admin-name" value={form.adminName} onChange={set('adminName')} />

@@ -12,7 +12,10 @@ import { trustedOrgHeaders } from '@/lib/tenant/orgHeader';
 import { BRAND } from '@/lib/branding';
 // Pure, no imports of their own.
 import { isPrivateAppPath } from '@/lib/appSections';
+import { isTopRole } from '@/lib/orgTopRole';
 import { MARKDOWN_HEADER, prefersMarkdown } from '@/lib/publicSite/accept';
+// Page text and addresses only, nothing that reads the database.
+import { PUBLIC_SEO_PAGES } from '@/lib/seo';
 // Pure, no imports of its own (shared with next.config.ts).
 import { nonceCspHeader } from '@/lib/security/contentSecurityPolicy.js';
 
@@ -88,7 +91,7 @@ const PUBLIC_PATHS = new Set([
 const PUBLIC_PREFIXES = ['/api/public/', '/share/design/', '/careers/'];
 // Reachable without a session, but still run through the normal gates for a
 // signed-in user (so '/' keeps the mustChangePassword / partner redirects).
-const LOGGED_OUT_PUBLIC_PATHS = new Set(['/', '/pricing', '/request-demo', '/about', '/contact', '/terms', '/.well-known/mcp/server-card.json', '/.well-known/ai-catalog.json', '/sitemap.xml', '/robots.txt', '/llms.txt', '/opengraph-image', '/twitter-image']);
+const LOGGED_OUT_PUBLIC_PATHS = new Set([...PUBLIC_SEO_PAGES.map((p) => p.path as string), '/.well-known/mcp/server-card.json', '/.well-known/ai-catalog.json', '/sitemap.xml', '/robots.txt', '/llms.txt', '/opengraph-image', '/twitter-image']);
 // Reachable even while a bulk-imported account is force-locked to changing
 // its temporary password — see the mustChangePassword gate below.
 const CHANGE_PASSWORD_ALLOWED_PATHS = new Set(['/change-password', '/api/auth/change-password', '/api/auth/change-password/skip', '/api/auth/me', '/api/auth/heartbeat']);
@@ -183,10 +186,9 @@ export async function proxy(request: NextRequest) {
   }
 
   // "admin"/"manager" can create/edit users and view quotation history, but never delete
-  // anything — only "superadmin" can. Role-escalation checks (an admin trying
-  // to create/promote a superadmin) are handled in the user routes themselves.
-  if (request.method === 'DELETE' && pathname.startsWith('/api/admin/') && session.role !== 'superadmin') {
-    return NextResponse.json({ error: 'Forbidden — superadmin only' }, { status: 403 });
+  // anything — only the organization's top admin can (lib/orgTopRole.ts).
+  if (request.method === 'DELETE' && pathname.startsWith('/api/admin/') && !isTopRole(session.role, session.orgId)) {
+    return NextResponse.json({ error: 'Forbidden — only the top admin can do this' }, { status: 403 });
   }
 
   return passThrough(request, session.orgId ?? null);
@@ -262,7 +264,7 @@ function isPublicFeaturePath(pathname: string): boolean {
   return pathname === '/features' || pathname.startsWith('/features/');
 }
 
-const PUBLIC_PAGES = new Set(['/', '/pricing', '/request-demo', '/about', '/contact', '/terms']);
+const PUBLIC_PAGES = new Set(PUBLIC_SEO_PAGES.map((p) => p.path as string));
 
 /** The public pages that also exist as Markdown (lib/publicSite/markdown.ts). */
 function isPublicPage(pathname: string): boolean {

@@ -4,6 +4,7 @@ import { ModuleConfigRecord, UserRole } from './types';
 import { db, isUuid } from './db';
 import { cached, invalidateCache } from './memoCache';
 import { configOrgId } from './tenant/configOrg';
+import { isTopRole } from './orgTopRole';
 import { blockedPrefixesForOrg, checkNavKeyEntitlement, filterEntitledTiles } from './entitlements';
 import { modulePath } from './modulePathGate';
 import { TMS_ROLE_KEYS, TMS_DEPARTMENTS } from './tmsConstants';
@@ -454,13 +455,9 @@ const SEED_MODULES: Omit<ModuleConfigRecord, 'id'>[] = [
   // Requests to NANTA TECH for functionality built for this organization
   // (docs/enterprise-saas-audit.md §5.2) — proposals, approvals, delivery.
   { key: 'customization-requests', label: 'Customization Requests', desc: 'Ask NANTA TECH for features built for your organization, review proposals and accept deliveries.', icon: 'clipboard-list', href: '/admin/customizations', section: 'Administration', order: 10, enabled: true, isCustom: false, visibleToRoles: PRIVILEGED_ROLES },
-  // Where this organization's data lives, masked; infrastructure change
-  // requests and secure credential submission (docs/enterprise-saas-audit.md §15).
-  // Super Admin only — the page and its APIs enforce the same.
-  { key: 'infrastructure-settings', label: 'Infrastructure', desc: 'Where your data is kept, its health and usage; request a dedicated database or storage.', icon: 'database', href: '/settings/infrastructure', section: 'Administration', order: 10, enabled: true, isCustom: false, visibleToRoles: ['superadmin'] },
   // Invoices from NANTA TECH and payment receipts, read-only
   // (docs/enterprise-saas-audit.md §16). Super Admin only — the pages enforce the same.
-  { key: 'billing-settings', label: 'Billing', desc: 'Your invoices from NANTA TECH, what is outstanding, and payment receipts.', icon: 'receipt-indian-rupee', href: '/settings/billing', section: 'Administration', order: 10, enabled: true, isCustom: false, visibleToRoles: ['superadmin'] },
+  { key: 'billing-settings', label: 'MatrixIQ Subscription', desc: 'Your invoices from NANTA TECH, what is outstanding, and payment receipts.', icon: 'receipt-indian-rupee', href: '/settings/billing', section: 'Administration', order: 10, enabled: true, isCustom: false, visibleToRoles: ['superadmin'] },
   { key: 'employee-exit', label: 'Employee Exit', desc: "Reassign a departing employee's projects, tasks, leads, and quotations.", icon: 'log-out', href: '/employee-exit', section: 'Administration', order: 11, enabled: true, isCustom: false, visibleToRoles: PRIVILEGED_ROLES },
   // Upgraded from "Assign Task" into the full Task Planner (Board/List/
   // Calendar/People/Reports) — key stays 'admin-task-assignment' on purpose
@@ -611,7 +608,9 @@ const OLD_STAGE_ONE_LABELS: Record<string, string> = { quotation: 'New Quotation
 // 'tms-workspace': TMS → Projects' first key, seeded switched on. It is now
 // 'tms-projects-workspace', its own Module Master module, seeded OFF — the
 // Platform turns it on per organization.
-const RETIRED_KEYS = new Set(['crm', 'hr-attendance', 'hr-leave', 'leave', 'hr-settings', 'hr-dashboard', 'hr-tasks', 'tms-workspace']);
+// 'infrastructure-settings': organizations no longer see infrastructure
+// details; NANTA TECH manages it from the Platform.
+const RETIRED_KEYS = new Set(['crm', 'hr-attendance', 'hr-leave', 'leave', 'hr-settings', 'hr-dashboard', 'hr-tasks', 'tms-workspace', 'infrastructure-settings']);
 
 // The Dashboard section these modules used to be grouped under was literally
 // named "CRM" — renamed to "Sales Pipeline" now that CRM itself is gone, so
@@ -1062,6 +1061,8 @@ async function seedAndReconcile(orgId: string): Promise<void> {
     if (key === DAILY_REPORT_KEY && plain.desc === OLD_DAILY_REPORT_DESC) attrs.desc = NEW_DAILY_REPORT_DESC;
     if (key === HR_REPORTS_KEY && plain.label === OLD_HR_REPORTS_LABEL) attrs.label = 'HR Expense Report';
     if (key === ASSET_MODULE_KEY && plain.label === OLD_ASSETS_LABEL) attrs.label = 'Assets Management';
+    // Shared the name 'Billing' with the Sales tile, which is a different page.
+    if (key === 'billing-settings' && plain.label === 'Billing') attrs.label = 'MatrixIQ Subscription';
     if (key === HR_REPORTS_KEY && plain.desc === OLD_HR_REPORTS_DESC) attrs.desc = 'Reimbursement, admin expense, and office operation spend by period, employee, or department.';
     if (key === 'admin-expenses' && sameRoles((plain.visibleToRoles as UserRole[]) ?? [], OLD_ADMIN_EXPENSES_ROLES)) attrs.visibleToRoles = NEW_ADMIN_EXPENSES_ROLES;
     if (ACCOUNTS_RESTRICTED_KEYS.has(key) && sameRoles((plain.visibleToRoles as UserRole[]) ?? [], OLD_ACCOUNTS_PAYMENTS_ROLES)) attrs.visibleToRoles = ACCOUNTS_MODULE_ROLES;
@@ -1213,6 +1214,9 @@ export async function listVisibleModules(viewer: {
   const assetUser = !isPartner && all.some((m) => m.key === ASSET_MODULE_KEY && m.enabled) ? await canAccessAssets(viewer) : false;
   // Hiring is granted by role, department management or interview assignment (lib/hiring/access.ts).
   const hiringUser = !isPartner && all.some((m) => m.key === HIRING_MODULE_KEY && m.enabled) ? await canAccessHiring(viewer) : false;
+  // The top admin of an organization without a Super Admin sees what one would (lib/orgTopRole.ts).
+  const topAdmin = !isPartner && viewer.role === 'admin' && isTopRole(viewer.role, await configOrgId('module list'));
+  const roleSees = (m: ModuleConfigRecord) => m.visibleToRoles.includes(viewer.role) || (topAdmin && m.visibleToRoles.includes('superadmin'));
   const visible = all.filter((m) => {
     if (!m.enabled) return false;
     if (ABSORBED_INTO_MERGED_PAGE.has(m.key)) return false;
@@ -1263,7 +1267,7 @@ export async function listVisibleModules(viewer: {
     // See SALES_ATTRIBUTION_KEY: a technical department never has sold
     // projects. Kept in step with isModuleAccessAllowed's identical check.
     if (m.key === SALES_ATTRIBUTION_KEY && isTechnicalDepartment(viewer.department)) return false;
-    return m.visibleToRoles.includes(viewer.role) && departmentAllowsModule(m, viewer.department, viewer.isPrivileged);
+    return roleSees(m) && departmentAllowsModule(m, viewer.department, viewer.isPrivileged);
   });
   // AI Settings and AI Knowledge are one page for whoever has both (a
   // Knowledge tab inside AI Settings), so the sidebar shows one entry. A

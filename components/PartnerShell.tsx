@@ -10,7 +10,7 @@ import NotificationBell from './NotificationBell';
 import SessionTimeoutWatcher from './SessionTimeoutWatcher';
 import FilterModuleWatcher from './FilterModuleWatcher';
 import Sidebar from './Sidebar';
-import CommonHeader, { CommonHeaderAction } from './ui/CommonHeader';
+import CommonHeader from './ui/CommonHeader';
 import CommonButton from './ui/CommonButton';
 import { usePublishHeaderHeight } from './ui/usePublishHeaderHeight';
 import historyStyles from './quotationHistory.module.css';
@@ -24,7 +24,6 @@ interface PartnerShellProps {
   /** The partner company's name, shown so a multi-company user always knows whose portal they are in. */
   partnerName: string;
   partnerCode: string;
-  headerActions?: CommonHeaderAction[];
   children: React.ReactNode;
 }
 
@@ -45,7 +44,6 @@ export default function PartnerShell({
   subtitle,
   partnerName,
   partnerCode,
-  headerActions,
   children
 }: PartnerShellProps) {
   // --mx-header-h for the sidebar and fill-the-screen pages, as PortalHeader does.
@@ -77,7 +75,6 @@ export default function PartnerShell({
             <MatrixIqMark size={36} className={historyStyles.headerLogo} />
           </Link>
         }
-        rightActions={headerActions}
         customActions={
           <>
             <NotificationBell />

@@ -31,7 +31,6 @@ interface EmployeeEditDialogProps {
   departments: DepartmentRecord[];
   /** Candidates for 'Reports to' — the active staff list the page already has. */
   allUsers: PublicUser[];
-  includeSuperadmin: boolean;
   error?: string;
   saving: boolean;
   onSave: (payload: EmployeeEditPayload) => void;
@@ -49,7 +48,6 @@ export default function EmployeeEditDialog({
   roles,
   departments,
   allUsers,
-  includeSuperadmin,
   error,
   saving,
   onSave,
@@ -194,7 +192,7 @@ export default function EmployeeEditDialog({
               <label className={calcStyles.label} htmlFor="editRole">Role</label>
               <Select id="editRole" value={form.role} onChange={(e) => set('role', e.target.value as UserRole)}>
                 {roles
-                  .filter((r) => r.key !== 'superadmin' || includeSuperadmin)
+                  .filter((r) => r.key !== 'superadmin' || user.role === 'superadmin')
                   .map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}
               </Select>
             </div>

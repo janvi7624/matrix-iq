@@ -166,7 +166,7 @@ export interface NewProjectClientHandoff {
 }
 
 interface ProjectsViewProps {
-  currentUser: { username: string; role: UserRole; isPrivileged: boolean };
+  currentUser: { username: string; role: UserRole; isPrivileged: boolean; isTopAdmin: boolean };
   /** Client Master's "New Project" hand-off, parsed server-side from ?newForClient=… (app/projects/page.tsx). */
   newClient?: NewProjectClientHandoff | null;
 }
@@ -178,7 +178,7 @@ export default function ProjectsView({ currentUser, newClient = null }: Projects
   // re-derived from role name, since an admin can toggle a role's
   // privileged status independently of what the role is called.
   const isPrivileged = currentUser.isPrivileged;
-  const isSuperAdmin = currentUser.role === 'superadmin';
+  const canDelete = currentUser.isTopAdmin;
   // Technical staff may create a project when needed, but always FOR a sales
   // person, who then owns it — same rule as POST /api/projects (a technical
   // role that's also privileged keeps the privileged path).
@@ -1220,13 +1220,13 @@ export default function ProjectsView({ currentUser, newClient = null }: Projects
       cellClassName: historyStyles.colActionsSticky,
       render: (p) => (
         // Quick view (a popup, keeps your place in the list) and the full page.
-        // Super admins also get Delete — three actions collapse into the ⋮ menu.
+        // The top admin also gets Delete — three actions collapse into the ⋮ menu.
         <RowActions
           label={`Actions for ${p.client_name || 'project'}`}
           actions={[
             { key: 'view', label: 'Quick view', icon: <Eye size={12} />, variant: 'primary', title: `Quick view — ${p.client_name || 'project'}`, onClick: () => setQuickView(p) },
             { key: 'details', label: 'Details', icon: <ExternalLink size={12} />, href: `/projects/${p.id}`, title: `Open the full project page for ${p.client_name || 'this project'}` },
-            { key: 'delete', label: 'Delete', icon: <Trash2 size={12} />, destructive: true, hidden: !isSuperAdmin, onClick: () => handleDelete(p.id) }
+            { key: 'delete', label: 'Delete', icon: <Trash2 size={12} />, destructive: true, hidden: !canDelete, onClick: () => handleDelete(p.id) }
           ]}
         />
       )

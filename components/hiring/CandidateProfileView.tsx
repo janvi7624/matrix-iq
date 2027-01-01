@@ -212,12 +212,10 @@ export default function CandidateProfileView({ access, applicationId }: { access
   return (
     <AppShell title={c.name || 'Candidate'} subtitle={`${a.job.title} · ${a.job.job_code}`}>
       <HiringNav access={data.access} />
-      <div className={rd.topBar}>
-        <PageBackButton fallbackRoute={back.route} label={back.label} />
-      </div>
       <div className={s.stack}>
         <section className={s.card}>
           <div className={s.profileHead}>
+            <PageBackButton fallbackRoute={back.route} label={back.label} />
             <div className={s.avatar} aria-hidden>{initials(c.name) || '?'}</div>
             <div style={{ flex: 1, minWidth: 240 }}>
               <h1 className={s.profileName}>{c.name}</h1>
@@ -409,12 +407,10 @@ function InterviewerProfile({
   return (
     <AppShell title={c.name || 'Candidate'} subtitle={`${a.job.title} · ${a.job.job_code}`}>
       <HiringNav access={data.access} />
-      <div className={rd.topBar}>
-        <PageBackButton fallbackRoute={back.route} label={back.label} />
-      </div>
       <div className={s.stack}>
         <section className={s.card}>
           <div className={s.profileHead}>
+            <PageBackButton fallbackRoute={back.route} label={back.label} />
             <div className={s.avatar} aria-hidden>{initials(c.name) || '?'}</div>
             <div style={{ flex: 1, minWidth: 240 }}>
               <h1 className={s.profileName}>{c.name}</h1>

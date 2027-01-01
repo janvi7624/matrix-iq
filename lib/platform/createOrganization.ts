@@ -15,7 +15,7 @@ import { abandonOrganization, insertOrganization, logPlatformAction, organizatio
 // "Add organization" (docs/platform-multi-tenancy-design.md §8):
 //   1. validate, 2. insert the organization, 3. inside it: seed roles,
 //   departments and module config (each store seeds itself when its table is
-//   empty for that org), 4. create the first Org Super Admin with a temporary
+//   empty for that org), 4. create the first Admin with a temporary
 //   password and email it with the org's own login link, 5. audit.
 // If seeding or the admin fails, the organization is marked deleted and its
 // short name freed (abandonOrganization), so a half-made org can't be signed
@@ -147,7 +147,7 @@ export async function createOrganization(
         name: input.adminName,
         phone: input.contactPhone,
         email: input.adminEmail,
-        role: 'superadmin',
+        role: 'admin',
         mustChangePassword: true,
         loginUrl
       });

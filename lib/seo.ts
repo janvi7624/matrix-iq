@@ -1,8 +1,8 @@
 import { SITE } from './landingContent';
+import { CATEGORY_PAGE, GUIDE_PAGES, RESOURCES_PAGE } from './publicSite/guidePages';
 
-// Shared SEO helpers for the public marketing pages ('/', '/pricing',
-// '/request-demo'). Everything else is the signed-in app and stays noindex
-// (the root layout's default robots, plus robots.txt).
+// Shared SEO helpers for the public marketing pages. Everything else is the
+// signed-in app and stays noindex (the root layout's default robots).
 
 /** The public, indexable pages: the only URLs that go in sitemap.xml. */
 export const PUBLIC_SEO_PAGES = [
@@ -10,6 +10,9 @@ export const PUBLIC_SEO_PAGES = [
   { path: '/pricing', name: 'Pricing', changeFrequency: 'monthly', priority: 0.9 },
   { path: '/request-demo', name: 'Request a demo', changeFrequency: 'monthly', priority: 0.8 },
   { path: '/features', name: 'Features', changeFrequency: 'monthly', priority: 0.9 },
+  { path: CATEGORY_PAGE.path, name: CATEGORY_PAGE.navLabel, changeFrequency: 'monthly', priority: 0.9 },
+  { path: RESOURCES_PAGE.path, name: RESOURCES_PAGE.navLabel, changeFrequency: 'monthly', priority: 0.6 },
+  ...GUIDE_PAGES.map((g) => ({ path: g.path, name: g.navLabel, changeFrequency: 'monthly' as const, priority: 0.6 })),
   { path: '/about', name: 'About', changeFrequency: 'yearly', priority: 0.5 },
   { path: '/contact', name: 'Contact', changeFrequency: 'yearly', priority: 0.5 },
   { path: '/terms', name: 'Terms', changeFrequency: 'yearly', priority: 0.2 }
@@ -20,7 +23,7 @@ export const PUBLIC_SEO_PAGES = [
  * must be a real edit date, not "now" on every request (search engines learn
  * to ignore a lastmod that always changes).
  */
-export const PUBLIC_CONTENT_UPDATED = '2026-12-28';
+export const PUBLIC_CONTENT_UPDATED = '2026-12-31';
 
 export const INDEXABLE = { index: true, follow: true, googleBot: { index: true, follow: true, 'max-image-preview': 'large' as const, 'max-snippet': -1 } };
 

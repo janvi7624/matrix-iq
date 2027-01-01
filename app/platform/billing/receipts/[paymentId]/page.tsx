@@ -6,6 +6,7 @@ import { findInvoice, findPayment } from '@/lib/platform/billing';
 import { PAYMENT_METHOD_LABEL, PAYMENT_REFERENCE_LABEL } from '@/lib/platform/invoiceRules';
 import PrintButton from '@/components/platform/PrintButton';
 import styles from '@/components/platform/platform.module.css';
+import PageBackButton from '@/components/ui/PageBackButton';
 
 const inr = (n: number) => `₹${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
@@ -21,9 +22,12 @@ export default async function ReceiptPage({ params }: { params: Promise<{ paymen
   return (
     <>
       <div className={`${styles.pageHead} ${styles.noPrint}`}>
-        <div>
-          <p className={styles.crumb}><Link href="/platform/billing">Billing</Link> / <Link href={`/platform/billing/${invoice.id}`}>{invoice.number}</Link> / {payment.receipt_number}</p>
-          <h1 className={styles.title}>Receipt {payment.receipt_number}</h1>
+        <div className={styles.pageHeadMain}>
+          <PageBackButton fallbackRoute="/platform/billing" />
+          <div>
+            <p className={styles.crumb}><Link href="/platform/billing">Billing</Link> / <Link href={`/platform/billing/${invoice.id}`}>{invoice.number}</Link> / {payment.receipt_number}</p>
+            <h1 className={styles.title}>Receipt {payment.receipt_number}</h1>
+          </div>
         </div>
         <PrintButton />
       </div>

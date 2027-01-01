@@ -7,6 +7,7 @@ import { canManageImdCatalogue } from '@/lib/imd/access';
 import {
   ImdError, ImdNotFoundError, deleteCategory, deleteFamily, listLibrary, saveCategory, saveFamily, deleteItem, deleteMaterial, deletePriceList, listItems, listMaterials, listPriceLists, saveItem, saveMaterial, savePriceList
 } from '@/lib/imd/catalogStore';
+import { syncItemToProduct } from '@/lib/imd/productSync';
 
 // Interior catalogue. GET: items, materials, price lists. POST: { kind, id?, data } save;
 // DELETE ?kind=&id= soft-delete. Writes need canManageImdCatalogue.
@@ -45,7 +46,7 @@ export async function POST(request: NextRequest) {
           const current = byCode.get(String(row.code ?? '').trim().toLowerCase());
           const merged = current ? { ...current, ...row, construction: { ...((current.construction as object) || {}), ...((row.construction as object) || {}) } } : row;
           const match = current ? (current.id as string) : null;
-          if (body.kind === 'item') await saveItem(match, merged, viewer.userId);
+          if (body.kind === 'item') await syncItemToProduct(await saveItem(match, merged, viewer.userId), viewer.username);
           else await saveMaterial(match, merged, viewer.userId);
           saved++;
         } catch (e) {
@@ -56,7 +57,12 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ saved, errors });
     }
     let result: unknown;
-    if (body.kind === 'item') result = await saveItem(id, data, viewer.userId);
+    if (body.kind === 'item') {
+      // Kept in step with Admin › Products (lib/imd/productSync.ts).
+      const item = await saveItem(id, data, viewer.userId);
+      const productId = await syncItemToProduct(item, viewer.username);
+      result = productId ? { ...item, product_id: productId } : item;
+    }
     else if (body.kind === 'material') result = await saveMaterial(id, data, viewer.userId);
     else if (body.kind === 'priceList') result = { id: await savePriceList(id, data, viewer.userId) };
     else if (body.kind === 'category') result = { id: await saveCategory(id, data) };

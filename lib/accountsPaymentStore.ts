@@ -1,6 +1,7 @@
 import { db, isUuid } from './db';
 import { payeeName } from './adminExpenseUnallocated';
 import { reimbursementSheetStore } from './reimbursementSheetStore';
+import { reimbursementTimeline } from './reimbursementTimeline';
 import { tmsBomRequestStore } from './tmsBomRequestStore';
 import { travelScheduleStore } from './travelScheduleStore';
 import { PAYABLE_PURCHASE_STATUSES, tmsProcurementStore } from './tmsProcurementStore';
@@ -124,7 +125,8 @@ async function getReimbursementSheetItems(): Promise<PaymentQueueItem[]> {
       paymentMethod: null,
       paymentReference: s.payment_reference,
       holdReason: null,
-      createdAt: s.created_at
+      createdAt: s.created_at,
+      timeline: reimbursementTimeline(s)
     };
   });
 }
