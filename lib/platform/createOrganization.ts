@@ -134,7 +134,7 @@ export async function createOrganization(
     bill = priceModules(catalog, parseModuleSelection(catalog, input.subscription));
   } else {
     const plan = await getPlatformPlan(input.plan);
-    if (!plan || !plan.is_active) throw new OrganizationInputError('Pick an available plan.');
+    if (!plan || !plan.is_active) throw new OrganizationInputError('Choose the modules for this organization.');
   }
   if (await organizationSlugTaken(input.slug)) throw new OrganizationInputError(`The short name "${input.slug}" is already in use.`);
   // Sign-in reads the organization from the username's first part, so a short

@@ -603,7 +603,7 @@ export async function generateSubscriptionInvoice(orgId: string, month: string, 
   const preview = await previewSubscription(orgId);
   if (!preview) throw new InvoiceInputError('Organization not found.');
   if (preview.infrastructure.charges.problem) throw new InvoiceInputError(preview.infrastructure.charges.problem);
-  if (!preview.lines.length) throw new InvoiceInputError('Nothing recurring to bill: no priced plan, add-on, module or agreed recurring fee.');
+  if (!preview.lines.length) throw new InvoiceInputError('Nothing recurring to bill: no agreed price, priced module or agreed recurring fee.');
   // Monthly, or the year in one invoice: the same cycle rule as every quote (cycleCharges).
   const billed = cycleInvoice(preview.lines, preview.monthlyDiscount, preview.cycle, preview.annualDiscountPct);
   return draftMonthlyInvoice(orgId, 'subscription', month, preview.planId, billed.lines, createdBy, dueDays, { discount: billed.discount, months: billed.months, notes: billed.note });

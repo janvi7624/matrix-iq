@@ -1,6 +1,6 @@
 /* Module-based subscription builder (ModulePlanBuilder, PriceSummary). */
 .builder { --mp-line: #e2e8f0; --mp-muted: #5b6779; --mp-ink: #0f172a; display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 24px; align-items: start; color: var(--mp-ink); font-size: 14px; text-align: left; }
-.noSummary { grid-template-columns: minmax(0, 1fr); }
+.noSummary { grid-template-columns: minmax(0, 1fr); margin-top: 16px; }
 .steps { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .step { padding: 20px; border: 1px solid var(--mp-line); border-radius: 12px; background: #fff; }
 .stepHead { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 14px; }

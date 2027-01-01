@@ -7,6 +7,7 @@ import type { ModulePricingCatalog, ModuleSelection } from '@/lib/platform/modul
 import type { DomainResult } from '@/lib/types';
 import ModulePlanBuilder from '../pricing/ModulePlanBuilder';
 import { useModulePlan } from '../pricing/useModulePlan';
+import steps from '../pricing/modulePlan.module.css';
 import styles from '../calculator.module.css';
 import { EstimatorMemoryContext, useEstimatorState } from './useEstimatorState';
 
@@ -66,10 +67,12 @@ function Selection({ catalog, active, onResultChange }: EstimatorProps & { catal
 
   return (
     <ModulePlanBuilder plan={plan} summary={false}>
-      <div className={styles.field}>
-        <label className={styles.label} htmlFor="miqPeriods">Number of {bill.cycle === 'yearly' ? 'years' : 'months'} to quote</label>
-        <input id="miqPeriods" type="number" min={1} step={1} className={styles.formControl} value={periods} onFocus={selectAllOnFocus} onChange={(e) => setPeriods(e.target.value)} />
-      </div>
+      <section className={steps.step}>
+        <label className={steps.field}>
+          <span>Number of {bill.cycle === 'yearly' ? 'years' : 'months'} to quote</span>
+          <input type="number" inputMode="numeric" min={1} step={1} value={periods} onFocus={selectAllOnFocus} onChange={(e) => setPeriods(e.target.value)} />
+        </label>
+      </section>
     </ModulePlanBuilder>
   );
 }

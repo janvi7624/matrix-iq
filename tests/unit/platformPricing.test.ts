@@ -155,8 +155,8 @@ describe('readOrgBilling / parseOrgBillingInput', () => {
     expect(r.addOns).toEqual([{ key: 'expenses', priceMonthly: 300 }]);
   });
   it('validates a custom plan', () => {
-    expect(() => parseOrgBillingInput({ custom: { employees: 0, modules: ['tasks'], priceMonthly: 1 } }, true, [])).toThrow(/employees/);
-    expect(() => parseOrgBillingInput({ custom: { employees: 5, modules: [], priceMonthly: 1 } }, true, [])).toThrow(/feature/);
+    expect(() => parseOrgBillingInput({ custom: { employees: 0, modules: ['tasks'], priceMonthly: 1 } }, true, [])).toThrow(/users must be/);
+    expect(() => parseOrgBillingInput({ custom: { employees: 5, modules: [], priceMonthly: 1 } }, true, [])).toThrow(/at least one module/);
     const ok = parseOrgBillingInput({ custom: { employees: '5', modules: ['tasks'], priceMonthly: '999' }, addOns: [{ key: 'tasks', priceMonthly: 1 }, { key: 'leads', priceMonthly: 50 }] }, true, []);
     expect(ok.custom).toEqual({ employees: 5, modules: ['tasks'], priceMonthly: 999, extraEmployeePrice: 0 });
     // tasks is in the custom plan already, so only leads is an add-on.

@@ -113,7 +113,7 @@ export function quoteSelection(
   publicOnly: boolean
 ): SubscriptionPrice {
   const plan = catalog.plans.find((p) => p.id === selection.planId && !p.archived_at && (!publicOnly || (p.is_public && p.is_active)));
-  if (!plan) throw new PricingInputError('That plan is not available.');
+  if (!plan) throw new PricingInputError('That subscription is not available.');
   const byKey = new Map(catalog.addOns.filter((a) => a.active && (!publicOnly || a.kind === 'feature')).map((a) => [a.key, a]));
   const unknown = selection.addOnKeys.filter((k) => !byKey.has(k));
   if (unknown.length) throw new PricingInputError('One of the selected add-ons is not available.');
@@ -286,10 +286,10 @@ export async function previewRenewal(orgId: string): Promise<RenewalPreview | nu
  */
 export async function renewOrganization(orgId: string, by: string, note = ''): Promise<{ before: RenewalPreview; lock: PriceLock }> {
   const preview = await previewRenewal(orgId);
-  if (!preview) throw new PricingInputError('Only an organization on a standard plan can be renewed onto list prices.');
+  if (!preview) throw new PricingInputError('Only an organization on an earlier subscription can be renewed onto list prices.');
   const org = await loadOrgForPricing(orgId);
   const plan = await getPlatformPlan(preview.planId);
-  if (!org || !plan) throw new PricingInputError('Organization or plan not found.');
+  if (!org || !plan) throw new PricingInputError('Organization or subscription not found.');
   const { rules } = await getPricingRules();
   const billing = readOrgBilling(org.profile);
   const lock = lockPrices(pricePlanOf(plan), rules, by);

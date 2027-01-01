@@ -22,7 +22,7 @@ export default function OrgSubscriptionPanel({
   orgName,
   catalog,
   active,
-  oldPlan,
+  earlier,
   initial,
   initialDiscount,
   adjustments,

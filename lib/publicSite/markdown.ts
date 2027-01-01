@@ -66,7 +66,7 @@ function feature(p: FeaturePageContent): string {
 function pricing(c: ModulePricingCatalog | null): string {
   return join(
     '# MatrixIQ pricing',
-    'There are no fixed plans: pick the modules you need, then add users and storage.',
+    'MatrixIQ is priced by module: pick the modules you need, then add users and storage.',
     ...(c
       ? [`Monthly prices${c.gstRate ? `, before ${c.gstRate}% GST` : ''}. Paying yearly takes ${c.yearlyDiscountPct}% off.`, pricingLines(c, true), `${link('Price calculator', '/pricing')} for your own selection.`]
       : [`Prices can't be shown right now. ${link('Ask us for a price', '/request-demo')}.`]),
