@@ -4,6 +4,7 @@ import { apiErrorResponse } from '@/lib/apiError';
 import { logAudit } from '@/lib/auditLogStore';
 import { getClientIp } from '@/lib/requestIp';
 import { requireAdminAreaViewer } from '@/lib/adminRouteViewer';
+import { departmentEditRefusal, isAdmin } from '@/lib/departmentRules';
 
 // Base auth + admin-area gating happens in proxy.ts (matcher: /api/admin/:path*),
 // including a blanket "DELETE under /api/admin requires superadmin" rule.
@@ -25,9 +26,14 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     if (body.status === 'active' || body.status === 'inactive') patch.status = body.status;
     if (Array.isArray(body.managerIds) && body.managerIds.every((x: unknown) => typeof x === 'string')) patch.managerIds = body.managerIds;
 
-    const updated = await updateDepartment(id, patch, viewer.username);
+    const refusal = departmentEditRefusal(viewer, existing, patch);
+    if (refusal) return NextResponse.json({ error: refusal.error }, { status: refusal.status });
 
-    if (patch.managerIds && updated) {
+    // The rest is unchanged, so below admin only the description is saved: an
+    // old copy of the form can't undo what an admin has just changed.
+    const updated = await updateDepartment(id, isAdmin(viewer.role) ? patch : { description: patch.description }, viewer.username);
+
+    if (isAdmin(viewer.role) && patch.managerIds && updated) {
       const before = new Set(existing.managerNames);
       const after = new Set(updated.managerNames);
       const changed = before.size !== after.size || [...before].some((n) => !after.has(n));

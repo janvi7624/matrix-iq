@@ -57,7 +57,10 @@ function initialsOf(name: string): string {
 }
 
 export default function TmsUsersView({ currentUser, embedded, tabs }: TmsUsersViewProps) {
-  void currentUser;
+  // What the server refuses (lib/tmsUserRules.ts), as far as this screen can tell.
+  const isAdmin = currentUser.role === 'admin' || currentUser.role === 'superadmin';
+  const locked = (u: PublicUser) =>
+    !isAdmin && (u.username === currentUser.username || !(TMS_ROLE_KEYS as readonly string[]).includes(u.role) || u.role === 'technical-manager');
   const toast = useToast();
   const confirm = useConfirm();
   const [users, setUsers] = useState<PublicUser[]>([]);
@@ -129,7 +132,11 @@ export default function TmsUsersView({ currentUser, embedded, tabs }: TmsUsersVi
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: next })
       });
-      if (!response.ok) throw new Error(String(response.status));
+      if (!response.ok) {
+        const body = await response.json().catch(() => null);
+        toast.error(body?.error || 'Could not update this user.');
+        return;
+      }
       await load();
     } catch {
       toast.error('Could not update this user.');
@@ -171,7 +178,11 @@ export default function TmsUsersView({ currentUser, embedded, tabs }: TmsUsersVi
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ role })
       });
-      if (!response.ok) throw new Error(String(response.status));
+      if (!response.ok) {
+        const body = await response.json().catch(() => null);
+        toast.error(body?.error || 'Could not update this user\'s role.');
+        return;
+      }
       await load();
     } catch {
       toast.error('Could not update this user\'s role.');
@@ -243,7 +254,7 @@ export default function TmsUsersView({ currentUser, embedded, tabs }: TmsUsersVi
       header: 'Role',
       headerClassName: tu.cRole,
       render: (u) => (
-        <Select auto value={u.role} onChange={(e) => changeRole(u, e.target.value)} aria-label={`Role for ${u.name || u.username}`}>
+        <Select auto value={u.role} disabled={locked(u)} onChange={(e) => changeRole(u, e.target.value)} aria-label={`Role for ${u.name || u.username}`}>
           {TMS_ROLE_KEYS.map((r) => (
             <option key={r} value={r}>{TMS_ROLE_LABEL[r]}</option>
           ))}
@@ -265,7 +276,7 @@ export default function TmsUsersView({ currentUser, embedded, tabs }: TmsUsersVi
           label={`Actions for ${u.name || u.username}`}
           maxInline={1}
           actions={[
-            { key: 'toggle', label: u.status === 'active' ? 'Deactivate' : 'Activate', icon: <Power />, onClick: () => toggleStatus(u), destructive: u.status === 'active' },
+            { key: 'toggle', label: u.status === 'active' ? 'Deactivate' : 'Activate', icon: <Power />, hidden: locked(u), onClick: () => toggleStatus(u), destructive: u.status === 'active' },
             // Only once inactive: deleting an active member would strand their
             // open work. The route refuses it anyway.
             { key: 'delete', label: 'Delete', icon: <Trash2 />, destructive: true, hidden: u.status === 'active', onClick: () => deleteMember(u) }

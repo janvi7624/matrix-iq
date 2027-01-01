@@ -7,6 +7,7 @@ import { apiErrorResponse } from '@/lib/apiError';
 import { createUser, findUserByUsername } from '@/lib/userStore';
 import { listActiveRoles } from '@/lib/roleStore';
 import { findDepartmentById, updateDepartment } from '@/lib/departmentStore';
+import { hrEmployeeCreateRefusal } from '@/lib/employeeAccountRules';
 import { UserRole } from '@/lib/types';
 
 // Thin read-only directory over the existing User/Department data — no new
@@ -61,7 +62,7 @@ export async function GET(request: NextRequest) {
 }
 
 // New-joinee onboarding: HR creates the account and assigns its department
-// (and, optionally, marks them as that department's manager) up front — but
+// (and, for an admin, marks them as that department's manager) up front — but
 // this is CREATE only. Reassigning an EXISTING user's department stays on
 // the admin-only PATCH /api/admin/users/[id]; HR is never given that route,
 // so HR can bring someone new in but never move someone else already in the
@@ -99,13 +100,16 @@ export async function POST(request: NextRequest) {
   if (!department) return NextResponse.json({ error: 'Selected department not found' }, { status: 400 });
 
   // HR picks a job-function role (technical-manager, engineer, marketing,
-  // accounts, plain user, ...), never an admin/superadmin account — that
-  // privilege boundary is enforced server-side regardless of what the form
-  // sends, same spirit as admin's own creation route refusing a non-
-  // superadmin session a superadmin account.
+  // accounts, plain user, ...), never an admin or partner account. A role that
+  // can't be given here is refused, never quietly replaced by 'user'.
+  const refusal = await hrEmployeeCreateRefusal(viewer, body);
+  if (refusal) return NextResponse.json({ error: refusal.error }, { status: refusal.status });
   const activeRoles = await listActiveRoles();
   const assignableRoles = activeRoles.filter((r) => !r.isPrivileged);
-  const requestedRole: UserRole = assignableRoles.some((r) => r.key === body.role) ? (body.role as UserRole) : 'user';
+  if (body.role && !assignableRoles.some((r) => r.key === body.role)) {
+    return NextResponse.json({ error: 'This role cannot be given here. Admin accounts are created in User Management.' }, { status: 400 });
+  }
+  const requestedRole = (body.role || 'user') as UserRole;
 
   try {
     if (await findUserByUsername(username)) {

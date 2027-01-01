@@ -3,6 +3,7 @@ import { getTmsViewer, requireTmsAction, TMS_DEPARTMENTS, TMS_ROLE_KEYS } from '
 import { createUser, listUsers } from '@/lib/userStore';
 import { apiErrorResponse } from '@/lib/apiError';
 import { canViewRole } from '@/lib/permissions';
+import { tmsUserCreateRefusal } from '@/lib/tmsUserRules';
 
 // A scoped view of the real User/Role/Department system (lib/userStore.ts),
 // not a parallel store — /admin/users itself is isPrivileged-only and
@@ -50,6 +51,9 @@ export async function POST(request: NextRequest) {
   }
 
   try {
+    const refusal = await tmsUserCreateRefusal(viewer, body.role);
+    if (refusal) return NextResponse.json({ error: refusal.error }, { status: refusal.status });
+
     const created = await createUser({
       username,
       password,

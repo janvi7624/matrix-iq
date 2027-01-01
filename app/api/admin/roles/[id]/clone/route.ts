@@ -4,7 +4,7 @@ import { apiErrorResponse } from '@/lib/apiError';
 import { requireAdminAreaViewer } from '@/lib/adminRouteViewer';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const viewer = await requireAdminAreaViewer(request);
+  const viewer = await requireAdminAreaViewer(request, { adminOnly: 'Only an Admin or Super Admin can change roles' });
   if (viewer instanceof NextResponse) return viewer;
 
   const { id } = await params;
