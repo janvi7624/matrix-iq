@@ -78,7 +78,7 @@ export async function storeLocalSecret(orgId: string, purpose: string, plaintext
   return `local:${id}`;
 }
 
-export const SECRET_PURPOSES = ['database_password'] as const;
+export const SECRET_PURPOSES = ['database_password', 'ai_key_openai', 'ai_key_anthropic'] as const;
 export type SecretPurpose = (typeof SECRET_PURPOSES)[number];
 const MAX_SECRET_LENGTH = 1024;
 

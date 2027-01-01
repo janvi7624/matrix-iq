@@ -1,5 +1,6 @@
 import { getOrgScreenStates, listOrgModuleLayout, setOrgScreens } from '../moduleConfigStore';
 import { EntitlementInputError, entitledKeys, overrideIsLive, type EntitlementOverride, type ResolvedModule } from '../entitlementRules';
+import { runAsOrg } from '../tenant/context';
 import { NANTA_ORG_ID } from '../tenant/organizations';
 import { addOrgOverride, invalidateEntitlements, listModules, listOrgOverrides, resolveOrgEntitlements, revokeOrgOverride } from './entitlementStore';
 import { allItems, buildScreenSections, diffScreens, isRealScreen, screensOn, switchScreens, type ScreenChange, type ScreenSection } from './screenPlan';
@@ -7,10 +8,21 @@ import { allItems, buildScreenSections, diffScreens, isRealScreen, screensOn, sw
 // Database side of lib/platform/screenPlan.ts: an organization's screens in
 // NANTA's menu layout, and switching them. Server only.
 
-/** Every switchable screen in NANTA's sections, for `orgId` (null = a new organization). */
+/** Every switchable screen in NANTA's sections, for `orgId` (null = a new organization), with each one's description. */
+export async function loadScreenLayout(orgId: string | null): Promise<{ sections: ScreenSection[]; descriptions: Map<string, string> }> {
+  const [layout, modules] = await Promise.all([runAsOrg(NANTA_ORG_ID, () => listOrgModuleLayout(NANTA_ORG_ID)), listModules()]);
+  // A new customer is not offered a module that is being retired.
+  const offered = orgId === null ? modules.filter((m) => m.status !== 'deprecated') : modules;
+  const sections = buildScreenSections(layout, modules, orgId)
+    .map((s) => ({ ...s, items: s.items.filter((i) => !i.moduleKey || offered.some((m) => m.key === i.moduleKey)) }))
+    .filter((s) => s.items.length);
+  const descriptions = new Map(layout.map((r) => [r.key, r.desc]));
+  for (const i of allItems(sections)) if (!descriptions.has(i.key)) descriptions.set(i.key, modules.find((m) => m.key === i.moduleKey)?.description ?? '');
+  return { sections, descriptions };
+}
+
 export async function loadScreenSections(orgId: string | null): Promise<ScreenSection[]> {
-  const [layout, modules] = await Promise.all([listOrgModuleLayout(NANTA_ORG_ID), listModules()]);
-  return buildScreenSections(layout, modules, orgId);
+  return (await loadScreenLayout(orgId)).sections;
 }
 
 export interface OrgScreens {

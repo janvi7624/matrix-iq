@@ -146,6 +146,7 @@ Set the switch back and restart (`CSP_MODE` needs a rebuild). See the exception 
 | `20270108100000-office-room-assets` | Drops `room_assets` and `asset_rooms`: the office rooms and the item counts in them are lost. Employee asset records are kept. |
 | `20270110100000-room-change-requests` | Drops `room_change_requests`: pending office change requests are lost; rooms and items are untouched. |
 | `20270111100000-reimbursement-submitted-at` | Drops `reimbursement_sheets.submitted_at`: submitted dates are lost (re-running up() backfills them again from audit_logs). |
+| `20270112100000-module-based-pricing` | Drops `platform_module_prices` and the module columns of `platform_quote_requests`: module prices and the price breakdown of module-based requests are lost. Organizations keep being billed from their profile. Roll the code back first: Platform → Pricing and /pricing need the table. |
 | `20261228100000-infrastructure-file-moves` | Drops the file-move history. No file is touched: copied files stay in both places. Wait until no move is running. |
 | `20261226100000-platform-totp-replay` | Drops `totp_last_step`. Safe, but authenticator codes become reusable within their window again. |
 | `20261225100000-database-config-vault-refs` | Refuses while any database configuration uses a `vault:` password. Move those to `env:` references first. |

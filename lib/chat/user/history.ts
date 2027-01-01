@@ -39,7 +39,7 @@ export function latestReferences(turns: StoredTurn[], fingerprint: string): (Too
   const last = turns.filter((t) => t.role === 'assistant').at(-1);
   if (!last || last.scope !== fingerprint) return [];
   // A link to a screen is not a record the user can call "the second one".
-  return last.refs.filter((r) => r.type !== 'screen').map((r, i) => ({ position: i + 1, type: r.type, id: r.id }));
+  return last.refs.filter((r) => r.type !== 'screen' && r.type !== 'module').map((r, i) => ({ position: i + 1, type: r.type, id: r.id }));
 }
 
 export const REFERENCES_PREFIX = 'Records shown in your previous answer, in order (use these ids for "the first one", "the second one"): ';

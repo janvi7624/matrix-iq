@@ -2,17 +2,22 @@ import { redirect } from 'next/navigation';
 import { Building2 as PageGlyph } from 'lucide-react';
 import { getPlatformViewerFromCookies, platformCan } from '@/lib/platform/viewer';
 import { DEFAULT_TRIAL_DAYS } from '@/lib/platform/plans';
-import { listPlatformPlans } from '@/lib/platform/planStore';
-import { listModules } from '@/lib/platform/entitlementStore';
-import { loadScreenSections } from '@/lib/platform/orgScreens';
+import { isUuid } from '@/lib/db';
+import { loadModulePricingOrNull } from '@/lib/platform/modulePricingStore';
+import { findQuoteRequest } from '@/lib/platform/quoteRequestStore';
 import { platformBaseDomain } from '@/lib/tenant/hostSlug';
 import NewOrganizationForm from '@/components/platform/NewOrganizationForm';
 import styles from '@/components/platform/platform.module.css';
 
-export default async function NewOrganizationPage() {
+// ?request=… starts from a subscription request: its contact details and its
+// selection, at the price the customer was shown.
+export default async function NewOrganizationPage({ searchParams }: { searchParams: Promise<{ request?: string }> }) {
   const viewer = await getPlatformViewerFromCookies();
   if (!viewer) redirect('/platform/login');
   if (!platformCan(viewer, 'manageOrganizations')) redirect('/platform/organizations');
+  const { request: requestId } = await searchParams;
+  const request = requestId && isUuid(requestId) ? await findQuoteRequest(requestId).catch(() => null) : null;
+  const usable = request?.pricing && !request.organization_id && ['new', 'contacted', 'quoted'].includes(request.status) ? request : null;
   return (
     <>
       <div className={styles.pageHeadMain}>
@@ -23,9 +28,8 @@ export default async function NewOrganizationPage() {
       </div>
       </div>
       <NewOrganizationForm
-        plans={(await listPlatformPlans()).filter((p) => p.is_active).map((p) => ({ id: p.id, name: p.name, priceMonthly: p.price_monthly, modules: p.modules as string[] }))}
-        modules={(await listModules()).map((m) => ({ key: m.key, name: m.name, priceMonthly: m.priceMonthly }))}
-        sections={await loadScreenSections(null)}
+        catalog={await loadModulePricingOrNull()}
+        request={usable?.pricing ? { id: usable.id, bill: usable.pricing, company: usable.company, name: usable.name, email: usable.email, phone: usable.mobile } : null}
         defaultTrialDays={DEFAULT_TRIAL_DAYS}
         baseDomain={platformBaseDomain()}
       />

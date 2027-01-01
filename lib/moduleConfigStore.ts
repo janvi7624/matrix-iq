@@ -1107,8 +1107,8 @@ async function seedAndReconcile(orgId: string): Promise<void> {
  * uses NANTA's to lay out every organization's screens. Screens the
  * organization has no row for yet come from the built-in list.
  */
-export async function listOrgModuleLayout(orgId: string): Promise<{ key: string; label: string; section: string; order: number; icon: string }[]> {
-  const pick = (m: { key: string; label: string; section: string; order: number; icon: string }) => ({ key: m.key, label: m.label, section: m.section, order: m.order, icon: m.icon });
+export async function listOrgModuleLayout(orgId: string): Promise<{ key: string; label: string; desc: string; section: string; order: number; icon: string }[]> {
+  const pick = (m: { key: string; label: string; desc: string; section: string; order: number; icon: string }) => ({ key: m.key, label: m.label, desc: m.desc, section: m.section, order: m.order, icon: m.icon });
   const seeds = SEED_MODULES.map(pick);
   if (!isUuid(orgId)) return seeds;
   await ensureSeededAndReconciled(orgId);

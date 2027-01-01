@@ -54,7 +54,7 @@ export default async function QuotesPage({ searchParams }: { searchParams: Promi
   return (
     <>
       <PageHeader
-        back={{ href: '/platform/plans', label: 'Plans & pricing' }}
+        back={{ href: '/platform/plans', label: 'Pricing' }}
         icon={FileText}
         title={creating ? 'New quotation' : 'Quotations'}
         description="Subscription quotations, priced by the same calculator as invoices. A saved quotation keeps its breakdown even when list prices change."

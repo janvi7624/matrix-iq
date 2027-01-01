@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
 const state = vi.hoisted(() => ({ role: 'superadmin' as string | null, stored: {} as Record<string, unknown>, audit: [] as string[], auditFails: false }));
+vi.mock('../../lib/chat/orgAiKeys', () => ({ chatEnvFor: async () => ({ env: process.env, ownKeys: false }) }));
 vi.mock('../../lib/viewerContext', () => ({ getViewerContext: vi.fn(async () => (state.role ? { username: 'boss', role: state.role, isPrivileged: true } : null)) }));
 vi.mock('../../lib/tenant/configOrg', () => ({ configOrgId: async () => 'org' }));
 vi.mock('../../lib/auditLogStore', () => ({

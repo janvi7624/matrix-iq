@@ -133,6 +133,25 @@ export const SCREEN_READERS: Record<ChatScreenKey, Reader> = {
     fields: { design: text('name'), project: text('project_name'), client: text('client_name'), status: text('status'), version: num('current_version'), total: num('grand_total'), by: text('created_by_name'), updated: day('updated_at') },
     date: 'updated', status: 'status', sum: ['total']
   },
+  my_products: {
+    load: async (ctx) => {
+      const body = (await call(ctx, (await import('@/app/api/product-manager/route')).GET, '/api/product-manager')) as Row;
+      const seen = new Set<unknown>();
+      return { rows: [...listOf(body, 'products'), ...listOf(body, 'teamProducts')].filter((r) => !seen.has(r.id) && seen.add(r.id)) };
+    },
+    fields: { name: text('name'), sku: text('sku'), category: text('category'), brand: text('brand'), manager: text('manager_name'), sellingPrice: num('sellingPrice'), taxPercent: num('taxPercent'), status: text('status'), updated: day('updated_at') },
+    date: 'updated', status: 'status'
+  },
+  product_managers: {
+    load: async (ctx) => ({ rows: listOf(await call(ctx, (await import('@/app/api/admin/product-managers/route')).GET, '/api/admin/product-managers')) }),
+    fields: { person: text('pm_name'), products: num('product_count'), pendingValue: num('pending_value'), wonValue: num('won_value'), lostValue: num('lost_value') },
+    sum: ['pendingValue', 'wonValue', 'lostValue']
+  },
+  interior_catalogue: {
+    load: async (ctx) => ({ rows: listOf(await call(ctx, (await import('@/app/api/interior/catalogue/route')).GET, '/api/interior/catalogue'), 'items') }),
+    fields: { code: text('code'), name: text('name'), variant: text('variant_label'), type: text('item_type'), category: text('category'), brand: text('brand'), unit: text('unit'), rate: num('rate'), status: text('status'), updated: day('updated_at') },
+    date: 'updated', status: 'status'
+  },
   products: {
     load: async (ctx) => ({ rows: listOf(await call(ctx, (await import('@/app/api/products/route')).GET, '/api/products')) }),
     fields: { name: text('name'), sku: text('sku'), category: text('category'), brand: text('brand'), description: text('description', 200), unit: text('unit'), sellingPrice: num('sellingPrice'), taxPercent: num('taxPercent'), hsnSac: text('hsnSac'), status: text('status') },
@@ -187,6 +206,16 @@ export const SCREEN_READERS: Record<ChatScreenKey, Reader> = {
     load: async (ctx) => ({ rows: listOf(await call(ctx, (await import('@/app/api/tms/procurement/route')).GET, '/api/tms/procurement')) }),
     fields: { code: text('procurement_code'), project: text('project_name'), item: text('item_name'), quantity: num('quantity'), vendor: text('vendor'), estimatedCost: num('estimated_cost'), finalCost: num('final_cost'), requestedOn: day('request_date'), requiredBy: day('required_date'), expectedDelivery: day('expected_delivery_date'), deliveredOn: day('actual_delivery_date'), purchaseStatus: text('purchase_status'), deliveryStatus: text('delivery_status'), paymentStatus: text('payment_status'), remarks: text('remarks', 300) },
     date: 'requestedOn', status: 'purchaseStatus', sum: ['estimatedCost', 'finalCost']
+  },
+  sold_projects: {
+    load: async (ctx) => ({ rows: listOf(await call(ctx, (await import('@/app/api/tms/my-sales-projects/route')).GET, '/api/tms/my-sales-projects'), 'projects') }),
+    fields: { code: text('project_code'), name: text('name'), client: text('client_name'), departments: names('department_names'), manager: text('project_manager_name'), start: day('start_date'), deadline: day('deadline'), closed: day('actual_close_date'), progressPercent: num('progress_percent'), status: text('status'), salesPerson: text('sales_person_name') },
+    date: 'deadline', status: 'status'
+  },
+  completed_projects: {
+    load: async (ctx) => ({ rows: listOf(await call(ctx, (await import('@/app/api/tms/completed-projects/route')).GET, '/api/tms/completed-projects'), 'projects') }),
+    fields: { code: text('project_code'), name: text('name'), client: text('client_name'), departments: names('department_names'), manager: text('project_manager_name'), start: day('start_date'), deadline: day('deadline'), closed: day('actual_close_date'), progressPercent: num('progress_percent'), status: text('status'), salesPerson: text('sales_person_name') },
+    date: 'closed', status: 'status'
   },
   partners: {
     load: async (ctx) => ({ rows: listOf(await call(ctx, (await import('@/app/api/partners/route')).GET, '/api/partners'), 'partners') }),
@@ -278,10 +307,67 @@ export const SCREEN_READERS: Record<ChatScreenKey, Reader> = {
     fields: { employee: text('employee_name'), department: text('employee_department'), category: text('category'), description: text('description', 300), nominatedBy: text('nominated_by_name'), status: text('status'), created: day('created_at') },
     date: 'created', status: 'status'
   },
+  hiring_jobs: {
+    load: async (ctx, i) => ({ rows: listOf(await call(ctx, (await import('@/app/api/hr/hiring/jobs/route')).GET, '/api/hr/hiring/jobs', { q: i.query }), 'jobs') }),
+    fields: { code: text('job_code'), title: text('title'), department: text('department_name'), type: text('employment_type'), workMode: text('work_mode'), location: text('location'), vacancies: num('vacancies'), minExperience: num('min_experience'), deadline: day('deadline'), hiringManager: text('hiring_manager_name'), status: text('status') },
+    date: 'deadline', status: 'status'
+  },
+  hiring_candidates: {
+    load: async (ctx, i) => {
+      const { GET } = await import('@/app/api/hr/hiring/applications/route');
+      const rows: Row[] = [];
+      for (let page = 1; page <= 10; page++) {
+        const body = (await call(ctx, GET, '/api/hr/hiring/applications', { q: i.query, from: i.from, to: i.to, page: String(page), pageSize: '100' })) as Row;
+        rows.push(...listOf(body, 'rows'));
+        if (rows.length >= Number(body.total) || !listOf(body, 'rows').length) break;
+      }
+      return { rows };
+    },
+    fields: { candidate: text('candidate_name'), currentTitle: text('current_title'), experienceYears: num('total_experience'), job: text('job_title'), jobCode: text('job_code'), department: text('department'), source: text('source'), stage: text('stage'), aiScore: num('ai_score'), aiBand: text('ai_band'), hrRecommendation: text('hr_recommendation'), applied: day('applied_at') },
+    date: 'applied', status: 'stage'
+  },
+  interviews: {
+    load: async (ctx) => ({ rows: listOf(await call(ctx, (await import('@/app/api/hr/hiring/interviews/route')).GET, '/api/hr/hiring/interviews', { scope: 'all' }), 'interviews') }),
+    fields: { candidate: text('candidate_name'), job: text('job_title'), round: text('round_name'), stage: text('stage'), mode: text('mode'), date: day('scheduled_at'), minutes: num('duration_minutes'), interviewers: names('interviewers', 'name'), status: text('status') },
+    date: 'date', status: 'status'
+  },
+  hr_expense_report: {
+    load: async (ctx, i) => {
+      const { period } = monthRange(ctx, i);
+      const body = (await call(ctx, (await import('@/app/api/hr/reports/route')).GET, '/api/hr/reports', { from: period.from, to: period.to, groupBy: 'employee' })) as Row;
+      return { rows: listOf(body, 'rows'), period };
+    },
+    fields: { employee: text('label'), department: text('sublabel'), employeeCode: text('code'), entries: num('entries'), total: num('total') },
+    sum: ['total']
+  },
+  celebrations: {
+    load: async (ctx) => {
+      const body = (await call(ctx, (await import('@/app/api/hr/celebrations/route')).GET, '/api/hr/celebrations')) as Row;
+      const counts = (body.countByCategory ?? {}) as Row;
+      return { rows: listOf(body, 'categories').map((c) => ({ ...c, count: counts[String(c.key)] ?? 0 })) };
+    },
+    fields: { album: text('label'), items: num('count') },
+    sum: ['items']
+  },
   festivals: {
     load: async (ctx) => ({ rows: listOf(await call(ctx, (await import('@/app/api/hr/festivals/route')).GET, '/api/hr/festivals')) }),
     fields: { festival: text('name'), date: day('date'), dateNotFinal: flag('provisional') },
     date: 'date'
+  },
+  knowledge: {
+    load: async (ctx) => ({ rows: listOf(await call(ctx, (await import('@/app/api/ai/knowledge/route')).GET, '/api/ai/knowledge'), 'entries') }),
+    fields: { title: text('title'), kind: text('kind'), status: text('status'), version: num('version'), text: text('body', 400), effectiveFrom: day('effective_from'), reviewBy: day('review_by'), pastReview: flag('stale') },
+    date: 'reviewBy', status: 'status'
+  },
+  customizations: {
+    load: async (ctx) => ({ rows: listOf(await call(ctx, (await import('@/app/api/admin/customizations/route')).GET, '/api/admin/customizations'), 'requests') }),
+    fields: { number: text('number'), title: text('title'), category: text('category'), scope: text('scope', 300), priority: text('priority'), status: text('status'), requestedBy: text('requestedBy'), eta: day('eta'), created: day('createdAt') },
+    date: 'created', status: 'status'
+  },
+  departments: {
+    load: async (ctx) => ({ rows: listOf(await call(ctx, (await import('@/app/api/admin/departments/route')).GET, '/api/admin/departments')) }),
+    fields: { name: text('name'), description: text('description', 200), status: text('status'), managers: names('managerNames') },
+    status: 'status'
   },
   payments: {
     load: async (ctx) => {

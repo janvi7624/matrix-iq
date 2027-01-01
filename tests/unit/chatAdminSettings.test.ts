@@ -6,6 +6,7 @@ const state = vi.hoisted(() => ({
   stored: {} as Record<string, unknown>,
   audit: [] as { remarks: string; by: string }[]
 }));
+vi.mock('../../lib/chat/orgAiKeys', () => ({ chatEnvFor: async () => ({ env: process.env, ownKeys: false }) }));
 vi.mock('../../lib/viewerContext', () => ({ getViewerContext: vi.fn(async () => state.viewer) }));
 vi.mock('../../lib/auditLogStore', () => ({ logAudit: vi.fn(async (a: never) => void state.audit.push(a)) }));
 vi.mock('../../lib/tenant/configOrg', () => ({ configOrgId: async () => 'org' }));
