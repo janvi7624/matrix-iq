@@ -182,7 +182,7 @@ export default function RequestDemoPage() {
 
                 <label className={styles.consent}>
                   <input type="checkbox" checked={form.consent} onChange={(e) => set('consent', e.target.checked)} />
-                  <span>I agree to be contacted by {SITE.company} about MatrixIQ.</span>
+                  <span>I agree to be contacted by {SITE.company} about MatrixIQ. See how we use your details on the <Link href="/privacy" target="_blank">privacy page</Link>.</span>
                 </label>
                 {errors.consent && <small className={styles.err}>{errors.consent}</small>}
 

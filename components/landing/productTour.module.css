@@ -1,0 +1,104 @@
+/* Inside landing.module.css's .page (--l-* tokens). */
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+
+.tab {
+  min-height: 44px;
+  padding: 8px 18px;
+  border: 1px solid var(--l-line);
+  border-radius: 999px;
+  background: #ffffff;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--l-muted);
+  cursor: pointer;
+  transition: color 0.2s, border-color 0.2s, background 0.2s;
+}
+
+.tab:hover {
+  border-color: rgba(15, 23, 42, 0.3);
+  color: var(--l-ink);
+}
+
+.tab[aria-pressed='true'] {
+  border-color: var(--l-ink);
+  background: var(--l-ink);
+  color: #ffffff;
+}
+
+.figure {
+  margin: 0;
+}
+
+.frame {
+  overflow: hidden;
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  border-radius: 16px;
+  background: #e4e6ea;
+  box-shadow: 0 2px 4px rgba(15, 23, 42, 0.05), 0 32px 64px -28px rgba(15, 23, 42, 0.35);
+}
+
+.bar {
+  display: flex;
+  gap: 6px;
+  padding: 11px 14px;
+  background: #ffffff;
+  border-bottom: 1px solid var(--l-line);
+}
+
+.bar i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: rgba(15, 23, 42, 0.16);
+}
+
+.shot {
+  display: block;
+  animation: appear 0.35s ease both;
+}
+
+.shot img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.caption {
+  margin-top: 16px;
+  font-size: 16px;
+  color: var(--l-muted);
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (max-width: 560px) {
+  .frame {
+    max-width: 340px;
+    margin: 0 auto;
+    border-radius: 24px;
+  }
+
+  .bar {
+    display: none;
+  }
+
+  .caption {
+    text-align: center;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shot {
+    animation: none;
+  }
+}

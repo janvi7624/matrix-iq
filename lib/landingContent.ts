@@ -1,7 +1,10 @@
 // All copy for the public landing page (/) and /request-demo, in one place so
 // wording can change without touching layout. Claims here were checked
 // against the software (see the MatrixIQ brief) — keep it that way: do not
-// advertise attendance/leave management or SLA escalation emails.
+// advertise attendance/leave management or SLA escalation emails, and do not
+// add client names, logos or quotes a client has not approved.
+
+import { TRIAL_DAYS } from './plans';
 
 export const SITE = {
   url: 'https://matrix-iq.nantatech.com',
@@ -15,6 +18,7 @@ export const SITE = {
     "204–207, 2nd Floor, 'F' Block, Shivalik Sharda Harmony, Above Chelvies Coffee, Panjarapole Crossroads, Ambawadi, Ahmedabad 380015, India",
   phoneDisplay: '+91 99090 41679',
   phoneHref: 'tel:+919909041679',
+  whatsappUrl: 'https://wa.me/919909041679?text=Hello%2C%20I%20would%20like%20to%20know%20more%20about%20MatrixIQ.',
   email: 'contact@nantatech.com',
   companyUrl: 'https://nantatech.com',
   // The company's own profiles, as linked from nantatech.com (checked Dec 2026).
@@ -32,21 +36,21 @@ export const SITE = {
     'MatrixIQ connects CRM, quotations, project delivery, procurement, partner portals and finance for project-based businesses in India. Book a demo.'
 };
 
-export const CHAPTERS = [
-  { id: 'top', label: 'Home' },
-  { id: 'connected', label: 'Connected' },
-  { id: 'modules', label: 'Modules' },
-  { id: 'flow', label: 'How it flows' },
-  { id: 'control', label: 'Control' },
-  { id: 'demo', label: 'Get a demo' }
-] as const;
+// The public header menu. An `id` is a section of the home page.
+export const SITE_NAV: { label: string; href: string; id?: string }[] = [
+  { label: 'Home', href: '/', id: 'top' },
+  { label: 'Modules', href: '/#modules', id: 'modules' },
+  { label: 'How it works', href: '/#flow', id: 'flow' },
+  { label: 'Features', href: '/features' },
+  { label: 'Pricing', href: '/pricing' }
+];
 
 export const HERO = {
   badge: 'AI-powered business platform',
   title: ['Every process,', 'connected.'],
   category: 'Business management software for project-based businesses in India.',
   lead:
-    'MatrixIQ brings sales, delivery, people and money into one living system — so every lead, task, approval and payment moves on its own, and nothing falls through the gaps.',
+    'MatrixIQ brings sales, delivery, people and money into one system, so every lead, task, approval and payment has an owner, a status and a history.',
   chaos: ['Spreadsheets', 'Chats', 'Emails', 'Sticky notes', 'Follow-ups', 'Approvals']
 };
 
@@ -65,11 +69,11 @@ export const CONNECTED = {
   eyebrow: 'One platform',
   title: 'Every department, finally on the same page.',
   body:
-    'Work hands itself to the next team automatically. A won deal becomes a delivery project. A bill becomes a payment. A missed report becomes a reminder — not a phone call.',
+    'When one team finishes, the next team has what it needs. A won deal is handed to delivery as a project. An approved bill goes to accounts for payment. A missed report sends a reminder.',
   stats: [
     { value: '40+', label: 'connected modules' },
     { value: '1', label: 'source of truth' },
-    { value: '0', label: 'spreadsheets to chase' }
+    { value: '7', label: 'steps, from first lead to final payment' }
   ],
   // Shown as floating bubbles in the "40+ connected modules" card — real
   // modules from the app, a sample rather than the full list.
@@ -79,8 +83,6 @@ export const CONNECTED = {
     'Projects',
     'TMS',
     'Daily reports',
-    'Attendance',
-    'Leave',
     'Reimbursements',
     'Office expenses',
     'Payments',
@@ -100,7 +102,7 @@ export const CONNECTED = {
     'Analytics',
     'Custom modules'
   ],
-  modulesMore: '+16 more'
+  modulesMore: 'and more'
 };
 
 export interface ModuleCard {
@@ -150,7 +152,7 @@ export const MODULES: ModuleCard[] = [
   {
     icon: 'users',
     title: 'HR, expenses & culture',
-    body: 'People processes that run themselves.',
+    body: 'Expenses, travel and recognition, with the right approvals.',
     points: ['Reimbursements: manager → HR → accounts', 'Travel, office and admin expenses', 'Employee appreciation wall', 'Birthdays, anniversaries & festivals']
   },
   {
@@ -188,6 +190,47 @@ export const CONTROL = {
     { icon: 'phone', title: 'Works everywhere', body: 'Desktop, tablet and phone — installs like an app.' }
   ]
 };
+
+// Real screens of MatrixIQ holding made-up sample data (public/product/).
+export const PRODUCT = {
+  eyebrow: 'See it working',
+  title: 'This is what your team opens every morning.',
+  body: 'Real MatrixIQ screens, filled with sample data.',
+  screens: [
+    { key: 'dashboard', label: 'Dashboard', alt: 'MatrixIQ dashboard with total leads, active projects, open quotation value and department health', body: 'Leads, projects, quotation value and department health on one screen.' },
+    { key: 'sales', label: 'Sales pipeline', alt: 'MatrixIQ sales project dashboard with projects by status, win and loss, and pipeline value', body: 'Every deal by status, with win rate and pipeline value.' },
+    { key: 'quotations', label: 'Quotations', alt: 'MatrixIQ quotations overview with totals, status bars and recent quotations', body: 'What was sent, what was approved and what needs a follow-up.' },
+    { key: 'project', label: 'Project delivery', alt: 'A MatrixIQ technical project with its progress, tasks, team, deadline and budget', body: 'Progress, tasks, team, BOM and deadline of one project.' }
+  ]
+};
+
+// Same four industries as INDUSTRY_OPTIONS below.
+export const AUDIENCE = {
+  eyebrow: 'Who it is for',
+  title: 'Made for companies that sell and deliver projects.',
+  items: [
+    { icon: 'monitor', title: 'AV & automation', body: 'Site visits, product estimators, demos, branded quotations and installation in one flow.' },
+    { icon: 'robot', title: 'Robotics', body: 'Demo approvals, dispatch and return, partner enquiries and after-sales support tickets.' },
+    { icon: 'factory', title: 'Manufacturing & engineering', body: 'BOM approvals, procurement, purchase orders and delivery challans against each project.' },
+    { icon: 'server', title: 'IT & technology services', body: 'Lead scoring, quotations, project tasks and daily reports for every team.' }
+  ]
+};
+
+export const PRICING_TEASER = {
+  eyebrow: 'Pricing',
+  title: 'Pay only for the modules you need.',
+  body: 'Choose your modules, then add your users and storage. The calculator shows the price before you talk to anyone.',
+  points: [`${TRIAL_DAYS}-day guided trial with your own data`, 'Pay monthly or yearly', 'Change your modules later and keep your data'],
+  primary: 'Work out your price'
+};
+
+export const HOME_FAQ: { q: string; a: string }[] = [
+  { q: 'Do we have to take every module?', a: 'No. You choose the modules you want. A few, such as user and role management, come with every organization and cost nothing extra.' },
+  { q: 'Can we try it first?', a: `Yes. Every new organization gets a ${TRIAL_DAYS}-day guided trial with the modules it selected, so your team can use real data before the first invoice.` },
+  { q: 'Who can see our data?', a: 'Each organization’s records are kept separate. Inside your company, people see only what their role and department allow, and status changes are recorded with who made them and when.' },
+  { q: 'Does it work on a phone?', a: 'Yes. MatrixIQ runs in the browser on a computer, tablet or phone, and can be installed like an app.' },
+  { q: 'Can it match the way we work?', a: 'Yes. Your administrator can set roles and permissions, and create new modules and fields without code. You can also ask us to build something for your organization.' }
+];
 
 export const FINAL_CTA = {
   title: 'See MatrixIQ on your own workflow.',

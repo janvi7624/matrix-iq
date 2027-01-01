@@ -24,6 +24,7 @@ export const PAGE_ROUTES: readonly string[] = [
   '/business-management-software-india',
   '/contact',
   '/terms',
+  '/privacy',
   '/acquisition',
   '/acquisition/[id]',
   '/admin-expenses',
@@ -210,7 +211,7 @@ export const PAGE_ROUTES: readonly string[] = [
 ];
 
 /** Routes that are never a sensible "go back to" target. */
-const NON_FALLBACK_ROUTES = new Set(['/login', '/change-password', '/pricing', '/request-demo', '/features', '/about', '/contact', '/terms', '/careers', '/business-management-software-india', '/resources']);
+const NON_FALLBACK_ROUTES = new Set(['/login', '/change-password', '/pricing', '/request-demo', '/features', '/about', '/contact', '/terms', '/privacy', '/careers', '/business-management-software-india', '/resources']);
 
 /** Only static routes can be a fallback — a parent that needs an id we don't have is skipped. */
 const STATIC_FALLBACKS = new Set(PAGE_ROUTES.filter((r) => !r.includes('[') && !NON_FALLBACK_ROUTES.has(r)));

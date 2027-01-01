@@ -30,7 +30,7 @@ beforeAll(async () => {
 const visit = (path: string, accept = 'text/html') => proxy(new NextRequest(`https://app.test${path}`, { headers: { accept } }));
 
 describe('addresses for signed-out visitors', () => {
-  const OPEN = ['about', 'business-management-software-india', 'careers', 'contact', 'terms', 'features', 'login', 'pricing', 'request-demo', 'resources', 'robots.txt', '.well-known', 'api', 'platform'];
+  const OPEN = ['about', 'business-management-software-india', 'careers', 'contact', 'terms', 'privacy', 'features', 'login', 'pricing', 'request-demo', 'resources', 'robots.txt', '.well-known', 'api', 'platform'];
   it('every folder under app/ is either open or in the signed-in list', () => {
     const folders = readdirSync(join(ROOT, 'app'), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name);
     expect(folders.filter((f) => !OPEN.includes(f) && !isPrivateAppPath(`/${f}`))).toEqual([]);

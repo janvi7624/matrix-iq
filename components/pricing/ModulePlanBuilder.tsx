@@ -23,6 +23,9 @@ export default function ModulePlanBuilder({
   quote = null,
   problem = plan.problem,
   summary = true,
+  before,
+  firstStep = 1,
+  summaryTop,
   children
 }: {
   plan: ModulePlan;
@@ -36,6 +39,12 @@ export default function ModulePlanBuilder({
   summary?: boolean;
   /** More steps, below Billing. */
   children?: ReactNode;
+  /** Steps above the modules (e.g. a quotation's customer), in the same column. */
+  before?: ReactNode;
+  /** Number of the modules step, when `before` adds numbered steps. */
+  firstStep?: number;
+  /** Shown at the top of the price summary. */
+  summaryTop?: ReactNode;
 }) {
   const { catalog, bill, selection } = plan;
   const { settings } = catalog;
@@ -54,10 +63,11 @@ export default function ModulePlanBuilder({
   return (
     <div className={summary ? s.builder : `${s.builder} ${s.noSummary}`}>
       <div className={s.steps}>
+        {before}
         <section className={s.step} aria-labelledby="mp-modules">
           <header className={s.stepHead}>
             <div>
-              <h2 id="mp-modules">1. Choose your modules</h2>
+              <h2 id="mp-modules">{firstStep}. Choose your modules</h2>
               <p>{bill.modules.length ? `${n(bill.modules.length)} selected · ${formatRupees(bill.moduleTotal)} a month` : 'Pick only what your team needs.'}</p>
             </div>
             <button type="button" className={s.textBtn} onClick={plan.clear} disabled={disabled || !selection.modules.length}>Clear selection</button>
@@ -77,7 +87,7 @@ export default function ModulePlanBuilder({
           <section className={s.step} aria-labelledby="mp-admin">
             <header className={s.stepHead}>
               <div>
-                <h2 id="mp-admin">2. Administration</h2>
+                <h2 id="mp-admin">{firstStep + 1}. Administration</h2>
                 {offer ? (
                   <p>{bill.admin.mode === 'free' ? `You have reached ${formatRupees(settings.adminThreshold)} a month: all ${n(admin.length)} ${ADMIN_DEPARTMENT} modules are FREE.` : offer}</p>
                 ) : (
@@ -103,7 +113,7 @@ export default function ModulePlanBuilder({
         )}
 
         <section className={s.step} aria-labelledby="mp-size">
-          <header className={s.stepHead}><div><h2 id="mp-size">{admin.length ? 3 : 2}. Users and storage</h2></div></header>
+          <header className={s.stepHead}><div><h2 id="mp-size">{firstStep + (admin.length ? 2 : 1)}. Users and storage</h2></div></header>
           <div className={s.fields}>
             <label className={s.field}>
               <span>Number of users</span>
@@ -129,7 +139,7 @@ export default function ModulePlanBuilder({
         </section>
 
         <section className={s.step} aria-labelledby="mp-cycle">
-          <header className={s.stepHead}><div><h2 id="mp-cycle">{admin.length ? 4 : 3}. Billing</h2></div></header>
+          <header className={s.stepHead}><div><h2 id="mp-cycle">{firstStep + (admin.length ? 3 : 2)}. Billing</h2></div></header>
           <div className={s.cycles} role="radiogroup" aria-labelledby="mp-cycle">
             {(['monthly', 'yearly'] as BillingCycle[]).map((c) => (
               <label key={c} className={`${s.cycle} ${selection.cycle === c ? s.cycleOn : ''}`}>
@@ -151,6 +161,7 @@ export default function ModulePlanBuilder({
       </div>
 
       {summary && <aside className={s.aside} id="price-summary" aria-label="Price summary">
+        {summaryTop}
         <PriceSummary bill={bill} quote={quote} title={quote ? 'Quotation' : undefined} />
         {problem && <p className={s.problem}>{problem}</p>}
         {actions && <div className={s.actions}>{actions}</div>}

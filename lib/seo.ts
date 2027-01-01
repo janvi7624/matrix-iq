@@ -15,7 +15,8 @@ export const PUBLIC_SEO_PAGES = [
   ...GUIDE_PAGES.map((g) => ({ path: g.path, name: g.navLabel, changeFrequency: 'monthly' as const, priority: 0.6 })),
   { path: '/about', name: 'About', changeFrequency: 'yearly', priority: 0.5 },
   { path: '/contact', name: 'Contact', changeFrequency: 'yearly', priority: 0.5 },
-  { path: '/terms', name: 'Terms', changeFrequency: 'yearly', priority: 0.2 }
+  { path: '/terms', name: 'Terms', changeFrequency: 'yearly', priority: 0.2 },
+  { path: '/privacy', name: 'Privacy', changeFrequency: 'yearly', priority: 0.2 }
 ] as const;
 
 /**
@@ -23,7 +24,7 @@ export const PUBLIC_SEO_PAGES = [
  * must be a real edit date, not "now" on every request (search engines learn
  * to ignore a lastmod that always changes).
  */
-export const PUBLIC_CONTENT_UPDATED = '2026-12-31';
+export const PUBLIC_CONTENT_UPDATED = '2027-01-01';
 
 export const INDEXABLE = { index: true, follow: true, googleBot: { index: true, follow: true, 'max-image-preview': 'large' as const, 'max-snippet': -1 } };
 

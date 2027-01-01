@@ -304,3 +304,9 @@
     grid-template-columns: 1fr;
   }
 }
+
+.consent a {
+  color: var(--l-red-2) !important;
+  text-decoration: underline !important;
+  text-underline-offset: 2px;
+}

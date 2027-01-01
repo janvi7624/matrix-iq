@@ -1,6 +1,6 @@
 import { PRICING_FAQ } from '../../components/landing/pricingFaq';
 import { FEATURE_PAGES, findFeaturePage, type FeaturePageContent } from '../featurePages';
-import { CONTROL, FLOW, HERO, MODULES, SITE } from '../landingContent';
+import { AUDIENCE, CONTROL, FLOW, HERO, HOME_FAQ, MODULES, SITE } from '../landingContent';
 import { pricingLines, type ModulePricingCatalog } from '../platform/modulePricing';
 import { CATEGORY_PAGE, GUIDE_PAGES, RESOURCES_PAGE } from './guidePages';
 import { INFO_PAGES, type InfoPageContent } from './infoPages';
@@ -35,6 +35,10 @@ function home(): string {
     FLOW.steps.map((s, i) => `${i + 1}. **${s.title}**: ${s.body}`).join('\n'),
     `## ${CONTROL.title}`,
     bullets(CONTROL.items),
+    `## ${AUDIENCE.title}`,
+    bullets(AUDIENCE.items),
+    '## Questions',
+    questions(HOME_FAQ),
     '## Pages',
     PAGES_LIST,
     '## Contact',
