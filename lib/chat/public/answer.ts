@@ -3,7 +3,7 @@ import { guardedChatStream, type GuardedChatOutcome } from '../../ai/chat/guarde
 import type { ChatMessage } from '../../ai/chat/types';
 import type { AiSettings } from '../../ai/types';
 import { takeRateLimitSlots } from '../../platform/rateLimits';
-import type { PublicPricingCatalog } from '../../publicPricing';
+import type { ModulePricingCatalog } from '../../platform/modulePricing';
 import { DbCostLedger } from '../costLedgerDb';
 import { logChatAttempts } from '../user/aiRunLog';
 import { detectLanguage, type ChatLanguage } from '../user/language';
@@ -55,7 +55,7 @@ export async function answerVisitor(o: {
   locale: ChatLanguage;
   ip: string;
   ai: AiSettings;
-  catalog: PublicPricingCatalog;
+  catalog: ModulePricingCatalog | null;
   signal?: AbortSignal;
 }): Promise<GuideAnswer & { by: 'ai' | 'site' }> {
   const lang = detectLanguage(o.message) ?? o.locale;

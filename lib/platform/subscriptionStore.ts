@@ -40,7 +40,7 @@ async function exec(sql: string, replacements: Record<string, unknown> = {}, tra
 
 /* ---------------------------------- price history ---------------------------------- */
 
-export type PriceEntity = 'plan' | 'addon_catalog' | 'pricing_rules' | 'pricing_model' | 'gst';
+export type PriceEntity = 'plan' | 'addon_catalog' | 'pricing_rules' | 'pricing_model' | 'gst' | 'module_price' | 'module_pricing';
 
 /** Appends one change to the price history. Never throws: history must not block the change it records. */
 export async function recordPriceChange(entity: PriceEntity, entityId: string, before: unknown, after: unknown, by: string, note = ''): Promise<void> {

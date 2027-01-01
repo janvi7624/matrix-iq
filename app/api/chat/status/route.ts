@@ -4,6 +4,7 @@ import { runAsOrg } from '@/lib/tenant/context';
 import { getAiSettings } from '@/lib/ai/aiSettingsStore';
 import { buildChatViewer } from '@/lib/chat/user/chatViewer';
 import { refreshPermissionCaches } from '@/lib/chat/user/freshPermissions';
+import { chatEnvFor } from '@/lib/chat/orgAiKeys';
 import { userChatGate } from '@/lib/chat/user/providers';
 import { openChatModules } from '@/lib/chat/user/tools/moduleGate';
 
@@ -18,7 +19,7 @@ export async function GET(request: NextRequest) {
   if (!viewer) return NextResponse.json({ available: false });
   return runAsOrg(viewer.orgId, async () => {
     const ai = await getAiSettings();
-    const gate = userChatGate(ai);
+    const gate = userChatGate(ai, (await chatEnvFor(viewer.orgId)).env);
     if (!gate.open) return NextResponse.json({ available: false });
     refreshPermissionCaches(viewer.orgId);
     return NextResponse.json({ available: true, builtIn: gate.builtIn, name: viewer.name, modules: await openChatModules(viewer, ai.chat.modules) });

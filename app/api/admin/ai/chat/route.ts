@@ -7,6 +7,7 @@ import { canAdministerAi } from '@/lib/ai/aiAccess';
 import { changeAiSettings, getAiSettings } from '@/lib/ai/aiSettingsStore';
 import type { AiSettings } from '@/lib/ai/types';
 import { ChatSwitchPatch, chatReadiness, chatSwitches, chatUsageSince, describeChatChanges, mergeChatSwitches } from '@/lib/chat/adminChatSettings';
+import { chatEnvFor } from '@/lib/chat/orgAiKeys';
 import { istToday } from '@/lib/chat/user/tools/types';
 import { configOrgId } from '@/lib/tenant/configOrg';
 import { NANTA_ORG_ID } from '@/lib/tenant/organizations';
@@ -26,7 +27,11 @@ async function admin(request: NextRequest) {
   return viewer;
 }
 
-const view = (ai: AiSettings) => ({ switches: chatSwitches(ai.chat), readiness: chatReadiness(ai), usdToInrRate: ai.usdToInrRate });
+const view = async (ai: AiSettings) => ({
+  switches: chatSwitches(ai.chat),
+  readiness: chatReadiness(ai, (await chatEnvFor(await configOrgId('chatbot settings'))).env),
+  usdToInrRate: ai.usdToInrRate
+});
 
 export async function GET(request: NextRequest) {
   const viewer = await admin(request);
@@ -35,7 +40,7 @@ export async function GET(request: NextRequest) {
     const today = istToday();
     const from = new Date(Date.parse(`${today}T00:00:00Z`) - (USAGE_DAYS - 1) * 86_400_000).toISOString().slice(0, 10);
     const [ai, usage] = await Promise.all([getAiSettings(), chatUsageSince(from)]);
-    return NextResponse.json({ ...view(ai), today, usage, website: (await configOrgId('chatbot settings')) === NANTA_ORG_ID });
+    return NextResponse.json({ ...(await view(ai)), today, usage, website: (await configOrgId('chatbot settings')) === NANTA_ORG_ID });
   } catch (error) {
     return apiErrorResponse(error);
   }
@@ -63,7 +68,7 @@ export async function PATCH(request: NextRequest) {
         ip: getClientIp(request)
       });
     }
-    return NextResponse.json(view(after));
+    return NextResponse.json(await view(after));
   } catch (error) {
     return apiErrorResponse(error);
   }

@@ -10,6 +10,7 @@ import { clipAssistantAnswer, USER_MESSAGE_MAX } from '@/lib/chat/messageLimits'
 import { buildChatViewer, scopeFingerprint } from '@/lib/chat/user/chatViewer';
 import { refreshPermissionCaches } from '@/lib/chat/user/freshPermissions';
 import { offeredTools } from '@/lib/chat/user/savedAnswers';
+import { chatEnvFor } from '@/lib/chat/orgAiKeys';
 import { userChatGate } from '@/lib/chat/user/providers';
 import { createBuiltInChat } from '@/lib/chat/user/builtInAnswers';
 import { detectLanguage } from '@/lib/chat/user/language';
@@ -76,7 +77,7 @@ export async function POST(request: NextRequest) {
     if (!parsed.success) return json(400, { error: 'Invalid request', code: 'invalid' });
     const body = parsed.data;
 
-    const gate = userChatGate(ai);
+    const gate = userChatGate(ai, (await chatEnvFor(viewer.orgId)).env);
     if (gate.problems.includes('no_module')) return json(403, { error: 'Chat is not enabled', code: 'disabled' });
     if (!gate.open) {
       return json(503, { error: 'Chat is not enabled yet', code: 'no_approved_provider' });

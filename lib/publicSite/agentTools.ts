@@ -26,6 +26,6 @@ export const AGENT_TOOLS: AgentTool[] = [
     inputSchema: { type: 'object', properties: { feature: { type: 'string', enum: SLUGS, description: 'Feature area to read in full. Leave out to list them all.' } }, additionalProperties: false },
     page: ({ feature }) => (feature === undefined ? '/features' : typeof feature === 'string' && SLUGS.includes(feature) ? `/features/${feature}` : null)
   },
-  { name: 'get_pricing', title: 'MatrixIQ pricing', description: 'Current MatrixIQ plans, prices in Indian rupees, user limits and billing questions.', inputSchema: NO_INPUT, page: () => '/pricing' },
+  { name: 'get_pricing', title: 'MatrixIQ pricing', description: 'Current MatrixIQ module, user and storage prices in Indian rupees, and billing questions.', inputSchema: NO_INPUT, page: () => '/pricing' },
   { name: 'get_contact_details', title: 'Contact MatrixIQ', description: 'Phone, email and office address of the MatrixIQ team, and how to request a demo.', inputSchema: NO_INPUT, page: () => '/contact' }
 ];

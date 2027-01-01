@@ -5,7 +5,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { GET as robots } from '../../app/robots.txt/route';
 import { isPrivateAppPath } from '../../lib/appSections';
 import { FEATURE_PAGES } from '../../lib/featurePages';
-import type { PublicPricingCatalog } from '../../lib/publicPricing';
+import { buildModuleCatalog, DEFAULT_MODULE_PRICING } from '../../lib/platform/modulePricing';
 import { prefersMarkdown } from '../../lib/publicSite/accept';
 import { AGENT_TOOLS } from '../../lib/publicSite/agentTools';
 import { CATEGORY_PAGE, GUIDE_PAGES, RESOURCES_PAGE } from '../../lib/publicSite/guidePages';
@@ -15,7 +15,11 @@ import { SERVER_CARD, WELL_KNOWN_CARD, answerMcp } from '../../lib/publicSite/mc
 import { PUBLIC_SEO_PAGES } from '../../lib/seo';
 
 const ROOT = join(__dirname, '..', '..');
-const catalog = { plans: [{ name: 'QA plan', monthlyPrice: 1234, includedUsers: 5, storageGb: 10 }], gstRate: 18, annualDiscountPct: 10 } as unknown as PublicPricingCatalog;
+const catalog = buildModuleCatalog(
+  [{ label: 'QA department', items: [{ key: 'qa', label: 'QA module', moduleKey: 'qa', requires: [], tabs: [] }] }],
+  new Map([['qa', { price: 1234, status: 'active' as const }]]),
+  { settings: DEFAULT_MODULE_PRICING, yearlyDiscountPct: 10, gstRate: 18 }
+);
 const read = (path: string) => publicPageMarkdown(path, async () => catalog);
 
 let proxy: (typeof import('../../proxy'))['proxy'];
@@ -72,7 +76,8 @@ describe('Markdown copies', () => {
   });
   it('exist for every public page, and for nothing else', async () => {
     for (const path of [...PUBLIC_SEO_PAGES.map((p) => p.path), ...FEATURE_PAGES.map((p) => `/features/${p.slug}`)]) expect(await read(path), path).toMatch(/^# /);
-    expect(await read('/pricing')).toContain('1,234');
+    expect(await read('/pricing')).toContain('QA module (₹1,234 a month)');
+    expect(await publicPageMarkdown('/pricing', async () => null)).toMatch(/can't be shown right now/);
     for (const path of ['/leads', '/features/none', '/login']) expect(await read(path), path).toBeNull();
   });
 });

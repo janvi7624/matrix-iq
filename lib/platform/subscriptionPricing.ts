@@ -3,7 +3,8 @@ import type { ModuleKey } from '../plans';
 // THE subscription price calculator — pure, safe in client and server code.
 //
 // One function decides what a subscription costs: calculateSubscription().
-// The public /pricing calculator (through /api/public/pricing-quote), the
+// (Module-based subscriptions are added up in lib/platform/modulePricing.ts,
+// which uses the money, yearly and GST functions from here.) The
 // Platform's enterprise quotations, the organization bill behind every
 // subscription invoice (lib/platform/pricingShared.ts orgMonthlyBill) and
 // renewals all call it — no other code adds up a subscription price.

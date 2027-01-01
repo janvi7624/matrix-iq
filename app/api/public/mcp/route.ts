@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { takeRateLimitSlots } from '@/lib/platform/rateLimits';
 import { MCP_PROTOCOL_VERSIONS, PUBLIC_CORS, answerMcp } from '@/lib/publicSite/mcp';
 import { publicPageMarkdown } from '@/lib/publicSite/markdown';
-import { publicPricingCatalog } from '@/lib/publicPricing';
+import { publicModulePricing } from '@/lib/publicPricing';
 import { getClientIp } from '@/lib/requestIp';
 
 // PUBLIC (no session): the website's read-only MCP server. It returns
@@ -29,7 +29,7 @@ export async function POST(request: NextRequest) {
   }
   try {
     if (!(await takeRateLimitSlots([`public-mcp:${getClientIp(request) || 'unknown'}`], LIMIT))) return rpcError(429, -32000, 'Too many requests');
-    const reply = await answerMcp(message, (path) => publicPageMarkdown(path, publicPricingCatalog));
+    const reply = await answerMcp(message, (path) => publicPageMarkdown(path, publicModulePricing));
     if (!reply) return new NextResponse(null, { status: 202, headers: PUBLIC_CORS });
     return NextResponse.json(reply, { headers: { ...PUBLIC_CORS, 'Cache-Control': 'no-store' } });
   } catch (error) {

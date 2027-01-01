@@ -13,7 +13,23 @@ const ENTITY_LABEL: Record<string, string> = {
   addon_catalog: 'Add-ons',
   pricing_rules: 'Billing rules',
   pricing_model: 'Pricing model',
-  gst: 'GST'
+  gst: 'GST',
+  module_price: 'Module prices',
+  module_pricing: 'Pricing settings'
+};
+
+const SETTING_LABEL: Record<string, string> = {
+  userPricingEnabled: 'User pricing',
+  userPrice: 'Price per user',
+  minUsers: 'Minimum users',
+  storageEnabled: 'Storage pricing',
+  storagePrice: 'Price per GB',
+  includedStorageGb: 'Included storage (GB)',
+  adminRuleEnabled: 'Free Administration rule',
+  adminThreshold: 'Administration free from',
+  adminFee: 'Administration fee',
+  yearlyDiscountPct: 'Yearly discount %',
+  gstRate: 'GST %'
 };
 
 const when = (iso: string) => new Date(iso).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
@@ -35,6 +51,10 @@ function changes(row: PriceHistoryRow): string {
     return out.join(' · ') || 'Details only';
   }
   const keys = [...new Set([...Object.keys(b), ...Object.keys(a)])].filter((k) => JSON.stringify(b[k]) !== JSON.stringify(a[k]));
+  if (row.entity === 'module_price' || row.entity === 'module_pricing') {
+    const say = (v: unknown) => (v === true ? 'on' : v === false ? 'off' : String(v ?? '—'));
+    return keys.map((k) => `${SETTING_LABEL[k] ?? k}: ${say(b[k])} → ${say(a[k])}`).join(' · ') || 'No change';
+  }
   return keys.length ? `Changed: ${keys.join(', ')}` : 'No change';
 }
 
@@ -46,10 +66,10 @@ export default async function PricingHistoryPage() {
   return (
     <>
       <PageHeader
-        back={{ href: '/platform/plans', label: 'Plans & pricing' }}
+        back={{ href: '/platform/plans', label: 'Pricing' }}
         icon={History}
         title="Pricing & subscription history"
-        description="Append-only. List-price changes never reprice an organization: each keeps the prices locked when its plan was set or renewed."
+        description="Append-only. List-price changes never reprice an organization: each keeps the prices agreed when its subscription was set or renewed."
         actions={<Link href="/platform/audit" className={styles.secondary}>Audit log</Link>}
       />
       <Section title="Subscription changes" icon={History} description="Plan changes, upgrades, downgrades and renewals, with the prices locked at the time.">
@@ -74,7 +94,7 @@ export default async function PricingHistoryPage() {
           </table>
         </div>
       </Section>
-      <Section title="List-price changes" icon={History} description="Plans, add-ons, billing rules, the pricing model and GST — before and after.">
+      <Section title="List-price changes" icon={History} description="Module, user and storage prices, the Administration rule, yearly discount and GST — before and after. Earlier plan and add-on prices are kept too.">
         <div className={styles.tableWrap}>
           <table className={styles.table}>
             <thead><tr><th>When</th><th>What</th><th>Change</th><th>By</th></tr></thead>

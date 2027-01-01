@@ -76,19 +76,19 @@ describe('access', () => {
     s.modules = ['my-quotations', 'accounts-payments'];
     const enabled = moduleSwitches({ quotations: true, travel: true });
     const open = await openChatModules(viewer, enabled);
-    expect(open).toEqual(['quotations']);
+    expect(open).toEqual(['quotations', 'module-guide']);
     const [tool] = offeredTools(enabled, open);
     expect(tool.name).toBe('look_up');
     expect(tool.schema.safeParse({ screen: 'quotations' }).success).toBe(true);
     for (const screen of ['payments', 'travel', 'users']) expect(tool.schema.safeParse({ screen }).success).toBe(false);
-    expect(offeredTools(moduleSwitches(), open)).toEqual([]);
+    expect(offeredTools(moduleSwitches(), open).map((t) => t.name)).toEqual(['find_module']);
     expect(lookUpTool(['leads', 'my-tasks'])).toBeNull();
   });
   it('the PO Register needs its own team as well as the module', async () => {
     s.modules = ['po-register'];
     expect(await openChatModules(viewer, moduleSwitches({ po_register: true }))).toEqual([]);
     s.poTeam = true;
-    expect(await openChatModules(viewer, moduleSwitches({ po_register: true }))).toEqual(['po_register']);
+    expect(await openChatModules(viewer, moduleSwitches({ po_register: true }))).toEqual(['po_register', 'module-guide']);
   });
   it('a screen that is not set up for them says so', async () => {
     s.answer = { status: 409, body: {} };
@@ -97,7 +97,7 @@ describe('access', () => {
   it('partners open by involvement', async () => {
     expect(await openChatModules(viewer, moduleSwitches({ partners: true }))).toEqual([]);
     s.stakeholder = true;
-    expect(await openChatModules(viewer, moduleSwitches({ partners: true }))).toEqual(['partners']);
+    expect(await openChatModules(viewer, moduleSwitches({ partners: true }))).toEqual(['partners', 'module-guide']);
   });
 });
 

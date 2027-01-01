@@ -3,8 +3,8 @@ import { isUuid } from '@/lib/db';
 import { platformRoute } from '@/lib/platform/routeAuth';
 import { findQuoteRequest, QUOTE_REQUEST_STATUSES, setQuoteRequestStatus, type QuoteRequestStatus } from '@/lib/platform/quoteRequestStore';
 
-// Quotation requests from the public pricing page (Platform → Plans →
-// Quotation requests). They belong to no organization.
+// Subscription requests (Platform → Subscription requests), from the public
+// pricing page or an organization's own admin.
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const auth = await platformRoute(request, 'viewOrganizations');
   if (auth instanceof NextResponse) return auth;
@@ -24,8 +24,9 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   if (!row) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   const body = await request.json().catch(() => null);
   const status = body?.status as QuoteRequestStatus;
-  if (!QUOTE_REQUEST_STATUSES.includes(status)) return NextResponse.json({ error: 'Status is not valid.' }, { status: 400 });
+  if (row.status === 'active' || row.status === 'replaced') return NextResponse.json({ error: 'This request is part of an organization’s subscription history and can’t be changed.' }, { status: 400 });
+  if (!(QUOTE_REQUEST_STATUSES as readonly string[]).includes(status)) return NextResponse.json({ error: 'Status is not valid.' }, { status: 400 });
   await setQuoteRequestStatus(id, status, auth.viewer.email);
-  await auth.audit('Quotation request status changed', null, { company: row.company, from: row.status, to: status });
+  await auth.audit('Subscription request status changed', row.organization_id, { company: row.company, from: row.status, to: status });
   return NextResponse.json({ ok: true });
 }

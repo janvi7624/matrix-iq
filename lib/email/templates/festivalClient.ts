@@ -1,5 +1,5 @@
 import { POWERED_BY } from '@/lib/orgBrandingShared';
-import { emailCompanyName, emailLegalName, escapeHtml, escapeHtmlAttr, RenderedEmail } from './layout';
+import { emailCompanyName, emailLegalName, emailLogoHeight, escapeHtml, escapeHtmlAttr, RenderedEmail } from './layout';
 
 // The CLIENT-facing festival greeting — deliberately separate from
 // festival.ts (the internal staff greeting). It comes from the company, not
@@ -76,7 +76,7 @@ export function renderFestivalClientEmail(data: FestivalClientEmailData): Render
        </td></tr>`;
 
   const logo = data.logoUrl
-    ? `<img src="${escapeHtmlAttr(data.logoUrl)}" alt="${escapeHtmlAttr(company)}" height="34" style="height:34px; border:0;" />`
+    ? `<img src="${escapeHtmlAttr(data.logoUrl)}" alt="${escapeHtmlAttr(company)}" height="${emailLogoHeight(data.logoUrl, 34)}" style="height:${emailLogoHeight(data.logoUrl, 34)}px; border:0;" />`
     : `<span style="font-size:20px; font-weight:bold; letter-spacing:2px; color:#111827;">${escapeHtml(company)}</span>`;
 
   const unsubscribe = data.unsubscribeUrl

@@ -10,6 +10,7 @@ import { FOLLOW_UP_SHEET_MODULE_KEY } from '../../salesFollowUpSheet';
 import { asTmsViewer, asViewerContext, type ChatViewer } from './chatViewer';
 import { CHAT_SCREENS, isChatScreen } from '../screens';
 import { mayOpenScreen, mayUseModule } from './tools/moduleGate';
+import { moduleCard, modulesFor } from './tools/moduleGuide';
 import { leadTitle, projectTitle, recordCard, recordKey, type ChatRecord, type ToolItemRef } from './tools/types';
 
 // Saved references → cards, for GET /api/chat/conversations/:id. Only {type,
@@ -59,6 +60,10 @@ const LOADERS: Record<ToolItemRef['type'], (v: ChatViewer, ids: string[]) => Pro
     const out: ChatRecord[] = [];
     for (const id of ids) if (isChatScreen(id) && (await mayOpenScreen(v, id))) out.push(recordCard('screen', id, `Open ${CHAT_SCREENS[id].label}`));
     return out;
+  },
+  async module(v, ids) {
+    const wanted = new Set(ids);
+    return (await modulesFor(v)).filter((m) => wanted.has(m.key)).map(moduleCard).filter((c): c is ChatRecord => !!c);
   }
 };
 

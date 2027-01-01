@@ -52,8 +52,8 @@ const GROUPS: { title: string; items: NavItem[] }[] = [
   {
     title: 'Business',
     items: [
-      { href: '/platform/plans/requests', label: 'Quotation requests', icon: FileQuestion, count: 'quoteRequests' },
-      { href: '/platform/plans', label: 'Plans & pricing', icon: Tags },
+      { href: '/platform/plans/requests', label: 'Subscription requests', icon: FileQuestion, count: 'quoteRequests' },
+      { href: '/platform/plans', label: 'Pricing', icon: Tags },
       { href: '/platform/modules', label: 'Module Master', icon: Blocks },
       { href: '/platform/customizations', label: 'Customizations', icon: ClipboardList },
       { href: '/platform/billing', label: 'Billing & invoices', icon: CreditCard },
@@ -85,7 +85,7 @@ function matches(pathname: string, href: string): boolean {
 
 const ALL_HREFS = GROUPS.flatMap((g) => g.items.map((i) => i.href));
 
-/** Only the most specific matching item is active (Quotation requests, not also Plans & pricing). */
+/** Only the most specific matching item is active (Subscription requests, not also Pricing). */
 function isActive(pathname: string, href: string): boolean {
   if (!matches(pathname, href)) return false;
   return !ALL_HREFS.some((other) => other !== href && other.length > href.length && matches(pathname, other));

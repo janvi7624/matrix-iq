@@ -7,9 +7,13 @@ import { orgLoginUrl } from '@/lib/tenant/hostSlug';
 import { NANTA_ORG_ID } from '@/lib/tenant/organizations';
 import { OrgPageActions } from '@/components/platform/OrgActions';
 import BrandingEditor from '@/components/platform/BrandingEditor';
+import OrgChatPanel from '@/components/platform/OrgChatPanel';
+import { loadOrgChat } from '@/lib/platform/orgChat';
 import OrgUsagePanel from '@/components/platform/OrgUsagePanel';
 import OrgCostPanel from '@/components/platform/OrgCostPanel';
-import OrgBillingControl from '@/components/platform/OrgBillingControl';
+import OrgSubscriptionPanel from '@/components/platform/OrgSubscriptionPanel';
+import { loadModulePricingOrNull } from '@/lib/platform/modulePricingStore';
+import { activeSubscription } from '@/lib/platform/quoteRequestStore';
 import OrgDetailsCard from '@/components/platform/OrgDetailsCard';
 import OrgAdminsCard from '@/components/platform/OrgAdminsCard';
 import OrgEntitlementsPanel from '@/components/platform/OrgEntitlementsPanel';
@@ -17,6 +21,8 @@ import { loadOrgScreens } from '@/lib/platform/orgScreens';
 import { getPlatformPlan } from '@/lib/platform/planStore';
 import { moduleBillAdjustments } from '@/lib/platform/billing';
 import OrgInfrastructurePanel from '@/components/platform/OrgInfrastructurePanel';
+import OrgAiKeySection from '@/components/platform/OrgAiKeySection';
+import { listOrgAiKeys } from '@/lib/chat/orgAiKeys';
 import OrgStorageSection from '@/components/platform/OrgStorageSection';
 import OrgInfraRequestsSection from '@/components/platform/OrgInfraRequestsSection';
 import OrgDataMoveSection from '@/components/platform/OrgDataMoveSection';
@@ -31,9 +37,11 @@ import { serviceLabel, serviceState, type ServiceOrg } from '@/lib/platform/serv
 import { formatIstDate } from '@/lib/dailyReportTime';
 import ServicePeriodCard from '@/components/platform/ServicePeriodCard';
 import { listPlatformPlans } from '@/lib/platform/planStore';
-import { getAddOns, getPricingRules } from '@/lib/platform/pricing';
+import { getPricingRules } from '@/lib/platform/pricing';
+import type { ModuleSelection } from '@/lib/platform/modulePricing';
+import { formatRupees } from '@/lib/platform/subscriptionPricing';
 import { listSubscriptionHistory } from '@/lib/platform/subscriptionStore';
-import { CUSTOM_PLAN_ID, readOrgBilling } from '@/lib/platform/pricingShared';
+import { CUSTOM_PLAN_ID, orgMonthlyBill, readOrgBilling } from '@/lib/platform/pricingShared';
 import { platformOrgLogoUrl } from '@/lib/platform/orgLogo';
 import { OrgLogo, PageHeader, Section, StatCard, StatGrid, StatusBadge } from '@/components/platform/ui';
 import { CalendarDays, Clock, Receipt, Tags, Trash2, Users } from 'lucide-react';
@@ -45,6 +53,7 @@ const serviceStateNow = (org: ServiceOrg) => serviceState(org, new Date());
 const TABS = [
   { key: 'overview', label: 'Overview' },
   { key: 'modules', label: 'Modules' },
+  { key: 'chatbot', label: 'Chatbot' },
   { key: 'branding', label: 'Branding' },
   { key: 'usage', label: 'Usage' },
   { key: 'cost', label: 'Cost & margin' },
@@ -79,13 +88,22 @@ export default async function OrganizationDetailPage({
   const canViewBilling = platformCan(viewer, 'manageBilling');
   const shortName = originalSlug(org);
 
-  const [allPlans, addOnData, { rules: pricingRules }, subscriptionHistory] = await Promise.all([listPlatformPlans(), getAddOns(), getPricingRules(), listSubscriptionHistory(id, 20)]);
-  const plans = allPlans
-    .filter((x) => x.is_active || x.id === p.plan)
-    .map((x) => ({ id: x.id, name: x.name, price_monthly: x.price_monthly, included_users: x.included_users, extra_user_price: x.extra_user_price, modules: x.modules }));
+  const [allPlans, { rules: pricingRules }, subscriptionHistory, subscription] = await Promise.all([listPlatformPlans(), getPricingRules(), listSubscriptionHistory(id, 20), activeSubscription(id).catch(() => null)]);
+  // The fixed plan it was sold before module-based pricing, if it is still on one.
+  const fixedPlan = allPlans.find((x) => x.id === p.plan) ?? null;
   const billing = readOrgBilling(p);
   const planName = p.plan === CUSTOM_PLAN_ID ? 'Custom' : allPlans.find((x) => x.id === p.plan)?.name || p.plan || '—';
   const service = serviceStateNow(org);
+  const oldMonthly = () => {
+    const bill = orgMonthlyBill({ plan: fixedPlan, custom: billing.custom, addOns: billing.addOns, employees: org.user_count, lock: billing.lock, discount: billing.discount, tiers: pricingRules.tiers });
+    return bill.quoted ? null : bill.total;
+  };
+  /** What a change starts from: the agreed subscription, else the modules on today. */
+  const currentSelection = async (): Promise<Partial<ModuleSelection>> => {
+    const agreed = subscription?.pricing;
+    if (agreed) return { modules: [...agreed.modules, ...agreed.admin.modules].map((m) => m.key), users: agreed.users.count, storageGb: agreed.storage.gb, cycle: agreed.cycle };
+    return { modules: (await loadOrgScreens(org.id)).on, users: Math.max(1, org.user_count), cycle: billing.cycle };
+  };
   const serviceEnding = service.phase === 'grace' || service.phase === 'stopped';
 
   return (
@@ -101,7 +119,7 @@ export default async function OrganizationDetailPage({
         description={
           <span className={styles.inlineRow}>
             <StatusBadge status={org.status} />
-            {p.plan && <span className={styles.chip}>{planName} plan</span>}
+            {p.plan && <span className={styles.chip}>{p.plan === CUSTOM_PLAN_ID ? 'Own modules' : `${planName} plan`}</span>}
             {serviceEnding && <span className={`${styles.badge} ${service.phase === 'stopped' ? styles.badge_cancelled : styles.badge_past_due}`}>{serviceLabel(service)}</span>}
             {isDeleted ? (
               <span className={styles.chip}>{shortName}</span>
@@ -136,7 +154,7 @@ export default async function OrganizationDetailPage({
         <>
           <StatGrid>
             <StatCard icon={Users} tone="violet" label="Active employees" value={org.user_count} />
-            <StatCard icon={Tags} tone="brand" label="Plan" value={planName} hint={billing.addOns.length ? `+ ${billing.addOns.length} add-on feature${billing.addOns.length === 1 ? '' : 's'}` : undefined} />
+            <StatCard icon={Tags} tone="brand" label="Subscription" value={subscription?.pricing ? formatRupees(subscription.pricing.monthlySubtotal) : planName} hint={subscription?.pricing ? 'per month before GST' : 'Earlier fixed plan'} />
             <StatCard
               icon={Clock}
               tone={service.phase === 'stopped' ? 'red' : serviceEnding || (service.daysLeft !== null && service.daysLeft <= 7) ? 'amber' : 'blue'}
@@ -171,31 +189,26 @@ export default async function OrganizationDetailPage({
           </div>
 
           <Section
-            title="Plan & billing"
+            title="Subscription"
             icon={Tags}
             description={
               isDeleted
-                ? 'Deleted organizations can’t change plan.'
+                ? 'Deleted organizations can’t change their subscription.'
                 : canManage
-                  ? 'A standard plan or a custom plan for this organization, plus add-on features, billing cycle and discount. Billed at its locked prices until renewed.'
-                  : 'Only platform owners and admins can change plans.'
+                  ? 'The modules, users and storage this organization pays for. It keeps the prices agreed here until the subscription is changed.'
+                  : 'Only platform owners and admins can change subscriptions.'
             }
           >
-            <OrgBillingControl
+            <OrgSubscriptionPanel
               orgId={org.id}
-              employees={org.user_count}
-              current={p.plan || ''}
-              custom={billing.custom}
-              addOns={billing.addOns}
-              plans={plans}
-              pricing={addOnData.model}
-              addOnItems={addOnData.items}
-              tiers={pricingRules.tiers}
-              lock={billing.lock}
-              cycle={billing.cycle}
-              discount={billing.discount}
+              orgName={org.name}
+              catalog={isDeleted ? null : await loadModulePricingOrNull()}
+              active={subscription?.pricing ?? null}
+              oldPlan={p.plan ? { name: planName, monthly: oldMonthly() } : null}
+              initial={await currentSelection()}
+              initialDiscount={subscription ? billing.discount : null}
+              adjustments={await moduleBillAdjustments(org.id, (billing.custom?.modules ?? fixedPlan?.modules ?? []) as string[])}
               canEdit={canManage}
-              moduleAdjustments={await moduleBillAdjustments(org.id, (billing.custom?.modules ?? plans.find((x) => x.id === p.plan)?.modules ?? []) as string[])}
             />
             {subscriptionHistory.length > 0 && (
               <div style={{ marginTop: 18 }}>
@@ -251,6 +264,7 @@ export default async function OrganizationDetailPage({
           })()}
         />
       )}
+      {tab === 'chatbot' && <OrgChatPanel orgId={org.id} orgName={org.name} initial={await loadOrgChat(org.id)} canEdit={canManage} />}
       {tab === 'branding' && <BrandingEditor orgId={org.id} canEdit={canManage} />}
       {tab === 'usage' && <OrgUsagePanel orgId={org.id} />}
       {tab === 'cost' && <OrgCostPanel orgId={org.id} />}
@@ -269,6 +283,9 @@ export default async function OrganizationDetailPage({
       )}
       {tab === 'infrastructure' && canViewInfra && (
         <OrgStorageSection orgId={org.id} setup={await storageSetup(org.id)} canEdit={platformCan(viewer, 'manageInfrastructure') && !isDeleted} />
+      )}
+      {tab === 'infrastructure' && canViewInfra && (
+        <OrgAiKeySection orgId={org.id} orgName={org.name} isHome={org.id === NANTA_ORG_ID} initial={await listOrgAiKeys(org.id)} canEdit={platformCan(viewer, 'manageInfrastructure') && !isDeleted} />
       )}
       {tab === 'infrastructure' && canViewInfra && (
         <OrgDataMoveSection orgId={org.id} canEdit={platformCan(viewer, 'manageInfrastructure') && !isDeleted} />

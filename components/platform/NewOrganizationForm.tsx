@@ -1,65 +1,39 @@
 'use client';
 
-import { FormEvent, Fragment, useEffect, useMemo, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useState } from 'react';
 import Link from '@/components/ui/AppLink';
 import { ORG_LOGO_RULES } from '@/lib/orgBrandingShared';
 import { checkLogoFile } from './checkLogoFile';
-import { allItems, switchScreens, type ScreenSection } from '@/lib/platform/screenPlan';
-import ScreenSections from './ScreenSections';
+import ModulePlanBuilder from '@/components/pricing/ModulePlanBuilder';
+import PriceSummary from '@/components/pricing/PriceSummary';
+import { useModulePlan } from '@/components/pricing/useModulePlan';
+import { DEFAULT_MODULE_PRICING, type ModuleBill, type ModulePricingCatalog } from '@/lib/platform/modulePricing';
 import styles from './platform.module.css';
-import Select from '@/components/ui/Select';
 
 // "Add organization" (docs/platform-multi-tenancy-design.md §8). On success it
 // shows the new organization's sign-in address and the first admin's
 // temporary password once (it is also emailed to them).
 
-interface PickableModule {
-  key: string;
-  name: string;
-  priceMonthly: number | null;
-}
-
 interface Props {
-  plans: { id: string; name: string; priceMonthly: number | null; modules: string[] }[];
-  /** Module Master modules that can be given to a new organization. */
-  modules: PickableModule[];
-  /** Every screen it could have, in NANTA's menu sections. */
-  sections: ScreenSection[];
+  /** null = prices can't be read now, so nothing can be created. */
+  catalog: ModulePricingCatalog | null;
+  /** The subscription request it is made from. */
+  request: { id: string; bill: ModuleBill; company: string; name: string; email: string; phone: string } | null;
   defaultTrialDays: number;
   baseDomain: string;
 }
 
 const slugify = (v: string) => v.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
 
-const inr = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
+const NO_CATALOG: ModulePricingCatalog = { modules: [], settings: DEFAULT_MODULE_PRICING, yearlyDiscountPct: 0, gstRate: 0 };
 
-export default function NewOrganizationForm({ plans, modules, sections, defaultTrialDays, baseDomain }: Props) {
+export default function NewOrganizationForm({ catalog, request, defaultTrialDays, baseDomain }: Props) {
+  const plan = useModulePlan(catalog ?? NO_CATALOG);
   const [form, setForm] = useState({
-    name: '', legalName: '', slug: '', plan: plans[0]?.id || '', trialDays: String(defaultTrialDays),
-    gstin: '', address: '', contactPhone: '', adminName: '', adminEmail: '', adminUsername: 'admin'
+    name: request?.company ?? '', legalName: '', slug: slugify(request?.company ?? ''), trialDays: String(defaultTrialDays),
+    gstin: '', address: '', contactPhone: request?.phone ?? '', adminName: request?.name ?? '', adminEmail: request?.email ?? '', adminUsername: 'admin'
   });
   const [slugTouched, setSlugTouched] = useState(false);
-  // The screens switched on. Starts as everything in the plan, and resets
-  // whenever the plan changes.
-  const planOf = (id: string) => plans.find((p) => p.id === id);
-  const items = useMemo(() => allItems(sections), [sections]);
-  const fromPlan = (id: string) => new Set(items.filter((i) => i.moduleKey && planOf(id)?.modules.includes(i.moduleKey)).map((i) => i.key));
-  const [picks, setPicks] = useState<ReadonlySet<string>>(() => fromPlan(plans[0]?.id || ''));
-  const [pickNotice, setPickNotice] = useState('');
-  const onSwitch = (keys: string[], turnOn: boolean, label: string) => {
-    const { next, also } = switchScreens(items, picks, keys, turnOn);
-    const names = also.map((k) => items.find((i) => i.key === k)?.label ?? k).join(', ');
-    setPicks(next);
-    setPickNotice(also.length ? (turnOn ? `Also turned on, because ${label} needs it: ${names}.` : `Also turned off, because it can’t work without ${label}: ${names}.`) : '');
-  };
-  const selectedPlan = planOf(form.plan);
-  const planKeys = selectedPlan?.modules ?? [];
-  const pickedModules = new Set(items.filter((i) => i.moduleKey && picks.has(i.key)).map((i) => i.moduleKey as string));
-  const extras = modules.filter((m) => pickedModules.has(m.key) && !planKeys.includes(m.key));
-  const removed = modules.filter((m) => !pickedModules.has(m.key) && planKeys.includes(m.key));
-  const planPrice = selectedPlan?.priceMonthly ?? 0;
-  const extrasTotal = extras.reduce((n, m) => n + (m.priceMonthly ?? 0), 0);
-  const removedTotal = Math.min(planPrice, removed.reduce((n, m) => n + (m.priceMonthly ?? 0), 0));
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<{ id: string; loginUrl: string; adminUsername: string; tempPassword: string } | null>(null);
@@ -94,12 +68,16 @@ export default function NewOrganizationForm({ plans, modules, sections, defaultT
       setError('Upload the organization logo (section 2).');
       return;
     }
+    if (!request && plan.problem) {
+      setError(`${plan.problem} (section 3)`);
+      return;
+    }
     setBusy(true);
     try {
       const response = await fetch('/api/platform/organizations', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...form, trialDays: Number(form.trialDays) || 0, screens: [...picks] })
+        body: JSON.stringify({ ...form, trialDays: Number(form.trialDays) || 0, ...(request ? { requestId: request.id } : { subscription: plan.selection }) })
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data?.error || 'Could not create the organization.');
@@ -194,36 +172,20 @@ export default function NewOrganizationForm({ plans, modules, sections, defaultT
         {logoError && <div className={styles.error}>{logoError}</div>}
       </div>
 
-      <div className={styles.section}>3. Plan</div>
-      <div className={styles.field}>
-        <label htmlFor="o-plan">Plan *</label>
-        <Select id="o-plan" value={form.plan} onChange={(e) => { set('plan')(e); setPicks(fromPlan(e.target.value)); setPickNotice(''); }}>
-          {plans.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-        </Select>
-      </div>
+      <div className={styles.section}>3. Subscription</div>
       <div className={styles.field}>
         <label htmlFor="o-trial">Trial days</label>
         <input id="o-trial" type="number" min={0} max={365} value={form.trialDays} onChange={set('trialDays')} />
         <span className={styles.hint}>0 = active straight away (paid / contract).</span>
       </div>
-
-      <div className={`${styles.field} ${styles.fieldWide}`}>
-        <label>Modules</label>
-        <span className={styles.hint}>Set from the plan and grouped like the menu inside the app. Turning one on also turns on what it needs. Changeable later on the organization&apos;s Modules tab.</span>
-        {pickNotice && <div className={styles.secNotice} role="status" style={{ marginTop: 8 }}>{pickNotice}</div>}
-        <div style={{ marginTop: 8 }}>
-          <ScreenSections sections={sections} on={picks} onSwitch={onSwitch} disabled={busy} />
-        </div>
-        <div className={styles.quoteBox} style={{ marginTop: 10 }}>
-          <div className={styles.billGrid}>
-            <span>{selectedPlan?.name ?? 'Plan'} plan</span>
-            <span>{selectedPlan?.priceMonthly === null ? 'Quoted' : inr(planPrice)}</span>
-            {extras.map((m) => (<Fragment key={m.key}><span>+ {m.name}</span><span>{inr(m.priceMonthly ?? 0)}</span></Fragment>))}
-            {removed.map((m) => (<Fragment key={m.key}><span>− {m.name} (left out)</span><span>{m.priceMonthly ? `−${inr(m.priceMonthly)}` : '₹0'}</span></Fragment>))}
-            <span className={styles.quoteTotal}>Estimated / month (before GST, extra employees and add-ons)</span>
-            <span className={styles.quoteTotal}>{inr(Math.max(0, planPrice + extrasTotal - removedTotal))}</span>
-          </div>
-        </div>
+      <div className={styles.fieldWide}>
+        {request ? (
+          <div style={{ maxWidth: 420 }}><PriceSummary bill={request.bill} title="From the customer’s request" /></div>
+        ) : catalog ? (
+          <ModulePlanBuilder plan={plan} disabled={busy} />
+        ) : (
+          <div className={styles.error}>Module prices can’t be read right now, so an organization can’t be added.</div>
+        )}
       </div>
 
       <div className={styles.section}>4. First admin</div>
@@ -250,7 +212,7 @@ export default function NewOrganizationForm({ plans, modules, sections, defaultT
 
       <div className={styles.actions}>
         <Link href="/platform/organizations" className={styles.secondary}>Cancel</Link>
-        <button className={styles.primary} type="submit" disabled={busy}>{busy ? 'Creating…' : 'Create organization'}</button>
+        <button className={styles.primary} type="submit" disabled={busy || (!catalog && !request)}>{busy ? 'Creating…' : 'Create organization'}</button>
       </div>
     </form>
   );

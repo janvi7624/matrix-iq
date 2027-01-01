@@ -7,20 +7,25 @@ import { canAdministerAi } from '@/lib/ai/aiAccess';
 import { changeAiSettings, getAiSettings } from '@/lib/ai/aiSettingsStore';
 import type { AiSettings } from '@/lib/ai/types';
 import { applyChatProviderPatch, ChatProviderPatch, chatProviderRows, describeChatProviderChanges, priceWithoutModel } from '@/lib/chat/adminChatProviders';
+import { chatEnvFor } from '@/lib/chat/orgAiKeys';
+import { configOrgId } from '@/lib/tenant/configOrg';
 
 // /api/admin/ai/chat-providers — which AI provider may receive chat data.
 // Admin and superadmin only (live role), to look and to change. The change and its audit entry are saved together or not at all.
 
 export const dynamic = 'force-dynamic';
 
-const view = (ai: AiSettings) => ({ providers: chatProviderRows(ai), maxOutputTokens: ai.chat.maxOutputTokens });
+async function view(ai: AiSettings) {
+  const { env, ownKeys } = await chatEnvFor(await configOrgId('chatbot settings'));
+  return { providers: chatProviderRows(ai, env), ownKeys, maxOutputTokens: ai.chat.maxOutputTokens };
+}
 
 export async function GET(request: NextRequest) {
   const viewer = await getViewerContext(request);
   if (!viewer) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   if (!canAdministerAi(viewer.role)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   try {
-    return NextResponse.json(view(await getAiSettings()));
+    return NextResponse.json(await view(await getAiSettings()));
   } catch (error) {
     return apiErrorResponse(error);
   }
@@ -57,7 +62,7 @@ export async function PATCH(request: NextRequest) {
         );
       }
     );
-    return NextResponse.json(view(after));
+    return NextResponse.json(await view(after));
   } catch (error) {
     return apiErrorResponse(error);
   }
