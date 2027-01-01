@@ -303,6 +303,8 @@ for (const kind of ['NANTA', 'client organization'] as const) {
     };
 
     test('nobody below admin may change a top admin', async () => {
+      // 168 requests one after another: close to the usual 60 seconds on a busy machine.
+      test.setTimeout(180_000);
       for (const who of ['manager', 'hr', 'technicalManager', 'departmentHead']) {
         for (const name of ['teamTop', 'tmsTop', 'top']) {
           const more: [string, () => Promise<APIResponse>][] = [
