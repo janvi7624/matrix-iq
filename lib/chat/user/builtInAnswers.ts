@@ -21,7 +21,7 @@ const TOPIC_WORDS: Record<string, RegExp> = {
   leads: /leads?|enquir(y|ies)|inquir(y|ies)|लीड्?स?|લીડ/i,
   projects: /(open )?sales (projects?|deals?)|projects?|deals?|(सेल्स )?प्रोजेक्ट|(સેલ્સ )?પ્રોજેક્ટ/i,
   'team-tasks': /team('s)? tasks?|tasks? of (my|the) team|टीम के (कौन से )?(काम|टास्क)|ટીમના? (કયા )?(કામ|ટાસ્ક)/i,
-  'tms-tasks': /(tms|technical) (tasks?|टास्क|काम|ટાસ્ક|કામ)/i,
+  'tms-tasks': /(tms|technical|टेक्निकल|ટેકનિકલ) (tasks?|टास्क|काम|ટાસ્ક|કામ)/i,
   'my-tasks': /(my )?(pending )?(tasks?|to-?dos?)|काम|टास्क|કામ|ટાસ્ક/i,
   quotations: /quotations?|quotes?|कोटेशन|ક્વોટેશન/i,
   demos: /(demo schedule|demos?|demonstrations?)|डेमो|ડેમો/i,

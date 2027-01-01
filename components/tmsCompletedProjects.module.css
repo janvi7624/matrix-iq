@@ -346,6 +346,48 @@
     white-space: nowrap;
 }
 
+/* ---- handover files ---- */
+
+.fileList {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.fileLink {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    padding: 6px 9px;
+    border: 1px solid var(--mx-border);
+    border-radius: var(--mx-radius-xs, 6px);
+    color: var(--mx-ink);
+    font-size: 12.5px;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.fileLink:hover,
+.fileLink:focus-visible {
+    border-color: var(--mx-brand);
+    color: var(--mx-brand);
+}
+
+.fileLink svg {
+    flex: none;
+    color: var(--mx-brand);
+}
+
+.fileLink span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
 /* ---- footer ---- */
 
 .cardFoot {

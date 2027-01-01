@@ -85,7 +85,7 @@ export interface ChatModuleRow {
 const rowsOf = (group: string): ChatModuleRow[] => CHAT_SCREEN_KEYS.filter((k) => CHAT_SCREENS[k].group === group).map((key) => ({ key, label: CHAT_SCREENS[key].label, help: CHAT_SCREENS[key].help }));
 /** The switches as shown on screen: Admin > AI > Chatbot and Platform > Organizations > Chatbot. */
 export const CHAT_MODULE_GROUPS: { title: string; rows: ChatModuleRow[] }[] = [
-  { title: 'Tasks', rows: [{ key: 'tasks', label: 'Tasks', help: 'My tasks, team tasks and TMS tasks.' }] },
+  { title: 'Tasks', rows: [{ key: 'tasks', label: 'Tasks', help: 'My tasks, team tasks and technical tasks.' }] },
   {
     title: 'Sales',
     rows: [

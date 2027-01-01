@@ -105,7 +105,7 @@ export default function AnnouncementManager({
   function audienceText(a: Row): string {
     if (a.audience === 'all') return 'All organizations';
     const names = a.audience_ids.map((id) => (a.audience === 'plans' ? planName.get(id) : orgName.get(id)) || id);
-    return `${a.audience === 'plans' ? 'Plans' : 'Organizations'}: ${names.join(', ')}`;
+    return `${a.audience === 'plans' ? 'Earlier subscriptions' : 'Organizations'}: ${names.join(', ')}`;
   }
 
   function startNew() {
@@ -196,13 +196,14 @@ export default function AnnouncementManager({
               <label htmlFor="ann-audience">Audience</label>
               <Select id="ann-audience" value={form.audience} onChange={(e) => setForm({ ...form, audience: e.target.value as AnnouncementAudience, audienceIds: [] })}>
                 <option value="all">All organizations</option>
-                <option value="plans">Organizations on some plans</option>
+                {/* Only on announcements made before module-based pricing. */}
+                {form.audience === 'plans' && <option value="plans">Earlier subscriptions</option>}
                 <option value="organizations">Chosen organizations</option>
               </Select>
             </div>
             {form.audience !== 'all' && (
               <div className={`${styles.field} ${styles.fieldWide}`}>
-                <label>{form.audience === 'plans' ? 'Plans' : 'Organizations'}</label>
+                <label>{form.audience === 'plans' ? 'Earlier subscriptions' : 'Organizations'}</label>
                 <div className={styles.checkList}>
                   {targets.map((t) => (
                     <label key={t.id}>

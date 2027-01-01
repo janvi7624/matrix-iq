@@ -53,6 +53,7 @@ export default async function SubscriptionRequestPage({ params }: { params: Prom
         actions={
           <>
             <QuoteRequestStatusActions id={r.id} status={r.status} canEdit={canEdit} />
+            {canEdit && r.status !== 'closed' && !r.quotation_id && <Link href={`/platform/plans/quotes?new=1&request=${r.id}`} className={styles.secondary}>Make quotation</Link>}
             {r.quotation_id && <Link href={`/platform/plans/quotes/${r.quotation_id}`} className={styles.secondary}>Open quotation {r.quotation_number ?? ''}</Link>}
             {r.organization_id && <Link href={`/platform/organizations/${r.organization_id}`} className={styles.secondary}>Open organization</Link>}
           </>
@@ -90,7 +91,7 @@ export default async function SubscriptionRequestPage({ params }: { params: Prom
         </div>
       </div>
       <p className={styles.hint}>
-        {bill ? 'Worked out on our server when the request arrived. Later price changes don’t alter it.' : 'Sent when MatrixIQ was sold as fixed plans, so it can’t be activated as a module-based subscription. Set one on the organization’s page instead.'}
+        {bill ? 'Worked out on our server when the request arrived. Later price changes don’t alter it.' : 'Sent before MatrixIQ was sold by module, so it can’t be activated as a module-based subscription. Set one on the organization’s page instead.'}
       </p>
     </>
   );

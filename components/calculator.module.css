@@ -86,7 +86,7 @@
     box-shadow: var(--mx-shadow-sm);
 }
 .columns {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 }
 .field {
     display: flex;
@@ -640,7 +640,7 @@
 }
 @media (max-width: 768px) {
     .columns {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
     }
     .converter {
         padding: 20px 16px;

@@ -25,7 +25,8 @@ import RoboticsEstimator from './estimators/RoboticsEstimator';
 import AiAnalyticsEstimator from './estimators/AiAnalyticsEstimator';
 import SiEstimator from './estimators/SiEstimator';
 import VisitIqEstimator from './estimators/VisitIqEstimator';
-import { MatrixIqEstimator, MeetIqEstimator, NtalkEstimator } from './estimators/AiServicesEstimators';
+import { MeetIqEstimator, NtalkEstimator } from './estimators/AiServicesEstimators';
+import { MatrixIqEstimator } from './estimators/MatrixIqEstimator';
 import { buildOverrideMap, CatalogOverrideRow, OverrideMap } from '@/lib/catalogOverrides';
 import QuotationDetailsForm from './QuotationDetailsForm';
 import { TeamMemberOption } from './ui/TeamMemberSelect';
@@ -856,7 +857,7 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
   const AI_PRODUCT_OPTIONS = ([
     { value: 'ntra', label: 'NTRA', hint: 'AI video analytics', icon: Sparkles, show: sells.ntra },
     { value: 'visitiq', label: 'VisitIQ', hint: 'Visitor management (VMS)', icon: ScanFace, show: sells.visitiq },
-    { value: 'matrixiq', label: 'MatrixIQ', hint: 'Business platform — plans', icon: LayoutDashboard, show: sells.aiServices },
+    { value: 'matrixiq', label: 'MatrixIQ', hint: 'Business platform — by module', icon: LayoutDashboard, show: sells.aiServices },
     { value: 'meetiq', label: 'MeetIQ', hint: '₹3/min · min 5,000 min', icon: Video, show: sells.aiServices },
     { value: 'ntalk', label: 'NTalk', hint: 'Callbot · ₹7/min', icon: PhoneCall, show: sells.aiServices }
   ] as (ChoiceOption<AiProduct> & { show: boolean })[]).filter((o) => o.show);

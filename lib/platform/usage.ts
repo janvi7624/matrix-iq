@@ -46,7 +46,7 @@ export const USAGE_MODULES: ModuleDef[] = [
   { key: 'dailyReports', table: 'daily_reports', name: 'Daily reports' },
   { key: 'tasks', table: 'general_tasks', name: 'Tasks & planner' },
   { key: 'tmsProjects', table: 'tms_projects', name: 'TMS projects' },
-  { key: 'tmsTasks', table: 'tms_tasks', name: 'TMS tasks' },
+  { key: 'tmsTasks', table: 'tms_tasks', name: 'Technical tasks' },
   { key: 'marketingRequests', table: 'marketing_requests', name: 'Marketing requests' },
   { key: 'reimbursements', table: 'reimbursements', name: 'Reimbursements' },
   { key: 'officeExpenses', table: 'office_operation_expenses', name: 'Office expenses' },

@@ -39,7 +39,7 @@ import { fetchCached } from '@/lib/fetchCached';
 import { SkeletonDetail, SkeletonList } from './ui/Skeleton';
 import RowActions from './ui/RowActions';
 import { TmsProjectCompletionCard, TmsProjectCompletionModal } from './TmsProjectCompletion';
-import { asCompletionDetails } from '@/lib/tmsProjectCompletion';
+import { asCompletionDetails, projectFileCount } from '@/lib/tmsProjectCompletion';
 
 const PHASE_LABEL: Record<TmsProjectPhaseStatus, string> = {
   pending: 'Pending',
@@ -574,7 +574,7 @@ export default function TmsProjectDetailView({ projectId, currentUser }: TmsProj
     procurement: procurements.length,
     team: project.team_member_ids.length,
     deadline: deadlineExtensions.length,
-    attachments: project.attachments.length
+    attachments: projectFileCount(project.attachments, completion)
   };
 
   const taskColumns: TableColumn<TmsTaskRecord>[] = [
@@ -832,7 +832,7 @@ export default function TmsProjectDetailView({ projectId, currentUser }: TmsProj
       {tab === 'overview' && (
         <div className={pd.layout}>
           <div className={pd.main}>
-            {completion && <TmsProjectCompletionCard details={completion} canEdit={project.status !== 'cancelled'} onEdit={() => setCompletionOpen(true)} />}
+            {completion && <TmsProjectCompletionCard details={completion} canEdit={project.status !== 'cancelled'} onEdit={() => setCompletionOpen(true)} onShowFiles={() => setTab('attachments')} />}
             {!completion && project.status === 'completed' && (
               <section className={pd.panel}>
                 <strong>No handover record yet.</strong> This project was completed before handover details were required.{' '}
@@ -1202,7 +1202,7 @@ export default function TmsProjectDetailView({ projectId, currentUser }: TmsProj
       })()}
 
       {tab === 'attachments' && (
-        <ProjectDocuments projectId={projectId} uploading={uploading} onUpload={handleUpload} refreshKey={project.attachments.length} />
+        <ProjectDocuments projectId={projectId} uploading={uploading} onUpload={handleUpload} refreshKey={`${project.attachments.length}:${completion?.updatedAt ?? ''}`} />
       )}
     </AppShell>
   );

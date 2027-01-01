@@ -41,7 +41,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'There is no organization at this address.' }, { status: 404 });
   }
   if ((await getOrgServiceState(org.id))?.phase === 'stopped') {
-    return NextResponse.json({ error: 'Your organization’s MatrixIQ plan has ended, so the service has stopped. Your data is safe. Ask your administrator to contact NANTA TECH to renew it.' }, { status: 403 });
+    return NextResponse.json({ error: 'Your organization’s MatrixIQ subscription has ended, so the service has stopped. Your data is safe. Ask your administrator to contact NANTA TECH to renew it.' }, { status: 403 });
   }
   // With scoping off nothing is filtered by organization: anyone outside
   // NANTA would see NANTA's records. Refuse rather than leak.

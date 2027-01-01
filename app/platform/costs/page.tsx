@@ -5,6 +5,7 @@ import { getPlatformViewerFromCookies } from '@/lib/platform/viewer';
 import { canEditCostRates, canViewCosts, currentMonth, getCostReport, parseMonth } from '@/lib/platform/costs';
 import { COST_RATE_FIELDS } from '@/lib/platform/settings';
 import styles from '@/components/platform/platform.module.css';
+import { subscriptionLabel } from '@/lib/platform/pricingShared';
 import CostExportButton from './CostExportButton';
 import CostRatesForm from './CostRatesForm';
 import Input from '@/components/ui/Input';
@@ -51,7 +52,7 @@ export default async function PlatformCostsPage({ searchParams }: { searchParams
           <span className={styles.pageIcon} aria-hidden="true"><PageGlyph size={22} /></span>
         <div>
           <h1 className={styles.title}>Costs &amp; margin</h1>
-          <p className={styles.sub}>{range.label} · estimated cost to serve each organization vs. its plan price</p>
+          <p className={styles.sub}>{range.label} · estimated cost to serve each organization vs. its subscription price</p>
         </div>
         </div>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -67,7 +68,7 @@ export default async function PlatformCostsPage({ searchParams }: { searchParams
       <div className={styles.stats}>
         {([
           ['Total cost', range2(tMin.totalInr, t.totalInr), false],
-          ['Plan revenue', inr(t.revenueInr), false],
+          ['Subscription revenue', inr(t.revenueInr), false],
           // Margin is lowest at the MAX cost and highest at the MIN cost.
           ['Margin', range2(t.marginInr, tMin.marginInr), t.marginInr < 0],
           ['AI spend', range2(tMin.aiInr, t.aiInr), false],
@@ -87,7 +88,7 @@ export default async function PlatformCostsPage({ searchParams }: { searchParams
             <thead>
               <tr>
                 <th>Organization</th><th>DB MB</th><th>Storage MB</th><th>Emails</th><th>Estimate</th><th>AI ₹</th><th>Server share ₹</th>
-                <th>Total cost ₹</th><th>Plan revenue ₹</th><th>Margin ₹</th><th></th>
+                <th>Total cost ₹</th><th>Subscription revenue ₹</th><th>Margin ₹</th><th></th>
               </tr>
             </thead>
             {report.rows.length === 0 && (
@@ -100,7 +101,7 @@ export default async function PlatformCostsPage({ searchParams }: { searchParams
                 <tr>
                   <td rowSpan={2}>
                     <Link href={`/platform/organizations/${r.orgId}`}>{r.name}</Link>
-                    <div className={styles.muted} style={{ textTransform: 'capitalize' }}>{r.plan || 'no plan'} · {r.status === 'suspended' ? 'paused' : r.status.replace('_', ' ')}</div>
+                    <div className={styles.muted} style={{ textTransform: 'capitalize' }}>{subscriptionLabel(r.plan)} · {r.status === 'suspended' ? 'paused' : r.status.replace('_', ' ')}</div>
                   </td>
                   <td rowSpan={2} title={`${r.dbRows.toLocaleString('en-IN')} rows`}>{mb(r.dbBytes)}</td>
                   <td rowSpan={2} title={`${r.storageFiles.toLocaleString('en-IN')} files`}>{mb(r.storageBytes)}</td>
@@ -155,13 +156,13 @@ export default async function PlatformCostsPage({ searchParams }: { searchParams
       <section className={styles.card}>
         <h2 className={styles.section}>How this is estimated</h2>
         <ul className={styles.muted} style={{ lineHeight: 1.6 }}>
-          <li>Database: the space each organization’s data takes on our server, priced at the database ₹ per GB rate (row bytes across every tenant table; indexes and overhead not attributed), a snapshot from {new Date(report.dbGeneratedAt).toLocaleString('en-IN')}, used for any month. A fixed DB plan bill is split by share of bytes.</li>
+          <li>Database: the space each organization’s data takes on our server, priced at the database ₹ per GB rate (row bytes across every tenant table; indexes and overhead not attributed), a snapshot from {new Date(report.dbGeneratedAt).toLocaleString('en-IN')}, used for any month. A fixed database bill is split by share of bytes.</li>
           <li>File storage ({report.storage.backend === 's3' ? 'S3' : 'database'}): {report.storage.status === 'ok' ? 'measured' : report.storage.status === 'partial' ? 'partly measured' : 'unavailable'}{report.storage.message ? ` — ${report.storage.message}` : ''}. Snapshot, refreshed hourly.</li>
           <li>Email: recipients counted per send{report.emailCounterAvailable ? '' : ' — the counter table is not migrated yet, so 0'}; sends before the counter existed are not known.</li>
           <li>AI: cost recorded per call in ai_runs{report.aiAvailable ? '' : ' (unavailable)'}, converted at the USD → INR rate.</li>
           <li>Server share: the monthly server bill (app + database on our own server) split by activity (records created + logins in the month).</li>
           <li>Min and Max: every cost is worked out twice — with the min rates and with the max rates under Cost rates — so each organization shows its lowest and highest likely cost. Usage is the same for both.</li>
-          <li>Revenue: what the organization is billed per month — its plan (or custom plan) price, employees above what the plan includes, and add-on features — for active / past-due organizations; trials and paused organizations pay 0; quoted plans are not priced.</li>
+          <li>Revenue: what the organization is billed per month — its agreed subscription price, users above the agreed number, and modules added later — for active / past-due organizations; trials and paused organizations pay 0; prices not agreed yet are not counted.</li>
         </ul>
         {report.warnings.length > 0 && <ul className={styles.muted}>{report.warnings.map((w) => <li key={w}>{w}</li>)}</ul>}
       </section>

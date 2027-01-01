@@ -378,7 +378,7 @@ export async function getProduct360(productId: string): Promise<Product360 | nul
   const stale = quotes.filter((q) => q.status === 'sent' && q.days_open > 15).length;
   if (stale) attention.push({ tone: 'warn', text: `${stale} quotation${stale > 1 ? 's' : ''} pending more than 15 days` });
   const overdueTasks = tms_tasks.filter((t) => t.overdue).length;
-  if (overdueTasks) attention.push({ tone: 'danger', text: `${overdueTasks} TMS task${overdueTasks > 1 ? 's' : ''} overdue` });
+  if (overdueTasks) attention.push({ tone: 'danger', text: `${overdueTasks} technical task${overdueTasks > 1 ? 's' : ''} overdue` });
   const overdueProc = procurement.filter((r) => r.overdue).length;
   if (overdueProc) attention.push({ tone: 'warn', text: `${overdueProc} procurement deliver${overdueProc > 1 ? 'ies' : 'y'} late` });
   const openTickets = tickets.filter((t) => !['resolved', 'closed'].includes(t.status)).length;

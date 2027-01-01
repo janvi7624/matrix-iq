@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useRef, useState } from 'react';
-import { Bot, Boxes, ClipboardCheck, Cpu, FileText, MonitorSpeaker, Paperclip, Plus, Trash2, Upload } from 'lucide-react';
+import { Bot, Boxes, ClipboardCheck, Cpu, Download, Eye, FileText, FolderOpen, Hash, Mail, MonitorSpeaker, PackageCheck, Paperclip, Pencil, Phone, Plus, ShieldCheck, StickyNote, Trash2, Upload, UserCheck, Wrench } from 'lucide-react';
 import Modal from './ui/Modal';
 import CommonButton from './ui/CommonButton';
 import CommonChip from './ui/CommonChip';
@@ -378,44 +378,89 @@ function formatDateTime(v: string): string {
 }
 
 /** Read-only record on the project page. */
-export function TmsProjectCompletionCard({ details, canEdit, onEdit }: { details: TmsCompletionDetails; canEdit: boolean; onEdit: () => void }) {
+export function TmsProjectCompletionCard({ details, canEdit, onEdit, onShowFiles }: { details: TmsCompletionDetails; canEdit: boolean; onEdit: () => void; onShowFiles?: () => void }) {
   const [showHistory, setShowHistory] = useState(false);
   return (
     <div className={s.view}>
       <div className={s.viewHead}>
-        <h3 className={s.viewTitle}><ClipboardCheck size={16} /> Completion & Handover Details</h3>
-        {canEdit && <CommonButton variant="outlined" size="sm" onClick={onEdit}>Edit</CommonButton>}
+        <h3 className={s.viewTitle}><ClipboardCheck size={16} /> Completion &amp; Handover Details</h3>
+        {canEdit && <CommonButton variant="outlined" size="sm" leadingIcon={<Pencil />} onClick={onEdit}>Edit</CommonButton>}
       </div>
-      <dl className={s.dl}>
-        <dt>Departments</dt><dd>{departmentSummary(details) || '—'}</dd>
-        <dt>Products delivered</dt><dd>{productSummary(details) || '—'}</dd>
-        <dt>Installation</dt><dd>{details.installationRequired ? formatDate(details.installationDate) : 'Delivery only — no installation'}</dd>
-        <dt>Warranty</dt><dd>{details.warranty ? `Yes — ${details.warrantyTenure}` : 'No'}</dd>
-        <dt>Handed over to</dt>
-        <dd>
+
+      <div className={s.facts}>
+        <div className={s.fact}>
+          <span className={s.label}><Boxes size={13} /> Departments</span>
+          <span className={s.factValue}>{departmentSummary(details) || '—'}</span>
+        </div>
+        <div className={s.fact}>
+          <span className={s.label}><Wrench size={13} /> Installation</span>
+          <span className={s.factValue}>{details.installationRequired ? formatDate(details.installationDate) : 'Delivery only'}</span>
+        </div>
+        <div className={s.fact}>
+          <span className={s.label}><ShieldCheck size={13} /> Warranty</span>
+          <span className={details.warranty ? `${s.factValue} ${s.ok}` : s.factValue}>{details.warranty ? details.warrantyTenure : 'No warranty'}</span>
+        </div>
+      </div>
+
+      <div className={s.block}>
+        <span className={s.label}><PackageCheck size={13} /> Products delivered</span>
+        <span className={s.blockText}>{productSummary(details) || '—'}</span>
+      </div>
+
+      <div className={s.block}>
+        <span className={s.label}><UserCheck size={13} /> Handed over to</span>
+        <div className={s.people}>
           {details.contacts.map((c, i) => (
-            <div key={i}>
-              <b>{c.name}</b>{c.designation ? `, ${c.designation}` : ''}{c.company ? ` · ${c.company}` : ''}
-              <div className={s.muted}>{c.phone}{c.email ? ` · ${c.email}` : ''}</div>
+            <div key={i} className={s.person}>
+              <span className={s.personName}>{c.name}</span>
+              {(c.designation || c.company) && <span className={s.muted}>{[c.designation, c.company].filter(Boolean).join(' · ')}</span>}
+              {c.phone && <a className={s.personLink} href={`tel:${c.phone.replace(/[^\d+]/g, '')}`}><Phone size={12} /> {c.phone}</a>}
+              {c.email && <a className={s.personLink} href={`mailto:${c.email}`}><Mail size={12} /> {c.email}</a>}
             </div>
           ))}
-        </dd>
-        <dt>Serial numbers</dt>
-        <dd>
-          {details.serials.length ? (
-            <ul className={s.serialList}>{details.serials.map((x, i) => <li key={i}><span className={s.muted}>{x.product || '—'}</span> {x.serial}</li>)}</ul>
-          ) : '—'}
-        </dd>
-        {details.otherDetails && (<><dt>Other details</dt><dd className={s.pre}>{details.otherDetails}</dd></>)}
-        <dt>Reports</dt>
-        <dd>
-          {details.reports.length ? (
-            <ul className={s.files}>
-              {details.reports.map((u) => <li key={u}><Paperclip size={14} /><a href={u} target="_blank" rel="noopener noreferrer">{fileName(u)}</a></li>)}
-            </ul>
-          ) : '—'}
-        </dd>
-      </dl>
+        </div>
+      </div>
+
+      <div className={s.block}>
+        <span className={s.label}><Hash size={13} /> Serial numbers{details.serials.length ? ` (${details.serials.length})` : ''}</span>
+        {details.serials.length ? (
+          <ul className={s.serialList}>
+            {details.serials.map((x, i) => <li key={i}><span className={s.muted}>{x.product || '—'}</span> <b>{x.serial}</b></li>)}
+          </ul>
+        ) : <span className={s.muted}>None recorded</span>}
+      </div>
+
+      {details.otherDetails && (
+        <div className={s.block}>
+          <span className={s.label}><StickyNote size={13} /> Other details</span>
+          <p className={s.note}>{details.otherDetails}</p>
+        </div>
+      )}
+
+      <div className={s.block}>
+        <div className={s.blockHead}>
+          <span className={s.label}><Paperclip size={13} /> Reports{details.reports.length ? ` (${details.reports.length})` : ''}</span>
+          {onShowFiles && details.reports.length > 0 && (
+            <CommonButton variant="link" size="sm" leadingIcon={<FolderOpen />} onClick={onShowFiles}>All project files</CommonButton>
+          )}
+        </div>
+        {details.reports.length ? (
+          <ul className={s.reports}>
+            {details.reports.map((u) => {
+              const name = fileName(u);
+              return (
+                <li key={u} className={s.report}>
+                  <span className={s.reportIcon}><FileText size={16} /></span>
+                  <span className={s.reportName} title={name}>{name}</span>
+                  <CommonButton variant="outlined" size="sm" leadingIcon={<Eye />} href={u} native target="_blank" rel="noreferrer" aria-label={`View ${name}`}>View</CommonButton>
+                  <CommonButton variant="ghost" size="sm" iconOnly leadingIcon={<Download />} href={u} native download={name} aria-label={`Download ${name}`} title="Download" />
+                </li>
+              );
+            })}
+          </ul>
+        ) : <span className={s.muted}>No report uploaded</span>}
+      </div>
+
       <div className={s.meta}>
         Submitted by <b>{details.submittedByName || details.submittedBy}</b> on {formatDateTime(details.submittedAt)}
         {details.history?.length ? (

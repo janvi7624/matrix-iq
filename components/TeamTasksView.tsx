@@ -84,9 +84,13 @@ interface TeamTasksViewProps {
     // instead get every department (see manageableDepartments below).
     managedDepartments: { id: string; name: string }[];
   };
+  /** Set by TasksPageView: the My Tasks | Team Tasks switch, shown first. The page is then titled Tasks. */
+  switcher?: React.ReactNode;
 }
 
-export default function TeamTasksView({ currentUser }: TeamTasksViewProps) {
+export default function TeamTasksView({ currentUser, switcher }: TeamTasksViewProps) {
+  const shellTitle = switcher ? 'Tasks' : 'Team Tasks';
+  const shellSubtitle = switcher ? 'Tasks assigned to you, and the tasks of the team you manage.' : 'Assign and track tasks within your own department.';
   const toast = useToast();
   const router = useRouter();
   const [tab, setTab] = usePersistentFilter<TabKey>('teamTasks.list.tab', 'all');
@@ -323,14 +327,16 @@ export default function TeamTasksView({ currentUser }: TeamTasksViewProps) {
 
   if (loadFailed && !loaded) {
     return (
-      <AppShell title="Team Tasks" subtitle="Assign and track tasks within your own department.">
+      <AppShell title={shellTitle} subtitle={shellSubtitle}>
+        {switcher}
         <ErrorState message="Could not load team tasks — check your connection and try again." onRetry={load} />
       </AppShell>
     );
   }
 
   return (
-    <AppShell fillPage={tab !== 'activity'} title="Team Tasks" subtitle="Assign and track tasks within your own department.">
+    <AppShell fillPage={tab !== 'activity'} title={shellTitle} subtitle={shellSubtitle}>
+      {switcher}
       <div className={tt.tabRow}>
         <SegmentedToggle<TabKey>
           value={tab}

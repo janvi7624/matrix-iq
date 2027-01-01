@@ -322,7 +322,7 @@ export async function reassignEmployeeWork(input: ReassignEmployeeWorkInput): Pr
       action: 'exit_reassignment',
       previousStatus: 'active',
       newStatus: 'inactive',
-      remarks: `Projects: ${reassignedCounts.projects}, TMS tasks: ${reassignedCounts.tasks}, Leads: ${reassignedCounts.leads}, Quotations: ${reassignedCounts.quotations}, Tasks: ${reassignedCounts.generalTasks}, Marketing: ${reassignedCounts.marketingRequests + reassignedCounts.marketingTech}, Support: ${reassignedCounts.supportTickets}; TMS projects kept under their name: ${current.keptTmsProjects.length}`
+      remarks: `Projects: ${reassignedCounts.projects}, technical tasks: ${reassignedCounts.tasks}, Leads: ${reassignedCounts.leads}, Quotations: ${reassignedCounts.quotations}, Tasks: ${reassignedCounts.generalTasks}, Marketing: ${reassignedCounts.marketingRequests + reassignedCounts.marketingTech}, Support: ${reassignedCounts.supportTickets}; TMS projects kept under their name: ${current.keptTmsProjects.length}`
     });
   }
 

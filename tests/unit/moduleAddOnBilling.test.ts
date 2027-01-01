@@ -86,7 +86,7 @@ describe('a Module Master add-on on the monthly invoice', () => {
     await billing.generateSubscriptionInvoice(ORG, '2026-12', 'me');
     const lines = linesOf(st.invoices[0].id);
     expect(lines.map((l) => [l.kind, l.description, l.amount])).toEqual([
-      ['plan', 'Pro plan', 1000],
+      ['plan', 'MatrixIQ subscription', 1000],
       ['addon', 'Add-on: Fleet', 1500]
     ]);
     expect(st.invoices[0]).toMatchObject({ amount: 2500, total: 2950 }); // 18% GST on top

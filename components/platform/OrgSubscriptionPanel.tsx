@@ -34,8 +34,8 @@ export default function OrgSubscriptionPanel({
   catalog: ModulePricingCatalog | null;
   /** The running module-based subscription as it was agreed. */
   active: ModuleBill | null;
-  /** The fixed plan it is on when there is none. */
-  oldPlan: { name: string; monthly: number | null } | null;
+  /** What it has instead: a subscription from before module-based pricing. */
+  earlier: { monthly: number | null } | null;
   initial: Partial<ModuleSelection>;
   initialDiscount: PriceDiscount | null;
   /** Modules turned on or off separately on the Modules tab, and what they add to or take off the bill. */
@@ -50,7 +50,7 @@ export default function OrgSubscriptionPanel({
       ) : (
         <div className={styles.notice}>
           <span>
-            {oldPlan ? <>On the earlier <strong>{oldPlan.name}</strong> plan{oldPlan.monthly === null ? '' : ` at ${formatRupees(oldPlan.monthly)} a month before GST`}. It stays as it is until you save a module-based subscription here.</> : 'No subscription yet.'}
+            {earlier ? <>On an earlier subscription{earlier.monthly === null ? '' : ` at ${formatRupees(earlier.monthly)} a month before GST`}. It stays as it is until you save a module-based subscription here.</> : 'No subscription yet.'}
           </span>
         </div>
       )}

@@ -4,8 +4,10 @@ import { isUuid } from '@/lib/db';
 import { getPlatformViewerFromCookies, platformCan } from '@/lib/platform/viewer';
 import { findQuote, QUOTE_STATUS_LABEL } from '@/lib/platform/subscriptionStore';
 import { getGstSettings } from '@/lib/platform/billing';
-import { priceToJson } from '@/lib/platform/subscriptionPricing';
-import { QuoteBreakdown } from '@/components/platform/QuoteBuilder';
+import { isModuleQuote } from '@/lib/platform/moduleQuote';
+import { formatRupees, priceToJson } from '@/lib/platform/subscriptionPricing';
+import PlanQuoteBreakdown from '@/components/platform/PlanQuoteBreakdown';
+import PriceSummary from '@/components/pricing/PriceSummary';
 import QuoteStatusActions from '@/components/platform/QuoteStatusActions';
 import BillingPrintButton from '@/components/BillingPrintButton';
 import { PageHeader } from '@/components/platform/ui';
@@ -21,7 +23,10 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
   const quote = isUuid(id) ? await findQuote(id) : null;
   if (!quote) notFound();
   const gst = await getGstSettings();
-  const price = priceToJson(quote.breakdown);
+  const modules = isModuleQuote(quote.breakdown) ? quote.breakdown : null;
+  const old = isModuleQuote(quote.breakdown) ? null : priceToJson(quote.breakdown);
+  const bill = modules?.bill;
+  const picked = bill ? [...bill.modules, ...bill.admin.modules] : [];
   return (
     <>
       <PageHeader
@@ -53,13 +58,28 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
           </div>
           <div>
             <div className={styles.muted}>Subscription</div>
-            <strong>{price.planName}</strong>
-            <div className={styles.muted}>{price.employees.toLocaleString('en-IN')} employees · billed {price.cycle}</div>
+            <strong>{old ? 'Earlier price list' : `${picked.length.toLocaleString('en-IN')} modules`}</strong>
+            <div className={styles.muted}>{quote.employees.toLocaleString('en-IN')} users{bill ? ` · ${bill.storage.gb.toLocaleString('en-IN')} GB storage` : ''} · billed {quote.cycle}</div>
             <div className={styles.muted}>Valid until {quote.valid_until ?? '—'}</div>
           </div>
         </div>
+        {bill && (
+          <table className={styles.table}>
+            <thead><tr><th>Department</th><th>Module</th><th className={styles.num}>Price / month</th></tr></thead>
+            <tbody>
+              {picked.map((m) => (
+                <tr key={m.key}>
+                  <td className={styles.muted}>{m.department}</td>
+                  <td><strong>{m.name}</strong></td>
+                  <td className={styles.num}>{m.price === null ? (bill.admin.mode === 'free' ? 'FREE' : 'In the fee') : m.price ? formatRupees(m.price) : 'Free'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
         <div className={styles.quoteBox}>
-          <QuoteBreakdown price={price} />
+          {modules && <div style={{ width: '100%', maxWidth: 520 }}><PriceSummary bill={modules.bill} quote={modules} title="Price" listModules={false} /></div>}
+          {old && <PlanQuoteBreakdown price={old} />}
         </div>
         {quote.notes && (
           <div>

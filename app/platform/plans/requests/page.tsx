@@ -46,7 +46,7 @@ export default async function SubscriptionRequestsPage() {
                   <td>{new Date(r.created_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</td>
                   <td><Link href={`/platform/plans/requests/${r.id}`}><strong>{r.company}</strong></Link><div className={styles.muted}>{r.source === 'organization' ? 'Organization' : 'Website'}</div></td>
                   <td>{r.name}<div className={styles.muted}>{r.email} · {r.mobile}</div></td>
-                  <td>{r.summary.planName}<div className={styles.muted}>{r.pricing ? `${r.pricing.storage.gb.toLocaleString('en-IN')} GB` : 'Earlier plan'}</div></td>
+                  <td>{r.pricing ? <>{r.summary.planName}<div className={styles.muted}>{r.pricing.storage.gb.toLocaleString('en-IN')} GB</div></> : 'Earlier price list'}</td>
                   <td>{r.selection.employees?.toLocaleString('en-IN') ?? '—'}</td>
                   <td className={styles.num}>{r.estimate_monthly === null ? '—' : formatRupees(r.estimate_monthly)}</td>
                   <td className={styles.num}>{r.total_amount === null ? '—' : <><strong>{formatRupees(r.total_amount)}</strong><div className={styles.muted}>per {r.billing_cycle === 'yearly' ? 'year' : 'month'}</div></>}</td>

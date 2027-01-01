@@ -230,6 +230,11 @@ export function asCompletionDetails(raw: unknown): TmsCompletionDetails | null {
   return Array.isArray(r.departments) && typeof r.submittedAt === 'string' ? r : null;
 }
 
+/** Files on the project itself plus its handover reports, each counted once. */
+export function projectFileCount(attachments: string[], completion: TmsCompletionDetails | null): number {
+  return new Set([...attachments, ...(completion?.reports ?? [])]).size;
+}
+
 export function departmentSummary(c: CompletionInput): string {
   return c.departments.map((d) => (d === 'other' && c.otherDepartment ? `Other (${c.otherDepartment})` : PROJECT_DEPARTMENT_LABEL[d])).join(', ');
 }

@@ -66,7 +66,7 @@ export const COST_RATE_FIELDS: { key: keyof CostRates; label: string; hint: stri
   { key: 'emailInrPer1000', label: 'Email, ₹ per 1,000 sent', hint: 'Counted per recipient from the email usage counter.' },
   { key: 'usdToInr', label: 'USD → INR rate (AI)', hint: 'AI spend is recorded in USD per call.' },
   { key: 'serverMonthlyInr', label: 'Server / hosting bill, ₹ per month', hint: 'The whole server bill (app + database). Split by share of activity (records created + logins).' },
-  { key: 'dbPlanMonthlyInr', label: 'Fixed database plan, ₹ per month', hint: 'Split by share of database bytes. 0 if none.' }
+  { key: 'dbPlanMonthlyInr', label: 'Fixed database bill, ₹ per month', hint: 'Split by share of database bytes. 0 if none.' }
 ];
 
 const MAX_RATE = 100_000_000;

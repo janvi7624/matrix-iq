@@ -17,5 +17,12 @@
 .sourceTag { font-weight: 700; color: #2563eb; background: #eff6ff; border-radius: 6px; padding: 1px 6px; }
 .context { max-width: 240px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
+/* Phone: the file name gets the full width, its buttons go underneath. */
+@media (max-width: 640px) {
+  .row { flex-wrap: wrap; justify-content: flex-end; }
+  .row .rowMain { flex-basis: calc(100% - 46px); }
+  .row .rowMain > :first-child { white-space: normal; overflow-wrap: anywhere; }
+}
+
 .locked { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13.5px; color: var(--mx-ink-muted, #475569); }
 

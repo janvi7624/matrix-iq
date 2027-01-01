@@ -41,7 +41,7 @@ import { getPricingRules } from '@/lib/platform/pricing';
 import type { ModuleSelection } from '@/lib/platform/modulePricing';
 import { formatRupees } from '@/lib/platform/subscriptionPricing';
 import { listSubscriptionHistory } from '@/lib/platform/subscriptionStore';
-import { CUSTOM_PLAN_ID, orgMonthlyBill, readOrgBilling } from '@/lib/platform/pricingShared';
+import { CUSTOM_PLAN_ID, orgMonthlyBill, readOrgBilling, subscriptionChange, subscriptionLabel } from '@/lib/platform/pricingShared';
 import { platformOrgLogoUrl } from '@/lib/platform/orgLogo';
 import { OrgLogo, PageHeader, Section, StatCard, StatGrid, StatusBadge } from '@/components/platform/ui';
 import { CalendarDays, Clock, Receipt, Tags, Trash2, Users } from 'lucide-react';
@@ -92,7 +92,6 @@ export default async function OrganizationDetailPage({
   // The fixed plan it was sold before module-based pricing, if it is still on one.
   const fixedPlan = allPlans.find((x) => x.id === p.plan) ?? null;
   const billing = readOrgBilling(p);
-  const planName = p.plan === CUSTOM_PLAN_ID ? 'Custom' : allPlans.find((x) => x.id === p.plan)?.name || p.plan || '—';
   const service = serviceStateNow(org);
   const oldMonthly = () => {
     const bill = orgMonthlyBill({ plan: fixedPlan, custom: billing.custom, addOns: billing.addOns, employees: org.user_count, lock: billing.lock, discount: billing.discount, tiers: pricingRules.tiers });
@@ -119,7 +118,7 @@ export default async function OrganizationDetailPage({
         description={
           <span className={styles.inlineRow}>
             <StatusBadge status={org.status} />
-            {p.plan && <span className={styles.chip}>{p.plan === CUSTOM_PLAN_ID ? 'Own modules' : `${planName} plan`}</span>}
+            {p.plan && <span className={styles.chip}>{subscriptionLabel(p.plan)}</span>}
             {serviceEnding && <span className={`${styles.badge} ${service.phase === 'stopped' ? styles.badge_cancelled : styles.badge_past_due}`}>{serviceLabel(service)}</span>}
             {isDeleted ? (
               <span className={styles.chip}>{shortName}</span>
@@ -154,7 +153,7 @@ export default async function OrganizationDetailPage({
         <>
           <StatGrid>
             <StatCard icon={Users} tone="violet" label="Active employees" value={org.user_count} />
-            <StatCard icon={Tags} tone="brand" label="Subscription" value={subscription?.pricing ? formatRupees(subscription.pricing.monthlySubtotal) : planName} hint={subscription?.pricing ? 'per month before GST' : 'Earlier fixed plan'} />
+            <StatCard icon={Tags} tone="brand" label="Subscription" value={subscription?.pricing ? formatRupees(subscription.pricing.monthlySubtotal) : subscriptionLabel(p.plan)} hint={subscription?.pricing ? 'per month before GST' : undefined} />
             <StatCard
               icon={Clock}
               tone={service.phase === 'stopped' ? 'red' : serviceEnding || (service.daysLeft !== null && service.daysLeft <= 7) ? 'amber' : 'blue'}
@@ -204,7 +203,7 @@ export default async function OrganizationDetailPage({
               orgName={org.name}
               catalog={isDeleted ? null : await loadModulePricingOrNull()}
               active={subscription?.pricing ?? null}
-              oldPlan={p.plan ? { name: planName, monthly: oldMonthly() } : null}
+              earlier={p.plan ? { monthly: oldMonthly() } : null}
               initial={await currentSelection()}
               initialDiscount={subscription ? billing.discount : null}
               adjustments={await moduleBillAdjustments(org.id, (billing.custom?.modules ?? fixedPlan?.modules ?? []) as string[])}
@@ -215,13 +214,13 @@ export default async function OrganizationDetailPage({
                 <div className={styles.section} style={{ marginBottom: 6 }}>Subscription history</div>
                 <div className={styles.tableWrap}>
                   <table className={styles.table}>
-                    <thead><tr><th>When</th><th>Change</th><th>Plan</th><th>Cycle</th><th className={styles.num}>Monthly (before GST)</th><th>By</th></tr></thead>
+                    <thead><tr><th>When</th><th>Change</th><th>Subscription</th><th>Cycle</th><th className={styles.num}>Monthly (before GST)</th><th>By</th></tr></thead>
                     <tbody>
                       {subscriptionHistory.map((h) => (
                         <tr key={h.id}>
                           <td>{new Date(h.created_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</td>
                           <td style={{ textTransform: 'capitalize' }}>{h.change_type}<div className={styles.muted}>{h.note}</div></td>
-                          <td>{h.from_plan && h.from_plan !== h.to_plan ? `${h.from_plan} → ` : ''}{h.to_plan ?? '—'}</td>
+                          <td>{subscriptionChange(h.from_plan, h.to_plan)}</td>
                           <td style={{ textTransform: 'capitalize' }}>{h.cycle}</td>
                           <td className={styles.num}>{h.monthly_subtotal === null ? '—' : `₹${h.monthly_subtotal.toLocaleString('en-IN')}`}</td>
                           <td className={styles.muted}>{h.created_by}</td>

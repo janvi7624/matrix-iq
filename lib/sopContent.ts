@@ -320,7 +320,7 @@ export const MODULE_SOP: Record<string, ModuleSop> = {
   },
   'tms-tasks': {
     steps: [
-      'Open Tasks to see technical work items.',
+      'Open Technical Tasks to see technical work items.',
       'Update the status as execution progresses, and attach whatever the next party requires.'
     ],
     rules: ['Engineers and Technicians see their own tasks. Full visibility across the team is a separate permission.']

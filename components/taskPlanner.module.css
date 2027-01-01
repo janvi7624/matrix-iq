@@ -131,6 +131,8 @@
 
 .segmented {
   display: inline-flex;
+  align-self: flex-start;
+  max-width: 100%;
   background: var(--mx-surface-sunken);
   box-shadow: var(--mx-shadow-pressed-sm);
   border-radius: var(--mx-radius-full);

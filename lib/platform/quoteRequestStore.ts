@@ -211,6 +211,15 @@ export async function setQuoteRequestStatus(id: string, status: QuoteRequestStat
   );
 }
 
+/** Links a saved quotation to the request it answers. An active, replaced or closed request keeps its status. */
+export async function markRequestQuoted(id: string, by: string, quotationId: string): Promise<void> {
+  await select(
+    `UPDATE platform_quote_requests SET status = 'quoted', updated_at = NOW(), handled_by = :by, handled_at = NOW(), quotation_id = :quotationId
+      WHERE id = :id AND status IN ('new','contacted','quoted') RETURNING id`,
+    { id, by: by.slice(0, 255), quotationId }
+  );
+}
+
 /** The organization's subscription now: the request that was activated for it. null = still on a fixed plan. */
 export async function activeSubscription(orgId: string): Promise<QuoteRequestRow | null> {
   const [row] = await select<QuoteRequestRow>(`${BASE} WHERE r.organization_id = :orgId AND r.status = 'active'`, { orgId });

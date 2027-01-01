@@ -7,6 +7,7 @@ import { canViewCosts, currentMonth, getOrgCostReport, parseMonth } from '@/lib/
 import { summarizeCost, type CostSummaryLine } from '@/lib/platform/costSummary';
 import { OrgLogo, EmptyState, PageHeader, Section, StatCard, StatGrid, StatusBadge } from '@/components/platform/ui';
 import styles from '@/components/platform/platform.module.css';
+import { subscriptionLabel } from '@/lib/platform/pricingShared';
 import Input from '@/components/ui/Input';
 import { findOrganization } from '@/lib/platform/store';
 import { platformOrgLogoUrl } from '@/lib/platform/orgLogo';
@@ -99,7 +100,7 @@ export default async function OrgCostSummaryPage({
         description={
           <span className={styles.inlineRow}>
             <StatusBadge status={r.status} />
-            {r.plan && <span className={styles.chip}>{r.plan} plan</span>}
+            {r.plan && <span className={styles.chip}>{subscriptionLabel(r.plan)}</span>}
             <span>{range.label}</span>
           </span>
         }
@@ -118,7 +119,7 @@ export default async function OrgCostSummaryPage({
         {loss ? <TrendingDown size={18} /> : <TrendingUp size={18} />}
         <span>
           In {range.label}, {r.name} cost us between <strong>{inr(summaryMin.totalInr)}</strong> and <strong>{inr(summary.totalInr)}</strong>
-          {summary.revenueQuoted ? ' (its plan is quoted per customer, so revenue isn’t priced here)' : <> against <strong>{inr(summary.revenueInr)}</strong> plan revenue</>}
+          {summary.revenueQuoted ? ' (its price is not agreed yet, so revenue isn’t priced here)' : <> against <strong>{inr(summary.revenueInr)}</strong> subscription revenue</>}
           {!summary.revenueQuoted && (
             <> — a margin of <strong>{inr(summary.marginInr)}</strong> to <strong>{inr(summaryMin.marginInr)}</strong>{summary.marginPct !== null ? ` (${summary.marginPct.toFixed(0)}%${summaryMin.marginPct !== null && Math.round(summaryMin.marginPct) !== Math.round(summary.marginPct) ? ` to ${summaryMin.marginPct.toFixed(0)}%` : ''})` : ''}</>
           )}
@@ -128,7 +129,7 @@ export default async function OrgCostSummaryPage({
 
       <StatGrid>
         <StatCard icon={Wallet} tone="red" label="Total cost (min – max)" value={range2(summaryMin.totalInr, summary.totalInr)} hint="Database + storage + email + AI + server" />
-        <StatCard icon={IndianRupee} tone="green" label="Plan revenue" value={summary.revenueQuoted ? 'Quoted' : inr(summary.revenueInr)} hint={r.status === 'trial' ? 'On trial — not billed yet' : 'Monthly plan price'} />
+        <StatCard icon={IndianRupee} tone="green" label="Subscription revenue" value={summary.revenueQuoted ? 'Quoted' : inr(summary.revenueInr)} hint={r.status === 'trial' ? 'On trial — not billed yet' : 'Monthly subscription price'} />
         <StatCard icon={loss ? TrendingDown : TrendingUp} tone={loss ? 'red' : 'blue'} label="Margin (at max – min cost)" value={summary.revenueQuoted ? '—' : range2(summary.marginInr, summaryMin.marginInr)} hint={summary.marginPct !== null ? `${summary.marginPct.toFixed(0)}% of revenue` : 'No revenue this month'} />
         <StatCard icon={Database} tone="violet" label="Records & data" value={r.dbRows.toLocaleString('en-IN')} hint={`${mb(r.dbBytes)} MB in the database`} />
       </StatGrid>
@@ -173,7 +174,7 @@ export default async function OrgCostSummaryPage({
                 <td />
               </tr>
               <tr>
-                <td colSpan={4}>Plan revenue</td>
+                <td colSpan={4}>Subscription revenue</td>
                 <td className={styles.num}>{summary.revenueQuoted ? 'Quoted' : inr(summary.revenueInr)}</td>
                 <td className={styles.num}>{summary.revenueQuoted ? 'Quoted' : inr(summary.revenueInr)}</td>
                 <td />

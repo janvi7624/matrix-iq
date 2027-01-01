@@ -105,7 +105,7 @@ export default async function PlatformDashboardPage() {
 
         <Section title="Recent activity" description="The latest platform actions." actions={<Link href="/platform/audit" className={styles.smallBtn}>View all</Link>} flush>
           {audit.length === 0 ? (
-            <EmptyState title="Nothing yet" text="Platform actions — logins, organizations created, plan changes — appear here." />
+            <EmptyState title="Nothing yet" text="Platform actions — logins, organizations created, subscription changes — appear here." />
           ) : (
             <div className={styles.list}>
               {audit.map((a) => (

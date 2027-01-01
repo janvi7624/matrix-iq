@@ -517,7 +517,7 @@ export default function TmsTasksView({ currentUser }: TmsTasksViewProps) {
   const pickMyQuick = (key: typeof myQuick) => setMyQuick((cur) => (cur === key && key !== 'all' ? 'all' : key));
 
   return (
-    <AppShell fillPage={tab !== 'team' && !loadFailed} title="TMS Tasks" subtitle="Day-by-day task planning and completion — no time tracking.">
+    <AppShell fillPage={tab !== 'team' && !loadFailed} title="Technical Tasks" subtitle="Day-by-day task planning and completion — no time tracking.">
       <div className={tmsTaskStyles.tabRow}>
         <SegmentedToggle<TaskTab> value={tab} onChange={setTab} options={tabOptions} />
         <span className={tmsTaskStyles.grow} />
@@ -526,7 +526,7 @@ export default function TmsTasksView({ currentUser }: TmsTasksViewProps) {
       </div>
 
       {loadFailed && tasks.length === 0 ? (
-        <ErrorState message="Could not load TMS tasks — check your connection and try again." onRetry={load} />
+        <ErrorState message="Could not load technical tasks — check your connection and try again." onRetry={load} />
       ) : (
         <>
           {/* ---------------- All Tasks ---------------- */}

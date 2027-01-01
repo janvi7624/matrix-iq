@@ -15,7 +15,7 @@ export type WorkLinkOptions = Partial<Record<WorkLinkKind, WorkLinkOption[]>>;
 
 const PLURAL: Record<WorkLinkKind, string> = {
   sales_project: 'Sales Projects',
-  tms_task: 'TMS Tasks',
+  tms_task: 'Technical Tasks',
   marketing_request: 'Marketing Requests'
 };
 

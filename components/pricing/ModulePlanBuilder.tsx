@@ -4,6 +4,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { ChevronDown, Search } from 'lucide-react';
 import { ADMIN_DEPARTMENT, adminOffer, byDepartment, type ModuleDepartment, type PricedModule } from '@/lib/platform/modulePricing';
 import { formatRupees, type BillingCycle } from '@/lib/platform/subscriptionPricing';
+import type { ModuleQuote } from '@/lib/platform/moduleQuote';
 import type { ModulePlan } from './useModulePlan';
 import PriceSummary from './PriceSummary';
 import s from './modulePlan.module.css';
@@ -15,7 +16,27 @@ import s from './modulePlan.module.css';
 
 const n = (v: number) => v.toLocaleString('en-IN');
 
-export default function ModulePlanBuilder({ plan, actions, disabled = false }: { plan: ModulePlan; actions?: ReactNode; disabled?: boolean }) {
+export default function ModulePlanBuilder({
+  plan,
+  actions,
+  disabled = false,
+  quote = null,
+  problem = plan.problem,
+  summary = true,
+  children
+}: {
+  plan: ModulePlan;
+  actions?: ReactNode;
+  disabled?: boolean;
+  /** A quotation's extra charges, added to the summary. */
+  quote?: ModuleQuote | null;
+  /** Why it can't be submitted yet, when there is more to fill in than the selection. */
+  problem?: string;
+  /** false when the page shows the price itself. */
+  summary?: boolean;
+  /** More steps, below Billing. */
+  children?: ReactNode;
+}) {
   const { catalog, bill, selection } = plan;
   const { settings } = catalog;
   const [query, setQuery] = useState('');
@@ -31,7 +52,7 @@ export default function ModulePlanBuilder({ plan, actions, disabled = false }: {
     : departments;
 
   return (
-    <div className={s.builder}>
+    <div className={summary ? s.builder : `${s.builder} ${s.noSummary}`}>
       <div className={s.steps}>
         <section className={s.step} aria-labelledby="mp-modules">
           <header className={s.stepHead}>
@@ -125,18 +146,20 @@ export default function ModulePlanBuilder({ plan, actions, disabled = false }: {
             ))}
           </div>
         </section>
+        {children}
+        {!summary && problem && <p className={s.problem}>{problem}</p>}
       </div>
 
-      <aside className={s.aside} id="price-summary" aria-label="Price summary">
-        <PriceSummary bill={bill} />
-        {plan.problem && <p className={s.problem}>{plan.problem}</p>}
+      {summary && <aside className={s.aside} id="price-summary" aria-label="Price summary">
+        <PriceSummary bill={bill} quote={quote} title={quote ? 'Quotation' : undefined} />
+        {problem && <p className={s.problem}>{problem}</p>}
         {actions && <div className={s.actions}>{actions}</div>}
-      </aside>
+      </aside>}
 
-      <a href="#price-summary" className={s.bar}>
-        <span>{formatRupees(bill.total)} <small>/ {bill.cycle === 'yearly' ? 'year' : 'month'} incl. GST</small></span>
+      {summary && <a href="#price-summary" className={s.bar}>
+        <span>{formatRupees((quote ?? bill).total)} <small>/ {bill.cycle === 'yearly' ? 'year' : 'month'} incl. GST</small></span>
         <span>See summary</span>
-      </a>
+      </a>}
     </div>
   );
 }

@@ -17,6 +17,7 @@ import {
   type ModulePricingSettings,
   type ModuleSelection
 } from '../../lib/platform/modulePricing';
+import { isModuleQuote, parseModuleQuote, priceModuleQuote, quoteOf } from '../../lib/platform/moduleQuote';
 import { commercialPrices } from '../../lib/platform/moduleSeedPrices';
 import { subscriptionProfile } from '../../lib/platform/moduleSubscription';
 import { CUSTOM_PLAN_ID, orgMonthlyBill, readOrgBilling } from '../../lib/platform/pricingShared';
@@ -188,5 +189,40 @@ describe('the organization’s billing after activation', () => {
     expect([profile.plan, read.cycle, read.lock?.annualDiscountPct]).toEqual([CUSTOM_PLAN_ID, 'yearly', 10]);
     expect(read.custom?.modules).toEqual(['leads', 'quotations', 'projects', 'auditLog']);
     expect(read.addOns).toEqual([{ key: 'module:interior', priceMonthly: 0 }]);
+  });
+});
+
+describe('module quotations', () => {
+  const raw = { customerName: ' QA_TEST_Acme ', selection: sel({ cycle: 'yearly' }), discount: { type: 'percent', value: '10' }, services: [{ description: 'Support', amount: '500' }, { description: 'Empty', amount: '' }], oneTime: [{ description: 'Setup', amount: '5000' }] };
+
+  it('costs the same as the subscription when nothing is added', () => {
+    const bill = priceModules(make(), sel({ cycle: 'yearly' }));
+    expect(quoteOf(bill, [], [])).toMatchObject({ monthlySubtotal: bill.monthlySubtotal, yearlyDiscount: bill.yearlyDiscount, gst: bill.gst, total: bill.total, renewal: bill.total });
+  });
+
+  it('adds monthly and one-time charges; the yearly discount leaves one-time charges alone', () => {
+    const input = parseModuleQuote(make(), raw);
+    expect(input.customerName).toBe('QA_TEST_Acme');
+    expect(input.services).toEqual([{ key: 'services-1', description: 'Support', amount: 500 }]);
+    const q = priceModuleQuote(make(), input);
+    expect(q.monthlySubtotal).toBe(2300); // 2000 − 10% + 500
+    expect(q.yearlyDiscount).toBe(2760);
+    expect(q.taxable).toBe(24840 + 5000);
+    expect(q.total).toBe(35211.2);
+    expect(q.renewal).toBe(29311.2);
+    expect(isModuleQuote(JSON.parse(JSON.stringify(q)))).toBe(true);
+    expect(isModuleQuote({ planName: 'Growth', lines: [] })).toBe(false);
+  });
+
+  it('ignores prices sent along and refuses bad input', () => {
+    const q = priceModuleQuote(make(), parseModuleQuote(make(), { ...raw, total: 1, bill: { total: 1 } }));
+    expect(q.total).toBe(35211.2);
+    const bad = (over: object) => () => parseModuleQuote(make(), { ...raw, ...over });
+    expect(bad({ customerName: '' })).toThrow(/Customer name/);
+    expect(bad({ selection: sel({ modules: ['unpriced'] }) })).toThrow(/Price on request/);
+    expect(bad({ selection: { planId: 'growth' } })).toThrow(/at least one module/);
+    expect(bad({ discount: { type: 'percent', value: 120 } })).toThrow(/100%/);
+    expect(bad({ oneTime: [{ description: '', amount: '10' }] })).toThrow(/describe it/);
+    expect(bad({ oneTime: [{ description: 'Setup', amount: '-10' }] })).toThrow(ModulePricingError);
   });
 });

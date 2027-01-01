@@ -6,10 +6,11 @@ import { db } from '@/lib/db';
 import { apiErrorResponse } from '@/lib/apiError';
 import { findQuotationById } from '@/lib/quotationStore';
 import { QuotationRecord } from '@/lib/types';
+import { asCompletionDetails } from '@/lib/tmsProjectCompletion';
 
 // Every document connected to one TMS project, in one place — whatever
 // screen it was uploaded from:
-//   the project itself, its tasks (and task progress updates), BOM requests
+//   the project itself, its Completion & Handover reports, its tasks (and task progress updates), BOM requests
 //   (and payment proofs), procurement, and — when the project came from a
 //   won sale — that sales project's files, PO, site-visit photos, demo
 //   attachments, and the won (approved) quotation.
@@ -84,6 +85,10 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const push = (value: unknown, source: string, context: string, at: unknown) => {
       for (const f of urlsOf(value)) docs.push({ url: href(f.url), name: fileName(f.url, f.name), source, context, at: iso(at) });
     };
+
+    // First, so a file also attached to the project keeps the more telling label.
+    const handover = asCompletionDetails(project.completion_details);
+    if (handover) push(handover.reports, 'Handover report', 'Completion & Handover', handover.updatedAt || handover.submittedAt);
 
     push(project.attachments, 'Project', project.name, project.created_at);
 

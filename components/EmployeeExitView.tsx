@@ -69,7 +69,7 @@ const GROUPS: { key: GroupKey; title: string; short: string; icon: ReactNode; ki
   { key: 'projects', title: 'Sales Projects', short: 'Projects', icon: <FolderKanban />, kind: 'project' },
   { key: 'leads', title: 'Open Leads', short: 'Leads', icon: <UserRound /> },
   { key: 'quotations', title: 'Open Quotations', short: 'Quotations', icon: <FileText />, kind: 'quotation' },
-  { key: 'tasks', title: 'TMS Tasks', short: 'TMS tasks', icon: <ClipboardList /> },
+  { key: 'tasks', title: 'Technical Tasks', short: 'Technical tasks', icon: <ClipboardList /> },
   { key: 'generalTasks', title: 'Assigned Tasks', short: 'Tasks', icon: <ListChecks /> },
   { key: 'marketingRequests', title: 'Marketing Requests', short: 'Marketing', icon: <Megaphone /> },
   { key: 'marketingTech', title: 'Marketing Technical Reviews', short: 'Tech reviews', icon: <Wrench /> },

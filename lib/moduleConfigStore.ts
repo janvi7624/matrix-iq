@@ -491,7 +491,7 @@ const SEED_MODULES: Omit<ModuleConfigRecord, 'id'>[] = [
   // untouched.
   { key: 'tms-projects', label: 'Technical Projects', desc: 'Every technical project — status, team and progress. Open a project for its tasks, BOM requests, procurement and activity.', icon: 'layout-dashboard', href: '/tms/projects', section: 'TMS', order: 1, enabled: true, isCustom: false, visibleToRoles: TMS_ALL_ROLES, visibleToDepartments: TMS_DEPARTMENT_LIST },
   { key: 'tms-dashboard', label: 'TMS Dashboard', desc: 'Project, task, BOM, and procurement overview for the Technical Team.', icon: 'layout-dashboard', href: '/tms', section: 'TMS', order: 2, enabled: true, isCustom: false, visibleToRoles: TMS_ALL_ROLES, visibleToDepartments: TMS_DEPARTMENT_LIST },
-  { key: 'tms-tasks', label: 'Tasks', desc: 'Day-by-day task tracking with a Daily Task View.', icon: 'clipboard-list', href: '/tms/tasks', section: 'TMS', order: 3, enabled: true, isCustom: false, visibleToRoles: TMS_ALL_ROLES, visibleToDepartments: TMS_DEPARTMENT_LIST },
+  { key: 'tms-tasks', label: 'Technical Tasks', desc: 'Day-by-day task tracking with a Daily Task View.', icon: 'clipboard-list', href: '/tms/tasks', section: 'TMS', order: 3, enabled: true, isCustom: false, visibleToRoles: TMS_ALL_ROLES, visibleToDepartments: TMS_DEPARTMENT_LIST },
   { key: 'tms-bom-requests', label: 'BOM Request', desc: 'Bill of materials requests, review, and approval.', icon: 'list', href: '/tms/bom-requests', section: 'TMS', order: 4, enabled: true, isCustom: false, visibleToRoles: TMS_ALL_ROLES, visibleToDepartments: TMS_DEPARTMENT_LIST },
   { key: 'tms-procurement', label: 'Procurement', desc: 'Purchase and delivery tracking from approved BOM requests.', icon: 'shopping-cart', href: '/tms/procurement', section: 'TMS', order: 5, enabled: true, isCustom: false, visibleToRoles: TMS_ALL_ROLES.filter((r) => r !== 'technician'), visibleToDepartments: TMS_DEPARTMENT_LIST },
   // href repointed to the merged /tms/team page (Users + Tab Access as two
@@ -580,7 +580,9 @@ const FORCED_RELABELS: Record<string, string> = {
   // product-catalog-overrides absorbed likewise.
   'product-master': 'Products',
   // tms-dashboard absorbed likewise.
-  'tms-projects': 'TMS Dashboard'
+  'tms-projects': 'TMS Dashboard',
+  // 'Tasks' read the same as My Tasks / Task Planner in the sidebar.
+  'tms-tasks': 'Technical Tasks'
 };
 const OLD_DEFAULT_LABELS: Record<string, string> = {
   quotation: 'Quotation',
@@ -588,7 +590,8 @@ const OLD_DEFAULT_LABELS: Record<string, string> = {
   leads: 'Lead Capture',
   'tms-users': 'Users',
   'product-master': 'Product Master',
-  'tms-projects': 'Projects'
+  'tms-projects': 'Projects',
+  'tms-tasks': 'Tasks'
 };
 
 // Second-stage relabel, chained on top of the one above: 'New Quotation' (the
@@ -1272,7 +1275,11 @@ export async function listVisibleModules(viewer: {
   // AI Settings and AI Knowledge are one page for whoever has both (a
   // Knowledge tab inside AI Settings), so the sidebar shows one entry. A
   // department manager who has only AI Knowledge keeps that entry.
-  const merged = visible.some((m) => m.key === 'ai-sales-agent') ? visible.filter((m) => m.key !== 'ai-knowledge') : visible;
+  const mergedAi = visible.some((m) => m.key === 'ai-sales-agent') ? visible.filter((m) => m.key !== 'ai-knowledge') : visible;
+  // Team Tasks is a tab of the Tasks page (app/my-tasks/page.tsx) for whoever
+  // also has My Tasks, so the sidebar shows one entry. Someone with Team Tasks
+  // only keeps its own entry. The team-tasks row and its checks are unchanged.
+  const merged = mergedAi.some((m) => m.key === 'my-tasks') ? mergedAi.filter((m) => m.key !== 'team-tasks') : mergedAi;
   // Tiles of modules the organization is not entitled to (lib/entitlements.ts)
   // — the same step 0 isModuleAccessAllowed applies, so nav and API agree.
   return filterEntitledTiles(merged);

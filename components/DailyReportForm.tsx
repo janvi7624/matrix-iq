@@ -651,10 +651,10 @@ export default function DailyReportForm({ template, value, onChange, issues = {}
                               onClick={() => setTmsPickerTarget(index)}
                               aria-label={
                                 isTmsLinked
-                                  ? `Link ${template.entryNoun ?? 'entry'} ${index + 1} to a different TMS task`
-                                  : `Link ${template.entryNoun ?? 'entry'} ${index + 1} to an existing TMS task`
+                                  ? `Link ${template.entryNoun ?? 'entry'} ${index + 1} to a different technical task`
+                                  : `Link ${template.entryNoun ?? 'entry'} ${index + 1} to an existing technical task`
                               }
-                              title={isTmsLinked ? 'Link to a different TMS task' : 'Link to an existing TMS task'}
+                              title={isTmsLinked ? 'Link to a different technical task' : 'Link to an existing technical task'}
                             />
                           )}
                           {isTmsLinked && (
@@ -664,7 +664,7 @@ export default function DailyReportForm({ template, value, onChange, issues = {}
                               iconOnly
                               leadingIcon={<Unlink size={15} />}
                               onClick={() => unlinkTmsTask(index)}
-                              aria-label={`Unlink ${template.entryNoun ?? 'entry'} ${index + 1} from its TMS task`}
+                              aria-label={`Unlink ${template.entryNoun ?? 'entry'} ${index + 1} from its technical task`}
                               title="Unlink from TMS — keeps the text, makes the row editable again"
                             />
                           )}
@@ -845,7 +845,7 @@ export default function DailyReportForm({ template, value, onChange, issues = {}
                     onClick={() => setTmsPickerTarget('new')}
                     disabled={!!template.maxEntries && entries.length >= template.maxEntries}
                   >
-                    Link TMS Task
+                    Link Technical Task
                   </Button>
                 )}
                 {entries.length === 0 && (

@@ -362,7 +362,7 @@ export default function Product360View({ productId }: { productId: string }) {
           <Section title="TMS projects" count={data.tms_projects.length}>
             {data.tms_projects.map((r) => <RowItem key={r.id} r={r} />)}
           </Section>
-          <Section title="TMS tasks" count={data.tms_tasks.length}>
+          <Section title="Technical tasks" count={data.tms_tasks.length}>
             {data.tms_tasks.map((r) => <RowItem key={r.id} r={r} />)}
           </Section>
           <Section title="BOM requests" count={data.bom.length}>
