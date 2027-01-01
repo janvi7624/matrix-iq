@@ -10,6 +10,7 @@ import Select from '@/components/ui/Select';
 import historyStyles from '@/components/quotationHistory.module.css';
 import calcStyles from '@/components/calculator.module.css';
 import pageStyles from '@/app/admin/products/productsPage.module.css';
+import ProductImageAttach from './ProductImageAttach';
 
 export interface ProductForm {
   name: string;
@@ -27,12 +28,14 @@ export interface ProductForm {
   status: ProductStatus;
   /** '' = no department. Which department SELLS it, independent of who manages it. */
   departmentId: string;
+  /** Optional picture; '' = none. Shared with linked Interior catalogue items. */
+  imageUrl: string;
 }
 
 export const BLANK_PRODUCT_FORM: ProductForm = {
   name: '', sku: '', category: '', brand: '', description: '', unit: 'Nos',
   defaultQty: 1, basePrice: 0, sellingPrice: 0, taxPercent: 0, hsnSac: '', discountPercent: 0, status: 'active',
-  departmentId: ''
+  departmentId: '', imageUrl: ''
 };
 
 export interface ManagerOption {
@@ -102,6 +105,10 @@ export function ProductFields({ form, onChange, departments, categories = [], ch
       {children}
       {text('hsnSac', 'HSN/SAC (optional)')}
       {text('description', 'Description', { wide: true })}
+      <div className={`${calcStyles.field} ${pageStyles.fieldWide}`}>
+        <span className={calcStyles.label}>Picture</span>
+        <ProductImageAttach folder="product-images" hint="Shows on quotations and in the Interior catalogue" value={form.imageUrl || undefined} onChange={(url) => onChange({ imageUrl: url || '' })} />
+      </div>
       {number('basePrice', 'Base price (₹)')}
       {number('sellingPrice', 'Selling price (₹)')}
       {number('taxPercent', 'Tax %')}
@@ -116,7 +123,8 @@ function formOf(p: ProductRecord): ProductForm {
     name: p.name, sku: p.sku, category: p.category, brand: p.brand, description: p.description, unit: p.unit,
     defaultQty: p.defaultQty, basePrice: p.basePrice, sellingPrice: p.sellingPrice, taxPercent: p.taxPercent,
     hsnSac: p.hsnSac, discountPercent: p.discountPercent, status: p.status,
-    departmentId: p.department_id || ''
+    departmentId: p.department_id || '',
+    imageUrl: p.imageUrl || ''
   };
 }
 

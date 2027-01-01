@@ -11,7 +11,7 @@ import StatTile from './ui/StatTile';
 import { useToast } from './ui/ToastProvider';
 import { AiNotice, AiPill, AiRow, AiSection, AiSwitch, aiStyles } from './ai/AiUi';
 import type { ChatProblem } from '@/lib/chat/user/providers';
-import { CHAT_SCREEN_KEYS, CHAT_SCREENS, type ChatModuleKey } from '@/lib/chat/screens';
+import { CHAT_MODULE_GROUPS } from '@/lib/chat/screens';
 import type { ChatReadiness, ChatSwitches, ChatSwitchPatch, ChatUsageDay } from '@/lib/chat/adminChatSettings';
 
 interface Data {
@@ -24,28 +24,9 @@ interface Data {
   website: boolean;
 }
 
-interface ModuleRow {
-  key: ChatModuleKey;
-  label: string;
-  help: string;
-}
-const screensOf = (group: string): ModuleRow[] => CHAT_SCREEN_KEYS.filter((k) => CHAT_SCREENS[k].group === group).map((key) => ({ key, label: CHAT_SCREENS[key].label, help: CHAT_SCREENS[key].help }));
-const GROUPS: { title: string; rows: ModuleRow[] }[] = [
-  { title: 'Tasks', rows: [{ key: 'tasks', label: 'Tasks', help: 'My tasks, team tasks and TMS tasks.' }] },
-  {
-    title: 'Sales',
-    rows: [
-      { key: 'leads', label: 'Leads and follow-ups', help: 'Leads, follow-ups and lead counts.' },
-      { key: 'projects', label: 'Sales projects', help: 'Projects from the Project Dashboard.' },
-      ...screensOf('Sales')
-    ]
-  },
-  ...[...new Set(CHAT_SCREEN_KEYS.map((k) => CHAT_SCREENS[k].group))].filter((g) => g !== 'Sales').map((title) => ({ title, rows: screensOf(title) }))
-];
-
 const PROBLEM: Record<Exclude<ChatProblem, 'off'>, string> = {
   no_module: 'No module is on, so the chat button stays hidden.',
-  no_provider: 'No AI provider is approved for staff chat, so built-in answers are used. An admin or superadmin can approve one in Settings > Chat provider.',
+  no_provider: 'No AI provider is approved for staff chat, so built-in answers are used. An admin can approve one in Settings > Chat provider.',
   no_model: 'The approved AI provider has no model set.',
   no_key: 'The approved AI provider has no API key on this server.',
   no_pricing: 'The approved AI provider has no price set.',
@@ -53,7 +34,7 @@ const PROBLEM: Record<Exclude<ChatProblem, 'off'>, string> = {
 };
 
 const PUBLIC_PROBLEM: Partial<Record<ChatProblem, string>> = {
-  no_provider: 'No AI provider is approved for public chat, so the published website text answers instead. An admin or superadmin can approve one in Settings > Chat provider.',
+  no_provider: 'No AI provider is approved for public chat, so the published website text answers instead. An admin can approve one in Settings > Chat provider.',
   no_budget: 'The website spend limit is 0, so the published website text answers instead.'
 };
 
@@ -179,7 +160,7 @@ export default function AiChatSettingsView() {
         </AiSection>
 
         <AiSection icon={LayoutGrid} title="Modules" description="What the chatbot may look up. A module that is on is still closed to anyone who cannot open that screen themselves.">
-          {GROUPS.map((g) => {
+          {CHAT_MODULE_GROUPS.map((g) => {
             const allOn = g.rows.every((m) => switches.modules[m.key]);
             return (
               <div key={g.title} role="group" aria-label={g.title}>
@@ -199,6 +180,14 @@ export default function AiChatSettingsView() {
               </div>
             );
           })}
+          <div role="group" aria-label="Every other module">
+            <div style={{ padding: '16px 0 4px' }}>
+              <strong>Every other module</strong>
+            </div>
+            <AiRow label="Module guide (always on)" help="For every other module, including new and custom ones as soon as they are switched on, chat tells people what it is for and links to it. Only modules the person can open are named. It never reads those modules' records." autoWidth>
+              <span>On</span>
+            </AiRow>
+          </div>
         </AiSection>
 
         <AiSection icon={Gauge} title="Limits">

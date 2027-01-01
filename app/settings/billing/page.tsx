@@ -17,7 +17,7 @@ const inr = (n: number) => `₹${n.toLocaleString('en-IN', { minimumFractionDigi
 
 export default async function BillingSettingsPage() {
   const access = await orgBillingAccess();
-  if ('denied' in access) return <AccessDenied title="MatrixIQ Subscription is restricted" message="Only a Super Admin can view this organization's invoices and receipts." />;
+  if ('denied' in access) return <AccessDenied title="MatrixIQ Subscription is restricted" message="Only your organization's top admin can view its invoices and receipts." />;
   const { invoices, payments } = await loadClientBilling(access.orgId);
   const today = istDate(new Date());
   const open = invoices.filter((i) => i.status === 'issued' || i.status === 'partially_paid');
@@ -27,6 +27,10 @@ export default async function BillingSettingsPage() {
   return (
     <AppShell title="MatrixIQ Subscription" subtitle="Administration › your invoices from NANTA TECH and the receipts for your payments.">
       <div className={s.page}>
+        <div className={s.choose}>
+          <span><strong>Choose your own modules</strong> Pick modules, users and storage, see the price and send us the request.</span>
+          <Link href="/settings/billing/subscription" className={s.chooseBtn}>Choose modules</Link>
+        </div>
         <div className={s.stats}>
           <div className={s.stat}><div className={s.statValue}>{inr(outstanding)}</div><div className={s.muted}>Outstanding</div></div>
           <div className={s.stat}><div className={s.statValue}>{overdue.length}</div><div className={s.muted}>Overdue invoices</div></div>

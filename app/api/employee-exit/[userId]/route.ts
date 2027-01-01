@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getViewerContext } from '@/lib/viewerContext';
 import { resolveDepartmentOnlyScope } from '@/lib/departmentScope';
-import { countSuperAdmins, deleteUser, findUserById } from '@/lib/userStore';
+import { deleteUser, findUserById, isLastTopAdmin } from '@/lib/userStore';
 import { getAssignedWorkSummary, openItemCount } from '@/lib/employeeExitStore';
+import { employeeExitRefusal } from '@/lib/employeeAccountRules';
 import { apiErrorResponse } from '@/lib/apiError';
 import { logAudit } from '@/lib/auditLogStore';
 import { getClientIp } from '@/lib/requestIp';
@@ -46,6 +47,9 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
       return NextResponse.json({ error: 'You cannot delete your own account.' }, { status: 400 });
     }
 
+    const refusal = await employeeExitRefusal(viewer, target);
+    if (refusal) return NextResponse.json({ error: refusal.error }, { status: refusal.status });
+
     // The exit has to have happened first. This is the whole premise of the
     // button: it replaces "they are sitting here inactive forever", not the
     // exit process itself. Deleting an active employee would skip the
@@ -64,8 +68,8 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
       return NextResponse.json({ error: 'A superadmin cannot be deleted here.' }, { status: 403 });
     }
     // Belt and braces — mirrors the guard on the admin delete route.
-    if (target.role === 'superadmin' && (await countSuperAdmins()) <= 1) {
-      return NextResponse.json({ error: 'Cannot delete the last remaining superadmin' }, { status: 400 });
+    if (await isLastTopAdmin(target)) {
+      return NextResponse.json({ error: 'This is the only top admin account left, so it cannot be deleted' }, { status: 400 });
     }
 
     // Still-open work means the exit was never finished (or new work landed on

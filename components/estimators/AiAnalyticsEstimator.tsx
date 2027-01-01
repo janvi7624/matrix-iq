@@ -27,7 +27,7 @@ import CommonButton from '../ui/CommonButton';
 import styles from '../calculator.module.css';
 import Select from '@/components/ui/Select';
 
-// NTRA pricing — public/NTRA_Bundle_Pricing_Gujarat_OneSheet.xlsx (GPU cloud not used):
+// NTRA pricing — the NTRA bundle price sheet (not in this repository) (GPU cloud not used):
 // licence is ONE-TIME perpetual per camera (slab + channel tier), software
 // installation per camera with a per-site minimum, AMC from Year 2.
 

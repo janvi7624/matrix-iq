@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { BriefcaseBusiness, CalendarClock, CheckCircle2, ClipboardList, Inbox, Plus, Sparkles, UserCheck, XCircle } from 'lucide-react';
 import AppShell from '@/components/AppShell';
+import CommonButton from '@/components/ui/CommonButton';
 import StatCard from '@/components/ui/StatCard';
 import EmptyState from '@/components/ui/EmptyState';
 import ErrorState from '@/components/ui/ErrorState';
@@ -62,11 +63,12 @@ export default function HiringDashboardView({ access }: { access: HiringAccess }
   }, [load]);
 
   const go = (qs: string) => router.push(`/hr/hiring/candidates${qs ? `?${qs}` : ''}`);
-  const headerActions = access.canManageJobs ? [{ key: 'new-job', label: 'New job', icon: <Plus size={16} />, href: '/hr/hiring/jobs?new=1', variant: 'primary' as const }] : [];
-
   return (
-    <AppShell title="Hiring" subtitle="Jobs, applications and AI-assisted screening" headerActions={headerActions}>
-      <HiringNav access={access} />
+    <AppShell title="Hiring" subtitle="Jobs, applications and AI-assisted screening">
+      <HiringNav
+        access={access}
+        action={access.canManageJobs ? <CommonButton size="sm" variant="primary" leadingIcon={<Plus size={16} />} href="/hr/hiring/jobs?new=1">New job</CommonButton> : undefined}
+      />
       {error ? (
         <ErrorState message={error} onRetry={load} />
       ) : !data ? (

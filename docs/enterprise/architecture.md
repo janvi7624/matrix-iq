@@ -183,7 +183,7 @@ The details are in [security.md](security.md).
 **Platform** (`/platform`, sidebar labels in brackets):
 
 - Module Master (`/platform/modules`: list, new, edit with releases)
-- Plans & pricing (`/platform/plans`: list, new, edit, duplicate, archive)
+- Pricing (`/platform/plans`: module, Administration, user and storage prices, yearly discount and GST; `/platform/plans/requests`: subscription requests)
 - Customizations (list, new, detail with timeline, pricing, milestones, module and invoices)
 - Billing & invoices (`/platform/billing`: invoice, payment and receipt pages, GST settings)
 - Revenue

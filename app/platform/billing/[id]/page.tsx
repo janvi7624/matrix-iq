@@ -8,6 +8,7 @@ import { INVOICE_KIND_LABEL, INVOICE_STATUS_LABEL, PAYMENT_METHOD_LABEL } from '
 import { istDate } from '@/lib/dailyReportTime';
 import InvoiceActions from '@/components/platform/InvoiceActions';
 import styles from '@/components/platform/platform.module.css';
+import PageBackButton from '@/components/ui/PageBackButton';
 
 const inr = (n: number) => `₹${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
@@ -36,10 +37,13 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
   return (
     <>
       <div className={`${styles.pageHead} ${styles.noPrint}`}>
-        <div>
-          <p className={styles.crumb}><Link href="/platform/billing">Billing</Link> / {invoice.number}</p>
-          <h1 className={styles.title}>{invoice.number}</h1>
-          <p className={styles.sub}>{INVOICE_KIND_LABEL[invoice.kind] ?? invoice.kind} invoice · {INVOICE_STATUS_LABEL[invoice.status]} · {invoice.organization_name}</p>
+        <div className={styles.pageHeadMain}>
+          <PageBackButton fallbackRoute="/platform/billing" />
+          <div>
+            <p className={styles.crumb}><Link href="/platform/billing">Billing</Link> / {invoice.number}</p>
+            <h1 className={styles.title}>{invoice.number}</h1>
+            <p className={styles.sub}>{INVOICE_KIND_LABEL[invoice.kind] ?? invoice.kind} invoice · {INVOICE_STATUS_LABEL[invoice.status]} · {invoice.organization_name}</p>
+          </div>
         </div>
       </div>
       <div className={styles.noPrint}>

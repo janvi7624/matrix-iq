@@ -87,6 +87,8 @@ export interface ScreenItem {
   /** Direct needs among the listed, switchable screens. */
   requires: string[];
   tabs: { key: string; label: string }[];
+  /** Shown under the name when nothing more important is. */
+  note?: string;
 }
 export interface ScreenSection {
   label: string;

@@ -1,9 +1,7 @@
 import Link from '@/components/ui/AppLink';
-import { ArrowRight, Check, Sparkles } from 'lucide-react';
-import { MODULE_GROUPS, PLANS, formatInr, planIncludesModule, type Plan } from '@/lib/plans';
-import { DEFAULT_PRICING_RULES } from '@/lib/platform/subscriptionPricing';
-import type { PublicPricingCatalog } from '@/lib/publicPricing';
-import PricingConfigurator from './PricingConfigurator';
+import { ArrowRight } from 'lucide-react';
+import { adminOffer, type ModulePricingCatalog } from '@/lib/platform/modulePricing';
+import PricingBuilder from './PricingBuilder';
 import { SiteFooter } from './LandingPage';
 import SiteHeader from './SiteHeader';
 import PublicSceneClaim from './PublicSceneClaim';
@@ -12,19 +10,13 @@ import styles from './pricing.module.css';
 import { PRICING_FAQ } from './pricingFaq';
 
 // Public pricing page — same look as the landing page (shares its tokens,
-// header, buttons and footer). Plans, feature prices, multipliers and GST come
-// from the Platform (Plans & pricing, Add-ons, Billing rules); the live price
-// summary is worked out on the server (PricingConfigurator).
+// header, buttons and footer). Modules, prices and rules come from the
+// Platform (Platform → Pricing); nothing is written here.
+// `catalog` null = prices can't be read now: the page asks to contact us
+// rather than show a wrong price.
 
-function limit(value: number | null): string {
-  return value === null ? 'Unlimited' : value.toLocaleString('en-IN');
-}
-
-const FAQ = PRICING_FAQ;
-
-export default function PricingPage({ catalog }: { catalog?: PublicPricingCatalog }) {
-  const plans = catalog?.plans ?? PLANS;
-  const gstRate = catalog?.gstRate ?? 18;
+export default function PricingPage({ catalog }: { catalog: ModulePricingCatalog | null }) {
+  const offer = catalog ? adminOffer(catalog) : null;
   return (
     <div className={base.page}>
       <a href="#main" className={base.skip}>Skip to content</a>
@@ -34,94 +26,33 @@ export default function PricingPage({ catalog }: { catalog?: PublicPricingCatalo
 
       <main id="main" tabIndex={-1}>
         <section className={styles.hero} aria-labelledby="pricing-title">
-          <div className={base.glowA} aria-hidden />
-          <div className={base.grid} aria-hidden />
           <div className={base.container}>
-            <div className={styles.badgeRow}>
-              <span className={base.badge}><Sparkles size={14} /> Simple, per-organization pricing</span>
-            </div>
-            <h1 id="pricing-title" className={styles.title}>
-              Pick the plan that <span>fits your team.</span>
-            </h1>
+            <h1 id="pricing-title" className={styles.title}>Pay only for the modules you use</h1>
             <p className={styles.lead}>
-              Pick a plan, add only the features you need, and see your price live. All prices in INR, exclusive of{' '}
-              {gstRate > 0 ? `${gstRate}% ` : ''}GST. Paid by invoice — no card required.
+              Choose your modules, users and storage, and see the price at once. All prices are in INR{catalog ? `, before ${catalog.gstRate}% GST` : ''}.
+              {catalog && catalog.yearlyDiscountPct > 0 ? ` Pay yearly and save ${catalog.yearlyDiscountPct}%.` : ''}
             </p>
+            {offer && <p className={styles.offer}>{offer}</p>}
           </div>
         </section>
 
-        <PricingConfigurator
-          plans={plans}
-          features={catalog?.features ?? []}
-          tiers={catalog?.tiers ?? DEFAULT_PRICING_RULES.tiers}
-          annualDiscountPct={catalog?.annualDiscountPct ?? DEFAULT_PRICING_RULES.annualDiscountPct}
-          gstRate={gstRate}
-          storagePricePerGb={catalog?.storagePricePerGb ?? 4}
-        />
-
-        <section className={base.section}>
-          <div className={base.container}>
-            <div className={base.sectionHead}>
-              <span className={base.eyebrow}>Compare</span>
-              <h2 className={base.h2}>Usage limits and modules, side by side.</h2>
+        {catalog ? (
+          <PricingBuilder catalog={catalog} />
+        ) : (
+          <section className={styles.build}>
+            <div className={base.container}>
+              <p className={styles.unavailable}>Prices can’t be shown right now. <Link href="/request-demo">Tell us what you need</Link> and we will send you a price.</p>
             </div>
-            <div className={styles.tableWrap}>
-              <table className={styles.table}>
-                <thead>
-                  <tr>
-                    <th scope="col">Feature</th>
-                    {plans.map((p) => (
-                      <th key={p.id} scope="col" className={p.featured ? styles.colFeatured : undefined}>
-                        {p.name}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr className={styles.group}>
-                    <td colSpan={plans.length + 1}>Usage</td>
-                  </tr>
-                  <tr>
-                    <td>Users included</td>
-                    {plans.map((p) => <td key={p.id}>{limit(p.includedUsers)}</td>)}
-                  </tr>
-                  <tr>
-                    <td>Features included</td>
-                    {plans.map((p) => <td key={p.id}>{p.monthlyPrice === null ? 'All' : p.modules.length}</td>)}
-                  </tr>
-                  <tr>
-                    <td>Extra user / month</td>
-                    {plans.map((p) => <td key={p.id}>{p.extraUserPrice === null ? 'Custom' : formatInr(p.extraUserPrice)}</td>)}
-                  </tr>
-                  <tr>
-                    <td>File storage</td>
-                    {plans.map((p) => <td key={p.id}>{p.storageGb === null ? 'Custom' : `${p.storageGb} GB`}</td>)}
-                  </tr>
-                  <tr>
-                    <td>Departments</td>
-                    {plans.map((p) => <td key={p.id}>{limit(p.maxDepartments)}</td>)}
-                  </tr>
-                  <tr>
-                    <td>Support</td>
-                    {plans.map((p) => <td key={p.id}>{p.support}</td>)}
-                  </tr>
-                  {MODULE_GROUPS.map((group) => (
-                    <ModuleRows key={group.title} title={group.title} modules={group.modules} plans={plans} />
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </section>
+          </section>
+        )}
 
         <section className={`${base.section} ${base.sectionLight}`}>
           <div className={base.container}>
             <div className={base.sectionHead}>
-              <span className={base.eyebrow}>Billing</span>
-              <h2 className={base.h2}>Questions about paying.</h2>
+              <h2 className={base.h2}>Questions about paying</h2>
             </div>
             <div className={styles.faq}>
-              {FAQ.map((item) => (
+              {PRICING_FAQ.map((item) => (
                 <details key={item.q} className={styles.faqItem}>
                   <summary>{item.q}</summary>
                   <p>{item.a}</p>
@@ -134,8 +65,8 @@ export default function PricingPage({ catalog }: { catalog?: PublicPricingCatalo
         <section className={base.cta}>
           <div className={base.glowA} aria-hidden />
           <div className={base.container}>
-            <h2 className={base.ctaTitle}>Not sure which plan fits?</h2>
-            <p className={base.ctaBody}>Tell us your team size and departments — we will walk you through MatrixIQ and recommend one.</p>
+            <h2 className={base.ctaTitle}>Not sure which modules you need?</h2>
+            <p className={base.ctaBody}>Tell us your team size and departments. We will walk you through MatrixIQ and suggest a selection.</p>
             <div className={base.heroCtas} style={{ justifyContent: 'center' }}>
               <Link href="/request-demo" className={base.primaryBtnLg}>Request a demo <ArrowRight size={18} /></Link>
               <Link href="/" className={base.ghostBtnLg}>Explore MatrixIQ</Link>
@@ -146,29 +77,5 @@ export default function PricingPage({ catalog }: { catalog?: PublicPricingCatalo
 
       <SiteFooter />
     </div>
-  );
-}
-
-function ModuleRows({ title, modules, plans }: { title: string; modules: (typeof MODULE_GROUPS)[number]['modules']; plans: Plan[] }) {
-  return (
-    <>
-      <tr className={styles.group}>
-        <td colSpan={plans.length + 1}>{title}</td>
-      </tr>
-      {modules.map((m) => (
-        <tr key={m.key}>
-          <td>{m.name}</td>
-          {plans.map((p) => (
-            <td key={p.id}>
-              {planIncludesModule(p, m.key) ? (
-                <Check size={18} className={styles.tick} aria-label="Included" />
-              ) : (
-                <span className={styles.dash} aria-label="Not included">—</span>
-              )}
-            </td>
-          ))}
-        </tr>
-      ))}
-    </>
   );
 }

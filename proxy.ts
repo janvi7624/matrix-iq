@@ -10,6 +10,7 @@ import { mayReachAdminArea } from '@/lib/adminAreaAccess';
 import { trustedOrgHeaders } from '@/lib/tenant/orgHeader';
 // Pure, no imports of their own.
 import { isPrivateAppPath } from '@/lib/appSections';
+import { isTopRole } from '@/lib/orgTopRole';
 import { prefersMarkdown } from '@/lib/publicSite/accept';
 // Page text and addresses only, nothing that reads the database.
 import { PUBLIC_SEO_PAGES } from '@/lib/seo';
@@ -183,10 +184,9 @@ export async function proxy(request: NextRequest) {
   }
 
   // "admin"/"manager" can create/edit users and view quotation history, but never delete
-  // anything — only "superadmin" can. Role-escalation checks (an admin trying
-  // to create/promote a superadmin) are handled in the user routes themselves.
-  if (request.method === 'DELETE' && pathname.startsWith('/api/admin/') && session.role !== 'superadmin') {
-    return NextResponse.json({ error: 'Forbidden — superadmin only' }, { status: 403 });
+  // anything — only the organization's top admin can (lib/orgTopRole.ts).
+  if (request.method === 'DELETE' && pathname.startsWith('/api/admin/') && !isTopRole(session.role, session.orgId)) {
+    return NextResponse.json({ error: 'Forbidden — only the top admin can do this' }, { status: 403 });
   }
 
   return passThrough(request, session.orgId ?? null);

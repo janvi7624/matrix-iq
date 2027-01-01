@@ -75,9 +75,11 @@ interface HrEmployeesViewProps {
   // form — a plain 'hr'-role employee can still browse the directory below,
   // same split HR Tasks already uses for who may assign vs. just view.
   canCreate: boolean;
+  // Who manages a department is decided by admins only; the API refuses it too.
+  canSetManager: boolean;
 }
 
-export default function HrEmployeesView({ canCreate }: HrEmployeesViewProps) {
+export default function HrEmployeesView({ canCreate, canSetManager }: HrEmployeesViewProps) {
   const toast = useToast();
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [loading, setLoading] = useState(true);
@@ -392,7 +394,7 @@ export default function HrEmployeesView({ canCreate }: HrEmployeesViewProps) {
                 <Input value={form.designation} onChange={(e) => setForm((f) => ({ ...f, designation: e.target.value }))} />
               </Field>
             </FieldRow>
-            <Field>
+            {canSetManager && <Field>
               <label className={h.checkLabel}>
                 <input
                   type="checkbox"
@@ -401,7 +403,7 @@ export default function HrEmployeesView({ canCreate }: HrEmployeesViewProps) {
                 />
                 Make this person a manager of the selected department
               </label>
-            </Field>
+            </Field>}
             <div className={h.formGap} />
             <div className={h.formSection}>Contact</div>
             <FieldRow>

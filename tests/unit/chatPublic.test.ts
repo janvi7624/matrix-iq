@@ -6,8 +6,13 @@ import { join } from 'node:path';
 const s = vi.hoisted(() => ({ ai: {} as Record<string, unknown>, orgs: [] as string[], keys: [] as string[][], full: false, sent: [] as { role: string; content: string }[][], reply: 'ok' as 'ok' | 'fail' | 'cut', logged: 0 }));
 vi.mock('../../lib/ai/aiSettingsStore', () => ({ getAiSettings: vi.fn(async () => s.ai) }));
 vi.mock('../../lib/publicPricing', async () => {
-  const { PLANS } = await vi.importActual<typeof import('../../lib/plans')>('../../lib/plans');
-  return { publicPricingCatalog: async () => ({ plans: PLANS, features: [], tiers: [], annualDiscountPct: 10, gstRate: 18, storagePricePerGb: 5 }) };
+  const { buildModuleCatalog, DEFAULT_MODULE_PRICING } = await vi.importActual<typeof import('../../lib/platform/modulePricing')>('../../lib/platform/modulePricing');
+  const catalog = buildModuleCatalog(
+    [{ label: 'Sales', items: [{ key: 'qa', label: 'QA module', moduleKey: 'qa', requires: [], tabs: [] }] }],
+    new Map([['qa', { price: 450, status: 'active' as const }]]),
+    { settings: DEFAULT_MODULE_PRICING, yearlyDiscountPct: 10, gstRate: 18 }
+  );
+  return { publicModulePricing: async () => catalog };
 });
 vi.mock('../../lib/platform/rateLimits', () => ({ takeRateLimitSlots: vi.fn(async (k: string[]) => (s.keys.push(k), s.full ? null : {})) }));
 vi.mock('../../lib/tenant/context', () => ({ runAsOrg: async (org: string, fn: () => unknown) => (s.orgs.push(org), fn()) }));
@@ -30,7 +35,7 @@ import { POST } from '../../app/api/public/chat/route';
 import { AI_SETTINGS_DEFAULTS } from '../../lib/ai/types';
 import { normalizeChatSettings } from '../../lib/ai/chatSettings';
 import { siteFacts } from '../../lib/chat/public/siteGuide';
-import { publicPricingCatalog } from '../../lib/publicPricing';
+import { publicModulePricing } from '../../lib/publicPricing';
 
 const ask = async (message: string, over: object = {}, headers: Record<string, string> = { 'sec-fetch-site': 'same-origin' }) => {
   const res = await POST(new NextRequest('http://x/api/public/chat', { method: 'POST', headers, body: JSON.stringify({ message, ...over }) }));
@@ -46,7 +51,7 @@ beforeEach(() => Object.assign(s, { ai: { ...AI_SETTINGS_DEFAULTS }, orgs: [], k
 
 describe('without AI', () => {
   it.each([
-    ['How much does it cost?', /Starter: ₹5,999 per month, up to 15 users/, '/pricing'],
+    ['How much does it cost?', /₹450[\s\S]*Users: ₹100 per user per month/, '/pricing'],
     ['Is there a free trial?', /14-day guided trial/, '/request-demo'],
     ['how do I get a demo', /30-minute walkthrough/, '/request-demo'],
     ['what is your phone number', /\+91 99090 41679/, '/request-demo'],
@@ -55,10 +60,10 @@ describe('without AI', () => {
     ['Can MatrixIQ import leads from Facebook ads?', /Meta lead forms/, '/features/crm'],
     ['What happens if we do not pay the invoice?', /service is paused until payment is confirmed/, '/pricing'],
     ['how do we pay for it', /GST invoice/, '/pricing'],
-    ['इसकी कीमत क्या है?', /₹5,999.*|मौजूदा प्लान/, '/pricing'],
+    ['इसकी कीमत क्या है?', /₹450[\s\S]*10% की छूट/, '/pricing'],
     ['ડેમો કેવી રીતે લેવો?', /ડેમો બુક કરો/, '/request-demo'],
     ['MatrixIQ શું છે?', /સેલ્સ, ડિલિવરી/, '/features'],
-    ['kimat ketli che', /હાલના પ્લાન/, '/pricing']
+    ['kimat ketli che', /₹450[\s\S]*10% છૂટ/, '/pricing']
   ])('%s', async (q, text, href) => {
     const a = await ask(q);
     expect(a).toMatchObject({ status: 200, by: 'site' });
@@ -70,7 +75,7 @@ describe('without AI', () => {
     expect((await ask(q)).text).toMatch(/don't have an answer|Meta|lead/i);
   });
   it('never promises a read-only workspace: that is not what the software does', async () => {
-    expect(siteFacts(await publicPricingCatalog())).not.toMatch(/read-only until/);
+    expect(siteFacts(await publicModulePricing())).not.toMatch(/read-only until/);
   });
 });
 

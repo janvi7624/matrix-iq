@@ -3,12 +3,24 @@ import { listPlatformPlans, type PlatformPlan } from './platform/planStore';
 import { loadPricingCatalog } from './platform/subscriptionStore';
 import { listAddOns, mergeAddOnCatalog, mergePricingModel, type PricingModel } from './platform/pricingShared';
 import { DEFAULT_PRICING_RULES, type MultiplierTier } from './platform/subscriptionPricing';
+import { publicCatalog, type ModulePricingCatalog } from './platform/modulePricing';
+import { loadModulePricingOrNull } from './platform/modulePricingStore';
 
-// The public /pricing page, driven by Platform → Plans & pricing: every plan
+// publicModulePricing() is what the website shows: individual modules, set in
+// Platform → Pricing (lib/platform/modulePricing.ts).
+//
+// The rest is the fixed plans MatrixIQ was sold as before, still used by the
+// sales quotation builder (/api/quotation/matrixiq-plans): every plan
 // marked public and active, in the Platform's order, with its saved name,
 // tagline, prices, limits and modules. The built-in plan of the same id only
 // supplies what the Platform does not store (support level, "most popular").
 // If the plans cannot be read at all, the built-in list is shown instead.
+
+/** What visitors can pick and what it costs; null when prices can't be read. */
+export async function publicModulePricing(): Promise<ModulePricingCatalog | null> {
+  const catalog = await loadModulePricingOrNull();
+  return catalog && publicCatalog(catalog);
+}
 
 const moduleName = new Map(ALL_MODULES.map((m) => [m.key, m.name]));
 

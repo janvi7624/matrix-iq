@@ -7,12 +7,15 @@ import { findUserStatusById } from './userStore';
 import { getOrgStatus, orgIsBlocked } from './tenant/orgStatus';
 import { tenantScopingMode } from './tenant/context';
 import { NANTA_ORG_ID } from './tenant/organizations';
+import { isTopRole } from './orgTopRole';
 
 export interface ViewerContext {
   userId: string;
   username: string;
   name: string;
   role: UserRole;
+  /** Holds this organization's top rights (lib/orgTopRole.ts). Read it through isTopAdmin(). */
+  isTopAdmin?: boolean;
   isPrivileged: boolean; // this role's isPrivileged flag (Role Management) — sees every record, not just their own
   // The external partner company this account belongs to, or '' for internal
   // staff. Resolved live from the users row, never from the session token.
@@ -93,6 +96,7 @@ async function getViewerContextUntimed(request: NextRequest, options?: ViewerCon
     username: session.username,
     name: currentUser.name || session.username,
     role: session.role,
+    isTopAdmin: isTopRole(session.role, currentUser.organizationId || session.orgId),
     isPrivileged,
     partnerId: currentUser.partnerId
   };

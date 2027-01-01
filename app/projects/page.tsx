@@ -3,6 +3,8 @@ import { redirect } from 'next/navigation';
 import { SESSION_COOKIE, verifySessionToken } from '@/lib/auth';
 import { findUserById } from '@/lib/userStore';
 import { resolveIsPrivileged } from '@/lib/permissions';
+import { isTopRole } from '@/lib/orgTopRole';
+import { requestOrgId } from '@/lib/tenant/requestOrg';
 import ProjectsView from '@/components/ProjectsView';
 
 export default async function ProjectsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -35,5 +37,5 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
       }
     : null;
 
-  return <ProjectsView currentUser={{ username: user.username, role: user.role, isPrivileged }} newClient={newClient} />;
+  return <ProjectsView currentUser={{ username: user.username, role: user.role, isPrivileged, isTopAdmin: isTopRole(user.role, await requestOrgId()) }} newClient={newClient} />;
 }

@@ -11,6 +11,8 @@ import { listRoles, findRoleByKey } from './roleStore';
 import { sendUserCreatedEmail, sendAccountChangedEmail, sendPasswordChangedEmail } from './email/notifications';
 import { isPartnerRoleKey } from './partnerRoles';
 import { coalesce } from './inflight';
+import { isTopRole, SUPERADMIN_NOT_ASSIGNABLE } from './orgTopRole';
+import { configOrgId } from './tenant/configOrg';
 import { applyOrgPrefix, currentOrgSlugForUsernames, usernameBelongsToAnotherOrg } from './tenant/orgUsername';
 
 // fn/col/where sourced from db.Sequelize (the exact class the actual
@@ -386,6 +388,8 @@ export interface CreateUserInput {
 }
 
 export async function createUser(rawInput: CreateUserInput): Promise<PublicUser> {
+  // The last word on it, whichever screen, import or script is asking.
+  if (rawInput.role === 'superadmin') throw new Error(SUPERADMIN_NOT_ASSIGNABLE);
   // Outside NANTA every username carries its organization: "ravi" created in
   // Allbotix is stored as "allbotix.ravi" — that is how sign-in, on the one
   // shared address, knows the organization (lib/tenant/orgUsername.ts).
@@ -545,6 +549,7 @@ export async function updateUser(id: string, patch: UpdateUserInput): Promise<Pu
   }
   let newRoleLabel: string | undefined;
   if (patch.role !== undefined) {
+    if (patch.role === 'superadmin' && before.role !== 'superadmin') throw new Error(SUPERADMIN_NOT_ASSIGNABLE);
     const role = await db.Role.findOne({ where: { key: patch.role } as never });
     if (!role) throw new Error('Unknown role');
     attrs.roleId = role.get('id');
@@ -625,8 +630,15 @@ export async function deleteUser(id: string): Promise<boolean> {
   return true;
 }
 
-export async function countSuperAdmins(): Promise<number> {
-  const role = await db.Role.findOne({ where: { key: 'superadmin' } as never });
-  if (!role) return 0;
-  return db.User.count({ where: { roleId: role.get('id') } as never });
+/** Would losing this account leave the organization with no active top admin (lib/orgTopRole.ts)? */
+export async function isLastTopAdmin(user: { id: string; role: string }): Promise<boolean> {
+  const orgId = await configOrgId('top admin check');
+  if (!isTopRole(user.role, orgId)) return false;
+  const topRoles = ['superadmin', 'admin'].filter((key) => isTopRole(key, orgId));
+  const active = await db.User.findAll({
+    include: [{ model: db.Role, as: 'role', where: { key: topRoles } as never, attributes: [] }],
+    where: { status: 'active' } as never,
+    attributes: ['id']
+  });
+  return !active.some((row) => row.get('id') !== user.id);
 }

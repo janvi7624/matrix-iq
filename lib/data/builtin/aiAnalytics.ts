@@ -1,7 +1,7 @@
 // Server only — reached through lib/builtinCatalog.ts, never from a client file.
 import type { AiAnalyticsFeature } from '../aiAnalytics';
 
-// Prices: public/NTRA_Bundle_Pricing_Gujarat_OneSheet.xlsx, "4. À-LA-CARTE ADD-ONS".
+// Prices: the NTRA bundle price sheet (not in this repository), "4. À-LA-CARTE ADD-ONS".
 // Licence ₹/camera, ONE-TIME, with the volume slab % applied: [1-25, 26-60, 61-100, 101-500, 500+].
 // GPU cloud column deliberately not used.
 // Grouped as in public/NTRA_AI_Brochure 1.pdf (Person / Activity / Vehicle /

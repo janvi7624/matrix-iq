@@ -9,7 +9,6 @@ import Dropdown from '@/components/ui/Dropdown';
 import EmptyState from '@/components/ui/EmptyState';
 import PageBackButton from '@/components/ui/PageBackButton';
 import { useToast } from '@/components/ui/ToastProvider';
-import rd from '@/components/tmsRecordDetail.module.css';
 import {
   CONVERTED_STATUS,
   RATING_LABEL,
@@ -45,11 +44,12 @@ function NotFound({ noun, href }: { noun: string; href: string }) {
   );
 }
 
-function RecordHeader({ badge, name, meta, actions }: { badge: ReactNode; name: string; meta: ReactNode; actions: ReactNode }) {
+function RecordHeader({ back, badge, name, meta, actions }: { /** The list this record belongs to. */ back: 'leads' | 'contacts' | 'accounts' | 'deals'; badge: ReactNode; name: string; meta: ReactNode; actions: ReactNode }) {
   return (
     <section className={s.card}>
       <div className={s.recordHead}>
         <div className={s.recordTitle}>
+          <PageBackButton fallbackRoute={`/crm/${back}`} label={`Back to ${back}`} />
           {badge}
           <div style={{ minWidth: 0 }}>
             <h1 className={s.recordName}>{name}</h1>
@@ -108,7 +108,6 @@ export function LeadDetailView({ viewer, id }: { viewer: CrmViewer; id: string }
         const lead = data.leads.find((l) => l.id === id);
         return (
           <>
-            <div className={rd.topBar}><PageBackButton fallbackRoute="/crm/leads" label="Back to leads" /></div>
             {lead ? <LeadDetail data={data} lead={lead} /> : <NotFound noun="lead" href="/crm/leads" />}
           </>
         );
@@ -148,6 +147,7 @@ function LeadDetail({ data, lead }: { data: CrmData; lead: Lead }) {
   return (
     <>
       <RecordHeader
+        back="leads"
         badge={<Badge name={fullName(lead)} />}
         name={fullName(lead)}
         meta={
@@ -267,7 +267,6 @@ export function ContactDetailView({ viewer, id }: { viewer: CrmViewer; id: strin
         const contact = data.contacts.find((c) => c.id === id);
         return (
           <>
-            <div className={rd.topBar}><PageBackButton fallbackRoute="/crm/contacts" label="Back to contacts" /></div>
             {contact ? <ContactDetail data={data} id={id} /> : <NotFound noun="contact" href="/crm/contacts" />}
           </>
         );
@@ -294,6 +293,7 @@ function ContactDetail({ data, id }: { data: CrmData; id: string }) {
   return (
     <>
       <RecordHeader
+        back="contacts"
         badge={<Avatar name={fullName(contact)} size={48} />}
         name={fullName(contact)}
         meta={
@@ -376,7 +376,6 @@ export function AccountDetailView({ viewer, id }: { viewer: CrmViewer; id: strin
     <CrmShell viewer={viewer} title="Accounts">
       {(data) => (
         <>
-          <div className={rd.topBar}><PageBackButton fallbackRoute="/crm/accounts" label="Back to accounts" /></div>
           {data.accounts.some((a) => a.id === id) ? <AccountDetail data={data} id={id} /> : <NotFound noun="account" href="/crm/accounts" />}
         </>
       )}
@@ -405,6 +404,7 @@ function AccountDetail({ data, id }: { data: CrmData; id: string }) {
   return (
     <>
       <RecordHeader
+        back="accounts"
         badge={<Badge name={account.name} />}
         name={account.name}
         meta={
@@ -505,7 +505,6 @@ export function DealDetailView({ viewer, id }: { viewer: CrmViewer; id: string }
     <CrmShell viewer={viewer} title="Deals">
       {(data) => (
         <>
-          <div className={rd.topBar}><PageBackButton fallbackRoute="/crm/deals" label="Back to deals" /></div>
           {data.deals.some((d) => d.id === id) ? <DealDetail data={data} id={id} /> : <NotFound noun="deal" href="/crm/deals" />}
         </>
       )}
@@ -541,6 +540,7 @@ function DealDetail({ data, id }: { data: CrmData; id: string }) {
   return (
     <>
       <RecordHeader
+        back="deals"
         badge={<span className={s.badge} style={{ background: stage.kind === 'won' ? '#16a34a' : stage.kind === 'lost' ? '#dc2626' : '#257de0' }} aria-hidden>₹</span>}
         name={deal.name}
         meta={

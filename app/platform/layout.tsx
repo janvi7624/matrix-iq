@@ -17,7 +17,7 @@ export default async function PlatformLayout({ children }: { children: React.Rea
   const viewer = await getPlatformViewerFromCookies();
   if (!viewer) return <>{children}</>;
   const name = viewer.name || viewer.email;
-  // Badge on "Quotation requests": requests still marked New (0 if the table is missing).
+  // Badge on "Subscription requests": requests still marked New (0 if the table is missing).
   const newQuoteRequests = await countNewQuoteRequests();
   return (
     <div className={styles.frame}>

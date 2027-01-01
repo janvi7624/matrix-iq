@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { deleteProduct, findProductById, updateProduct } from '@/lib/productStore';
 import { apiErrorResponse } from '@/lib/apiError';
 import { requireAdminAreaViewer } from '@/lib/adminRouteViewer';
+import { syncProductToItems } from '@/lib/imd/productSync';
 
 // Base auth + admin/superadmin/manager gating happens in proxy.ts (matcher: /api/admin/:path*),
 // including a blanket "DELETE under /api/admin requires superadmin" rule.
@@ -32,6 +33,8 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     if (typeof body.departmentId === 'string' || body.departmentId === null) patch.departmentId = body.departmentId;
 
     const updated = await updateProduct(id, patch);
+    // Linked Interior catalogue items take the new name/description/picture.
+    if (updated) await syncProductToItems(updated);
     return NextResponse.json(updated);
   } catch (error) {
     return apiErrorResponse(error);
@@ -39,7 +42,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
 }
 
 export async function DELETE(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const viewer = await requireAdminAreaViewer(request, { superadminOnly: true });
+  const viewer = await requireAdminAreaViewer(request, { topAdminOnly: true });
   if (viewer instanceof NextResponse) return viewer;
   try {
     const { id } = await params;

@@ -16,7 +16,7 @@ const ADMIN_TIER = new Set(['superadmin', 'admin']);
 const ALWAYS_RESTRICTED = new Set(['superadmin', 'admin', 'manager']);
 
 export interface UserAdminAuthority {
-  /** superadmin / admin — unrestricted role assignment. */
+  /** superadmin / admin — any role except Super Admin, which nobody can assign. */
   adminTier: boolean;
   /** Sees every user (viewAllDepartments). */
   seesOrgWide: boolean;
@@ -32,7 +32,7 @@ export async function resolveUserAdminAuthority(session: { username: string; rol
   const [scope, roles] = await Promise.all([resolveDepartmentOnlyScope(session.username), listActiveRoles()]);
   const adminTier = ADMIN_TIER.has(session.role);
   const assignableRoleKeys = adminTier
-    ? roles.map((r) => r.key)
+    ? roles.filter((r) => r.key !== 'superadmin').map((r) => r.key)
     : roles.filter((r) => !ALWAYS_RESTRICTED.has(r.key) && !r.isPrivileged && !r.key.startsWith('partner-')).map((r) => r.key);
   return {
     adminTier,

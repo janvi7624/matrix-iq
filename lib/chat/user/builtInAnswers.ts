@@ -53,7 +53,21 @@ const TOPIC_WORDS: Record<string, RegExp> = {
   assets: /assets?|laptops?|एसेट|એસેટ/i,
   appreciations: /(employee )?appreciations?|awards?|(कर्मचारी )?सराहना|(કર્મચારી )?પ્રશંસા/i,
   festivals: /festivals?|holidays?|त्योहार|તહેવાર/i,
-  payments: /payments?|(unpaid|due) (bills?|items?)|पेमेंट|भुगतान|પેમેન્ટ|ચુકવણી/i
+  payments: /payments?|(unpaid|due) (bills?|items?)|पेमेंट|भुगतान|પેમેન્ટ|ચુકવણી/i,
+  my_products: /(my|your) products?|(आपके|मेरे) प्रोडक्ट|(તમારા|મારા) પ્રોડક્ટ/i,
+  product_managers: /product managers?|प्रोडक्ट मैनेजर|પ્રોડક્ટ મેનેજર/i,
+  interior_catalogue: /interior catalogu?es?|इंटीरियर कैटलॉग|ઇન્ટિરિયર કેટલોગ/i,
+  sold_projects: /(my|your) sold projects?|sold projects?|(आपके|मेरे) बेचे प्रोजेक्ट|(તમારા|મારા) વેચેલા પ્રોજેક્ટ/i,
+  completed_projects: /completed projects?|delivered projects?|पूरे हुए प्रोजेक्ट|પૂર્ણ થયેલા પ્રોજેક્ટ/i,
+  hiring_jobs: /hiring: jobs|job openings?|openings?|vacanc(y|ies)|जॉब ओपनिंग|જોબ ઓપનિંગ/i,
+  hiring_candidates: /hiring: candidates|candidates?|applicants?|applications?|कैंडिडेट|ઉમેદવાર/i,
+  interviews: /hiring: interviews|interviews?|इंटरव्यू|ઇન્ટરવ્યૂ/i,
+  hr_expense_report: /(the )?hr expense reports?|expense reports?|HR खर्च रिपोर्ट|HR ખર્ચ રિપોર્ટ/i,
+  celebrations: /company celebrations?|celebrations?|albums?|कंपनी सेलिब्रेशन|કંપની સેલિબ્રેશન/i,
+  knowledge: /ai knowledge|knowledge( base)?|AI नॉलेज|AI નોલેજ/i,
+  customizations: /customi[sz]ation requests?|customi[sz]ations?|कस्टमाइज़ेशन रिक्वेस्ट|કસ્ટમાઇઝેશન રિક્વેસ્ટ/i,
+  departments: /departments?|विभाग|વિભાગ/i,
+  custom_modules: /(your )?custom modules?|(आपके )?कस्टम मॉड्यूल|(તમારા )?કસ્ટમ મોડ્યુલ/i
 };
 const LATIN = /[a-z]/i;
 

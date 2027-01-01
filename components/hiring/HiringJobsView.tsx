@@ -80,9 +80,11 @@ export default function HiringJobsView({ access }: { access: HiringAccess }) {
     <AppShell
       title="Jobs"
       subtitle="Create, publish and close job openings"
-      headerActions={access.canManageJobs ? [{ key: 'new', label: 'New job', icon: <Plus size={16} />, onClick: () => setCreating(true), variant: 'primary', disabled: !options }] : []}
     >
-      <HiringNav access={access} />
+      <HiringNav
+        access={access}
+        action={access.canManageJobs ? <CommonButton size="sm" variant="primary" leadingIcon={<Plus size={16} />} onClick={() => setCreating(true)} disabled={!options}>New job</CommonButton> : undefined}
+      />
       {error ? (
         <ErrorState message={error} onRetry={load} />
       ) : !jobs ? (

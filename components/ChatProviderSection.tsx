@@ -15,12 +15,14 @@ import { approvalNotice, CHAT_PROVIDER_LABEL, type ChatProviderKey, type ChatUse
 
 interface Data {
   providers: ChatProviderRow[];
+  /** The organization's own AI keys are used, not the server's (Platform → Infrastructure). */
+  ownKeys: boolean;
   maxOutputTokens: number;
 }
 type Draft = { model: string; input: string; output: string };
 
 const toDraft = (r: ChatProviderRow): Draft => ({ model: r.model, input: r.price ? String(r.price.inputPerMTok) : '', output: r.price ? String(r.price.outputPerMTok) : '' });
-const GAP: Record<ChatProviderRow['gaps'][number], string> = { no_model: 'a model', no_key: 'an API key on the server', no_pricing: 'prices' };
+const GAP: Record<ChatProviderRow['gaps'][number], string> = { no_model: 'a model', no_key: 'an API key', no_pricing: 'prices' };
 
 export default function ChatProviderSection() {
   const toast = useToast();
@@ -123,7 +125,7 @@ export default function ChatProviderSection() {
               <div key={row.name} role="group" aria-label={label} style={{ borderTop: '1px solid var(--mx-border)', padding: '14px 0' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                   <strong>{label}</strong>
-                  <AiPill tone={row.keyFound ? 'on' : 'off'}>{row.keyFound ? 'Key found' : 'Key missing'}</AiPill>
+                  <AiPill tone={row.keyFound ? 'on' : 'off'}>{row.keyFound ? (data.ownKeys ? 'Your own key' : 'Key found') : 'Key missing'}</AiPill>
                   {(row.staffApproved || row.publicApproved) && row.gaps.length > 0 && <span className={aiStyles.muted}>Still needs {row.gaps.map((g) => GAP[g]).join(', ')}.</span>}
                 </div>
                 <AiRow label="Approved for staff chat" autoWidth>

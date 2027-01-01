@@ -67,18 +67,23 @@ export function emailLegalName(branding: OrgBranding | undefined = ambientBrandi
 
 /**
  * Absolute URL of the logo an email shows, resolved against `base` (the app's
- * origin). NANTA's is the PNG every mail client renders (the WebP the screens
- * use is not universally supported); an organization without a logo gets ''.
+ * origin). NANTA's is the PNG on a white card, readable in dark mode too
+ * (BRAND.logoEmail); an organization without a logo gets ''.
  */
 export function emailLogoUrl(base: string, branding: OrgBranding | undefined = ambientBranding): string {
   if (!base) return '';
-  const path = !branding || branding.logoUrl === BRAND.logoWeb ? BRAND.logo : branding.logoUrl;
+  const path = !branding || branding.logoUrl === BRAND.logoWeb ? BRAND.logoEmail : branding.logoUrl;
   if (!path) return '';
   try {
     return new URL(path, base).toString();
   } catch {
     return '';
   }
+}
+
+/** Height to show an email logo at: the MatrixIQ one includes its white border (BRAND.logoEmail). */
+export function emailLogoHeight(logoUrl: string, lockupHeight: number): number {
+  return logoUrl.endsWith(BRAND.logoEmail) ? Math.round(lockupHeight * 1.4) : lockupHeight;
 }
 
 // bodyHtml is trusted, pre-built HTML — every value interpolated into it by
@@ -108,6 +113,7 @@ export function renderEmailShell(
   // the lockup's black lettering reads; with no reachable logo the app name
   // is shown as text instead.
   const headerLogo = logoUrl || emailLogoUrl(process.env.APP_URL || '', branding);
+  const logoHeight = emailLogoHeight(headerLogo, 40);
   return `
 <!DOCTYPE html>
 <html lang="en">
@@ -127,7 +133,7 @@ export function renderEmailShell(
             <tr>
               <td style="background-color:#ffffff; padding:26px 32px 20px; text-align:center; border-bottom:1px solid #eef0f3;">
                 ${headerLogo
-                  ? `<img src="${escapeHtmlAttr(headerLogo)}" alt="${escapeHtml(appName)}" height="40" style="height:40px; width:auto; display:inline-block; border:0; color:${BRAND.themeColor}; font-size:22px; font-weight:700;" />${defaultOrg ? '' : `<div style="color:${BRAND.themeColor}; font-size:16px; font-weight:700; margin-top:8px;">${escapeHtml(appName)}</div>`}`
+                  ? `<img src="${escapeHtmlAttr(headerLogo)}" alt="${escapeHtml(appName)}" height="${logoHeight}" style="height:${logoHeight}px; width:auto; display:inline-block; border:0; color:${BRAND.themeColor}; font-size:22px; font-weight:700;" />${defaultOrg ? '' : `<div style="color:${BRAND.themeColor}; font-size:16px; font-weight:700; margin-top:8px;">${escapeHtml(appName)}</div>`}`
                   : `<div style="color:${BRAND.themeColor}; font-size:22px; font-weight:700; letter-spacing:0.3px;">${escapeHtml(appName)}</div>`}
                 <div style="color:#6b7280; font-size:12px; margin-top:10px; letter-spacing:0.3px;">${escapeHtml(BRAND.tagline)}</div>
               </td>

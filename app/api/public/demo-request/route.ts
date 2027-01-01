@@ -2,11 +2,13 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getClientIp } from '@/lib/requestIp';
 import { takeRateLimitSlots } from '@/lib/platform/rateLimits';
 import { ingestDemoRequest } from '@/lib/demoRequestIntake';
-import { parseQuoteRequest, summarizeQuoteRequest } from '@/lib/quoteRequest';
+import { ModulePricingError, parseModuleSelection, priceModules, publicCatalog, type ModuleBill } from '@/lib/platform/modulePricing';
+import { loadModulePricing } from '@/lib/platform/modulePricingStore';
 import { ingestQuoteRequest } from '@/lib/quoteRequestIntake';
 import { INDUSTRY_OPTIONS, INTEREST_OPTIONS, TEAM_SIZE_OPTIONS } from '@/lib/landingContent';
 
-// PUBLIC (no session) — the website's "Request a demo" form. Guarded by a
+// PUBLIC (no session) — the website's "Request a demo" form and
+// the subscription request on /pricing. Guarded by a
 // honeypot field, a per-IP rate limit and strict field validation. The reply
 // is the same whether the lead was new or merged, so it reveals nothing about
 // who is already a customer.
@@ -64,21 +66,18 @@ export async function POST(request: NextRequest) {
       preferredDate,
       message: typeof body.message === 'string' ? body.message.trim().slice(0, 2000) : ''
     };
-    // From /pricing "Request a quotation": keys and numbers only, priced here.
-    // A quotation request goes to the Platform (Plans → Quotation requests),
-    // its own row every time — not a lead in any organization. If the choice
-    // can't be priced (plan no longer offered), it is handled as a demo request.
-    const selection = parseQuoteRequest(body.quote);
-    const summary = selection
-      ? await summarizeQuoteRequest(selection).catch((error) => {
-          console.warn('[demo-request] quotation details skipped:', error instanceof Error ? error.message : error);
-          return null;
-        })
-      : null;
-    if (selection && summary) await ingestQuoteRequest({ ...contact, selection, summary, ip });
-    else await ingestDemoRequest(contact, ip);
+    // From /pricing: the picked modules, users, storage and billing cycle.
+    // Keys and numbers only, priced here. It goes to the Platform
+    // (Subscription requests), its own row every time — not a lead in any
+    // organization.
+    if (body.subscription) {
+      const catalog = publicCatalog(await loadModulePricing());
+      const bill: ModuleBill = priceModules(catalog, parseModuleSelection(catalog, body.subscription));
+      await ingestQuoteRequest({ ...contact, bill, organizationId: null, source: 'website', ip });
+    } else await ingestDemoRequest(contact, ip);
     return NextResponse.json({ ok: true });
   } catch (error) {
+    if (error instanceof ModulePricingError) return NextResponse.json({ error: error.message }, { status: 400 });
     console.error('[demo-request] failed:', error instanceof Error ? error.message : error);
     return NextResponse.json({ error: 'Something went wrong. Please call or email us instead.' }, { status: 500 });
   }

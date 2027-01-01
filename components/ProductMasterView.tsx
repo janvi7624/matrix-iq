@@ -337,7 +337,13 @@ export default function ProductMasterView({ embedded, tabs }: ProductMasterViewP
                 return (
                   <tr key={p.id}>
                     <td><input type="checkbox" aria-label={`Select ${p.name}`} checked={selected.has(p.id)} onChange={() => toggleSelect(p.id)} /></td>
-                    <td className={pageStyles.nameCell}>{p.name}</td>
+                    <td className={pageStyles.nameCell}>
+                      <span className={pageStyles.nameWithThumb}>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        {p.imageUrl ? <img className={pageStyles.thumb} src={p.imageUrl} alt="" loading="lazy" /> : <span className={pageStyles.thumbEmpty} aria-hidden="true" />}
+                        <span>{p.name}{p.category?.startsWith('Interior') && <span className={pageStyles.interiorTag} title="Linked to the Interior catalogue">Interior</span>}</span>
+                      </span>
+                    </td>
                     <td className={historyStyles.num}>{p.sku || '-'}</td>
                     <td>{p.category || '-'}</td>
                     <td>{p.department_name || '-'}</td>

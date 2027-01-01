@@ -38,6 +38,9 @@
   flex: 1 1 280px;
   min-width: 0;
 }
+/* Room for section + title + subtitle even when a page lacks one, so the app
+   bar is the same height (and its controls stay put) on every page. */
+.dark .lead { min-height: 64px; }
 
 .back {
   flex-shrink: 0;
@@ -211,4 +214,5 @@
      so a 320px phone keeps usable room for the title, which ellipsises. */
   .title { font-size: 17px; }
   .lead { gap: 8px; flex-basis: 100%; }
+  .dark .lead { min-height: 61px; }
 }

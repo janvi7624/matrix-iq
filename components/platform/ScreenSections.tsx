@@ -73,7 +73,7 @@ export default function ScreenSections({
         ? `Needs ${names(item.requires)}`
         : item.tabs.length
           ? `Includes ${item.tabs.map((t) => t.label).join(', ')}`
-          : '';
+          : (item.note ?? '');
     return (
       <button
         key={item.key}

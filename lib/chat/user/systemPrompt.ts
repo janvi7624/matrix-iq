@@ -4,7 +4,7 @@ import { chatTopics, outOfScopeReply } from './scope';
 
 // User-mode system prompt, versioned. Permissions are enforced in server code,
 // not here: this prompt only shapes how the model uses what tools return.
-export const USER_PROMPT_VERSION = 'user-v7';
+export const USER_PROMPT_VERSION = 'user-v8';
 
 const LANGUAGE: Record<ChatLanguage, string> = { en: 'English', hi: 'Hindi (Devanagari script)', gu: 'Gujarati (Gujarati script)' };
 
@@ -43,6 +43,8 @@ export function userSystemPrompt(opts: { name: string; today: string; language: 
           '- "Technical projects" (TMS) and "Sales projects" are different things: never mix them.'
         ]
       : []),
+    ...(opts.open.includes('custom_modules') ? ['- look_up_custom reads modules your organization built itself; pick the module by its key.'] : []),
+    '- find_module lists the screens this user can open. Use it for "where/how do I…", "which screen…", "what modules do I have", or when asked about a screen you cannot look up: name the screen and say what it is for; the app shows the link. It has no records: if chatCanReadRecords is false, say you can show where it is but cannot read its records.',
     '- If a result says notFound, say no such record is available to the user. Do not say whether it exists.',
     '- Refer to records by title; the app shows the links. Do not write URLs.',
     '- You are read-only: you cannot create, change, approve, delete or send anything. Say so if asked.',

@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getViewerContext } from '@/lib/viewerContext';
 import { resolveDepartmentOnlyScope } from '@/lib/departmentScope';
-import { findUserById } from '@/lib/userStore';
+import { findUserById, isLastTopAdmin } from '@/lib/userStore';
 import { listActiveEmployeesExcept, reassignEmployeeWork, ReassignmentValidationError, ReassignmentItem } from '@/lib/employeeExitStore';
+import { employeeExitRefusal } from '@/lib/employeeAccountRules';
 import { apiErrorResponse } from '@/lib/apiError';
 
 function parseItems(value: unknown): ReassignmentItem[] | null {
@@ -32,6 +33,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const exitingEmployee = await findUserById(userId);
     if (!exitingEmployee) return NextResponse.json({ error: 'Employee not found' }, { status: 404 });
 
+    const refusal = await employeeExitRefusal(viewer, exitingEmployee);
+    if (refusal) return NextResponse.json({ error: refusal.error }, { status: refusal.status });
+
     const projects = parseItems(body.reassignments.projects);
     const tasks = parseItems(body.reassignments.tasks);
     const leads = parseItems(body.reassignments.leads);
@@ -57,6 +61,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     }
 
     const setInactive = body.setInactive !== false;
+    if (setInactive && (await isLastTopAdmin(exitingEmployee))) {
+      return NextResponse.json({ error: 'This is the only top admin account left, so it cannot be exited' }, { status: 400 });
+    }
     const result = await reassignEmployeeWork({
       exitingUserId: userId,
       exitingUsername: exitingEmployee.username,

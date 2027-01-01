@@ -1,3 +1,4 @@
+import { isTopAdmin } from '@/lib/orgTopRole';
 import { NextRequest, NextResponse } from 'next/server';
 import { getViewerContext } from '@/lib/viewerContext';
 import { apiErrorResponse } from '@/lib/apiError';
@@ -34,7 +35,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const existing = await findAppreciation(id);
     if (!existing) return NextResponse.json({ error: 'Appreciation not found' }, { status: 404 });
     if (existing.status !== 'pending') return NextResponse.json({ error: 'This appreciation has already been decided' }, { status: 409 });
-    if (existing.nominated_by === viewer.userId && viewer.role !== 'superadmin') {
+    if (existing.nominated_by === viewer.userId && !isTopAdmin(viewer)) {
       return NextResponse.json({ error: 'You cannot decide an appreciation you submitted yourself' }, { status: 403 });
     }
 

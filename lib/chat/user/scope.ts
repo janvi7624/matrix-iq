@@ -14,7 +14,8 @@ const LABELS: Record<string, Record<Locale, string>> = {
   leads: { en: 'leads', gu: 'લીડ', hi: 'लीड' },
   [FOLLOW_UP_SHEET_MODULE_KEY]: { en: 'follow-ups', gu: 'ફોલો-અપ', hi: 'फॉलो-अप' },
   projects: { en: 'sales projects', gu: 'સેલ્સ પ્રોજેક્ટ', hi: 'सेल्स प्रोजेक्ट' },
-  ...Object.fromEntries(Object.entries(CHAT_SCREENS).map(([key, s]) => [key, s.topic]))
+  ...Object.fromEntries(Object.entries(CHAT_SCREENS).map(([key, s]) => [key, s.topic])),
+  custom_modules: { en: 'your custom modules', gu: 'તમારા કસ્ટમ મોડ્યુલ', hi: 'आपके कस्टम मॉड्यूल' }
 };
 const asLocale = (l: string): Locale => (l === 'gu' || l === 'hi' ? l : 'en');
 

@@ -77,7 +77,7 @@ export default function QuotationHistoryView({ title, subtitle, showXlsxExport =
     fetch('/api/auth/me')
       .then((r) => (r.ok ? r.json() : null))
       .then((me) => {
-        setCanDelete(me?.role === 'superadmin');
+        setCanDelete(!!me?.isTopAdmin);
         setOrgWide(me?.role === 'superadmin' || me?.role === 'admin');
       })
       .catch(() => setCanDelete(false));

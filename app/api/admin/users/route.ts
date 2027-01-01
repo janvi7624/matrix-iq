@@ -5,6 +5,7 @@ import { UserRole } from '@/lib/types';
 import { apiErrorResponse } from '@/lib/apiError';
 import { resolveUserAdminAuthority } from '@/lib/userAdminScope';
 import { canViewRole } from '@/lib/permissions';
+import { SUPERADMIN_NOT_ASSIGNABLE } from '@/lib/orgTopRole';
 import { requireAdminAreaViewer } from '@/lib/adminRouteViewer';
 
 // Base auth + admin/superadmin gating happens in proxy.ts (matcher:
@@ -43,10 +44,9 @@ export async function POST(request: NextRequest) {
   const activeRoles = await listActiveRoles();
   const requestedRole: UserRole = activeRoles.some((r) => r.key === body?.role) ? body.role : 'user';
 
-  // Only a superadmin may create another superadmin — an "admin" account
-  // can create/edit users but must not be able to mint itself a superuser.
-  if (requestedRole === 'superadmin' && viewer.role !== 'superadmin') {
-    return NextResponse.json({ error: 'Only a superadmin can create a superadmin account' }, { status: 403 });
+  // Nobody creates a Super Admin inside an organization (lib/orgTopRole.ts).
+  if (requestedRole === 'superadmin') {
+    return NextResponse.json({ error: SUPERADMIN_NOT_ASSIGNABLE }, { status: 403 });
   }
 
   // Below admin (manager-role accounts and department heads): non-admin roles

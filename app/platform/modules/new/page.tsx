@@ -5,6 +5,7 @@ import { listModules } from '@/lib/platform/entitlementStore';
 import { listOrganizations } from '@/lib/platform/store';
 import ModuleEditor from '@/components/platform/ModuleEditor';
 import styles from '@/components/platform/platform.module.css';
+import PageBackButton from '@/components/ui/PageBackButton';
 
 export default async function NewModulePage() {
   const viewer = await getPlatformViewerFromCookies();
@@ -14,6 +15,7 @@ export default async function NewModulePage() {
   return (
     <>
       <div className={styles.pageHeadMain}>
+        <PageBackButton fallbackRoute="/platform/modules" />
         <span className={styles.pageIcon} aria-hidden="true"><PageGlyph size={22} /></span>
         <div>
           <h1 className={styles.title}>New module</h1>

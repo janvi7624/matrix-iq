@@ -22,6 +22,11 @@ export const BRAND = {
   // embed it directly (lib/deliveryChallanPdf.ts, lib/expenseVoucherPdf.ts,
   // lib/officeOperationExpenseXlsx.ts) and jsPDF/ExcelJS want PNG, not WebP.
   logo: '/matrixiq-logo.png',
+  // The same lockup on a white card, for emails only: its black lettering
+  // disappears on the dark background mail apps use in dark mode, and they
+  // recolour CSS backgrounds but not images. The card adds an 8px border to
+  // the 40px lockup, so show it at 1.4x the lockup's height.
+  logoEmail: '/matrixiq-logo-email.png',
   // Client-facing business documents (quotation, DC, PO, vouchers, daily
   // report PDF, XLSX) are from NANTA TECH LIMITED, so they keep the company
   // logo — see lib/documentBranding.ts NANTA_DOC_LOGO.

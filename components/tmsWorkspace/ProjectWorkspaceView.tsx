@@ -130,13 +130,12 @@ export default function ProjectWorkspaceView({ projectId, currentUser }: { proje
     <AppShell
       title={project.name}
       subtitle={`${project.code}${project.client ? ` · ${project.client}` : ''}`}
-      headerActions={[{ key: 'new-task', label: 'New task', icon: <Plus size={16} />, onClick: () => setTaskForm({ task: null }), variant: 'primary' }]}
     >
-      {back}
       <div className={s.stack}>
         <section className={s.card}>
           <div className={s.head}>
             <div className={s.headTitle}>
+              <PageBackButton fallbackRoute="/tms/workspace" label="Back to projects" />
               <span className={s.projectBadge} style={{ background: project.color }} aria-hidden>
                 {project.name.slice(0, 2).toUpperCase()}
               </span>
@@ -168,6 +167,7 @@ export default function ProjectWorkspaceView({ projectId, currentUser }: { proje
               </select>
               <CommonButton size="sm" variant="outlined" leadingIcon={<Pencil size={14} />} onClick={() => setEditingProject(true)}>Edit</CommonButton>
               <CommonButton size="sm" variant="ghost" leadingIcon={<Trash2 size={14} />} onClick={deleteProject}>Delete</CommonButton>
+              <CommonButton size="sm" variant="primary" leadingIcon={<Plus size={14} />} onClick={() => setTaskForm({ task: null })}>New task</CommonButton>
             </div>
           </div>
         </section>

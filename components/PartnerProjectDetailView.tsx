@@ -306,11 +306,6 @@ export default function PartnerProjectDetailView({ projectId, partner }: { proje
       partnerName={partner.company_name}
       partnerCode={partner.partner_code}
     >
-      <div className={rd.topBar}>
-        <PageBackButton fallbackRoute="/partner/projects" rootRoute="/partner" />
-        {project.action_required && <span className={rd.pendingPill}><AlertTriangle size={13} aria-hidden="true" /> Waiting on you</span>}
-      </div>
-
       {error && !project.action_required && (
         <div className={`${rd.banner} ${rd.bannerDanger}`} role="alert">
           <XCircle size={18} aria-hidden="true" />
@@ -322,9 +317,11 @@ export default function PartnerProjectDetailView({ projectId, partner }: { proje
       <section className={sp.hero}>
         <div className={sp.heroMain}>
           <div className={sp.heroTitleRow}>
+            <PageBackButton fallbackRoute="/partner/projects" rootRoute="/partner" />
             <h2 className={sp.heroTitle}>{project.project_name || project.company}</h2>
             <span className={`${sp.stagePill} ${statusTone}`}>{statusLabel}</span>
             <span className={sp.pillNeutral}>{project.reference}</span>
+            {project.action_required && <span className={rd.pendingPill}><AlertTriangle size={13} aria-hidden="true" /> Waiting on you</span>}
           </div>
           <dl className={sp.heroFacts}>
             <div><dt>Customer</dt><dd>{project.company || project.client_name || '—'}</dd></div>

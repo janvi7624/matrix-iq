@@ -2,13 +2,17 @@ import type { ChatModuleSwitches } from '../screens';
 import { SCOPE_ENTRY, type StoredTool } from './conversationStore';
 import { USER_TOOLS } from './tools';
 import { lookUpTool } from './tools/lookUp';
+import { findModuleTool, MODULE_GUIDE_KEY } from './tools/moduleGuide';
+import { lookUpCustomTool } from './tools/customLookUp';
 import type { ChatTool } from './tools/types';
 
 /** Tools switched on for chat AND open to this user. `open` = openChatModules(). Each tool still checks access when it runs. */
 export function offeredTools(enabled: Partial<ChatModuleSwitches>, open: string[]): ChatTool[] {
-  const own = USER_TOOLS.filter((t) => t.module !== 'screens' && enabled[t.module] && t.opensWith.some((k) => open.includes(k)));
+  const own = USER_TOOLS.filter((t) => t.module !== 'screens' && t.module !== 'guide' && t.module !== 'custom' && enabled[t.module] && t.opensWith.some((k) => open.includes(k)));
   const screens = lookUpTool(open.filter((k) => enabled[k as keyof ChatModuleSwitches]));
-  return screens ? [...own, screens] : own;
+  const guide = open.includes(MODULE_GUIDE_KEY) ? [findModuleTool(open)] : [];
+  const custom = enabled.custom_modules ? lookUpCustomTool(open) : null;
+  return [...own, ...(screens ? [screens] : []), ...(custom ? [custom] : []), ...guide];
 }
 
 type Saved = { role: 'user' | 'assistant'; tools_used: StoredTool[] };

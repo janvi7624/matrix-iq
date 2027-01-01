@@ -16,6 +16,7 @@ import { Field } from './ui/Field';
 import FilterBar from './ui/FilterBar';
 import Dropdown from './ui/Dropdown';
 import PageBackButton from './ui/PageBackButton';
+import BackTitle from './ui/BackTitle';
 import RowActions from './ui/RowActions';
 import EmptyState from './ui/EmptyState';
 import { SkeletonTable } from './ui/Skeleton';
@@ -186,6 +187,7 @@ function categoryLabel(group: string, department: string): string {
 }
 
 function PoRegisterForm({
+  back,
   record,
   products,
   productsLoading,
@@ -193,6 +195,8 @@ function PoRegisterForm({
   onSaved,
   previous
 }: {
+  /** The page's Back button, shown beside the form's heading. */
+  back: React.ReactNode;
   /** Earlier POs — a repeat customer's billing details are copied from their last PO. */
   previous: Row[];
   record: Row | null;
@@ -406,12 +410,14 @@ function PoRegisterForm({
 
   return (
     <div className={historyStyles.wizardCard}>
-      <h2 className={historyStyles.wizardCardTitle}>
-        <ClipboardList size={22} /> {record ? `Edit PO ${record.po_number}` : 'New PO'}
-      </h2>
-      <div className={historyStyles.wizardCardHint}>
-        Only PO Date, PO Number and Customer Name are needed now — dispatch and invoice details can be filled in later.
-      </div>
+      <BackTitle back={back}>
+        <h2 className={historyStyles.wizardCardTitle}>
+          <ClipboardList size={22} /> {record ? `Edit PO ${record.po_number}` : 'New PO'}
+        </h2>
+        <div className={historyStyles.wizardCardHint}>
+          Only PO Date, PO Number and Customer Name are needed now — dispatch and invoice details can be filled in later.
+        </div>
+      </BackTitle>
 
       <div className={styles.formSection}>Order</div>
       <div className={styles.formGrid}>
@@ -752,7 +758,7 @@ function DetailField({ label, children }: { label: string; children: React.React
   );
 }
 
-function PoRegisterDetail({ record, srNo, today, downloading, onDownload, onEdit, onDelete }: { record: Row; srNo: number | undefined; today: string; downloading: boolean; onDownload: () => void; onEdit: () => void; onDelete: () => void }) {
+function PoRegisterDetail({ record, srNo, today, downloading, onBack, onDownload, onEdit, onDelete }: { record: Row; srNo: number | undefined; today: string; downloading: boolean; onBack: () => void; onDownload: () => void; onEdit: () => void; onDelete: () => void }) {
   const items = record.item_description.split('\n').map((l) => l.trim()).filter(Boolean);
   const shipments = record.dispatches ?? [];
   // Only worth a per-product breakdown once the PO has real line items;
@@ -766,7 +772,8 @@ function PoRegisterDetail({ record, srNo, today, downloading, onDownload, onEdit
     <>
       <section className={`${styles.panel} ${styles.detailHead}`}>
         <div className={styles.detailTitleRow}>
-          <div className={styles.miniMain}>
+          <PageBackButton onBack={onBack} label="Back to PO Register" />
+          <div className={styles.miniMain} style={{ flex: '1 1 200px' }}>
             <div className={styles.detailKicker}>PO{srNo ? ` · Sr No ${srNo}` : ''}</div>
             <h2 className={styles.detailTitle}>{record.po_number}</h2>
             <div className={styles.detailSub}>{record.customer_name}</div>
@@ -1174,10 +1181,8 @@ export default function PoRegisterView({ currentUserName = '' }: { currentUserNa
         title={editing ? `Edit PO ${editing.po_number}` : 'New PO'}
         subtitle="Regular customer POs — order, delivery, dispatch and invoice in one register."
       >
-        <div className={styles.formTopBar}>
-          <PageBackButton onBack={closeForm} label={viewing ? `Back to PO ${viewing.po_number}` : 'Back to PO Register'} />
-        </div>
         <PoRegisterForm
+          back={<PageBackButton onBack={closeForm} label={viewing ? `Back to PO ${viewing.po_number}` : 'Back to PO Register'} />}
           key={editing?.id ?? 'new'}
           record={editing}
           previous={rows}
@@ -1196,14 +1201,12 @@ export default function PoRegisterView({ currentUserName = '' }: { currentUserNa
         title={`PO ${viewing.po_number}`}
         subtitle={`${viewing.customer_name} · PO dated ${formatDate(viewing.po_date)}`}
       >
-        <div className={styles.formTopBar}>
-          <PageBackButton onBack={() => setViewingId(null)} label="Back to PO Register" />
-        </div>
         <PoRegisterDetail
           record={viewing}
           srNo={srNo.get(viewing.id)}
           today={today}
           downloading={pdfFor === viewing.id}
+          onBack={() => setViewingId(null)}
           onDownload={() => void handleDownloadPdf(viewing)}
           onEdit={() => setEditing(viewing)}
           onDelete={() => void handleDelete(viewing)}

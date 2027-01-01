@@ -93,6 +93,7 @@ function toRecord(row: Model, totals: { total: number; count: number; totalInWor
     month: p.month as number,
     year: p.year as number,
     status: p.status as ReimbursementSheetStatus,
+    submitted_at: p.submitted_at ? String(p.submitted_at) : null,
     manager_id: (p.manager_id as string) || null,
     manager_name: userName(manager),
     manager_action_at: p.manager_action_at ? String(p.manager_action_at) : null,
@@ -208,7 +209,7 @@ async function submit(id: string): Promise<ReimbursementSheetRecord | null> {
   const allowed: ReimbursementSheetStatus[] = ['draft', 'manager_change_requested', 'hr_change_requested'];
   if (!allowed.includes(p.status as ReimbursementSheetStatus)) return null;
 
-  await row.update({ status: 'submitted', change_request_remarks: null, change_requested_by: null } as never);
+  await row.update({ status: 'submitted', submitted_at: new Date(), change_request_remarks: null, change_requested_by: null } as never);
   return fetchWithTotals(row);
 }
 
@@ -224,7 +225,7 @@ async function submitDirectToHr(id: string): Promise<ReimbursementSheetRecord | 
   const allowed: ReimbursementSheetStatus[] = ['draft', 'manager_change_requested', 'hr_change_requested'];
   if (!allowed.includes(p.status as ReimbursementSheetStatus)) return null;
 
-  await row.update({ status: 'manager_approved', change_request_remarks: null, change_requested_by: null } as never);
+  await row.update({ status: 'manager_approved', submitted_at: new Date(), change_request_remarks: null, change_requested_by: null } as never);
   return fetchWithTotals(row);
 }
 

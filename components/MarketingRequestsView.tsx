@@ -51,6 +51,7 @@ import CommonChip from './ui/CommonChip';
 import FilterBar from './ui/FilterBar';
 import SegmentedToggle from './ui/SegmentedToggle';
 import PageBackButton from './ui/PageBackButton';
+import BackTitle from './ui/BackTitle';
 import TablePager, { usePagination } from './ui/TablePager';
 import SharedStatusBadge, { StatusTone } from './ui/StatusBadge';
 import SharedPriorityBadge, { PriorityTone } from './ui/PriorityBadge';
@@ -276,7 +277,7 @@ function ProductCategoryBadge({ category }: { category: MarketingProductCategory
 // Visual Workflow Stepper
 // ---------------------------------------------------------------------------
 
-function WorkflowStepper({ record: r }: { record: MarketingRequestRecord }) {
+function WorkflowStepper({ record: r, back }: { record: MarketingRequestRecord; back?: React.ReactNode }) {
   const isSubmittedDone = r.status !== 'submitted';
   const isMarketingDone = ['pending_technical_review', 'technical_approved', 'tech_changes_requested', 'marketing_final_review', 'completed'].includes(r.status);
   const isTechnicalDone = ['technical_approved', 'tech_changes_requested', 'marketing_final_review', 'completed'].includes(r.status);
@@ -317,37 +318,39 @@ function WorkflowStepper({ record: r }: { record: MarketingRequestRecord }) {
 
   return (
     <div className={styles.stepperCard}>
-      <div className={styles.stepperTitle}>
-        Progress
-      </div>
-      <div className={styles.stepperRow}>
-        {steps.map((s, idx) => {
-          let colorClass = '';
+      <BackTitle back={back}>
+        <div className={styles.stepperTitle}>
+          Progress
+        </div>
+        <div className={styles.stepperRow}>
+          {steps.map((s, idx) => {
+            let colorClass = '';
 
-          if (s.done) {
-            colorClass = styles.stepBadgeDone;
-          } else if (s.warning) {
-            colorClass = styles.stepBadgeWarning;
-          } else if (s.active) {
-            colorClass = styles.stepBadgeActive;
-          }
+            if (s.done) {
+              colorClass = styles.stepBadgeDone;
+            } else if (s.warning) {
+              colorClass = styles.stepBadgeWarning;
+            } else if (s.active) {
+              colorClass = styles.stepBadgeActive;
+            }
 
-          return (
-            <div key={s.label} className={styles.stepWrap}>
-              <div
-                className={`${styles.stepBadge} ${colorClass} ${s.active ? styles.stepBadgeBold : ''}`}
-              >
-                {s.done ? <Check size={13} /> : s.warning ? <AlertTriangle size={13} /> : s.active ? <Clock size={13} /> : <span className={styles.stepIndexNum}>{idx + 1}</span>}
-                <div>
-                  <div>{s.label}</div>
-                  <div className={styles.stepSub}>{s.sub}</div>
+            return (
+              <div key={s.label} className={styles.stepWrap}>
+                <div
+                  className={`${styles.stepBadge} ${colorClass} ${s.active ? styles.stepBadgeBold : ''}`}
+                >
+                  {s.done ? <Check size={13} /> : s.warning ? <AlertTriangle size={13} /> : s.active ? <Clock size={13} /> : <span className={styles.stepIndexNum}>{idx + 1}</span>}
+                  <div>
+                    <div>{s.label}</div>
+                    <div className={styles.stepSub}>{s.sub}</div>
+                  </div>
                 </div>
+                {idx < steps.length - 1 && <ArrowRight size={13} className={styles.stepArrowIcon} />}
               </div>
-              {idx < steps.length - 1 && <ArrowRight size={13} className={styles.stepArrowIcon} />}
-            </div>
-          );
-        })}
-      </div>
+            );
+          })}
+        </div>
+      </BackTitle>
     </div>
   );
 }
@@ -381,6 +384,8 @@ interface RowProps {
   onEdit: (id: string, payload: EditRequestPayload) => Promise<boolean>;
   /** Render the request's full detail (the /marketing-requests/[id] page) instead of a table row. */
   asPage?: boolean;
+  /** That page's Back button, shown in the progress card. */
+  back?: React.ReactNode;
 }
 
 interface DeadlinePayload {
@@ -667,7 +672,8 @@ function MarketingRequestRow({
   onDeadline,
   onRequestChanges,
   onEdit,
-  asPage = false
+  asPage = false,
+  back
 }: RowProps) {
   const toast = useToast();
   const promptText = usePrompt();
@@ -952,7 +958,7 @@ function MarketingRequestRow({
   const detailBody = (
           <div className={styles.detailWrap}>
             {/* Visual Workflow Stepper */}
-            <WorkflowStepper record={r} />
+            <WorkflowStepper record={r} back={back} />
 
             {/* Assignment acceptance gate — the assigned member must confirm
                 availability before they can do any work on this request. */}
@@ -2047,9 +2053,11 @@ function MarketingRequestsViewContent({ currentUser, isReviewer, isMarketingTeam
         subtitle={record ? `Marketing request · raised by ${record.creator_name || record.created_by || '-'} on ${formatDate(record.created_at)}` : 'Marketing request'}
       >
         <div className={styles.detailPage}>
-          <div className={styles.newTopBar}>
-            <PageBackButton onBack={back} label="Back to Marketing Requests" />
-          </div>
+          {(!record || record.status === 'draft') && (
+            <div className={styles.newTopBar}>
+              <PageBackButton onBack={back} label="Back to Marketing Requests" />
+            </div>
+          )}
           {loading && !record ? (
             <SkeletonPage stats={4} columns={4} />
           ) : !record ? (
@@ -2069,6 +2077,7 @@ function MarketingRequestsViewContent({ currentUser, isReviewer, isMarketingTeam
           ) : (
             <MarketingRequestRow
               asPage
+              back={<PageBackButton onBack={back} label="Back to Marketing Requests" />}
               record={record}
               currentUser={currentUser}
               isReviewer={isReviewer}
@@ -2105,10 +2114,8 @@ function MarketingRequestsViewContent({ currentUser, isReviewer, isMarketingTeam
     >
       {mode === 'new' && (
         <>
-          <div className={styles.newTopBar}>
-            <PageBackButton onBack={() => { setMode('list'); setDraftEditing(null); loadRequests(); }} label="Back to workflow board" />
-          </div>
           <MarketingRequestWizard
+            back={<PageBackButton onBack={() => { setMode('list'); setDraftEditing(null); loadRequests(); }} label="Back to workflow board" />}
             key={draftEditing?.id || 'new'}
             creating={creating}
             onSubmit={handleSubmitRequest}

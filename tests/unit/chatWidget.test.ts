@@ -3,6 +3,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 const state = vi.hoisted(() => ({ viewer: null as null | { orgId: string; name: string }, userEnabled: true, allowed: ['stub'] as string[] }));
+vi.mock('../../lib/chat/orgAiKeys', () => ({ chatEnvFor: async () => ({ env: process.env, ownKeys: false }) }));
 vi.mock('../../components/ui/AppLink', () => ({ default: (p: { href: string; children: unknown }) => createElement('a', { href: p.href }, p.children as never) }));
 vi.mock('../../lib/auth', () => ({ getSessionFromRequest: vi.fn(async () => null) }));
 vi.mock('../../lib/chat/user/chatViewer', () => ({ buildChatViewer: vi.fn(async () => state.viewer) }));

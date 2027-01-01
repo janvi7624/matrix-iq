@@ -67,6 +67,8 @@ export interface AttemptRecord {
   settledUsd: number;
   usage: ChatUsage | null;
   outcome: 'ok' | ChatErrorCode;
+  /** HTTP status and known error words, for ai_runs. */
+  detail?: string;
 }
 
 export interface GuardedChatOutcome {
@@ -128,11 +130,13 @@ export async function* guardedChatStream(
     let emitted = false;
     let usage: ChatUsage | null = null;
     let failure: ChatErrorCode | null = null;
+    let detail: string | undefined;
     try {
       for await (const ev of provider.stream(req)) {
         if (ev.type === 'error') {
           failure = ev.code;
-          if (emitted || ev.code === 'aborted') yield ev;
+          detail = ev.detail;
+          if (emitted || ev.code === 'aborted') yield { type: 'error', code: ev.code };
           break;
         }
         if (ev.type === 'done') usage = ev.usage;
@@ -144,7 +148,7 @@ export async function* guardedChatStream(
       // Runs on normal end, failure, AND early exit by the consumer.
       const actual = settledUsd(provider.name, provider.model, cost.pricing, usage, reserveUsd);
       await cost.ledger.settle(reservationId, actual);
-      outcome.attempts.push({ provider: provider.name, reservedUsd: reserveUsd, settledUsd: actual, usage, outcome: failure ?? 'ok' });
+      outcome.attempts.push({ provider: provider.name, reservedUsd: reserveUsd, settledUsd: actual, usage, outcome: failure ?? 'ok', ...(detail && { detail }) });
     }
     if (!failure) return;
     lastError = failure;

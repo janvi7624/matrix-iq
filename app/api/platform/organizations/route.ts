@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getClientIp } from '@/lib/requestIp';
 import { getPlatformViewer, platformCan } from '@/lib/platform/viewer';
 import { listOrganizations } from '@/lib/platform/store';
+import { ModulePricingError } from '@/lib/platform/modulePricing';
 import { createOrganization, OrganizationInputError, validateNewOrganization } from '@/lib/platform/createOrganization';
 
 export async function GET(request: NextRequest) {
@@ -20,7 +21,7 @@ export async function POST(request: NextRequest) {
     const created = await createOrganization(input, { id: viewer.id, email: viewer.email, ip: getClientIp(request) });
     return NextResponse.json(created, { status: 201 });
   } catch (error) {
-    if (error instanceof OrganizationInputError) return NextResponse.json({ error: error.message }, { status: 400 });
+    if (error instanceof OrganizationInputError || error instanceof ModulePricingError) return NextResponse.json({ error: error.message }, { status: 400 });
     if (error instanceof Error && /Username already exists/.test(error.message)) return NextResponse.json({ error: error.message }, { status: 400 });
     console.error('[platform] create organization failed', error);
     return NextResponse.json({ error: 'Could not create the organization.' }, { status: 500 });

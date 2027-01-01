@@ -1,0 +1,31 @@
+.wrap { display: flex; flex-direction: column; gap: 10px; }
+.title { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--mx-ink-muted); }
+
+/* Where the request is now, in one line. */
+.now { padding: 9px 12px; border: 1px solid; border-radius: 10px; font-size: 13.5px; font-weight: 700; }
+.wait { background: var(--mx-amber-50); border-color: var(--mx-amber-200); color: var(--mx-amber-800); }
+.ok { background: var(--mx-green-50); border-color: var(--mx-green-200); color: var(--mx-green-800); }
+.bad { background: var(--mx-red-50); border-color: var(--mx-red-200); color: var(--mx-red-800); }
+
+.list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.step { position: relative; display: flex; gap: 12px; padding-bottom: 16px; }
+.step:last-child { padding-bottom: 0; }
+.step:not(:last-child)::before { content: ''; position: absolute; left: 12px; top: 26px; bottom: 0; width: 2px; background: var(--mx-border-strong); }
+.done:not(:last-child)::before { background: var(--mx-green-600); }
+
+.dot { flex-shrink: 0; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; border: 2px solid var(--mx-border-strong); background: var(--mx-gray-50); color: var(--mx-ink-muted); font-size: 12px; font-weight: 700; }
+.done .dot { background: var(--mx-green-600); border-color: var(--mx-green-600); color: #fff; }
+.current .dot { background: var(--mx-amber-100); border-color: var(--mx-amber-500); color: var(--mx-amber-800); }
+.returned .dot { background: var(--mx-red-50); border-color: var(--mx-red-800); color: var(--mx-red-800); }
+
+.body { min-width: 0; flex: 1; padding-top: 3px; }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.label { font-size: 14px; font-weight: 700; color: var(--mx-ink); }
+.later .label, .skipped .label { color: var(--mx-ink-muted); font-weight: 600; }
+
+.pill { flex-shrink: 0; padding: 2px 10px; border-radius: 999px; background: var(--mx-gray-100); color: var(--mx-ink-muted); font-size: 12px; font-weight: 700; }
+.done .pill { background: var(--mx-green-50); color: var(--mx-green-800); }
+.current .pill { background: var(--mx-amber-100); color: var(--mx-amber-800); }
+.returned .pill { background: var(--mx-red-50); color: var(--mx-red-800); }
+
+.meta { margin-top: 2px; font-size: 12.5px; color: var(--mx-ink-muted); overflow-wrap: anywhere; }

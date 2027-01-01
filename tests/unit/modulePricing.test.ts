@@ -1,0 +1,192 @@
+import { describe, expect, it } from 'vitest';
+import type { ScreenSection } from '../../lib/platform/screenPlan';
+import {
+  ADMIN_DEPARTMENT,
+  adminOffer,
+  billRows,
+  buildModuleCatalog,
+  DEFAULT_MODULE_PRICING,
+  ModulePricingError,
+  parseModulePricingSettings,
+  parseModuleSelection,
+  pickModules,
+  priceModules,
+  publicCatalog,
+  startingModulePrices,
+  type ModulePriceRow,
+  type ModulePricingSettings,
+  type ModuleSelection
+} from '../../lib/platform/modulePricing';
+import { commercialPrices } from '../../lib/platform/moduleSeedPrices';
+import { subscriptionProfile } from '../../lib/platform/moduleSubscription';
+import { CUSTOM_PLAN_ID, orgMonthlyBill, readOrgBilling } from '../../lib/platform/pricingShared';
+import { DEFAULT_PRICING_RULES } from '../../lib/platform/subscriptionPricing';
+
+const item = (key: string, moduleKey: string | null, requires: string[] = []) => ({ key, label: key.toUpperCase(), moduleKey, requires, tabs: [] });
+const SECTIONS: ScreenSection[] = [
+  { label: ADMIN_DEPARTMENT, items: [item('users', null), item('audit', 'auditLog'), item('lead-rules', 'metaLeads', ['leads'])] },
+  { label: 'Sales', items: [item('leads', 'leads'), item('quotes', 'quotations', ['projects']), item('projects', 'projects')] },
+  { label: 'HR', items: [item('leave', 'attendance'), item('unpriced', 'interior'), item('needs-unpriced', 'support', ['unpriced'])] }
+];
+const prices = (over: Record<string, Partial<ModulePriceRow>> = {}) =>
+  new Map<string, ModulePriceRow>(
+    Object.entries({ audit: 200, 'lead-rules': 300, leads: 500, quotes: 2000, projects: 1000, leave: 0, 'needs-unpriced': 100 }).map(([k, price]) => [k, { price, status: 'active', ...over[k] }])
+  );
+const make = (settings: Partial<ModulePricingSettings> = {}, over: Record<string, Partial<ModulePriceRow>> = {}) =>
+  buildModuleCatalog(SECTIONS, prices(over), { settings: { ...DEFAULT_MODULE_PRICING, ...settings }, yearlyDiscountPct: 10, gstRate: 18 });
+const sel = (over: Partial<ModuleSelection> = {}): ModuleSelection => ({ modules: ['leads'], users: 10, storageGb: 50, cycle: 'monthly', ...over });
+
+describe('priceModules', () => {
+  it('adds modules, users and storage, then GST (the examples of the spec)', () => {
+    const bill = priceModules(make(), sel());
+    expect(bill.users.total).toBe(1000); // 10 × ₹100
+    expect(bill.storage.total).toBe(500); // 50 × ₹10
+    expect(bill.monthlySubtotal).toBe(2000);
+    expect(bill.gst).toBe(360);
+    expect(bill.total).toBe(2360);
+    expect(bill.yearlyDiscount).toBe(0);
+  });
+
+  it('takes the yearly discount off 12 months and charges GST on what is left', () => {
+    const bill = priceModules(make(), sel({ cycle: 'yearly' }));
+    expect([bill.periodSubtotal, bill.yearlyDiscount, bill.taxable, bill.gst, bill.total]).toEqual([24000, 2400, 21600, 3888, 25488]);
+    expect(bill.monthlyEquivalent).toBe(1800);
+  });
+
+  it('charges one Administration fee below the threshold, however many are picked', () => {
+    const one = priceModules(make(), sel({ modules: ['leads', 'audit'] }));
+    const two = priceModules(make(), sel({ modules: ['leads', 'audit', 'lead-rules'] }));
+    expect([one.admin.mode, one.admin.total, one.monthlySubtotal]).toEqual(['fee', 1000, 3000]);
+    expect(two.monthlySubtotal).toBe(3000);
+    expect(one.admin.toFree).toBe(5000);
+  });
+
+  it('charges no fee when no Administration module is picked', () => {
+    expect(priceModules(make(), sel()).admin).toMatchObject({ mode: 'none', total: 0 });
+  });
+
+  it('makes Administration free exactly at the threshold, not a paisa before', () => {
+    const at = (userPrice: number) => priceModules(make({ userPrice }), sel({ modules: ['leads', 'audit'], users: 1, storageGb: 0 }));
+    expect(at(6500).admin).toMatchObject({ mode: 'free', total: 0, qualifying: 7000, toFree: 0 });
+    expect(at(6499.99).admin).toMatchObject({ mode: 'fee', total: 1000, toFree: 0.01 });
+  });
+
+  it('the fee itself never helps to reach the threshold, and yearly billing uses the same monthly test', () => {
+    const c = make({ adminThreshold: 2500, adminFee: 1000 });
+    expect(priceModules(c, sel({ modules: ['leads', 'audit'] })).admin.mode).toBe('fee');
+    expect(priceModules(c, sel({ modules: ['leads', 'audit'], cycle: 'yearly' })).admin.mode).toBe('fee');
+  });
+
+  it('charges each Administration module its own price when the rule is off', () => {
+    const bill = priceModules(make({ adminRuleEnabled: false }), sel({ modules: ['leads', 'audit', 'lead-rules'] }));
+    expect([bill.admin.mode, bill.admin.total, bill.monthlySubtotal]).toEqual(['priced', 500, 2500]);
+  });
+
+  it('charges only storage above the included GB, and nothing for users when user pricing is off', () => {
+    const bill = priceModules(make({ includedStorageGb: 20, userPricingEnabled: false }), sel());
+    expect([bill.storage.chargedGb, bill.storage.total, bill.users.total]).toEqual([30, 300, 0]);
+    expect(priceModules(make({ includedStorageGb: 20, storageEnabled: false }), sel()).storage).toMatchObject({ gb: 20, total: 0 });
+  });
+
+  it('works in paise, so amounts never drift', () => {
+    const bill = priceModules(make({ userPrice: 0.1, storagePrice: 0.1 }), sel({ modules: ['leave'], users: 3, storageGb: 0, cycle: 'yearly' }));
+    expect([bill.monthlySubtotal, bill.periodSubtotal, bill.yearlyDiscount, bill.gst, bill.total]).toEqual([0.3, 3.6, 0.36, 0.58, 3.82]);
+  });
+
+  it('counts a repeated module once and never charges an always-on one', () => {
+    expect(priceModules(make(), sel({ modules: ['leads', 'leads', 'users'] })).moduleTotal).toBe(500);
+  });
+
+  it('takes an agreed discount off before the yearly discount and GST', () => {
+    const bill = priceModules(make(), sel({ cycle: 'yearly' }), { type: 'percent', value: 50 });
+    expect([bill.monthlyGross, bill.specialDiscount, bill.monthlySubtotal, bill.taxable]).toEqual([2000, 1000, 1000, 10800]);
+  });
+
+  it('lists the bill in the order it is worked out', () => {
+    expect(billRows(priceModules(make(), sel())).at(-1)).toEqual(['Payable per month', '₹2,360']);
+  });
+});
+
+describe('parseModuleSelection (what the server accepts)', () => {
+  const c = make({ minUsers: 5 }, { leave: { status: 'inactive' } });
+  const refuse = (over: Record<string, unknown>) => () => parseModuleSelection(c, { ...sel(), ...over });
+
+  it('drops repeats, always-on modules and every amount a browser sends', () => {
+    expect(parseModuleSelection(c, { ...sel({ modules: ['leads', 'leads', 'users'] }), total: 1, userPrice: 0 })).toEqual(sel());
+  });
+  it('refuses unknown, inactive, unpriced and incomplete choices', () => {
+    expect(refuse({ modules: ['nope'] })).toThrow(ModulePricingError);
+    expect(refuse({ modules: ['leave'] })).toThrow(/LEAVE can’t be selected/);
+    expect(refuse({ modules: ['unpriced'] })).toThrow(/Price on request/);
+    expect(refuse({ modules: ['needs-unpriced'] })).toThrow(/Needs UNPRICED/);
+    expect(refuse({ modules: ['quotes'] })).toThrow(/QUOTES needs PROJECTS/);
+    expect(refuse({ modules: [] })).toThrow(/at least one/);
+  });
+  it('refuses wrong users, storage and cycle', () => {
+    for (const users of [4, 5.5, -1, 'x', '', null, 1e9]) expect(refuse({ users })).toThrow(/Users/);
+    for (const storageGb of [-1, 1.5, '', null]) expect(refuse({ storageGb })).toThrow(/Storage/);
+    expect(refuse({ cycle: 'weekly' })).toThrow(/monthly or yearly/);
+  });
+});
+
+describe('the catalog', () => {
+  it('shows what customers can pick, hiding inactive modules', () => {
+    const shown = publicCatalog(make({}, { leave: { status: 'inactive' } })).modules;
+    expect(shown.some((m) => m.key === 'leave')).toBe(false);
+    expect(shown.find((m) => m.key === 'users')).toMatchObject({ included: true, price: 0, blocked: null });
+    expect(shown.every((m) => m.updatedBy === '')).toBe(true);
+  });
+  it('an Administration module needs no price while the rule is on', () => {
+    const noPrice = new Map([...prices()].filter(([k]) => k !== 'audit'));
+    const build = (adminRuleEnabled: boolean) => buildModuleCatalog(SECTIONS, noPrice, { settings: { ...DEFAULT_MODULE_PRICING, adminRuleEnabled }, yearlyDiscountPct: 10, gstRate: 18 }).modules.find((m) => m.key === 'audit')!;
+    expect(build(true).blocked).toBeNull();
+    expect(build(false).blocked).toBe('Price on request');
+  });
+  it('states the offer from the live count and threshold', () => {
+    expect(adminOffer(make())).toBe('Get all 3 Administration modules FREE when your monthly subscription reaches ₹7,000.');
+    expect(adminOffer(make({ adminRuleEnabled: false }))).toBeNull();
+  });
+  it('picks what a module needs, and drops what needs it', () => {
+    const c = make();
+    expect(pickModules(c, [], ['quotes'], true)).toMatchObject({ next: ['quotes', 'projects'], also: [{ key: 'projects' }] });
+    expect(pickModules(c, ['quotes', 'projects', 'leads'], ['projects'], false).next).toEqual(['leads']);
+    expect(pickModules(c, [], ['unpriced', 'users'], true).next).toEqual([]);
+  });
+});
+
+describe('settings', () => {
+  it('keeps what is not sent and refuses wrong numbers', () => {
+    expect(parseModulePricingSettings({ userPrice: '149.999' })).toMatchObject({ userPrice: 150, storagePrice: 10, adminRuleEnabled: true });
+    for (const bad of [{ userPrice: -1 }, { userPrice: '' }, { minUsers: 0 }, { includedStorageGb: 1.5 }, { adminThreshold: 'x' }]) expect(() => parseModulePricingSettings(bad)).toThrow(ModulePricingError);
+  });
+});
+
+describe('starting prices', () => {
+  it('shares a commercial price between its modules and leaves one without a price unset', () => {
+    const sections: ScreenSection[] = [{ label: 'A', items: [item('a1', 'a'), item('a2', 'a'), item('a3', 'a'), item('b', 'b'), item('c', 'c'), item('core', null)] }];
+    expect([...startingModulePrices(sections, new Map([['a', 999], ['b', 0]]))]).toEqual([['a1', 330], ['a2', 330], ['a3', 330], ['b', 0]]);
+  });
+  it('uses today’s rules for features that had no price of their own', () => {
+    const f = (key: string, unitPrice: number, priced = true) => ({ key, kind: 'feature' as const, unitPrice, priced });
+    const out = commercialPrices([f('tms', 999), f('expenses', 599), f('leads', 0, false), f('quotations', 0, false)]);
+    expect(Object.fromEntries(out)).toEqual({ tms: 999, expenses: 599, leads: 0, quotations: 599 });
+  });
+});
+
+describe('the organization’s billing after activation', () => {
+  const bill = priceModules(make(), sel({ modules: ['leads', 'quotes', 'projects', 'audit'], cycle: 'yearly' }), { type: 'amount', value: 100 });
+  const discount = { type: 'amount' as const, value: 100 };
+  const profile = subscriptionProfile(bill, ['leads', 'quotations', 'projects', 'auditLog', 'interior'], { discount, tiers: DEFAULT_PRICING_RULES.tiers, by: 'x', at: new Date(0) });
+  const read = readOrgBilling(profile);
+
+  it('is billed exactly the agreed monthly amount, and extra users at the agreed rate', () => {
+    const at = (employees: number) => orgMonthlyBill({ plan: null, custom: read.custom, addOns: read.addOns, employees, lock: read.lock, discount: read.discount }).total;
+    expect(at(10)).toBe(bill.monthlySubtotal);
+    expect(at(12)).toBe(bill.monthlySubtotal + 200);
+  });
+  it('keeps the yearly discount it was agreed at and unlocks every picked module', () => {
+    expect([profile.plan, read.cycle, read.lock?.annualDiscountPct]).toEqual([CUSTOM_PLAN_ID, 'yearly', 10]);
+    expect(read.custom?.modules).toEqual(['leads', 'quotations', 'projects', 'auditLog']);
+    expect(read.addOns).toEqual([{ key: 'module:interior', priceMonthly: 0 }]);
+  });
+});

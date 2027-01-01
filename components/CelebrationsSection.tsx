@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Cake, Award, PartyPopper } from 'lucide-react';
+import { Cake, Award } from 'lucide-react';
 import CommonButton from './ui/CommonButton';
 import styles from './celebrations.module.css';
 
@@ -70,7 +70,6 @@ function CelebrationCard({ entry, type }: { entry: CelebrationEntry; type: 'birt
       <div className={styles.celebrationBody}>
         <div className={styles.celebrationNameRow}>
           <span className={styles.celebrationName}>{entry.name}</span>
-          {entry.isToday && <PartyPopper size={13} color="var(--tone-color)" />}
         </div>
         <div className={styles.celebrationMeta}>
           {entry.department || '—'}

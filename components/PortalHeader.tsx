@@ -9,7 +9,7 @@ import { useShellData } from '@/lib/shellDataStore';
 import MatrixIqMark from './MatrixIqMark';
 import GlobalSearch from './GlobalSearch';
 import NotificationBell from './NotificationBell';
-import CommonHeader, { CommonHeaderAction, CommonHeaderMenuItem } from './ui/CommonHeader';
+import CommonHeader from './ui/CommonHeader';
 import CommonButton from './ui/CommonButton';
 import { usePublishHeaderHeight } from './ui/usePublishHeaderHeight';
 import styles from './quotationHistory.module.css';
@@ -20,16 +20,14 @@ import { clearFetchCache } from '@/lib/fetchCached';
 export interface PortalHeaderProps {
   title: string;
   subtitle: string;
-  /** Page-specific header actions, shown before the bell/log-out controls. */
-  headerActions?: CommonHeaderAction[];
-  headerMenu?: CommonHeaderMenuItem[];
 }
 
 // The internal application bar — a thin wrapper that feeds the app-level
 // pieces (logo, module breadcrumb, global search, notifications, log out)
 // into the shared CommonHeader, so every page gets the same
-// [back][title][actions] layout from one component.
-export default function PortalHeader({ title, subtitle, headerActions, headerMenu }: PortalHeaderProps) {
+// [title][search][bell][log out] layout from one component. Page buttons go in
+// the page itself, never here, so these controls never move.
+export default function PortalHeader({ title, subtitle }: PortalHeaderProps) {
   const router = useRouter();
   const pathname = usePathname();
 
@@ -77,8 +75,6 @@ export default function PortalHeader({ title, subtitle, headerActions, headerMen
       }
       showSearch
       search={<GlobalSearch />}
-      rightActions={headerActions}
-      menuItems={headerMenu}
       customActions={
         <>
           <NotificationBell />

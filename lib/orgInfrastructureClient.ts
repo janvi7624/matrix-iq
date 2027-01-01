@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getViewerContext, type ViewerContext } from './viewerContext';
+import { isTopAdmin } from './orgTopRole';
 import { requestOrgId } from './tenant/requestOrg';
 import { logPlatformAction } from './platform/store';
 
 // Organization side of infrastructure (/settings/infrastructure,
-// docs/enterprise-saas-audit.md §15): the organization's Super Admin only.
+// docs/enterprise-saas-audit.md §15): the organization's top admin only.
 // The organization comes from the signed-in session, never from the request.
 // Every action leaves a line in the Platform audit log.
 
@@ -18,7 +19,7 @@ export interface OrgInfraContext {
 export async function orgInfrastructureClient(request: NextRequest): Promise<OrgInfraContext | NextResponse> {
   const viewer = await getViewerContext(request);
   if (!viewer) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  if (viewer.role !== 'superadmin') return NextResponse.json({ error: 'Only a Super Admin can manage infrastructure.' }, { status: 403 });
+  if (!isTopAdmin(viewer)) return NextResponse.json({ error: 'Only the top admin can manage infrastructure.' }, { status: 403 });
   const orgId = await requestOrgId();
   if (!orgId) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   const who = viewer.name && viewer.name !== viewer.username ? `${viewer.name} (${viewer.username})` : viewer.username;
