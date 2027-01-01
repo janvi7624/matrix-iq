@@ -1272,7 +1272,7 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
               onChange={(patch) => setDetails((d) => ({ ...d, ...patch }))}
               onBehalfOptions={onBehalfOptions ?? projectOnBehalfOptions ?? undefined}
               onBehalfHint={!onBehalfOptions && projectOnBehalfOptions ? TECHNICAL_ON_BEHALF_HINT : undefined}
-              standardTerms={standardTerms(publicConfig?.quotationTerms)}
+              standardTerms={standardTerms(publicConfig?.quotationTerms, branding?.orgId)}
             />
           </div>
         )}

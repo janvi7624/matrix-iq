@@ -218,8 +218,8 @@ export default function ApplicationSettingsPage() {
       case 'terms':
         return (
           <div className={s.group}>
-            <SettingRow stack label="Terms & conditions" help="One term per line — printed as a numbered list on every quotation PDF from now on." htmlFor="st-terms">
-              <textarea id="st-terms" className={calcStyles.formControl} rows={12} value={termsText} onChange={(e) => setTermsText(e.target.value)} />
+            <SettingRow stack label="Terms & conditions" help="One term per line — printed as a numbered list on every quotation PDF from now on. Leave it empty to print no standard terms." htmlFor="st-terms">
+              <textarea id="st-terms" className={calcStyles.formControl} rows={12} value={termsText} placeholder="Write your company's terms here, one per line" onChange={(e) => setTermsText(e.target.value)} />
               <div className={s.counter}>{termsText.split('\n').filter((t) => t.trim()).length} terms</div>
             </SettingRow>
           </div>

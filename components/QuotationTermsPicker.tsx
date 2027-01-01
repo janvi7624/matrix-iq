@@ -3,11 +3,11 @@
 import { useState } from 'react';
 import { Check, Plus, Trash2 } from 'lucide-react';
 import CommonButton from '@/components/ui/CommonButton';
-import { isTermIncluded, stripTermNumber, type QuotationTermsChoice } from '@/lib/quotationTerms';
+import { isDeliveryTerm, isTermIncluded, isWarrantyTerm, stripTermNumber, unplacedDealTerms, type QuotationTermsChoice } from '@/lib/quotationTerms';
 import s from './quotationTerms.module.css';
 
 interface Props {
-  /** The standard terms in effect (Application Configuration, else built-in). */
+  /** The standard terms in effect (lib/quotationTerms.ts standardTerms) — may be empty. */
   standard: string[];
   value: QuotationTermsChoice;
   onChange: (next: QuotationTermsChoice) => void;
@@ -25,12 +25,14 @@ export default function QuotationTermsPicker({ standard, value, onChange, delive
   const [draft, setDraft] = useState('');
 
   const terms = standard.map(stripTermNumber);
-  const includedCount = terms.filter((t) => isTermIncluded(value, t)).length + value.custom.filter((c) => c.included).length;
-  const totalCount = terms.length + value.custom.length;
+  // Delivery period / warranty typed above, when no standard line carries them.
+  const dealTerms = unplacedDealTerms(terms, deliveryPeriod, warrantyTerms);
+  const includedCount = terms.filter((t) => isTermIncluded(value, t)).length + dealTerms.length + value.custom.filter((c) => c.included).length;
+  const totalCount = terms.length + dealTerms.length + value.custom.length;
 
   const shown = (t: string) => {
-    if (deliveryPeriod?.trim() && /delivery period/i.test(t)) return `Standard delivery period: ${deliveryPeriod.trim()} from the date of order. Installation after delivery.`;
-    if (warrantyTerms?.trim() && /warranty/i.test(t)) return warrantyTerms.trim();
+    if (deliveryPeriod?.trim() && isDeliveryTerm(t)) return `Standard delivery period: ${deliveryPeriod.trim()} from the date of order. Installation after delivery.`;
+    if (warrantyTerms?.trim() && isWarrantyTerm(t)) return warrantyTerms.trim();
     return t;
   };
 
@@ -60,13 +62,18 @@ export default function QuotationTermsPicker({ standard, value, onChange, delive
             <strong>Ticked = printed on the PDF.</strong> Un-tick any line that does not fit this quotation. {includedCount} of {totalCount} will be printed.
           </div>
         </div>
-        <div className={s.headBtns}>
-          <CommonButton variant="link" size="sm" onClick={() => setAllStandard(true)}>Tick all</CommonButton>
-          <CommonButton variant="link" size="sm" onClick={() => setAllStandard(false)}>Un-tick all</CommonButton>
-        </div>
+        {terms.length > 0 && (
+          <div className={s.headBtns}>
+            <CommonButton variant="link" size="sm" onClick={() => setAllStandard(true)}>Tick all</CommonButton>
+            <CommonButton variant="link" size="sm" onClick={() => setAllStandard(false)}>Un-tick all</CommonButton>
+          </div>
+        )}
       </div>
 
       <div className={s.groupLabel}>Standard terms</div>
+      {terms.length === 0 && (
+        <div className={s.help}>Your company has no standard terms yet. An admin can add them in Application Configuration → Quotation terms.</div>
+      )}
       <ul className={s.list}>
         {terms.map((t) => {
           const on = isTermIncluded(value, t);
@@ -80,6 +87,12 @@ export default function QuotationTermsPicker({ standard, value, onChange, delive
             </li>
           );
         })}
+        {dealTerms.map((t) => (
+          <li key={t} className={`${s.item} ${s.customItem} ${s.on}`}>
+            <span className={s.box} aria-hidden="true"><Check size={13} strokeWidth={3} /></span>
+            <span className={s.text}>{t}</span>
+          </li>
+        ))}
       </ul>
 
       <div className={s.groupLabel}>Your own terms (optional)</div>

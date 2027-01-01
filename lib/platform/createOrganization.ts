@@ -7,7 +7,7 @@ import { listDepartments } from '../departmentStore';
 import { listModuleConfigs } from '../moduleConfigStore';
 import { applyNewOrgScreens } from './orgScreens';
 import { createUser } from '../userStore';
-import { DEFAULT_APP_CONFIG, updateAppConfig } from '../appConfigStore';
+import { updateAppConfig } from '../appConfigStore';
 import { generateTempPassword } from '../passwords';
 import { getPlatformPlan } from './planStore';
 import { abandonOrganization, insertOrganization, logPlatformAction, organizationSlugTaken } from './store';
@@ -89,7 +89,9 @@ export function orgAppConfigSeed(input: NewOrganizationInput) {
     contactPhone: input.contactPhone,
     contactEmail: input.adminEmail,
     website: '',
-    quotationTerms: DEFAULT_APP_CONFIG.quotationTerms.map((t) => t.replace(/NANTA Technology/g, name)),
+    // None: NANTA's terms are NANTA's. The new organization writes its own in
+    // Application Configuration → Quotation terms.
+    quotationTerms: [] as string[],
     dcNumberPrefix: `${input.slug.replace(/-/g, '').slice(0, 6).toUpperCase()}-DC-`
   };
 }
@@ -137,9 +139,9 @@ export async function createOrganization(
       await listRoles(); // seeds the built-in roles for this org
       await listDepartments(); // seeds the default departments
       await listModuleConfigs(); // seeds module config
-      // Company settings (quotation / delivery-challan header, terms, DC
-      // prefix) start from the NEW organization's own details, not NANTA's
-      // defaults — otherwise its first quotation would say "NANTA Technology".
+      // Company settings (quotation / delivery-challan header, DC prefix)
+      // start from the NEW organization's own details, not NANTA's defaults,
+      // and its quotation terms start empty.
       await updateAppConfig(orgAppConfigSeed(input), 'platform');
       await createUser({
         username: input.adminUsername,

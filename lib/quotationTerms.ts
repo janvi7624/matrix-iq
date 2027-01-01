@@ -1,11 +1,14 @@
+import { NANTA_ORG_ID } from './tenant/organizations';
+
 // Terms & conditions chosen per quotation. Pure, client- and server-safe.
 //
-// The standard list (Application Configuration → quotationTerms, else the
-// built-in list below) is shown as checkboxes: a term the rep un-ticks is
-// left out of that quotation's PDF. Custom terms are the rep's own lines,
+// The standard list (Application Configuration → quotationTerms; see
+// standardTerms() for when the built-in list below applies) is shown as
+// checkboxes: a term the rep un-ticks is left out of that quotation's PDF. Custom terms are the rep's own lines,
 // each with its own tick. Saved on the quotation (terms_json) so a
 // re-download prints exactly the same terms.
 
+/** NANTA's own terms. Never another organization's: a new one starts with none and writes its own. */
 export const DEFAULT_QUOTATION_TERMS = [
   'Any items other than mentioned in the above BOQ will be charged additional as per the feasibility of the solution.',
   'Standard delivery period: 20-25 working days approx from the date of order. Installation after delivery.',
@@ -39,10 +42,33 @@ export const EMPTY_TERMS_CHOICE: QuotationTermsChoice = { excluded: [], custom: 
 /** "3. Payment…" → "Payment…" — the stored lists sometimes carry a numeral. */
 export const stripTermNumber = (t: string) => t.replace(/^\s*\d+\.\s*/, '').trim();
 
-/** The standard list in effect: the configured one, else the built-in one. */
-export function standardTerms(configured?: string[] | null): string[] {
-  const list = configured && configured.length ? configured : DEFAULT_QUOTATION_TERMS;
-  return list.map(stripTermNumber).filter(Boolean);
+/**
+ * The standard list in effect. A configured list is used as it is, even when
+ * empty — an organization that has written no terms has none. Only when the
+ * settings could not be loaded does NANTA fall back to its built-in list; any
+ * other organization (orgId) gets no terms rather than NANTA's.
+ */
+export function standardTerms(configured?: string[] | null, orgId?: string | null): string[] {
+  const fallback = orgId && orgId !== NANTA_ORG_ID ? [] : DEFAULT_QUOTATION_TERMS;
+  return (configured ?? fallback).map(stripTermNumber).filter(Boolean);
+}
+
+/** The standard line a quotation's own delivery period / warranty wording replaces. */
+export const isDeliveryTerm = (t: string) => /delivery period/i.test(t);
+export const isWarrantyTerm = (t: string) => /warranty/i.test(t);
+
+/**
+ * A quotation's delivery period / warranty as lines of their own, for when the
+ * organization's standard list has no such line to replace — otherwise what
+ * the rep typed would never reach the PDF.
+ */
+export function unplacedDealTerms(standard: string[], deliveryPeriod?: string, warrantyTerms?: string): string[] {
+  const delivery = deliveryPeriod?.trim();
+  const warranty = warrantyTerms?.trim();
+  const lines: string[] = [];
+  if (delivery && !standard.some(isDeliveryTerm)) lines.push(`Delivery period: ${delivery} from the date of order.`);
+  if (warranty && !standard.some(isWarrantyTerm)) lines.push(isWarrantyTerm(warranty) ? warranty : `Warranty: ${warranty}`);
+  return lines;
 }
 
 /** Accepts whatever was stored (object, JSON string, null) and returns a clean choice. */

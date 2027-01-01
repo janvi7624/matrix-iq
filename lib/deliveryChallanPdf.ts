@@ -7,7 +7,7 @@ import type { OrgBranding } from './orgBrandingShared';
 
 // Demo-dispatch specific — matches the wording on the company's actual
 // paper/PDF Delivery Challan (public/DC.pdf), not the sale-oriented
-// QUOTATION_TERMS in lib/pdf.ts.
+// quotation terms in lib/quotationTerms.ts.
 const DC_TERMS = [
   'THIS IS FOR ONLY DEMO PURPOSE — NOT FOR SALES.',
   'WE ARE NOT RESPONSIBLE AFTER DELIVERY OF GOODS.',

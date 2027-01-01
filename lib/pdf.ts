@@ -3,9 +3,7 @@ import { formatMoneyPdf, formatNumberPdf, pdfText } from './format';
 import { gstRows } from './gstRows';
 import { addPoweredByFooter, customLetterhead, docLogoSource, effectiveCompanyOverride, fitLogo, loadImageAsPng } from './documentBranding';
 import type { OrgBranding } from './orgBrandingShared';
-import { DEFAULT_QUOTATION_TERMS, includedCustomTerms, isTermIncluded, type QuotationTermsChoice } from './quotationTerms';
-
-const QUOTATION_TERMS = DEFAULT_QUOTATION_TERMS;
+import { includedCustomTerms, isDeliveryTerm, isTermIncluded, isWarrantyTerm, standardTerms, unplacedDealTerms, type QuotationTermsChoice } from './quotationTerms';
 
 type PdfCell = string | { content: string; colSpan?: number; styles: Record<string, unknown>; imageUrl?: string };
 
@@ -363,44 +361,47 @@ export async function generateQuotationPdf(input: QuotationPdfInput): Promise<vo
     .split('\n')
     .map((line) => line.trim())
     .filter(Boolean);
-  // termsOverride/QUOTATION_TERMS entries are raw text (no leading "N."),
-  // strip any legacy embedded numeral just in case, then number everything
-  // uniformly so custom terms continue the same sequence.
-  const baseTerms = (input.termsOverride?.length ? input.termsOverride : QUOTATION_TERMS)
-    .map((t) => t.replace(/^\d+\.\s*/, ''))
-    // Standard terms the rep un-ticked for this quotation are left out.
-    .filter((t) => !input.terms || isTermIncluded(input.terms, t));
+  // standardTerms strips any legacy embedded "N.", then everything is
+  // numbered uniformly below so custom terms continue the same sequence.
+  const standard = standardTerms(input.termsOverride, input.branding?.orgId);
+  // Standard terms the rep un-ticked for this quotation are left out.
+  const baseTerms = standard.filter((t) => !input.terms || isTermIncluded(input.terms, t));
   // Per-quotation overrides for the two lines that commonly get negotiated
   // per deal — everything else in the standard list stays fixed. Delivery
   // period keeps the template sentence (only the duration varies); warranty
   // is a full free-text replacement since what's agreed can differ in shape,
   // not just in a number. Matched by keyword rather than array position, so
-  // reordering QUOTATION_TERMS/Application Configuration's list can't
+  // reordering Application Configuration's list can't
   // silently stop the substitution from finding its line.
   const withOverrides = baseTerms.map((line) => {
-    if (input.deliveryPeriod?.trim() && /delivery period/i.test(line)) {
+    if (input.deliveryPeriod?.trim() && isDeliveryTerm(line)) {
       return `Standard delivery period: ${input.deliveryPeriod.trim()} from the date of order. Installation after delivery.`;
     }
-    if (input.warrantyTerms?.trim() && /warranty/i.test(line)) {
+    if (input.warrantyTerms?.trim() && isWarrantyTerm(line)) {
       return input.warrantyTerms.trim();
     }
     return line;
   });
-  const allTerms = [...withOverrides, ...customTermLines].map((line, i) => pdfText(`${i + 1}. ${line}`));
+  const dealTerms = unplacedDealTerms(standard, input.deliveryPeriod, input.warrantyTerms);
+  const allTerms = [...withOverrides, ...dealTerms, ...customTermLines].map((line, i) => pdfText(`${i + 1}. ${line}`));
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  (doc as any).autoTable({
-    startY: y,
-    head: [['Terms and Conditions']],
-    body: allTerms.map((term) => [term]),
-    theme: 'plain',
-    styles: { font: 'helvetica', fontSize: 7.8, cellPadding: 1.2, textColor: [55, 65, 81] },
-    headStyles: { fontStyle: 'bold', fontSize: 9.5, textColor: [17, 24, 39] },
-    margin: { left: marginX, right: marginX }
-  });
+  // No terms at all (an organization that has not written any): no empty heading.
+  if (allTerms.length) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (doc as any).autoTable({
+      startY: y,
+      head: [['Terms and Conditions']],
+      body: allTerms.map((term) => [term]),
+      theme: 'plain',
+      styles: { font: 'helvetica', fontSize: 7.8, cellPadding: 1.2, textColor: [55, 65, 81] },
+      headStyles: { fontStyle: 'bold', fontSize: 9.5, textColor: [17, 24, 39] },
+      margin: { left: marginX, right: marginX }
+    });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    y = (doc as any).lastAutoTable.finalY;
+  }
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  y = (doc as any).lastAutoTable.finalY + 10;
+  y += 10;
   if (y > pageHeight - 20) {
     doc.addPage();
     y = 20;

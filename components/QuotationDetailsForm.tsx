@@ -7,6 +7,7 @@ import CommonChip from '@/components/ui/CommonChip';
 import PhoneInput from '@/components/ui/PhoneInput';
 import TeamMemberSelect, { TeamMemberOption } from '@/components/ui/TeamMemberSelect';
 import QuotationTermsPicker from '@/components/QuotationTermsPicker';
+import { isDeliveryTerm, isWarrantyTerm } from '@/lib/quotationTerms';
 
 interface QuotationDetailsFormProps {
   details: QuotationDetails;
@@ -146,7 +147,7 @@ export default function QuotationDetailsForm({ details, onChange, onBehalfOption
               id="deliveryPeriod"
               type="text"
               className={styles.formControl}
-              placeholder="Standard: 20-25 working days — leave blank to use this"
+              placeholder={standardTerms.some(isDeliveryTerm) ? 'Leave blank to use the standard term below' : 'e.g. 10-15 working days — leave blank to leave it out'}
               value={details.deliveryPeriod}
               onChange={(e) => onChange({ deliveryPeriod: e.target.value })}
             />
@@ -157,7 +158,7 @@ export default function QuotationDetailsForm({ details, onChange, onBehalfOption
               id="warrantyTerms"
               type="text"
               className={styles.formControl}
-              placeholder="Standard: guided by OEM warranty terms — leave blank to use this"
+              placeholder={standardTerms.some(isWarrantyTerm) ? 'Leave blank to use the standard term below' : 'e.g. 1 year from delivery — leave blank to leave it out'}
               value={details.warrantyTerms}
               onChange={(e) => onChange({ warrantyTerms: e.target.value })}
             />
