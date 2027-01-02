@@ -70,9 +70,18 @@
 }
 
 .caption {
+  display: grid;
   margin-top: 16px;
   font-size: 16px;
   color: var(--l-muted);
+}
+
+.caption > span {
+  grid-area: 1 / 1;
+}
+
+.captionOff {
+  visibility: hidden;
 }
 
 @keyframes appear {
