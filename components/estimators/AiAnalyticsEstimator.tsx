@@ -3,17 +3,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useEstimatorState } from './useEstimatorState';
 import { AI_SLAB_LABELS, type AiAnalyticsFeature, getAiSlabIndex } from '@/lib/data/aiAnalytics';
-import { useBaseRecords } from '@/components/ui/useProductCatalog';
+import { useBaseRecords, useFixedPrices } from '@/components/ui/useProductCatalog';
+import type { AiPrices } from '@/lib/data/fixedPrices';
 import {
-  AI_AMC_PERCENT,
   AI_CHANNEL_LABEL,
-  AI_CUSTOM_DEVELOPMENT,
-  AI_DISTRIBUTOR_DISCOUNT,
-  AI_INSTALLATION_SITE_MIN,
-  AI_OTHER_OPTIONS,
-  AI_PARTNER_DISCOUNT,
-  AI_SALES_GUIDELINES,
-  AI_WORKED_EXAMPLE,
   AiBundle,
   AiChannel,
   bundleLicenceRate,
@@ -24,6 +17,7 @@ import { selectAllOnFocus } from '@/lib/numberInputHelpers';
 import { DomainResult, LineItem } from '@/lib/types';
 import { isDiscontinued, applyOverride, extraProductKeys, overrideMapKey, OverrideMap } from '@/lib/catalogOverrides';
 import CommonButton from '../ui/CommonButton';
+import PricesMissing from './PricesMissing';
 import styles from '../calculator.module.css';
 import Select from '@/components/ui/Select';
 
@@ -42,14 +36,18 @@ type PricingMode = 'bundle' | 'ala-carte' | 'custom-bundle';
 type InfraCostMode = 'none' | 'hardware' | 'cloud' | 'client';
 
 const CUSTOM_BUNDLE_MIN_FEATURES = 3;
-const CUSTOM_BUNDLE_DISCOUNT_PERCENT = 40;
 const UNIT = 'Licence/cam (one-time)';
 
-function channelFactor(channel: AiChannel): number {
-  return channel === 'partner' ? 1 - AI_PARTNER_DISCOUNT : channel === 'distributor' ? 1 - AI_DISTRIBUTOR_DISCOUNT : 1;
+function channelFactor(channel: AiChannel, prices: AiPrices): number {
+  return channel === 'partner' ? 1 - prices.partnerDiscount : channel === 'distributor' ? 1 - prices.distributorDiscount : 1;
 }
 
-export default function AiAnalyticsEstimator({ active, onResultChange, canEditPricing, overrides }: AiAnalyticsEstimatorProps) {
+export default function AiAnalyticsEstimator(props: AiAnalyticsEstimatorProps) {
+  const prices = useFixedPrices('ai');
+  return prices ? <AiAnalyticsEstimatorPriced {...props} prices={prices} /> : <PricesMissing active={props.active} />;
+}
+
+function AiAnalyticsEstimatorPriced({ active, onResultChange, canEditPricing, overrides, prices }: AiAnalyticsEstimatorProps & { prices: AiPrices }) {
   const analyticsRecords = useBaseRecords<AiAnalyticsFeature>('ai-analytics');
   const bundleRecords = useBaseRecords<AiBundle>('ai-bundles');
   const [cameraCount, setCameraCount] = useEstimatorState('ntra.cameraCount', 20);
@@ -66,7 +64,7 @@ export default function AiAnalyticsEstimator({ active, onResultChange, canEditPr
   const [detectionOverrides, setDetectionOverrides] = useEstimatorState<Record<number, number>>('ntra.detectionOverrides', {});
   const [installOverride, setInstallOverride] = useEstimatorState<number | null>('ntra.installOverride', null);
   const [includeAmc, setIncludeAmc] = useEstimatorState('ntra.includeAmc', false);
-  const [amcPercent, setAmcPercent] = useEstimatorState('ntra.amcPercent', AI_AMC_PERCENT);
+  const [amcPercent, setAmcPercent] = useEstimatorState('ntra.amcPercent', prices.amcPercent);
   const [otherOptions, setOtherOptions] = useEstimatorState<Set<number>>('ntra.otherOptions', new Set());
   const [customDevIndex, setCustomDevIndex] = useEstimatorState('ntra.customDevIndex', -1);
   const [customDevAmount, setCustomDevAmount] = useEstimatorState('ntra.customDevAmount', 0);
@@ -110,7 +108,7 @@ export default function AiAnalyticsEstimator({ active, onResultChange, canEditPr
   function addOnRate(feature: AiAnalyticsFeature, index: number): number {
     const override = detectionOverrides[index];
     if (override !== undefined) return override;
-    return Math.round((feature.tiers[slabIndex] * channelFactor(channel)) / 100) * 100;
+    return Math.round((feature.tiers[slabIndex] * channelFactor(channel, prices)) / 100) * 100;
   }
 
   const customBundleCount = pricingMode === 'custom-bundle' ? selected.size : 0;
@@ -123,8 +121,8 @@ export default function AiAnalyticsEstimator({ active, onResultChange, canEditPr
   const installPerCamera = Math.max(0, ...selectedBundles.map((b) => b.installationPerCamera || 0));
   const autoInstallation =
     pricingMode === 'bundle'
-      ? Math.max(installPerCamera * cameras, AI_INSTALLATION_SITE_MIN * sites)
-      : AI_INSTALLATION_SITE_MIN * sites;
+      ? Math.max(installPerCamera * cameras, prices.installationSiteMin * sites)
+      : prices.installationSiteMin * sites;
   const installation = installOverride ?? autoInstallation;
 
   /**
@@ -151,7 +149,7 @@ export default function AiAnalyticsEstimator({ active, onResultChange, canEditPr
       // count in front of them: counting them was what made a single use case
       // read as nine, and made totals across bundles meaningless.
       selectedBundles.forEach((bundle) => {
-        const rate = bundleLicenceRate(bundle, slabIndex, channel);
+        const rate = bundleLicenceRate(bundle, slabIndex, channel, prices);
         const amount = rate * cameras;
         licenceTotal += amount;
         const names = resolveBundleFeatureNames(bundle);
@@ -176,11 +174,11 @@ export default function AiAnalyticsEstimator({ active, onResultChange, canEditPr
           sum += addOnRate(f, i);
           picked.push(f.name);
         });
-        const rate = Math.round(sum * (1 - CUSTOM_BUNDLE_DISCOUNT_PERCENT / 100));
+        const rate = Math.round(sum * (1 - prices.customBundleDiscountPercent / 100));
         const amount = rate * cameras;
         licenceTotal += amount;
         lineItems.push({
-          description: `Custom Bundle${channelNote} — includes: ${picked.join(', ')} — ${CUSTOM_BUNDLE_DISCOUNT_PERCENT}% off list`,
+          description: `Custom Bundle${channelNote} — includes: ${picked.join(', ')} — ${prices.customBundleDiscountPercent}% off list`,
           qty: cameras,
           rate,
           amount,
@@ -205,7 +203,7 @@ export default function AiAnalyticsEstimator({ active, onResultChange, canEditPr
       // other number here would not match the amount being billed.
       const perCam = pricingMode === 'bundle' ? installPerCamera : 0;
       lineItems.push({
-        description: `Software installation — configuration, zone drawing, calibration & accuracy testing (${sites} site${sites > 1 ? 's' : ''}${perCam ? `, ₹${perCam.toLocaleString('en-IN')}/camera` : ''}, min ₹${AI_INSTALLATION_SITE_MIN.toLocaleString('en-IN')}/site)`,
+        description: `Software installation — configuration, zone drawing, calibration & accuracy testing (${sites} site${sites > 1 ? 's' : ''}${perCam ? `, ₹${perCam.toLocaleString('en-IN')}/camera` : ''}, min ₹${prices.installationSiteMin.toLocaleString('en-IN')}/site)`,
         qty: 1,
         rate: installation,
         amount: installation,
@@ -214,7 +212,7 @@ export default function AiAnalyticsEstimator({ active, onResultChange, canEditPr
     }
 
     let otherTotal = 0;
-    AI_OTHER_OPTIONS.forEach((o, i) => {
+    prices.otherOptions.forEach((o, i) => {
       if (!otherOptions.has(i)) return;
       const amount = o.price * sites;
       otherTotal += amount;
@@ -223,7 +221,7 @@ export default function AiAnalyticsEstimator({ active, onResultChange, canEditPr
 
     const dev = Number(customDevAmount) || 0;
     if (customDevIndex >= 0 && dev > 0) {
-      const d = AI_CUSTOM_DEVELOPMENT[customDevIndex];
+      const d = prices.customDevelopment[customDevIndex];
       otherTotal += dev;
       lineItems.push({ description: `Custom AI development — ${d.complexity} (${d.timeline}): ${d.example}`, qty: 1, rate: dev, amount: dev, unit: 'Lot (one-time)' });
     }
@@ -282,7 +280,7 @@ export default function AiAnalyticsEstimator({ active, onResultChange, canEditPr
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     pricingMode, selectedBundles, selected, slabIndex, cameras, sites, channel, installation, otherOptions, customDevIndex, customDevAmount,
-    includeAmc, amcPercent, infraCostMode, hardwareCost, cloudCost, detectionOverrides, canEditPricing, customBundleQualifies, useCaseCount, effectiveAnalytics
+    includeAmc, amcPercent, infraCostMode, hardwareCost, cloudCost, detectionOverrides, canEditPricing, customBundleQualifies, useCaseCount, effectiveAnalytics, prices
   ]);
 
   useEffect(() => {
@@ -315,8 +313,8 @@ export default function AiAnalyticsEstimator({ active, onResultChange, canEditPr
           <label className={styles.label} htmlFor="aiChannel">Channel tier</label>
           <Select id="aiChannel" value={channel} onChange={(e) => { setChannel(e.target.value as AiChannel); setDetectionOverrides({}); }}>
             <option value="customer">Customer (list)</option>
-            <option value="partner">Partner (−{AI_PARTNER_DISCOUNT * 100}% licence)</option>
-            <option value="distributor">AD Distributor (−{AI_DISTRIBUTOR_DISCOUNT * 100}% licence)</option>
+            <option value="partner">Partner (−{prices.partnerDiscount * 100}% licence)</option>
+            <option value="distributor">AD Distributor (−{prices.distributorDiscount * 100}% licence)</option>
           </Select>
         </div>
       </div>
@@ -327,7 +325,7 @@ export default function AiAnalyticsEstimator({ active, onResultChange, canEditPr
           <Select id="aiPricingMode" value={pricingMode} onChange={(e) => { setPricingMode(e.target.value as PricingMode); setInstallOverride(null); }}>
             <option value="bundle">Bundle (recommended)</option>
             <option value="ala-carte">Individual add-ons only</option>
-            {canEditPricing && <option value="custom-bundle">Custom Bundle ({CUSTOM_BUNDLE_DISCOUNT_PERCENT}% off, min {CUSTOM_BUNDLE_MIN_FEATURES} add-ons)</option>}
+            {canEditPricing && <option value="custom-bundle">Custom Bundle ({prices.customBundleDiscountPercent}% off, min {CUSTOM_BUNDLE_MIN_FEATURES} add-ons)</option>}
           </Select>
         </div>
       </div>
@@ -354,7 +352,7 @@ export default function AiAnalyticsEstimator({ active, onResultChange, canEditPr
                   <div className={styles.aiFeatureName}>{b.code ? `${b.code} · ` : ''}{b.name}</div>
                   <div className={styles.aiFeatureDesc}>{b.description}</div>
                 </div>
-                <div className={styles.aiFeaturePrice}>{formatMoney(bundleLicenceRate(b, slabIndex, channel))}/cam</div>
+                <div className={styles.aiFeaturePrice}>{formatMoney(bundleLicenceRate(b, slabIndex, channel, prices))}/cam</div>
               </label>
             ))}
           </div>
@@ -373,7 +371,7 @@ export default function AiAnalyticsEstimator({ active, onResultChange, canEditPr
           <p className={styles.small}><strong>Includes:</strong> {resolveBundleFeatureNames(bundle).join(', ')}</p>
           <div className={styles.lineItemRow}>
             <span className={styles.flexFill}>
-              Licence at {AI_SLAB_LABELS[slabIndex]}: <strong>{formatMoney(bundleLicenceRate(bundle, slabIndex, channel))}/camera one-time</strong>
+              Licence at {AI_SLAB_LABELS[slabIndex]}: <strong>{formatMoney(bundleLicenceRate(bundle, slabIndex, channel, prices))}/camera one-time</strong>
               {' '}· Installation {formatMoney(bundle.installationPerCamera || 0)}/camera
             </span>
           </div>
@@ -383,7 +381,7 @@ export default function AiAnalyticsEstimator({ active, onResultChange, canEditPr
       {pricingMode === 'custom-bundle' && (
         <div className={styles.domainPanel}>
           <p className={styles.small}>
-            Pick at least {CUSTOM_BUNDLE_MIN_FEATURES} add-ons below — combined into one bundle line at {CUSTOM_BUNDLE_DISCOUNT_PERCENT}% off. Selected: <strong>{customBundleCount}</strong>
+            Pick at least {CUSTOM_BUNDLE_MIN_FEATURES} add-ons below — combined into one bundle line at {prices.customBundleDiscountPercent}% off. Selected: <strong>{customBundleCount}</strong>
             {!customBundleQualifies && customBundleCount > 0 && <span className={styles.dangerText}> — need {CUSTOM_BUNDLE_MIN_FEATURES - customBundleCount} more.</span>}
           </p>
         </div>
@@ -409,7 +407,7 @@ export default function AiAnalyticsEstimator({ active, onResultChange, canEditPr
                 {feature.category === 'Other' || feature.category === 'Add-on' ? 'Other add-ons' : `${feature.category} Group`}
               </div>
             ) : null;
-            const listRate = Math.round((feature.tiers[slabIndex] * channelFactor(channel)) / 100) * 100;
+            const listRate = Math.round((feature.tiers[slabIndex] * channelFactor(channel, prices)) / 100) * 100;
             const rate = addOnRate(feature, index);
             return [groupHeading, (
               <label key={feature.name} className={`${styles.aiFeatureItem} ${selected.has(index) ? styles.aiFeatureItemOn : ''}`}>
@@ -468,7 +466,7 @@ export default function AiAnalyticsEstimator({ active, onResultChange, canEditPr
             onChange={(e) => setInstallOverride(parseFloat(e.target.value) || 0)}
           />
           <span className={styles.small}>
-            Auto: {formatMoney(autoInstallation)} (min {formatMoney(AI_INSTALLATION_SITE_MIN)}/site)
+            Auto: {formatMoney(autoInstallation)} (min {formatMoney(prices.installationSiteMin)}/site)
             {installOverride !== null && <> · <button type="button" className={styles.linkButton} onClick={() => setInstallOverride(null)}>use auto</button></>}
           </span>
         </div>
@@ -497,7 +495,7 @@ export default function AiAnalyticsEstimator({ active, onResultChange, canEditPr
 
       <div className={styles.field}>
         <label className={styles.label}>Other options (per site, one-time)</label>
-        {AI_OTHER_OPTIONS.map((o, i) => (
+        {prices.otherOptions.map((o, i) => (
           <label key={o.name} className={`${styles.small} ${styles.inlineFlexGap8}`}>
             <input type="checkbox" checked={otherOptions.has(i)} onChange={() => toggle(setOtherOptions, i)} />
             {o.name} — {formatMoney(o.price)} <span>({o.note})</span>
@@ -514,16 +512,16 @@ export default function AiAnalyticsEstimator({ active, onResultChange, canEditPr
             onChange={(e) => {
               const i = parseInt(e.target.value, 10);
               setCustomDevIndex(i);
-              setCustomDevAmount(i >= 0 ? AI_CUSTOM_DEVELOPMENT[i].min : 0);
+              setCustomDevAmount(i >= 0 ? prices.customDevelopment[i].min : 0);
             }}
           >
             <option value={-1}>None</option>
-            {AI_CUSTOM_DEVELOPMENT.map((d, i) => (
+            {prices.customDevelopment.map((d, i) => (
               <option key={d.complexity} value={i}>{d.complexity} — {formatMoney(d.min)}–{formatMoney(d.max)} ({d.timeline})</option>
             ))}
           </Select>
           {customDevIndex >= 0 && (
-            <span className={styles.small}>{AI_CUSTOM_DEVELOPMENT[customDevIndex].example} · Licence after dev {AI_CUSTOM_DEVELOPMENT[customDevIndex].licenceAfter}</span>
+            <span className={styles.small}>{prices.customDevelopment[customDevIndex].example} · Licence after dev {prices.customDevelopment[customDevIndex].licenceAfter}</span>
           )}
         </div>
         {customDevIndex >= 0 && (
@@ -534,8 +532,8 @@ export default function AiAnalyticsEstimator({ active, onResultChange, canEditPr
               className={styles.formControl}
               type="number"
               step="any"
-              min={AI_CUSTOM_DEVELOPMENT[customDevIndex].min}
-              max={AI_CUSTOM_DEVELOPMENT[customDevIndex].max}
+              min={prices.customDevelopment[customDevIndex].min}
+              max={prices.customDevelopment[customDevIndex].max}
               value={customDevAmount}
               onFocus={selectAllOnFocus}
               onChange={(e) => setCustomDevAmount(parseFloat(e.target.value) || 0)}
@@ -573,21 +571,21 @@ export default function AiAnalyticsEstimator({ active, onResultChange, canEditPr
       </p>
 
       <details className={`${styles.domainPanel} ${styles.mt14}`}>
-        <summary className={styles.cursorPointerBold}>Worked example ({AI_WORKED_EXAMPLE.cameras} cameras, {AI_WORKED_EXAMPLE.bundleName})</summary>
-        <div className={styles.lineItemRow}><span className={styles.flexFill}>Slab</span><span>{AI_WORKED_EXAMPLE.slabLabel}</span></div>
-        <div className={styles.lineItemRow}><span className={styles.flexFill}>Licence ₹/camera (one-time)</span><span>{formatMoney(AI_WORKED_EXAMPLE.licencePerCamera)}</span></div>
-        <div className={styles.lineItemRow}><span className={styles.flexFill}>Licence total</span><span>{formatMoney(AI_WORKED_EXAMPLE.licenceTotal)}</span></div>
-        <div className={styles.lineItemRow}><span className={styles.flexFill}>Installation total</span><span>{formatMoney(AI_WORKED_EXAMPLE.installationTotal)}</span></div>
-        <div className={styles.lineItemRow}><span className={styles.flexFill}>One-time subtotal (before GST)</span><span>{formatMoney(AI_WORKED_EXAMPLE.oneTimeBeforeGst)}</span></div>
-        <div className={styles.lineItemRow}><span className={styles.flexFill}>GST @ 18%</span><span>{formatMoney(AI_WORKED_EXAMPLE.gstAmount)}</span></div>
-        <div className={styles.lineItemRow}><span className={styles.flexFill}><strong>Total (incl. GST)</strong></span><span><strong>{formatMoney(AI_WORKED_EXAMPLE.oneTimeInclGst)}</strong></span></div>
-        <div className={styles.lineItemRow}><span className={styles.flexFill}>AMC from Year 2 (per year, before GST)</span><span>{formatMoney(AI_WORKED_EXAMPLE.amcFromYear2)}</span></div>
+        <summary className={styles.cursorPointerBold}>Worked example ({prices.workedExample.cameras} cameras, {prices.workedExample.bundleName})</summary>
+        <div className={styles.lineItemRow}><span className={styles.flexFill}>Slab</span><span>{prices.workedExample.slabLabel}</span></div>
+        <div className={styles.lineItemRow}><span className={styles.flexFill}>Licence ₹/camera (one-time)</span><span>{formatMoney(prices.workedExample.licencePerCamera)}</span></div>
+        <div className={styles.lineItemRow}><span className={styles.flexFill}>Licence total</span><span>{formatMoney(prices.workedExample.licenceTotal)}</span></div>
+        <div className={styles.lineItemRow}><span className={styles.flexFill}>Installation total</span><span>{formatMoney(prices.workedExample.installationTotal)}</span></div>
+        <div className={styles.lineItemRow}><span className={styles.flexFill}>One-time subtotal (before GST)</span><span>{formatMoney(prices.workedExample.oneTimeBeforeGst)}</span></div>
+        <div className={styles.lineItemRow}><span className={styles.flexFill}>GST @ 18%</span><span>{formatMoney(prices.workedExample.gstAmount)}</span></div>
+        <div className={styles.lineItemRow}><span className={styles.flexFill}><strong>Total (incl. GST)</strong></span><span><strong>{formatMoney(prices.workedExample.oneTimeInclGst)}</strong></span></div>
+        <div className={styles.lineItemRow}><span className={styles.flexFill}>AMC from Year 2 (per year, before GST)</span><span>{formatMoney(prices.workedExample.amcFromYear2)}</span></div>
       </details>
 
       <details className={`${styles.domainPanel} ${styles.mt10}`}>
         <summary className={styles.cursorPointerBold}>Terms &amp; notes</summary>
         <ul className={`${styles.mt8} ${styles.pl18}`}>
-          {AI_SALES_GUIDELINES.map((line) => (
+          {prices.salesGuidelines.map((line) => (
             <li key={line} className={`${styles.small} ${styles.mb4}`}>{line}</li>
           ))}
         </ul>

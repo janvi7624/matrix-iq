@@ -173,6 +173,8 @@ export interface LedControllerSelection {
 export function getLedControllerSelection(
   spec: LedPixelSpec,
   redundancyMode: LedRedundancyMode,
+  /** Controller name -> ₹ per unit (lib/data/fixedPrices.ts). */
+  prices: Record<string, number>,
   rules: LedControllerRule[] = LED_CONTROLLER_RULES,
   specs: Record<string, LedControllerSpec> = LED_CONTROLLER_SPECS
 ): LedControllerSelection {
@@ -217,7 +219,7 @@ export function getLedControllerSelection(
   const units = redundant ? baseUnits * 2 : baseUnits;
   const key = `${rule.rec.brand} ${rule.rec.model}`;
   const specSheet = specs[key] || null;
-  const unitPrice = specSheet ? specSheet.priceInr ?? Math.round((specSheet.msrpUsd || 0) * 84) : 0;
+  const unitPrice = prices[key] ?? 0;
   const totalPrice = unitPrice * units;
 
   return {

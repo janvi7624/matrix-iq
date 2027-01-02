@@ -10,7 +10,9 @@
 //   - everyone else starts empty.
 // Never import this file, or lib/data/builtin, from a client component
 // (tests/unit/builtinCatalog.test.ts checks).
-import type { CatalogBase, CatalogBaseResponse } from './catalogBase';
+import { hasProducts, type CatalogBase, type CatalogBaseResponse } from './catalogBase';
+import { buildOverrideMap, type CatalogOverrideRow } from './catalogOverrides';
+import type { FixedPrices } from './data/fixedPrices';
 import { isFeatureEnabled } from './platform/featureFlags';
 import { configOrgId } from './tenant/configOrg';
 import { NANTA_ORG_ID } from './tenant/organizations';
@@ -24,6 +26,8 @@ import { roboticsProducts } from './data/builtin/roboticsProducts';
 import { aiAnalytics } from './data/builtin/aiAnalytics';
 import { aiBundles } from './data/builtin/aiBundles';
 import { visitIqAddOns, visitIqPlans } from './data/builtin/visitiq';
+import { aiPrices, ledPrices, servicePrices } from './data/builtin/fixedPrices';
+import { listOverrides } from './productOverrideStore';
 
 export const STARTER_CATALOG_FLAG = 'products.starter_catalogue';
 
@@ -58,4 +62,27 @@ export async function catalogForOrg(orgId: string): Promise<CatalogBaseResponse>
 /** The signed-in organization's list. */
 export async function catalogForRequest(): Promise<CatalogBaseResponse> {
   return catalogForOrg(await configOrgId('product catalogue'));
+}
+
+/**
+ * The calculators' other prices, per calculator. An organization gets a
+ * calculator's prices when it has that calculator: from the built-in list, or
+ * through products of that type it added itself (its LED quotation needs the
+ * controller prices to come to the right total). MeetIQ and NTalk are sold
+ * from the built-in list only.
+ */
+export function fixedPricesFor(starter: boolean, ownRows: CatalogOverrideRow[]): FixedPrices {
+  const own = buildOverrideMap(ownRows);
+  const has = (catalogId: string) => starter || hasProducts(catalogId, {}, own);
+  return {
+    led: has('led') ? ledPrices : null,
+    ai: has('ai-analytics') || has('ai-bundles') ? aiPrices : null,
+    services: starter ? servicePrices : null
+  };
+}
+
+/** The signed-in organization's list with the calculators' other prices. */
+export async function pricedCatalogForRequest(): Promise<CatalogBaseResponse> {
+  const catalog = await catalogForRequest();
+  return { ...catalog, prices: fixedPricesFor(catalog.starter, catalog.starter ? [] : await listOverrides()) };
 }

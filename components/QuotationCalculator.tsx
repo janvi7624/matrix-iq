@@ -205,6 +205,7 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
   // can name an admin-added one.
   const { catalog, loaded: catalogLoaded, failed: catalogFailed, reload: reloadCatalog } = useProductCatalog();
   const estimatorsReady = overridesLoaded && catalogLoaded;
+  const servicePrices = catalog.prices?.services;
   const sells = useMemo(() => quotableProducts(catalog, overrides), [catalog, overrides]);
 
   // Auto-save: everything typed is kept in this browser, so leaving the page
@@ -857,8 +858,8 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
     { value: 'ntra', label: 'NTRA', hint: 'AI video analytics', icon: Sparkles, show: sells.ntra },
     { value: 'visitiq', label: 'VisitIQ', hint: 'Visitor management (VMS)', icon: ScanFace, show: sells.visitiq },
     { value: 'matrixiq', label: 'MatrixIQ', hint: 'Business platform — plans', icon: LayoutDashboard, show: sells.aiServices },
-    { value: 'meetiq', label: 'MeetIQ', hint: '₹3/min · min 5,000 min', icon: Video, show: sells.aiServices },
-    { value: 'ntalk', label: 'NTalk', hint: 'Callbot · ₹7/min', icon: PhoneCall, show: sells.aiServices }
+    { value: 'meetiq', label: 'MeetIQ', hint: `${servicePrices ? `₹${servicePrices.meetiq.ratePerMinute}/min · ` : ''}min 5,000 min`, icon: Video, show: sells.aiServices },
+    { value: 'ntalk', label: 'NTalk', hint: `Callbot${servicePrices ? ` · ₹${servicePrices.ntalk.ratePerMinute}/min` : ''}`, icon: PhoneCall, show: sells.aiServices }
   ] as (ChoiceOption<AiProduct> & { show: boolean })[]).filter((o) => o.show);
   const AV_TYPE_OPTIONS = ([
     { value: 'av-solution', label: 'AV Solution', hint: 'Suggest by room size', icon: Building2, show: sells.avSolution },

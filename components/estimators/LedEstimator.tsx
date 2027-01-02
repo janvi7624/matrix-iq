@@ -2,9 +2,10 @@
 
 import { useEffect, useMemo } from 'react';
 import { useEstimatorState } from './useEstimatorState';
-import { LED_INSTALLATION_RATE_PER_SQFT, type LedModel } from '@/lib/data/ledModels';
+import type { LedModel } from '@/lib/data/ledModels';
+import type { LedPrices } from '@/lib/data/fixedPrices';
 import type { AioModel } from '@/lib/data/aioModels';
-import { useBaseRecords } from '@/components/ui/useProductCatalog';
+import { useBaseRecords, useFixedPrices } from '@/components/ui/useProductCatalog';
 import {
   LED_ASPECT_PRESETS,
   LedRedundancyMode,
@@ -25,6 +26,7 @@ import { CostInputs, DomainResult, LineItem } from '@/lib/types';
 import { activeKeys, applyOverride, extraProductKeys, overrideMapKey, OverrideMap } from '@/lib/catalogOverrides';
 import styles from '../calculator.module.css';
 import CommonButton from '../ui/CommonButton';
+import PricesMissing from './PricesMissing';
 import Select from '@/components/ui/Select';
 
 export interface LedModelPreset {
@@ -47,7 +49,12 @@ function firstModelForCategory(ledModels: Record<string, LedModel>, category: 'i
   return Object.keys(ledModels).find((key) => categoriesToShow.includes(ledModels[key].category)) || '';
 }
 
-export default function LedEstimator({ active, costInputs, onResultChange, presetModel, overrides }: LedEstimatorProps) {
+export default function LedEstimator(props: LedEstimatorProps) {
+  const prices = useFixedPrices('led');
+  return prices ? <LedEstimatorPriced {...props} prices={prices} /> : <PricesMissing active={props.active} />;
+}
+
+function LedEstimatorPriced({ active, costInputs, onResultChange, presetModel, overrides, prices }: LedEstimatorProps & { prices: LedPrices }) {
   const ledModels = useBaseRecords<LedModel>('led');
   const aioModels = useBaseRecords<AioModel>('aio');
   const [ledMode, setLedMode] = useEstimatorState<'cabinet' | 'aio'>('led.ledMode', 'cabinet');
@@ -194,9 +201,9 @@ export default function LedEstimator({ active, costInputs, onResultChange, prese
   const selection = useMemo(() => {
     if (!model) return null;
     const spec = computeLedPixelSpec({ dimensions, category, modelPitch: model.pitch, controlMode });
-    return getLedControllerSelection(spec, redundancy);
+    return getLedControllerSelection(spec, redundancy, prices.controllers);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [model, height, width, unit, category, controlMode, redundancy]);
+  }, [model, height, width, unit, category, controlMode, redundancy, prices]);
 
   const result = useMemo<DomainResult | null>(() => {
     if (ledMode === 'aio') {
@@ -221,7 +228,7 @@ export default function LedEstimator({ active, costInputs, onResultChange, prese
     const selectedPrice = priceTier === 'b2b' ? model.b2bPricePerSqFt : model.b2cPricePerSqFt;
     const panelCost = area * selectedPrice;
     const controllerCost = selection.totalPrice;
-    const installationArea = area * LED_INSTALLATION_RATE_PER_SQFT;
+    const installationArea = area * prices.installationPerSqFt;
     const fabricationArea = area * model.fabricationPerSqFt;
     const installation = installationArea + costInputs.installationCost;
     const fabrication = fabricationArea + costInputs.fabricationCost;
@@ -245,7 +252,7 @@ export default function LedEstimator({ active, costInputs, onResultChange, prese
     } else {
       lineItems.push({ description: 'Controller — no rule match', qty: 1, rate: 0, amount: 0, unit: 'Nos' });
     }
-    lineItems.push({ description: 'Installation', qty: area.toFixed(2), rate: LED_INSTALLATION_RATE_PER_SQFT, amount: installationArea, unit: 'Sq Ft' });
+    lineItems.push({ description: 'Installation', qty: area.toFixed(2), rate: prices.installationPerSqFt, amount: installationArea, unit: 'Sq Ft' });
     if (costInputs.installationCost) {
       lineItems.push({ description: 'Additional installation cost', qty: 1, rate: costInputs.installationCost, amount: costInputs.installationCost, unit: 'Nos' });
     }
@@ -277,7 +284,7 @@ export default function LedEstimator({ active, costInputs, onResultChange, prese
 
     return { label: `Active LED — ${modelKey}`, domainKey: 'av', lineItems, subtotal, summary };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ledMode, aioModel, aioModelKey, aioQty, model, selection, modelKey, priceTier, height, width, unit, costInputs, chosenGrid]);
+  }, [ledMode, aioModel, aioModelKey, aioQty, model, selection, modelKey, priceTier, height, width, unit, costInputs, chosenGrid, prices]);
 
   useEffect(() => {
     if (active && result) onResultChange(result);
@@ -484,7 +491,7 @@ export default function LedEstimator({ active, costInputs, onResultChange, prese
             readOnly
             value={`${model.details}\nSize: ${area.toFixed(1)} sq ft\nTier: ${priceTier === 'b2b' ? 'B2B (Partner price)' : 'B2C (End-user price)'}\nController: ${selection.matched ? selection.name : 'Unmatched — see controller panel'}\nSpecs: ${model.pitch} pitch, ${model.category.toUpperCase()} LED`}
           />
-          <div className={styles.small}>LED controller pricing loads from the AV/led-controller-data dataset.</div>
+          <div className={styles.small}>LED controller prices are indicative. Check with the distributor before quoting.</div>
         </div>
       </div>
       <div className={styles.row}>

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getViewerContext } from '@/lib/viewerContext';
-import { catalogForRequest } from '@/lib/builtinCatalog';
+import { pricedCatalogForRequest } from '@/lib/builtinCatalog';
 import { apiErrorResponse } from '@/lib/apiError';
 
 // Any signed-in employee — the built-in product list of THEIR organization
@@ -11,7 +11,7 @@ export async function GET(request: NextRequest) {
   if (!viewer) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   try {
-    return NextResponse.json(await catalogForRequest());
+    return NextResponse.json(await pricedCatalogForRequest());
   } catch (error) {
     return apiErrorResponse(error);
   }

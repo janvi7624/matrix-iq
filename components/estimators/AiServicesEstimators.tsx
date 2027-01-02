@@ -8,8 +8,11 @@ import { DomainResult, LineItem } from '@/lib/types';
 import type { Plan } from '@/lib/plans';
 import { calculateSubscription, DEFAULT_PRICING_RULES, fromPaise, type PricingRules } from '@/lib/platform/subscriptionPricing';
 import { MEETIQ, NTALK, billedMinutes } from '@/lib/data/aiServices';
+import type { ServicePrices } from '@/lib/data/fixedPrices';
+import { useFixedPrices } from '../ui/useProductCatalog';
 import styles from '../calculator.module.css';
 import Select from '../ui/Select';
+import PricesMissing from './PricesMissing';
 
 interface EstimatorProps {
   active: boolean;
@@ -166,10 +169,15 @@ export function MatrixIqEstimator({ active, onResultChange }: EstimatorProps) {
 }
 
 // ---------------------------------------------------------------------------
-// MeetIQ — ₹3/min, min 5,000 minutes; optional NT-MIQ-2802 hardware with
+// MeetIQ — per minute, min 5,000 minutes; optional NT-MIQ-2802 hardware with
 // 5,000 free minutes.
 // ---------------------------------------------------------------------------
-export function MeetIqEstimator({ active, onResultChange }: EstimatorProps) {
+export function MeetIqEstimator(props: EstimatorProps) {
+  const prices = useFixedPrices('services');
+  return prices ? <MeetIqEstimatorPriced {...props} prices={prices} /> : <PricesMissing active={props.active} />;
+}
+
+function MeetIqEstimatorPriced({ active, onResultChange, prices }: EstimatorProps & { prices: ServicePrices }) {
   const [minutes, setMinutes] = useEstimatorState('meetiq.minutes', String(MEETIQ.minMinutes));
   const [withHardware, setWithHardware] = useEstimatorState('meetiq.withHardware', false);
   const [hwQty, setHwQty] = useEstimatorState('meetiq.hwQty', '1');
@@ -177,11 +185,11 @@ export function MeetIqEstimator({ active, onResultChange }: EstimatorProps) {
   const result = useMemo<DomainResult>(() => {
     const billed = billedMinutes(num(minutes), MEETIQ.minMinutes);
     const lineItems: LineItem[] = [
-      { description: `MeetIQ usage — ${fmtInt(billed)} minutes @ ₹${MEETIQ.ratePerMinute}/minute`, qty: billed, rate: MEETIQ.ratePerMinute, amount: billed * MEETIQ.ratePerMinute, unit: 'Minutes' }
+      { description: `MeetIQ usage — ${fmtInt(billed)} minutes @ ₹${prices.meetiq.ratePerMinute}/minute`, qty: billed, rate: prices.meetiq.ratePerMinute, amount: billed * prices.meetiq.ratePerMinute, unit: 'Minutes' }
     ];
     if (withHardware) {
       const q = Math.max(1, Math.round(num(hwQty)) || 1);
-      const p = MEETIQ.hardware.price;
+      const p = prices.meetiq.hardwarePrice;
       lineItems.push({ description: `${MEETIQ.hardware.label}`, qty: q, rate: p, amount: p * q, unit: 'Nos' });
       lineItems.push({ description: `Free MeetIQ minutes with hardware (${fmtInt(MEETIQ.hardware.freeMinutes)} per unit)`, qty: MEETIQ.hardware.freeMinutes * q, rate: 0, amount: 0, unit: 'Minutes' });
     }
@@ -198,7 +206,7 @@ export function MeetIqEstimator({ active, onResultChange }: EstimatorProps) {
         { label: 'Subtotal', value: formatMoney(subtotal) }
       ]
     };
-  }, [minutes, withHardware, hwQty]);
+  }, [minutes, withHardware, hwQty, prices]);
 
   useEffect(() => {
     if (active) onResultChange(result);
@@ -207,12 +215,12 @@ export function MeetIqEstimator({ active, onResultChange }: EstimatorProps) {
   return (
     <section className={`${styles.sectionPanel} ${active ? '' : styles.hidden}`}>
       <h2 className={styles.h2}>MeetIQ Estimator</h2>
-      <p className={styles.small}>₹{MEETIQ.ratePerMinute} per minute. At least {fmtInt(MEETIQ.minMinutes)} minutes must be bought; more is fine. Hardware is optional and comes with {fmtInt(MEETIQ.hardware.freeMinutes)} free minutes.</p>
+      <p className={styles.small}>₹{prices.meetiq.ratePerMinute} per minute. At least {fmtInt(MEETIQ.minMinutes)} minutes must be bought; more is fine. Hardware is optional and comes with {fmtInt(MEETIQ.hardware.freeMinutes)} free minutes.</p>
       <div className={`${styles.row} ${styles.columns}`}>
         <MinutesField id="meetiqMinutes" value={minutes} onChange={setMinutes} min={MEETIQ.minMinutes} />
       </div>
       <label className={styles.small}>
-        <input type="checkbox" checked={withHardware} onChange={(e) => setWithHardware(e.target.checked)} /> Add {MEETIQ.hardware.label} — {formatMoney(MEETIQ.hardware.price)} (optional — includes {fmtInt(MEETIQ.hardware.freeMinutes)} free minutes)
+        <input type="checkbox" checked={withHardware} onChange={(e) => setWithHardware(e.target.checked)} /> Add {MEETIQ.hardware.label} — {formatMoney(prices.meetiq.hardwarePrice)} (optional — includes {fmtInt(MEETIQ.hardware.freeMinutes)} free minutes)
       </label>
       {withHardware && (
         <div className={`${styles.row} ${styles.columns}`}>
@@ -222,7 +230,7 @@ export function MeetIqEstimator({ active, onResultChange }: EstimatorProps) {
           </div>
           <div className={styles.field}>
             <span className={styles.label}>Hardware price</span>
-            <span className={styles.small}>{formatMoney(MEETIQ.hardware.price)} per unit (fixed)</span>
+            <span className={styles.small}>{formatMoney(prices.meetiq.hardwarePrice)} per unit (fixed)</span>
           </div>
         </div>
       )}
@@ -231,16 +239,21 @@ export function MeetIqEstimator({ active, onResultChange }: EstimatorProps) {
 }
 
 // ---------------------------------------------------------------------------
-// NTalk (callbot) — ₹7/min, min 5,000 minutes + one-time ₹15,000 bot development.
+// NTalk (callbot) — per minute, min 5,000 minutes + one-time bot development.
 // ---------------------------------------------------------------------------
-export function NtalkEstimator({ active, onResultChange }: EstimatorProps) {
+export function NtalkEstimator(props: EstimatorProps) {
+  const prices = useFixedPrices('services');
+  return prices ? <NtalkEstimatorPriced {...props} prices={prices} /> : <PricesMissing active={props.active} />;
+}
+
+function NtalkEstimatorPriced({ active, onResultChange, prices }: EstimatorProps & { prices: ServicePrices }) {
   const [minutes, setMinutes] = useEstimatorState('ntalk.minutes', String(NTALK.minMinutes));
 
   const result = useMemo<DomainResult>(() => {
     const billed = billedMinutes(num(minutes), NTALK.minMinutes);
     const lineItems: LineItem[] = [
-      { description: 'NTalk AI callbot development (one-time)', qty: 1, rate: NTALK.botDevelopmentCost, amount: NTALK.botDevelopmentCost, unit: 'Nos' },
-      { description: `NTalk callbot usage — ${fmtInt(billed)} minutes @ ₹${NTALK.ratePerMinute}/minute`, qty: billed, rate: NTALK.ratePerMinute, amount: billed * NTALK.ratePerMinute, unit: 'Minutes' }
+      { description: 'NTalk AI callbot development (one-time)', qty: 1, rate: prices.ntalk.botDevelopmentCost, amount: prices.ntalk.botDevelopmentCost, unit: 'Nos' },
+      { description: `NTalk callbot usage — ${fmtInt(billed)} minutes @ ₹${prices.ntalk.ratePerMinute}/minute`, qty: billed, rate: prices.ntalk.ratePerMinute, amount: billed * prices.ntalk.ratePerMinute, unit: 'Minutes' }
     ];
     const subtotal = lineItems.reduce((s, l) => s + l.amount, 0);
     return {
@@ -253,7 +266,7 @@ export function NtalkEstimator({ active, onResultChange }: EstimatorProps) {
         { label: 'Subtotal', value: formatMoney(subtotal) }
       ]
     };
-  }, [minutes]);
+  }, [minutes, prices]);
 
   useEffect(() => {
     if (active) onResultChange(result);
@@ -262,7 +275,7 @@ export function NtalkEstimator({ active, onResultChange }: EstimatorProps) {
   return (
     <section className={`${styles.sectionPanel} ${active ? '' : styles.hidden}`}>
       <h2 className={styles.h2}>NTalk (Callbot) Estimator</h2>
-      <p className={styles.small}>₹{NTALK.ratePerMinute} per minute, at least {fmtInt(NTALK.minMinutes)} minutes (more is fine), plus a one-time AI bot development charge of {formatMoney(NTALK.botDevelopmentCost)}.</p>
+      <p className={styles.small}>₹{prices.ntalk.ratePerMinute} per minute, at least {fmtInt(NTALK.minMinutes)} minutes (more is fine), plus a one-time AI bot development charge of {formatMoney(prices.ntalk.botDevelopmentCost)}.</p>
       <div className={`${styles.row} ${styles.columns}`}>
         <MinutesField id="ntalkMinutes" value={minutes} onChange={setMinutes} min={NTALK.minMinutes} />
       </div>

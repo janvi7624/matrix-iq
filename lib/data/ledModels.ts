@@ -9,8 +9,6 @@ export interface LedModel {
   scaffoldingFixed: number;
 }
 
-export const LED_INSTALLATION_RATE_PER_SQFT = 400;
-
 export const LED_ASPECT_PRESETS: Record<string, number> = {
   '16:9': 16 / 9,
   '4:3': 4 / 3,

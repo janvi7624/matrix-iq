@@ -2,6 +2,7 @@
 // and pure helpers only. The records themselves (with NANTA's dealer prices)
 // live in lib/data/builtin and are handed out per organization by
 // lib/builtinCatalog.ts through /api/product-catalog.
+import type { FixedPrices } from './data/fixedPrices';
 import { activeKeys, extraProductKeys, type OverrideMap } from './catalogOverrides';
 
 /** catalog id (lib/catalogRegistry.ts) -> product key -> record */
@@ -11,6 +12,8 @@ export interface CatalogBaseResponse {
   /** true when this organization works from the built-in list; false = it starts empty. */
   starter: boolean;
   records: CatalogBase;
+  /** Only from /api/product-catalog: the calculators' other prices. */
+  prices?: FixedPrices;
 }
 
 export const EMPTY_CATALOG: CatalogBaseResponse = { starter: false, records: {} };

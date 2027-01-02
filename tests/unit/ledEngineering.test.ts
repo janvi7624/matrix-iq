@@ -14,7 +14,8 @@ import {
   getLedControllerSelection,
   LedPixelSpec
 } from '../../lib/ledEngineering';
-import { LED_CONTROLLER_RULES } from '../../lib/data/ledControllerData';
+import { LED_CONTROLLER_RULES, LED_CONTROLLER_SPECS } from '../../lib/data/ledControllerData';
+import { ledPrices } from '../../lib/data/builtin/fixedPrices';
 import type { LedControllerRule, LedControllerSpec } from '../../lib/data/ledControllerData';
 
 describe('getLedDimensionsFt', () => {
@@ -250,7 +251,7 @@ describe('matchLedControllerRule', () => {
 describe('getLedControllerSelection', () => {
   it('returns the exact unmatched shape, still computing redundancy', () => {
     const spec = makeSpec({ installationType: 'Outdoor', areaSqFt: 500, totalPixels: 100 });
-    const result = getLedControllerSelection(spec, 'auto', [], {});
+    const result = getLedControllerSelection(spec, 'auto', {}, [], {});
     expect(result).toMatchObject({
       matched: false,
       name: 'No controller match found',
@@ -270,14 +271,14 @@ describe('getLedControllerSelection', () => {
 
   it('redundancyMode "yes" forces redundancy regardless of size', () => {
     const spec = makeSpec({ installationType: 'Indoor', areaSqFt: 5, totalPixels: 100 });
-    const result = getLedControllerSelection(spec, 'yes', [], {});
+    const result = getLedControllerSelection(spec, 'yes', {}, [], {});
     expect(result.redundant).toBe(true);
     expect(result.redundancyReason).toBe('Manually forced by user.');
   });
 
   it('redundancyMode "no" never redundant even for a large outdoor wall', () => {
     const spec = makeSpec({ installationType: 'Outdoor', areaSqFt: 600, totalPixels: 5_000_000 });
-    const result = getLedControllerSelection(spec, 'no', [], {});
+    const result = getLedControllerSelection(spec, 'no', {}, [], {});
     expect(result.redundant).toBe(false);
     expect(result.redundancyReason).toBe('');
   });
@@ -286,16 +287,16 @@ describe('getLedControllerSelection', () => {
     const rule = makeRule();
     const atBoundary = makeSpec({ installationType: 'Outdoor', areaSqFt: 400, totalPixels: 100 });
     const overBoundary = makeSpec({ installationType: 'Outdoor', areaSqFt: 400.01, totalPixels: 100 });
-    expect(getLedControllerSelection(atBoundary, 'auto', [rule], {}).redundant).toBe(false);
-    expect(getLedControllerSelection(overBoundary, 'auto', [rule], {}).redundant).toBe(true);
+    expect(getLedControllerSelection(atBoundary, 'auto', {}, [rule], {}).redundant).toBe(false);
+    expect(getLedControllerSelection(overBoundary, 'auto', {}, [rule], {}).redundant).toBe(true);
   });
 
   it('auto redundancy: pixel-count boundary at exactly 4,000,000 is not redundant, over it is', () => {
     const rule = makeRule({ c: { gt: 0, lte: 5_000_000, w: 40960, h: 21600, pb: 'Any', it: 'Any' } });
     const atBoundary = makeSpec({ installationType: 'Indoor', areaSqFt: 5, totalPixels: 4_000_000 });
     const overBoundary = makeSpec({ installationType: 'Indoor', areaSqFt: 5, totalPixels: 4_000_001 });
-    expect(getLedControllerSelection(atBoundary, 'auto', [rule], {}).redundant).toBe(false);
-    const overResult = getLedControllerSelection(overBoundary, 'auto', [rule], {});
+    expect(getLedControllerSelection(atBoundary, 'auto', {}, [rule], {}).redundant).toBe(false);
+    const overResult = getLedControllerSelection(overBoundary, 'auto', {}, [rule], {});
     expect(overResult.redundant).toBe(true);
     expect(overResult.redundancyReason).toBe('Total pixel count exceeds 4,000,000 px (large commercial wall).');
   });
@@ -303,29 +304,23 @@ describe('getLedControllerSelection', () => {
   it('when both area and pixel thresholds trip, the area reason wins', () => {
     const rule = makeRule({ c: { gt: 0, lte: 5_000_000, w: 40960, h: 21600, pb: 'Any', it: 'Any' } });
     const spec = makeSpec({ installationType: 'Outdoor', areaSqFt: 500, totalPixels: 5_000_000 });
-    const result = getLedControllerSelection(spec, 'auto', [rule], {});
+    const result = getLedControllerSelection(spec, 'auto', {}, [rule], {});
     expect(result.redundancyReason).toBe('Outdoor display area exceeds 400 sq ft (weather-exposed, high-visibility asset).');
   });
 
-  it('price falls back priceInr -> msrpUsd*84 -> 0, and doubles totalPrice when redundant', () => {
+  it('takes the unit price from the price list, 0 without one, and doubles totalPrice when redundant', () => {
     const rule = makeRule({ rec: { brand: 'Acme', model: 'M1', units: 2 } });
-    const specsWithInr: Record<string, LedControllerSpec> = {
-      'Acme M1': { brand: 'Acme', model: 'M1', priceInr: 50000, maxPixels: 999999, ethPorts: 1, fiberPorts: 0 }
+    const specs: Record<string, LedControllerSpec> = {
+      'Acme M1': { brand: 'Acme', model: 'M1', maxPixels: 999999, ethPorts: 1, fiberPorts: 0 }
     };
     const spec = makeSpec({ installationType: 'Outdoor', areaSqFt: 500, totalPixels: 100 });
-    const result = getLedControllerSelection(spec, 'auto', [rule], specsWithInr);
+    const result = getLedControllerSelection(spec, 'auto', { 'Acme M1': 50000 }, [rule], specs);
     expect(result.unitPrice).toBe(50000);
     expect(result.baseUnits).toBe(2);
     expect(result.units).toBe(4); // doubled because redundant
     expect(result.totalPrice).toBe(200000);
 
-    const specsWithUsdOnly: Record<string, LedControllerSpec> = {
-      'Acme M1': { brand: 'Acme', model: 'M1', msrpUsd: 100, maxPixels: 999999, ethPorts: 1, fiberPorts: 0 }
-    };
-    const usdResult = getLedControllerSelection(makeSpec({ totalPixels: 100 }), 'no', [rule], specsWithUsdOnly);
-    expect(usdResult.unitPrice).toBe(8400);
-
-    const noSpecResult = getLedControllerSelection(makeSpec({ totalPixels: 100 }), 'no', [rule], {});
+    const noSpecResult = getLedControllerSelection(makeSpec({ totalPixels: 100 }), 'no', {}, [rule], {});
     expect(noSpecResult.unitPrice).toBe(0);
     expect(noSpecResult.specSheet).toBeNull();
     expect(noSpecResult.matched).toBe(true);
@@ -333,14 +328,14 @@ describe('getLedControllerSelection', () => {
 
   it('defaults baseUnits to 1 when rule.rec.units is 0/absent', () => {
     const rule = makeRule({ rec: { brand: 'Acme', model: 'M2', units: 0 } });
-    const result = getLedControllerSelection(makeSpec({ totalPixels: 100 }), 'no', [rule], {});
+    const result = getLedControllerSelection(makeSpec({ totalPixels: 100 }), 'no', {}, [rule], {});
     expect(result.baseUnits).toBe(1);
     expect(result.units).toBe(1);
   });
 
   it('passes through confidence and reason from the matched rule, and defaults series to empty string', () => {
     const rule = makeRule({ conf: 77, reason: 'because reasons' });
-    const result = getLedControllerSelection(makeSpec({ totalPixels: 100 }), 'no', [rule], {});
+    const result = getLedControllerSelection(makeSpec({ totalPixels: 100 }), 'no', {}, [rule], {});
     expect(result.confidence).toBe(77);
     expect(result.reason).toBe('because reasons');
     expect(result.series).toBe('');
@@ -352,6 +347,12 @@ describe('real dataset smoke tests', () => {
     expect(LED_CONTROLLER_RULES.length).toBeGreaterThan(1000);
   });
 
+  it('has a price for every controller a rule can choose, and for nothing else', () => {
+    const chosen = [...new Set(LED_CONTROLLER_RULES.map((r) => `${r.rec.brand} ${r.rec.model}`))];
+    expect(chosen.filter((name) => !(ledPrices.controllers[name] > 0))).toEqual([]);
+    expect(Object.keys(ledPrices.controllers).sort()).toEqual(Object.keys(LED_CONTROLLER_SPECS).sort());
+  });
+
   it('matches a plausible indoor P2.5 3m x 2m synchronous wall to a real controller', () => {
     const spec = computeLedPixelSpec({
       dimensions: { height: 2, width: 3, unit: 'm' },
@@ -359,7 +360,7 @@ describe('real dataset smoke tests', () => {
       modelPitch: 'P2.5',
       controlMode: 'Synchronous'
     });
-    const result = getLedControllerSelection(spec, 'auto');
+    const result = getLedControllerSelection(spec, 'auto', ledPrices.controllers);
     expect(result.matched).toBe(true);
     expect(result.brand.length).toBeGreaterThan(0);
     expect(result.model.length).toBeGreaterThan(0);

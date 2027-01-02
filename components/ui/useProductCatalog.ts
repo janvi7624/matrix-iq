@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { fetchCached } from '@/lib/fetchCached';
 import { EMPTY_CATALOG, type CatalogBaseResponse } from '@/lib/catalogBase';
+import { NO_PRICES, type FixedPrices } from '@/lib/data/fixedPrices';
 import { EMPTY_DEMO_CATALOG, type DemoCatalog } from '@/lib/domainProducts';
 
 /** The organization's built-in product list (empty for an organization that started without one). */
@@ -41,4 +42,9 @@ const NONE = {};
 /** One catalog's built-in records, for a quotation calculator. */
 export function useBaseRecords<T>(catalogId: string): Record<string, T> {
   return (useContext(ProductCatalogContext).records[catalogId] ?? NONE) as Record<string, T>;
+}
+
+/** One calculator's prices, or null when they did not come with the list. Never treat null as ₹0. */
+export function useFixedPrices<K extends keyof FixedPrices>(calculator: K): FixedPrices[K] {
+  return (useContext(ProductCatalogContext).prices ?? NO_PRICES)[calculator];
 }
