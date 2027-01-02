@@ -54,7 +54,7 @@ function tmsItem(row: Record<string, unknown>) {
     status: row.status,
     priority: row.priority,
     deadline: row.due_date ?? null,
-    source: 'TMS task',
+    source: 'Technical task',
     tmsProject: prepareFreeText(project?.name ?? '', 120),
     assignee: assignee?.name ?? '',
     href: HREF.tms_task(row.id as string)
@@ -92,7 +92,7 @@ const myPendingSchema = z.object({ status: statusFilter, limit });
 export const getMyPendingTasks: ChatTool<typeof myPendingSchema> = {
   name: 'get_my_pending_tasks',
   description:
-    "The signed-in user's own open tasks from BOTH task systems: general tasks (Admin/HR/Team) and TMS tasks. Each item is labelled with its source. Use status 'overdue' or 'due_today' to narrow.",
+    "The signed-in user's own open tasks from BOTH task systems: general tasks (Admin/HR/Team) and technical tasks. Each item is labelled with its source. Use status 'overdue' or 'due_today' to narrow.",
   module: 'tasks',
   opensWith: ['my-tasks', 'tms-tasks'],
   schema: myPendingSchema,
@@ -165,7 +165,7 @@ const tmsSchema = z.object({ status: statusFilter, limit });
 
 export const listTmsTasks: ChatTool<typeof tmsSchema> = {
   name: 'list_tms_tasks',
-  description: 'Open TMS (technical team) tasks the user may see on the TMS Tasks screen. Not the same as Team Tasks.',
+  description: 'Open TMS (technical team) tasks the user may see on the Technical Tasks screen. Not the same as Team Tasks.',
   module: 'tasks',
   opensWith: ['tms-tasks'],
   schema: tmsSchema,

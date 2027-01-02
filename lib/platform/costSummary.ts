@@ -80,10 +80,10 @@ export function summarizeCost(row: CostSummaryInput, rates: CostRates): CostSumm
       ? [
           {
             key: 'databasePlan' as const,
-            label: 'Database plan (share)',
+            label: 'Database server bill (share)',
             measured: 'Its share of all database data',
             rate: `${inr(rates.dbPlanMonthlyInr)} per month, shared by data size`,
-            formula: 'Plan bill × its share of database bytes',
+            formula: 'Monthly bill × its share of database bytes',
             amountInr: dbPlanInr,
             sharePct: share(dbPlanInr)
           }

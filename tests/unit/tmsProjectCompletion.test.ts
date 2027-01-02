@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildCompletionRecord, emptyCompletion, parseCompletion, validateCompletion, type CompletionInput } from '@/lib/tmsProjectCompletion';
+import { buildCompletionRecord, emptyCompletion, parseCompletion, projectFileCount, validateCompletion, type CompletionInput } from '@/lib/tmsProjectCompletion';
 
 const PID = '11111111-1111-4111-8111-111111111111';
 function valid(): CompletionInput {
@@ -58,6 +58,13 @@ describe('tms project completion', () => {
       expect(r.value.departments).toEqual(['av', 'other']);
       expect(r.value.reports).toEqual(['/uploads/a.pdf']);
     }
+  });
+
+  it('counts handover reports as project files, each file once', () => {
+    const record = buildCompletionRecord({ ...valid(), reports: ['/u/a.pdf', '/u/b.pdf'] }, { username: 'a', name: 'A' }, null);
+    expect(projectFileCount([], record)).toBe(2);
+    expect(projectFileCount(['/u/a.pdf', '/u/c.pdf'], record)).toBe(3);
+    expect(projectFileCount(['/u/c.pdf'], null)).toBe(1);
   });
 
   it('keeps previous version in history on edit', () => {

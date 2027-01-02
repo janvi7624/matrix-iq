@@ -65,6 +65,10 @@ The Platform UI catches this, shows the code dialog, calls `POST /api/platform/a
 | PUT | `/api/platform/modules/[key]` | `manageModules` | Module fields | Updated module |
 | GET | `/api/platform/modules/[key]/releases` | `viewOrganizations` | — | Releases, newest first |
 | POST | `/api/platform/modules/[key]/releases` | `manageModules` | `{ version, notes }` | `201`. The version is unique per module. |
+| GET | `/api/platform/module-pricing` | Any Platform role | — | Every sidebar module with its price and status, and the user, storage, Administration, yearly-discount and GST settings |
+| PUT | `/api/platform/module-pricing` | `managePlans` | `{ modules: [{ key, price, status }] }` and/or `{ settings, yearlyDiscountPct, gstRate }` | The catalog as it is now. Audited. |
+| PUT | `/api/platform/organizations/[id]/subscription` | `manageOrganizations` | `{ requestId }` or `{ selection, discount }` | Turns on a module-based subscription; priced on the server. Audited. |
+| POST | `/api/settings/billing/subscription` | Organization's top admin | `{ selection, message }` | `201`. A request for the Platform; nothing changes until it is activated. |
 | GET | `/api/platform/plans` | Any Platform role | — | Plans, including archived ones |
 | POST | `/api/platform/plans` | `managePlans` | Plan fields (`parsePlanInput`, `lib/platform/planStore.ts`) | `201` |
 | PUT | `/api/platform/plans/[id]` | `managePlans` | Plan fields | Updated plan |
@@ -134,6 +138,8 @@ The Platform UI catches this, shows the code dialog, calls `POST /api/platform/a
 | POST | `/api/platform/organizations/[id]/infrastructure/storage/test` | `manageInfrastructure` | — | Ownership file, encrypted write, read-back, delete: `{ ok, steps, message }` |
 | POST | `/api/platform/organizations/[id]/infrastructure/storage/activate` | `manageInfrastructure`, **step-up** | — | Needs a passing test of the current configuration from the last 24 hours. `409` for a deleted organization. |
 | POST | `/api/platform/organizations/[id]/infrastructure/storage/disable` | `manageInfrastructure`, **step-up** | — | The location becomes read-only |
+| PUT | `/api/platform/organizations/[id]/infrastructure/ai-key` | `manageInfrastructure`, **step-up** | `{ provider: "openai" \| "anthropic", key }` | The organization's own AI key for its staff chatbot (`lib/chat/orgAiKeys.ts`). Checked with the provider, sealed in the vault, never returned. From then on its chatbot uses only its own keys, never NANTA's. `409` for NANTA and deleted organizations. Audited. |
+| DELETE | `/api/platform/organizations/[id]/infrastructure/ai-key` | `manageInfrastructure`, **step-up** | `{ provider }` | Erases that key. With none left, the chatbot uses NANTA's key (the default). Audited. |
 | GET | `/api/platform/organizations/[id]/infrastructure/requests` | `viewInfrastructure` | — | The organization's change requests |
 | POST | `/api/platform/organizations/[id]/infrastructure/requests/[requestId]` | `manageInfrastructure` (**step-up** to approve) | `{ action: "approve" \| "reject" \| "test", note? }` | Approve applies the change **as a draft**: nothing goes live without test → migrate → cut over. |
 

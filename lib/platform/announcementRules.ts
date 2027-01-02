@@ -113,18 +113,18 @@ export function validateAnnouncementInput(input: unknown, now: number, allowedPl
   const level = typeof src.level === 'string' ? src.level : 'info';
   if (!(ANNOUNCEMENT_LEVELS as readonly string[]).includes(level)) return { ok: false, error: 'Level must be info, warning or critical.' };
   const audience = typeof src.audience === 'string' ? src.audience : 'all';
-  if (!(ANNOUNCEMENT_AUDIENCES as readonly string[]).includes(audience)) return { ok: false, error: 'Audience must be all, plans or organizations.' };
+  if (!(ANNOUNCEMENT_AUDIENCES as readonly string[]).includes(audience)) return { ok: false, error: 'Audience must be all or organizations.' };
 
   let audienceIds: string[] = [];
   if (audience !== 'all') {
     const raw = Array.isArray(src.audienceIds) ? src.audienceIds : [];
     audienceIds = [...new Set(raw.filter((x): x is string => typeof x === 'string').map((x) => x.trim()).filter(Boolean))];
-    if (audienceIds.length === 0) return { ok: false, error: audience === 'plans' ? 'Pick at least one plan.' : 'Pick at least one organization.' };
+    if (audienceIds.length === 0) return { ok: false, error: audience === 'plans' ? 'Pick at least one subscription.' : 'Pick at least one organization.' };
     if (audienceIds.length > IDS_MAX) return { ok: false, error: 'Too many targets.' };
     if (audience === 'plans') {
       audienceIds = [...new Set(audienceIds.map((x) => x.toLowerCase()))];
       const unknown = audienceIds.find((x) => !allowedPlanIds.includes(x));
-      if (unknown) return { ok: false, error: `Unknown plan: ${unknown}.` };
+      if (unknown) return { ok: false, error: `Unknown subscription: ${unknown}.` };
     }
   }
 

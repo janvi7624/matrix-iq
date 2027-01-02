@@ -5,15 +5,32 @@ import { getPlatformViewerFromCookies } from '@/lib/platform/viewer';
 import { listPriceHistory, listSubscriptionHistory, type PriceHistoryRow } from '@/lib/platform/subscriptionStore';
 import { PageHeader, Section } from '@/components/platform/ui';
 import styles from '@/components/platform/platform.module.css';
+import { subscriptionChange } from '@/lib/platform/pricingShared';
 
 export const dynamic = 'force-dynamic';
 
 const ENTITY_LABEL: Record<string, string> = {
-  plan: 'Plan',
+  plan: 'Earlier price list',
   addon_catalog: 'Add-ons',
   pricing_rules: 'Billing rules',
   pricing_model: 'Pricing model',
-  gst: 'GST'
+  gst: 'GST',
+  module_price: 'Module prices',
+  module_pricing: 'Pricing settings'
+};
+
+const SETTING_LABEL: Record<string, string> = {
+  userPricingEnabled: 'User pricing',
+  userPrice: 'Price per user',
+  minUsers: 'Minimum users',
+  storageEnabled: 'Storage pricing',
+  storagePrice: 'Price per GB',
+  includedStorageGb: 'Included storage (GB)',
+  adminRuleEnabled: 'Free Administration rule',
+  adminThreshold: 'Administration free from',
+  adminFee: 'Administration fee',
+  yearlyDiscountPct: 'Yearly discount %',
+  gstRate: 'GST %'
 };
 
 const when = (iso: string) => new Date(iso).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
@@ -35,10 +52,14 @@ function changes(row: PriceHistoryRow): string {
     return out.join(' · ') || 'Details only';
   }
   const keys = [...new Set([...Object.keys(b), ...Object.keys(a)])].filter((k) => JSON.stringify(b[k]) !== JSON.stringify(a[k]));
+  if (row.entity === 'module_price' || row.entity === 'module_pricing') {
+    const say = (v: unknown) => (v === true ? 'on' : v === false ? 'off' : String(v ?? '—'));
+    return keys.map((k) => `${SETTING_LABEL[k] ?? k}: ${say(b[k])} → ${say(a[k])}`).join(' · ') || 'No change';
+  }
   return keys.length ? `Changed: ${keys.join(', ')}` : 'No change';
 }
 
-// Platform → Plans → History: every list-price change and every organization subscription change.
+// Platform → Pricing → History: every list-price change and every organization subscription change.
 export default async function PricingHistoryPage() {
   const viewer = await getPlatformViewerFromCookies();
   if (!viewer) redirect('/platform/login');
@@ -46,16 +67,16 @@ export default async function PricingHistoryPage() {
   return (
     <>
       <PageHeader
-        back={{ href: '/platform/plans', label: 'Plans & pricing' }}
+        back={{ href: '/platform/plans', label: 'Pricing' }}
         icon={History}
         title="Pricing & subscription history"
-        description="Append-only. List-price changes never reprice an organization: each keeps the prices locked when its plan was set or renewed."
+        description="Append-only. List-price changes never reprice an organization: each keeps the prices agreed when its subscription was set or renewed."
         actions={<Link href="/platform/audit" className={styles.secondary}>Audit log</Link>}
       />
-      <Section title="Subscription changes" icon={History} description="Plan changes, upgrades, downgrades and renewals, with the prices locked at the time.">
+      <Section title="Subscription changes" icon={History} description="New subscriptions, changes and renewals, with the prices locked at the time.">
         <div className={styles.tableWrap}>
           <table className={styles.table}>
-            <thead><tr><th>When</th><th>Organization</th><th>Change</th><th>Plan</th><th>Locked price</th><th>Cycle</th><th className={styles.num}>Monthly (before GST)</th><th>By</th></tr></thead>
+            <thead><tr><th>When</th><th>Organization</th><th>Change</th><th>Subscription</th><th>Locked price</th><th>Cycle</th><th className={styles.num}>Monthly (before GST)</th><th>By</th></tr></thead>
             <tbody>
               {subscriptions.length === 0 && <tr><td colSpan={8} className={styles.muted}>No subscription changes recorded yet.</td></tr>}
               {subscriptions.map((h) => (
@@ -63,7 +84,7 @@ export default async function PricingHistoryPage() {
                   <td>{when(h.created_at)}</td>
                   <td><Link href={`/platform/organizations/${h.organization_id}`}>{h.organization_name ?? h.organization_id}</Link></td>
                   <td style={{ textTransform: 'capitalize' }}>{h.change_type}<div className={styles.muted}>{h.note}</div></td>
-                  <td>{h.from_plan && h.from_plan !== h.to_plan ? `${h.from_plan} → ` : ''}{h.to_plan ?? '—'}</td>
+                  <td>{subscriptionChange(h.from_plan, h.to_plan)}</td>
                   <td>{h.price_lock ? `${rupees(h.price_lock.priceMonthly)} · ${h.price_lock.includedEmployees ?? '∞'} incl. · ${rupees(h.price_lock.extraEmployeePrice)}/extra` : '—'}</td>
                   <td style={{ textTransform: 'capitalize' }}>{h.cycle}</td>
                   <td className={styles.num}>{rupees(h.monthly_subtotal)}</td>
@@ -74,7 +95,7 @@ export default async function PricingHistoryPage() {
           </table>
         </div>
       </Section>
-      <Section title="List-price changes" icon={History} description="Plans, add-ons, billing rules, the pricing model and GST — before and after.">
+      <Section title="List-price changes" icon={History} description="Module, user and storage prices, the Administration rule, yearly discount and GST — before and after. Earlier price lists are kept too.">
         <div className={styles.tableWrap}>
           <table className={styles.table}>
             <thead><tr><th>When</th><th>What</th><th>Change</th><th>By</th></tr></thead>

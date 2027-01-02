@@ -3,8 +3,10 @@ import { FileText } from 'lucide-react';
 import Link from '@/components/ui/AppLink';
 import { getPlatformViewerFromCookies, platformCan } from '@/lib/platform/viewer';
 import { listOrganizations } from '@/lib/platform/store';
-import { listQuotes, loadPricingCatalog, QUOTE_STATUS_LABEL } from '@/lib/platform/subscriptionStore';
-import { addOnModuleKey } from '@/lib/platform/pricingShared';
+import { listQuotes, QUOTE_STATUS_LABEL } from '@/lib/platform/subscriptionStore';
+import { publicCatalog } from '@/lib/platform/modulePricing';
+import { loadModulePricingOrNull } from '@/lib/platform/modulePricingStore';
+import { isModuleQuote } from '@/lib/platform/moduleQuote';
 import { formatRupees } from '@/lib/platform/subscriptionPricing';
 import QuoteBuilder, { type QuotePrefill } from '@/components/platform/QuoteBuilder';
 import { isUuid } from '@/lib/db';
@@ -21,9 +23,8 @@ function validUntilDefault(): string {
   return d.toISOString().slice(0, 10);
 }
 
-// Platform → Plans → Quotations: subscription quotations with the full
-// breakdown, standard or enterprise (negotiated prices, custom modules,
-// setup, integration and dedicated support).
+// Platform → Pricing → Quotations: modules, users and storage for one customer,
+// with an agreed discount and extra charges (setup, integration, support).
 export default async function QuotesPage({ searchParams }: { searchParams: Promise<{ new?: string; request?: string }> }) {
   const viewer = await getPlatformViewerFromCookies();
   if (!viewer) redirect('/platform/login');
@@ -32,32 +33,35 @@ export default async function QuotesPage({ searchParams }: { searchParams: Promi
   const creating = canCreate && sp.new === '1';
   const [quotes, catalog, organizations, request] = await Promise.all([
     listQuotes(),
-    creating ? loadPricingCatalog() : null,
+    creating ? loadModulePricingOrNull() : null,
     creating ? listOrganizations() : [],
     creating && sp.request && isUuid(sp.request) ? findQuoteRequest(sp.request).catch(() => null) : null
   ]);
-  // "Make quotation" on a quotation request: start from what the visitor picked.
+  // "Make quotation" on a subscription request: start from what was picked.
   const prefill: QuotePrefill | null = request
     ? {
         requestId: request.id,
-        customerName: request.company,
+        organizationId: request.organization_id ?? '',
+        customerName: request.organization_name || request.company,
         customerEmail: request.email,
         customerPhone: request.mobile,
-        planId: request.selection.planId,
-        cycle: request.selection.cycle,
-        employees: request.selection.employees,
-        addOns: request.summary.custom ? [] : request.selection.features,
-        planPrice: request.summary.custom && request.estimate_monthly !== null ? String(request.estimate_monthly) : '',
-        notes: [`From the quotation request of ${request.name}, ${request.company}.`, ...request.summary.rows.map(([k, v]) => `${k}: ${v}`)].join('\n')
+        // A request for an old fixed plan has no modules to start from; its choices are in the notes.
+        selection: {
+          modules: request.module_keys ?? [],
+          users: request.users ?? request.selection.employees,
+          storageGb: request.storage_gb ?? undefined,
+          cycle: request.billing_cycle ?? request.selection.cycle
+        },
+        notes: request.pricing ? '' : [`From the request of ${request.name}, ${request.company}.`, ...request.summary.rows.map(([k, v]) => `${k}: ${v}`)].join('\n')
       }
     : null;
   return (
     <>
       <PageHeader
-        back={{ href: '/platform/plans', label: 'Plans & pricing' }}
+        back={{ href: '/platform/plans', label: 'Pricing' }}
         icon={FileText}
         title={creating ? 'New quotation' : 'Quotations'}
-        description="Subscription quotations, priced by the same calculator as invoices. A saved quotation keeps its breakdown even when list prices change."
+        description={creating ? 'Pick the modules, users and storage for this customer.' : 'A saved quotation keeps its prices, even when module prices change later.'}
         actions={
           creating ? (
             <Link href="/platform/plans/quotes" className={styles.secondary}>Cancel</Link>
@@ -66,34 +70,31 @@ export default async function QuotesPage({ searchParams }: { searchParams: Promi
           ) : null
         }
       />
-      {creating && catalog ? (
-        <section className={styles.sectionCard} style={{ padding: 20 }}>
+      {creating ? (
+        catalog ? (
           <QuoteBuilder
-            plans={catalog.plans
-              .filter((p) => !p.archived_at && p.is_active)
-              .map((p) => ({ id: p.id, name: p.name, priceMonthly: p.price_monthly, includedEmployees: p.included_users, extraEmployeePrice: p.extra_user_price, modules: p.modules }))}
-            addOns={catalog.addOns
-              .filter((a) => a.active)
-              .map((a) => ({ key: a.key, name: a.name, price: a.unitPrice, charge: a.charge, priceFrom: !!a.priceFrom, moduleKey: addOnModuleKey(a.key) }))}
-            organizations={organizations.map((o) => ({ id: o.id, name: o.name }))}
+            catalog={publicCatalog(catalog)}
+            organizations={organizations.filter((o) => o.status !== 'deleted').map((o) => ({ id: o.id, name: o.name }))}
             defaultValidUntil={validUntilDefault()}
             prefill={prefill}
           />
-        </section>
+        ) : (
+          <EmptyState icon={FileText} title="Module prices can’t be read" text="Try again in a minute. If it stays like this, open Pricing to check the module prices." />
+        )
       ) : quotes.length === 0 ? (
         <EmptyState icon={FileText} title="No quotations yet" text="Create one to send a customer a full price breakdown." />
       ) : (
         <section className={styles.card}>
           <table className={styles.table}>
             <thead>
-              <tr><th>Quotation</th><th>Customer</th><th>Plan</th><th>Employees</th><th>Cycle</th><th className={styles.num}>Monthly subtotal</th><th className={styles.num}>Total (incl. GST)</th><th>Valid until</th><th>Status</th></tr>
+              <tr><th>Quotation</th><th>Customer</th><th>Subscription</th><th>Users</th><th>Cycle</th><th className={styles.num}>Monthly subtotal</th><th className={styles.num}>Total (incl. GST)</th><th>Valid until</th><th>Status</th></tr>
             </thead>
             <tbody>
               {quotes.map((q) => (
                 <tr key={q.id}>
                   <td><Link href={`/platform/plans/quotes/${q.id}`}><strong>{q.number}</strong></Link><div className={styles.muted}>{new Date(q.created_at).toLocaleDateString('en-IN', { dateStyle: 'medium' })}</div></td>
                   <td>{q.customer_name}{q.organization_name ? <div className={styles.muted}>{q.organization_name}</div> : null}</td>
-                  <td>{q.breakdown.planName ?? q.plan_id}</td>
+                  <td>{isModuleQuote(q.breakdown) ? `${(q.breakdown.bill.modules.length + q.breakdown.bill.admin.modules.length).toLocaleString('en-IN')} modules` : 'Earlier price list'}</td>
                   <td>{q.employees.toLocaleString('en-IN')}</td>
                   <td style={{ textTransform: 'capitalize' }}>{q.cycle}</td>
                   <td className={styles.num}>{formatRupees(q.monthly_subtotal)}</td>

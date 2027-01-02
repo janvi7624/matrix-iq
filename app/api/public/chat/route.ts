@@ -4,7 +4,7 @@ import { getAiSettings } from '@/lib/ai/aiSettingsStore';
 import { answerVisitor } from '@/lib/chat/public/answer';
 import { PUBLIC_MESSAGE_MAX, PUBLIC_REPLY_MAX, PUBLIC_TURNS_MAX } from '@/lib/chat/public/limits';
 import { isSameOriginRequest } from '@/lib/chat/sameOrigin';
-import { publicPricingCatalog } from '@/lib/publicPricing';
+import { publicModulePricing } from '@/lib/publicPricing';
 import { getClientIp } from '@/lib/requestIp';
 import { runAsOrg } from '@/lib/tenant/context';
 import { NANTA_ORG_ID } from '@/lib/tenant/organizations';
@@ -29,7 +29,7 @@ export async function POST(request: NextRequest) {
   if (!body.success) return NextResponse.json({ error: 'Invalid request' }, { status: 400 });
   try {
     const answer = await runAsOrg(NANTA_ORG_ID, async () => {
-      const [ai, catalog] = await Promise.all([getAiSettings(), publicPricingCatalog()]);
+      const [ai, catalog] = await Promise.all([getAiSettings(), publicModulePricing()]);
       return answerVisitor({ ...body.data, ip: getClientIp(request) || 'unknown', ai, catalog, signal: request.signal });
     });
     return NextResponse.json(answer, { headers: { 'cache-control': 'no-store' } });

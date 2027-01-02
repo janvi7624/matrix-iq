@@ -67,7 +67,7 @@ export default function PlatformLoginView() {
         <form className={styles.loginCard} onSubmit={submitPassword} noValidate>
           <div className={styles.loginBrand}><MatrixIqMark size={36} />MatrixIQ Platform</div>
           <h1>Welcome back</h1>
-          <p>Sign in to manage organizations, plans, billing and usage. This panel is for the MatrixIQ platform team — organization users sign in at their own organization&apos;s address.</p>
+          <p>Sign in to manage organizations, subscriptions, billing and usage. This panel is for the MatrixIQ platform team — organization users sign in at their own organization&apos;s address.</p>
           {error && <div className={styles.error}>{error}</div>}
           <div className={styles.field}>
             <label htmlFor="pl-email">Email</label>

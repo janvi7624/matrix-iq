@@ -232,7 +232,7 @@ function GenerateForm({ orgs, month, busy, onSubmit }: { orgs: OrgOption[]; mont
   return (
     <form className={`${styles.card} ${styles.form}`} onSubmit={(e: FormEvent) => { e.preventDefault(); onSubmit(form); }} noValidate>
       <div className={`${styles.notice} ${styles.fieldWide}`}>
-        Drafts one subscription invoice per organization for the month: plan, employees above the plan, add-ons, priced module grants and any recurring customization fee the client agreed to. One-time customization fees are never included. An organization already invoiced for the month is skipped. Drafts are reviewed, then issued.
+        Drafts one subscription invoice per organization for the month: agreed price, users above the agreed number, priced extra modules and any recurring customization fee the client agreed to. One-time customization fees are never included. An organization already invoiced for the month is skipped. Drafts are reviewed, then issued.
       </div>
       <div className={styles.field}>
         <label htmlFor="g-month">Month</label>

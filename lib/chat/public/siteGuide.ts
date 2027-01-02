@@ -2,7 +2,7 @@ import { PRICING_FAQ } from '../../../components/landing/pricingFaq';
 import { FEATURE_PAGES } from '../../featurePages';
 import { CONNECTED, CONTROL, FLOW, HERO, MODULES, SITE } from '../../landingContent';
 import { TRIAL_DAYS } from '../../plans';
-import type { PublicPricingCatalog } from '../../publicPricing';
+import { pricingLines, type ModulePricingCatalog } from '../../platform/modulePricing';
 import type { ChatLanguage } from '../user/language';
 
 // What the website assistant knows: the text already published on the public
@@ -28,18 +28,13 @@ const LINK = {
   login: { label: 'Login', href: '/login' }
 } as const;
 
-const rupees = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
-
-export function planLines(catalog: PublicPricingCatalog): string {
-  return catalog.plans
-    .map((p) => `- ${p.name}: ${p.monthlyPrice === null ? 'custom quotation' : `${rupees(p.monthlyPrice)} per month`}, ${p.includedUsers === null ? 'unlimited users' : `up to ${p.includedUsers} users`}${p.storageGb === null ? '' : `, ${p.storageGb} GB storage`}`)
-    .join('\n');
-}
+/** null = prices can't be read now; answers then point to the demo form. */
+type Catalog = ModulePricingCatalog | null;
 
 interface Topic {
   /** English, Hindi and Gujarati, in their own letters and in English letters. */
   words: RegExp;
-  answer: (catalog: PublicPricingCatalog) => Said;
+  answer: (catalog: Catalog) => Said;
   links: GuideLink[];
 }
 
@@ -47,9 +42,9 @@ const TOPICS: Topic[] = [
   {
     words: /\b(trial|free)\b|ट्रायल|फ्री|मुफ़?्त|ટ્રાયલ|ફ્રી|મફત/i,
     answer: () => ({
-      en: `Yes. Every new organization gets a ${TRIAL_DAYS}-day guided trial with the modules of the plan it asked for. Request a demo to start.`,
-      hi: `हाँ। हर नई कंपनी को उसके चुने प्लान के मॉड्यूल के साथ ${TRIAL_DAYS} दिन का गाइडेड ट्रायल मिलता है। शुरू करने के लिए डेमो रिक्वेस्ट करें।`,
-      gu: `હા. દરેક નવી કંપનીને તેના પસંદ કરેલા પ્લાનના મોડ્યુલ સાથે ${TRIAL_DAYS} દિવસનો ગાઇડેડ ટ્રાયલ મળે છે. શરૂ કરવા માટે ડેમો રિક્વેસ્ટ કરો.`
+      en: `Yes. Every new organization gets a ${TRIAL_DAYS}-day guided trial with the modules it selected. Request a demo to start.`,
+      hi: `हाँ। हर नई कंपनी को उसके चुने हुए मॉड्यूल के साथ ${TRIAL_DAYS} दिन का गाइडेड ट्रायल मिलता है। शुरू करने के लिए डेमो रिक्वेस्ट करें।`,
+      gu: `હા. દરેક નવી કંપનીને તેના પસંદ કરેલા મોડ્યુલ સાથે ${TRIAL_DAYS} દિવસનો ગાઇડેડ ટ્રાયલ મળે છે. શરૂ કરવા માટે ડેમો રિક્વેસ્ટ કરો.`
     }),
     links: [LINK.demo, LINK.pricing]
   },
@@ -57,17 +52,21 @@ const TOPICS: Topic[] = [
     words: /\b(pay|payment|payments|upi|invoice|cheque|bank transfer)\b|भुगतान|पेमेंट|ચુકવણી|પેમેન્ટ/i,
     answer: () => ({
       en: PRICING_FAQ[0].a,
-      hi: 'ऑनलाइन चेकआउट नहीं है। प्लान चुनने के बाद हम GST इनवॉइस भेजते हैं; आप बैंक ट्रांसफ़र, UPI या चेक से भुगतान करके रेफ़रेंस भेजते हैं।',
-      gu: 'ઑનલાઇન ચેકઆઉટ નથી. પ્લાન પસંદ કર્યા પછી અમે GST ઇન્વોઇસ મોકલીએ છીએ; તમે બેંક ટ્રાન્સફર, UPI કે ચેકથી ચુકવણી કરીને રેફરન્સ મોકલો છો.'
+      hi: 'ऑनलाइन चेकआउट नहीं है। मॉड्यूल चुनने के बाद हम GST इनवॉइस भेजते हैं; आप बैंक ट्रांसफ़र, UPI या चेक से भुगतान करके रेफ़रेंस भेजते हैं।',
+      gu: 'ઑનલાઇન ચેકઆઉટ નથી. મોડ્યુલ પસંદ કર્યા પછી અમે GST ઇન્વોઇસ મોકલીએ છીએ; તમે બેંક ટ્રાન્સફર, UPI કે ચેકથી ચુકવણી કરીને રેફરન્સ મોકલો છો.'
     }),
     links: [LINK.pricing, LINK.demo]
   },
   {
     words: /\b(price|prices|pricing|cost|costs|plan|plans|charges?|fees?|kitna|ketla|kimat|kimmat|bhav|paisa|rate|rates)\b|कीमत|क़ीमत|दाम|प्लान|कितने का|કિંમત|ભાવ|પ્લાન|કેટલા/i,
-    answer: (c) => ({
-      en: `Current plans${c.gstRate ? `, before ${c.gstRate}% GST` : ''}:\n${planLines(c)}\n\nPaying yearly takes ${c.annualDiscountPct}% off. The pricing page has a calculator for your team size and features.`,
-      hi: `मौजूदा प्लान${c.gstRate ? `, ${c.gstRate}% GST अलग` : ''}:\n${planLines(c)}\n\nसालाना भुगतान पर ${c.annualDiscountPct}% की छूट है। प्राइसिंग पेज पर अपनी टीम के हिसाब से कीमत निकाल सकते हैं।`,
-      gu: `હાલના પ્લાન${c.gstRate ? `, ${c.gstRate}% GST અલગ` : ''}:\n${planLines(c)}\n\nવાર્ષિક ચુકવણી પર ${c.annualDiscountPct}% છૂટ છે. પ્રાઇસિંગ પેજ પર તમારી ટીમ પ્રમાણે કિંમત ગણી શકો છો.`
+    answer: (c) => c ? ({
+      en: `You pay only for the modules you choose${c.gstRate ? `, before ${c.gstRate}% GST` : ''}:\n${pricingLines(c)}\n\nPaying yearly takes ${c.yearlyDiscountPct}% off. On the pricing page you can pick modules, users and storage and see your price.`,
+      hi: `आप सिर्फ़ अपने चुने हुए मॉड्यूल की कीमत देते हैं${c.gstRate ? `, ${c.gstRate}% GST अलग` : ''}:\n${pricingLines(c)}\n\nसालाना भुगतान पर ${c.yearlyDiscountPct}% की छूट है। प्राइसिंग पेज पर मॉड्यूल, यूज़र और स्टोरेज चुनकर अपनी कीमत देख सकते हैं।`,
+      gu: `તમે ફક્ત પસંદ કરેલા મોડ્યુલની કિંમત ચૂકવો છો${c.gstRate ? `, ${c.gstRate}% GST અલગ` : ''}:\n${pricingLines(c)}\n\nવાર્ષિક ચુકવણી પર ${c.yearlyDiscountPct}% છૂટ છે. પ્રાઇસિંગ પેજ પર મોડ્યુલ, યુઝર અને સ્ટોરેજ પસંદ કરીને તમારી કિંમત જોઈ શકો છો.`
+    }) : ({
+      en: 'You pay only for the modules you choose. I can’t read today’s prices right now; request a demo and we will send them to you.',
+      hi: 'आप सिर्फ़ अपने चुने हुए मॉड्यूल की कीमत देते हैं। अभी कीमतें नहीं दिख पा रही हैं; डेमो रिक्वेस्ट करें, हम आपको भेज देंगे।',
+      gu: 'તમે ફક્ત પસંદ કરેલા મોડ્યુલની કિંમત ચૂકવો છો. અત્યારે કિંમતો દેખાતી નથી; ડેમો રિક્વેસ્ટ કરો, અમે તમને મોકલીશું.'
     }),
     links: [LINK.pricing, LINK.demo]
   },
@@ -160,7 +159,7 @@ function closestFaq(message: string): GuideAnswer | null {
   return best && bestScore >= 0.55 ? { text: best.a, links: best.links } : null;
 }
 
-export function guideAnswer(message: string, lang: ChatLanguage, catalog: PublicPricingCatalog): GuideAnswer {
+export function guideAnswer(message: string, lang: ChatLanguage, catalog: Catalog): GuideAnswer {
   if (HELLO.test(message)) return { text: FIXED.hello[lang], links: [LINK.features, LINK.pricing] };
   if (THANKS.test(message)) return { text: FIXED.thanks[lang], links: [] };
   const topic = TOPICS.find((t) => t.words.test(message));
@@ -176,14 +175,16 @@ export function guideLinks(message: string): GuideLink[] {
   return TOPICS.find((t) => t.words.test(message))?.links ?? [LINK.demo];
 }
 
-export function siteFacts(catalog: PublicPricingCatalog): string {
+export function siteFacts(catalog: Catalog): string {
   const block = (title: string, lines: string[]) => `## ${title}\n${lines.join('\n')}`;
   return [
     block('What MatrixIQ is', [HERO.lead, CONNECTED.body, `Made by ${SITE.company}. Works on desktop, tablet and phone.`]),
     block('Modules', MODULES.map((m) => `- ${m.title}: ${m.body} ${m.points.join('; ')}.`)),
     block('How work flows', FLOW.steps.map((s) => `- ${s.title}: ${s.body}`)),
     block('Access and security', CONTROL.items.map((c) => `- ${c.title}: ${c.body}`)),
-    block(`Plans (monthly price${catalog.gstRate ? ` before ${catalog.gstRate}% GST` : ''}; ${catalog.annualDiscountPct}% off when paid yearly)`, [planLines(catalog)]),
+    catalog
+      ? block(`Prices (no fixed plans: each customer picks modules, users and storage; monthly${catalog.gstRate ? ` before ${catalog.gstRate}% GST` : ''}; ${catalog.yearlyDiscountPct}% off when paid yearly)`, [pricingLines(catalog, true)])
+      : block('Prices', ['Not available right now. Do not name any price; offer the demo form.']),
     block('Questions about pricing', PRICING_FAQ.map((f) => `Q: ${f.q}\nA: ${f.a}`)),
     ...FEATURE_PAGES.map((p) => block(p.navLabel, [p.summary, ...p.features.map((f) => `- ${f.title}: ${f.body}`), ...p.faq.map((f) => `Q: ${f.q}\nA: ${f.a}`)])),
     block('Contact', [`Phone ${SITE.phoneDisplay}. Email ${SITE.email}. ${SITE.addressOneLine}.`, 'Demo form: the "Request a demo" page. Existing users: the "Login" page.'])

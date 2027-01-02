@@ -29,7 +29,7 @@ const ENTITY_OPTIONS: { value: string; label: string }[] = [
   { value: 'department', label: 'Departments' },
   { value: 'user_import', label: 'User Imports' },
   { value: 'tms_project', label: 'TMS Projects' },
-  { value: 'tms_task', label: 'TMS Tasks' },
+  { value: 'tms_task', label: 'Technical Tasks' },
   { value: 'tms_bom_request', label: 'TMS BOM Requests' },
   { value: 'travel_schedule', label: 'Travel Schedule' },
   { value: 'reimbursement_sheet', label: 'Reimbursement Sheets' },

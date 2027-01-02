@@ -156,12 +156,12 @@ export default function TmsNewTaskProjectSelect({
       )}
       {projectId && (
         <div className={calcStyles.small}>
-          Becomes a real TMS task, assigned to you, when you submit this report — not before.
+          Becomes a real technical task, assigned to you, when you submit this report — not before.
         </div>
       )}
       {salesProjectId && (
         <div className={calcStyles.small}>
-          Logged as a note against this Sales Project — no TMS task is created.
+          Logged as a note against this Sales Project — no technical task is created.
         </div>
       )}
     </div>

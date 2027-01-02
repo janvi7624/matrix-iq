@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import type { CostBreakdown, CostReport } from '@/lib/platform/costs';
 import styles from '@/components/platform/platform.module.css';
+import { subscriptionLabel } from '@/lib/platform/pricingShared';
 
 // "Export to Excel" for /platform/costs — built in the browser with exceljs
 // (loaded on click, so it never weighs on the page).
@@ -19,7 +20,7 @@ async function exportCosts(report: CostReport): Promise<void> {
   ws.columns = [
     { header: 'Organization', key: 'name', width: 28 },
     { header: 'Rates', key: 'rates', width: 8 },
-    { header: 'Plan', key: 'plan', width: 12 },
+    { header: 'Subscription', key: 'plan', width: 12 },
     { header: 'Status', key: 'status', width: 11 },
     { header: 'DB rows', key: 'dbRows', width: 11 },
     { header: 'DB MB', key: 'dbMb', width: 10 },
@@ -34,7 +35,7 @@ async function exportCosts(report: CostReport): Promise<void> {
     { header: 'AI ₹', key: 'aiInr', width: 11 },
     { header: 'Server share ₹', key: 'serverInr', width: 14 },
     { header: 'Total cost ₹', key: 'totalInr', width: 13 },
-    { header: 'Plan revenue ₹', key: 'revenueInr', width: 14 },
+    { header: 'Subscription revenue ₹', key: 'revenueInr', width: 14 },
     { header: 'Margin ₹', key: 'marginInr', width: 13 }
   ];
   ws.getRow(1).font = { bold: true };
@@ -52,7 +53,7 @@ async function exportCosts(report: CostReport): Promise<void> {
   for (const r of report.rows) {
     const usage = {
       name: r.name,
-      plan: r.plan || '',
+      plan: subscriptionLabel(r.plan),
       status: r.status,
       dbRows: r.dbRows,
       dbMb: r2(r.dbBytes / MB),

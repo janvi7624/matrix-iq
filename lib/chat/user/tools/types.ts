@@ -14,8 +14,8 @@ export interface ToolContext {
 }
 
 export interface ToolItemRef {
-  type: 'general_task' | 'tms_task' | 'lead' | 'sales_project' | 'screen';
-  /** The record's id; for 'screen', its key in lib/chat/screens.ts. */
+  type: 'general_task' | 'tms_task' | 'lead' | 'sales_project' | 'screen' | 'module';
+  /** The record's id; for 'screen', its key in lib/chat/screens.ts; for 'module', its module_config key. */
   id: string;
 }
 
@@ -39,8 +39,8 @@ export interface ToolResult {
 export interface ChatTool<S extends z.ZodObject = z.ZodObject> {
   name: string;
   description: string;
-  /** 'screens' = look_up, which has one switch per screen. */
-  module: 'tasks' | 'leads' | 'projects' | 'screens';
+  /** 'screens' = look_up, which has one switch per screen. 'guide' = find_module, always offered. */
+  module: 'tasks' | 'leads' | 'projects' | 'screens' | 'guide' | 'custom';
   /** Offered only when one of these openChatModules() keys is open to the user. run() still checks for itself. */
   opensWith: readonly string[];
   /** Names this tool saves with an answer, when not its own name. */
@@ -56,7 +56,9 @@ export const HREF = {
   tms_task: (id: string) => `/tms/tasks/${id}`,
   lead: (id: string) => `/leads?focus=${id}`,
   sales_project: (id: string) => `/projects/${id}`,
-  screen: (id: string) => (isChatScreen(id) ? CHAT_SCREENS[id].href : '/')
+  screen: (id: string) => (isChatScreen(id) ? CHAT_SCREENS[id].href : '/'),
+  /** Module cards carry the live href from Module Manager (moduleGuide.ts moduleCard). */
+  module: () => '/'
 };
 
 export function recordCard(type: ToolItemRef['type'], id: string, title: string, sourceModule?: string): ChatRecord {

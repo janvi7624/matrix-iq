@@ -11,6 +11,11 @@ import { updateAppConfig } from '../appConfigStore';
 import { DEFAULT_NUMBER_SERIES } from '../numberSeries';
 import { generateTempPassword } from '../passwords';
 import { getPlatformPlan } from './planStore';
+import { parseModuleSelection, priceModules, type ModuleBill } from './modulePricing';
+import { loadModulePricing } from './modulePricingStore';
+import { activateSubscription } from './moduleSubscription';
+import { findQuoteRequest, releaseRequest } from './quoteRequestStore';
+import { isUuid } from '../db';
 import { abandonOrganization, insertOrganization, logPlatformAction, organizationSlugTaken } from './store';
 
 // "Add organization" (docs/platform-multi-tenancy-design.md §8):
@@ -26,7 +31,12 @@ export interface NewOrganizationInput {
   name: string;
   legalName: string;
   slug: string;
+  /** A fixed plan: only for scripts (scripts/create-organization.ts). '' when `subscription` or `requestId` is given. */
   plan: string;
+  /** Modules, users, storage and cycle picked on "Add organization"; priced here (lib/platform/modulePricing.ts). */
+  subscription: unknown;
+  /** A subscription request to start from, at the price it was sent with. */
+  requestId: string | null;
   trialDays: number;
   gstin: string;
   address: string;
@@ -35,7 +45,7 @@ export interface NewOrganizationInput {
   adminEmail: string;
   adminUsername: string;
   /**
-   * Screens picked on "Add organization" (lib/platform/screenPlan.ts).
+   * With a fixed plan: the screens to leave on (lib/platform/screenPlan.ts).
    * null = everything the plan includes.
    */
   screens: string[] | null;
@@ -52,6 +62,8 @@ export function validateNewOrganization(raw: Record<string, unknown>): NewOrgani
     legalName: s('legalName'),
     slug: s('slug', 40).toLowerCase(),
     plan: s('plan', 40),
+    subscription: raw.subscription && typeof raw.subscription === 'object' ? raw.subscription : null,
+    requestId: isUuid(s('requestId', 40)) ? s('requestId', 40) : null,
     trialDays: Math.max(0, Math.min(365, Math.floor(Number(raw.trialDays) || 0))),
     gstin: s('gstin', 20).toUpperCase(),
     address: s('address', 1000),
@@ -67,7 +79,7 @@ export function validateNewOrganization(raw: Record<string, unknown>): NewOrgani
   input.adminUsername = input.slug ? applyOrgPrefix(rawAdmin, input.slug) : rawAdmin;
   if (!input.name) throw new OrganizationInputError('Organization name is required.');
   if (!isValidOrgSlug(input.slug)) throw new OrganizationInputError('Short name must be 3–40 lowercase letters, digits or hyphens (it becomes the web address), and not a reserved word.');
-  if (!input.plan) throw new OrganizationInputError('Pick a plan.');
+  if (!input.plan && !input.subscription && !input.requestId) throw new OrganizationInputError('Choose the modules for this organization.');
   if (!input.adminName) throw new OrganizationInputError("The first admin's name is required.");
   if (!EMAIL_RE.test(input.adminEmail)) throw new OrganizationInputError("The first admin's email is not valid.");
   const adminName = input.adminUsername.slice(orgUsernamePrefix(input.slug).length);
@@ -117,8 +129,19 @@ export async function createOrganization(
     // land in) NANTA — surfacing as a misleading "Username already exists".
     throw new OrganizationInputError('TENANT_SCOPING was turned on while the server was running. Restart the server, then try again.');
   }
-  const plan = await getPlatformPlan(input.plan);
-  if (!plan || !plan.is_active) throw new OrganizationInputError('Pick an available plan.');
+  // Priced (and refused when something can't be picked) before anything is created.
+  let bill: ModuleBill | null = null;
+  if (input.requestId) {
+    const request = await findQuoteRequest(input.requestId);
+    if (!request?.pricing || request.organization_id || !['new', 'contacted', 'quoted'].includes(request.status)) throw new OrganizationInputError('This subscription request can’t be used. Open it again from Subscription requests.');
+    bill = request.pricing;
+  } else if (input.subscription) {
+    const catalog = await loadModulePricing();
+    bill = priceModules(catalog, parseModuleSelection(catalog, input.subscription));
+  } else {
+    const plan = await getPlatformPlan(input.plan);
+    if (!plan || !plan.is_active) throw new OrganizationInputError('Choose the modules for this organization.');
+  }
   if (await organizationSlugTaken(input.slug)) throw new OrganizationInputError(`The short name "${input.slug}" is already in use.`);
   // Sign-in reads the organization from the username's first part, so a short
   // name that already starts a NANTA username (e.g. "janvi" vs janvi.thummar)
@@ -133,7 +156,7 @@ export async function createOrganization(
     legalName: input.legalName || input.name,
     status: input.trialDays > 0 ? 'trial' : 'active',
     trialEndsAt,
-    profile: { plan: input.plan, gstin: input.gstin, address: input.address, contactName: input.adminName, contactEmail: input.adminEmail, contactPhone: input.contactPhone }
+    profile: { ...(bill ? {} : { plan: input.plan }), gstin: input.gstin, address: input.address, contactName: input.adminName, contactEmail: input.adminEmail, contactPhone: input.contactPhone }
   });
 
   const loginUrl = orgLoginUrl(input.slug);
@@ -158,9 +181,12 @@ export async function createOrganization(
         loginUrl
       });
     });
-    if (input.screens) await applyNewOrgScreens(orgId, input.screens, actor.email);
+    if (bill) await activateSubscription({ orgId, bill, by: actor.email, requestId: input.requestId });
+    else if (input.screens) await applyNewOrgScreens(orgId, input.screens, actor.email);
   } catch (error) {
     await abandonOrganization(orgId).catch(() => {});
+    // The request it was made from can be used again.
+    if (input.requestId) await releaseRequest(input.requestId, orgId).catch(() => {});
     throw error;
   }
 
@@ -169,7 +195,7 @@ export async function createOrganization(
     actorEmail: actor.email,
     organizationId: orgId,
     action: 'Organization created',
-    details: { slug: input.slug, name: input.name, plan: input.plan, screens: input.screens, trialDays: input.trialDays, admin: input.adminUsername, adminEmail: input.adminEmail },
+    details: { slug: input.slug, name: input.name, ...(bill ? { modules: [...bill.modules, ...bill.admin.modules].map((m) => m.key), users: bill.users.count, storageGb: bill.storage.gb, cycle: bill.cycle, monthlySubtotal: bill.monthlySubtotal, request: input.requestId } : { plan: input.plan, screens: input.screens }), trialDays: input.trialDays, admin: input.adminUsername, adminEmail: input.adminEmail },
     ip: actor.ip
   });
   return { id: orgId, loginUrl, adminUsername: input.adminUsername, tempPassword };

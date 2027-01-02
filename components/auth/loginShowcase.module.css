@@ -71,10 +71,9 @@
   border: 1px solid rgba(148, 163, 184, 0.18);
   box-shadow: 0 40px 80px -30px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(255, 255, 255, 0.02) inset;
   backdrop-filter: blur(10px);
-  animation: windowIn 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) both, bob 7s 1s ease-in-out infinite;
+  animation: windowIn 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes windowIn { from { opacity: 0; transform: translateY(24px) scale(0.98); } to { opacity: 1; transform: none; } }
-@keyframes bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
 .winBar { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-bottom: 1px solid rgba(148, 163, 184, 0.14); }
 .dots { display: inline-flex; gap: 6px; }
 .dots i { width: 9px; height: 9px; border-radius: 50%; background: #334155; }
@@ -164,16 +163,14 @@
   font-size: 12px; font-weight: 700;
   color: #0f172a; background: #fff;
   box-shadow: 0 14px 30px -12px rgba(0, 0, 0, 0.55);
-  animation: floaty 6s ease-in-out infinite;
   white-space: nowrap;
 }
 .float svg { color: #16a34a; }
 .floatA { top: -14px; right: 22px; }
-.floatB { bottom: 56px; right: -26px; animation-delay: -2s; }
+.floatB { bottom: 56px; right: -26px; }
 .floatB svg { color: #dc2626; }
-.floatC { bottom: -16px; left: 64px; animation-delay: -4s; }
+.floatC { bottom: -16px; left: 64px; }
 .floatC svg { color: #2563eb; }
-@keyframes floaty { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
 
 /* Tabs */
 .tabs { display: flex; flex-wrap: wrap; gap: 8px; }

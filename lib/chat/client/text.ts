@@ -21,7 +21,7 @@ const SUGGESTIONS: { module: string; text: Record<ChatLocale, string> }[] = [
   { module: 'leads', text: { en: 'Show my newest leads', hi: 'मेरी नई लीड दिखाओ', gu: 'મારી નવી લીડ બતાવો' } },
   { module: 'projects', text: { en: 'Show my open sales projects', hi: 'मेरे खुले सेल्स प्रोजेक्ट दिखाओ', gu: 'મારા ખુલ્લા સેલ્સ પ્રોજેક્ટ બતાવો' } },
   { module: 'my-tasks', text: { en: 'What are my pending tasks?', hi: 'मेरे कौन से काम बाकी हैं?', gu: 'મારા કયા કામ બાકી છે?' } },
-  { module: 'tms-tasks', text: { en: 'Show open TMS tasks', hi: 'खुले TMS टास्क दिखाओ', gu: 'ખુલ્લા TMS ટાસ્ક બતાવો' } },
+  { module: 'tms-tasks', text: { en: 'Show open technical tasks', hi: 'खुले टेक्निकल टास्क दिखाओ', gu: 'ખુલ્લા ટેકનિકલ ટાસ્ક બતાવો' } },
   { module: 'team-tasks', text: { en: 'Which team tasks are open?', hi: 'टीम के कौन से काम बाकी हैं? (team tasks)', gu: 'ટીમના કયા કામ બાકી છે? (team tasks)' } },
   screen('payments', 'Which payments are waiting?', 'कौन से पेमेंट बाकी हैं?', 'કયા પેમેન્ટ બાકી છે?'),
   screen('quotations', 'Show my quotations from this month', 'इस महीने की मेरी कोटेशन दिखाओ', 'આ મહિનાનાં મારાં ક્વોટેશન બતાવો'),
@@ -41,7 +41,7 @@ export function suggestionsFor(modules: string[], locale: ChatLocale, max = 4): 
 const TOOL_LABEL: Record<string, string> = {
   get_my_pending_tasks: 'your tasks',
   list_team_tasks: 'team tasks',
-  list_tms_tasks: 'TMS tasks',
+  list_tms_tasks: 'Technical tasks',
   search_leads: 'leads',
   get_lead: 'the lead',
   lead_stats: 'lead counts',
@@ -64,7 +64,7 @@ export function answerNote(m: { incomplete: boolean; cutOff: boolean }, stopped:
   return m.incomplete ? 'This answer may be incomplete.' : null;
 }
 
-export const RECORD_LABEL: Record<string, string> = { general_task: 'Task', tms_task: 'TMS task', lead: 'Lead', sales_project: 'Sales project', screen: 'Screen' };
+export const RECORD_LABEL: Record<string, string> = { general_task: 'Task', tms_task: 'Technical task', lead: 'Lead', sales_project: 'Sales project', screen: 'Screen' };
 
 export interface ChatProblem {
   text: string;

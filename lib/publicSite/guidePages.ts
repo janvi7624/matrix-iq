@@ -60,14 +60,14 @@ export const CATEGORY_PAGE: InfoPageContent = {
         'Prices are in Indian rupees, before GST. There is no online checkout: we send a GST invoice, and you pay by bank transfer, UPI or cheque.',
         'MatrixIQ tracks your own bills and payments through approval. It is not a payment gateway, and it does not collect money from your customers.'
       ],
-      links: [{ label: 'See plans and prices', href: '/pricing' }]
+      links: [{ label: 'See modules and prices', href: '/pricing' }]
     },
     {
       title: 'How you get started',
       steps: true,
       points: [
         'A 30-minute demo, using your own sales and delivery process as the example.',
-        'A guided trial with the modules of the plan you asked for, so your team can use real data.',
+        'A guided trial with the modules you selected, so your team can use real data.',
         'A review of your product catalog and pricing rules, so the estimators match what you sell.',
         'Your administrator adds users and decides what each role and department can see.'
       ]

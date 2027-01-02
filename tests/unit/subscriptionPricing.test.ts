@@ -20,7 +20,7 @@ import {
 import { PLANS } from '../../lib/plans';
 import { cycleInvoice, normalizeLine } from '../../lib/platform/invoiceRules';
 import { listAddOns, orgMonthlyBill, parseOrgBillingInput, readOrgBilling, DEFAULT_PRICING_MODEL } from '../../lib/platform/pricingShared';
-import { canMoveQuote, classifyPlanChange, effectiveGstRate, parseQuoteInput, renewedAddOns } from '../../lib/platform/subscriptionStore';
+import { canMoveQuote, classifyPlanChange, effectiveGstRate, renewedAddOns } from '../../lib/platform/subscriptionStore';
 
 const rules = DEFAULT_PRICING_RULES;
 const planOf = (id: string): PricePlan => {
@@ -166,14 +166,6 @@ describe('enterprise', () => {
     expect(fromPaise(p.monthlyGrossPaise)).toBe(45000 + 100 * 40 + 5000);
     expect(fromPaise(p.monthlySubtotalPaise)).toBe(51300);
     expect(fromPaise(p.oneTimePaise)).toBe(40000);
-  });
-  it('parses the quotation builder and refuses bad input', () => {
-    const q = parseQuoteInput({ customerName: 'Acme', planId: 'enterprise', employees: '500', negotiated: { planPrice: '45000', multiplier: '' }, oneTime: [{ description: 'Setup', amount: '25000' }, {}] });
-    expect(q.negotiated.planPrice).toBe(45000);
-    expect(q.oneTime).toEqual([{ key: 'oneTime-1', description: 'Setup', amount: 25000 }]);
-    expect(() => parseQuoteInput({ planId: 'growth', employees: 5 })).toThrow(/Customer/);
-    expect(() => parseQuoteInput({ customerName: 'A', planId: 'growth', employees: 0 })).toThrow(/Employees/);
-    expect(() => parseQuoteInput({ customerName: 'A', planId: 'growth', employees: 5, discount: { type: 'percent', value: 120 } })).toThrow(/100%/);
   });
   it('quotation statuses', () => {
     expect(canMoveQuote('draft', 'sent')).toBe(true);

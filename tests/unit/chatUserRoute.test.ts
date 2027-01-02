@@ -14,6 +14,7 @@ const state = vi.hoisted(() => ({
   lock: 'run-1' as string | null
 }));
 
+vi.mock('../../lib/chat/orgAiKeys', () => ({ chatEnvFor: async () => ({ env: process.env, ownKeys: false }) }));
 vi.mock('../../lib/db', () => ({
   db: {
     User: { findOne: vi.fn(async () => (state.userRow ? { get: () => state.userRow } : null)) },
@@ -210,9 +211,9 @@ describe('static rules for lib/chat/user', () => {
   const userFiles = [...files(join(process.cwd(), 'lib/chat/user')), join(process.cwd(), 'app/api/chat/user/route.ts')];
 
   it('never uses getViewerContext, the token role or token isPrivileged', () => {
-    // One exception: look_up REFUSES when the token role is not the live one. It never grants anything from it.
+    // One exception: look_up and look_up_custom REFUSE when the token role is not the live one. They never grant anything from it.
     const refusal = 'if (!ctx.session || ctx.session.role !== ctx.viewer.roleKey) return noAccess;';
-    expect(userFiles.filter((f) => readFileSync(f, 'utf8').includes(refusal))).toHaveLength(1);
+    expect(userFiles.filter((f) => readFileSync(f, 'utf8').includes(refusal))).toHaveLength(2);
     for (const f of userFiles) {
       const src = readFileSync(f, 'utf8').replace(refusal, '');
       expect(src, f).not.toMatch(/getViewerContext\(|session\.role|session\.isPrivileged/);

@@ -72,7 +72,7 @@ export default function OrgCostPanel({ orgId }: { orgId: string }) {
           <div className={styles.stats}>
             {([
               ['Total cost (min – max)', range2(r.min.totalInr, r.totalInr)],
-              ['Plan revenue', r.revenueQuoted ? 'Quoted' : inr(r.revenueInr)],
+              ['Subscription revenue', r.revenueQuoted ? 'Quoted' : inr(r.revenueInr)],
               ['Margin (at max – min cost)', range2(r.marginInr, r.min.marginInr)]
             ] as [string, string][]).map(([label, value]) => (
               <div key={label} className={styles.stat}>
@@ -87,7 +87,7 @@ export default function OrgCostPanel({ orgId }: { orgId: string }) {
             <table className={styles.table}>
               <thead><tr><th>Item</th><th>Usage</th><th>Rate (min – max)</th><th><span className={styles.rangeTagMin}>Min</span> ₹</th><th><span className={styles.rangeTagMax}>Max</span> ₹</th></tr></thead>
               <tbody>
-                <tr><td>Database</td><td>{mb(r.dbBytes)} MB · {r.dbRows.toLocaleString('en-IN')} rows</td><td className={styles.muted}>₹{rr(m.dbInrPerGbMonth, data.rates.dbInrPerGbMonth)}/GB + share of ₹{rr(m.dbPlanMonthlyInr, data.rates.dbPlanMonthlyInr)} plan</td><td>{inr(r.min.dbInr)}</td><td>{inr(r.dbInr)}</td></tr>
+                <tr><td>Database</td><td>{mb(r.dbBytes)} MB · {r.dbRows.toLocaleString('en-IN')} rows</td><td className={styles.muted}>₹{rr(m.dbInrPerGbMonth, data.rates.dbInrPerGbMonth)}/GB + share of ₹{rr(m.dbPlanMonthlyInr, data.rates.dbPlanMonthlyInr)} monthly bill</td><td>{inr(r.min.dbInr)}</td><td>{inr(r.dbInr)}</td></tr>
                 <tr><td>File storage ({data.storage.backend})</td><td>{data.storage.status === 'unavailable' ? <span className={styles.muted}>Unavailable</span> : `${mb(r.storageBytes)} MB · ${r.storageFiles.toLocaleString('en-IN')} files`}</td><td className={styles.muted}>₹{rr(m.storageInrPerGbMonth, data.rates.storageInrPerGbMonth)}/GB</td><td>{inr(r.min.storageInr)}</td><td>{inr(r.storageInr)}</td></tr>
                 <tr><td>Email</td><td>{r.emails.toLocaleString('en-IN')} sent</td><td className={styles.muted}>₹{rr(m.emailInrPer1000, data.rates.emailInrPer1000)}/1,000</td><td>{inr(r.min.emailInr)}</td><td>{inr(r.emailInr)}</td></tr>
                 <tr><td>AI</td><td>{r.aiCalls.toLocaleString('en-IN')} calls · {r.aiTokens.toLocaleString('en-IN')} tokens · ${r.aiUsd.toFixed(2)}</td><td className={styles.muted}>₹{rr(m.usdToInr, data.rates.usdToInr)}/USD</td><td>{inr(r.min.aiInr)}</td><td>{inr(r.aiInr)}</td></tr>

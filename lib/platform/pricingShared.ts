@@ -219,6 +219,18 @@ export interface OrgCustomPlan {
 
 export const CUSTOM_PLAN_ID = 'custom';
 
+/** How an organization's subscription is named on screen, from its saved plan id. Any other id is from before module-based pricing. Pure. */
+export function subscriptionLabel(planId: string | null | undefined): string {
+  if (!planId) return 'No subscription';
+  return planId === CUSTOM_PLAN_ID ? 'Module-based' : 'Earlier subscription';
+}
+
+/** "Earlier subscription → Module-based", or just the one it is now. Pure. */
+export function subscriptionChange(from: string | null | undefined, to: string | null | undefined): string {
+  const [a, b] = [subscriptionLabel(from), subscriptionLabel(to)];
+  return from && a !== b ? `${a} → ${b}` : b;
+}
+
 export interface BillPlan {
   /** When given, a price lock is used only if it is for this plan. */
   id?: string;
@@ -393,13 +405,13 @@ export function parseOrgBillingInput(
   if (isCustom) {
     const c = (raw.custom && typeof raw.custom === 'object' ? raw.custom : {}) as Record<string, unknown>;
     const employees = Number(c.employees);
-    if (!Number.isInteger(employees) || employees < 1 || employees > 1_000_000) throw new Error('Custom plan: employees must be a whole number, 1 or more.');
+    if (!Number.isInteger(employees) || employees < 1 || employees > 1_000_000) throw new Error('Subscription: users must be a whole number, 1 or more.');
     const modules = [...new Set((Array.isArray(c.modules) ? c.modules : []).map(String))].filter((k): k is ModuleKey => MODULE_KEYS.has(k));
-    if (!modules.length) throw new Error('Custom plan: pick at least one feature.');
+    if (!modules.length) throw new Error('Subscription: pick at least one module.');
     custom = {
       employees,
       modules,
-      priceMonthly: money(c.priceMonthly, 'Custom plan price'),
+      priceMonthly: money(c.priceMonthly, 'Subscription price'),
       extraEmployeePrice: c.extraEmployeePrice === '' || c.extraEmployeePrice == null ? 0 : money(c.extraEmployeePrice, 'Price per extra employee')
     };
   }

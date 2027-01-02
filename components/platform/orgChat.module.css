@@ -1,0 +1,5 @@
+.row { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+.text { min-width: 0; }
+.text p { margin: 8px 0 0; font-size: 14px; line-height: 1.5; color: #475569; }
+.text .badge { text-transform: none; }
+.row .switch { flex: none; }

@@ -19,7 +19,7 @@ export default async function NewModulePage() {
         <span className={styles.pageIcon} aria-hidden="true"><PageGlyph size={22} /></span>
         <div>
           <h1 className={styles.title}>New module</h1>
-          <p className={styles.sub}>Starts as a draft: nobody has it until you set it to Active and put it in a plan or give it to an organization.</p>
+          <p className={styles.sub}>Starts as a draft: nobody has it until you set it to Active and give it to an organization.</p>
         </div>
       </div>
       <ModuleEditor

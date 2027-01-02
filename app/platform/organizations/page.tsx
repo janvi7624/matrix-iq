@@ -10,6 +10,7 @@ import { orgLoginUrl } from '@/lib/tenant/hostSlug';
 import { PageHeader, StatCard, StatGrid } from '@/components/platform/ui';
 import OrganizationsTable from '@/components/platform/OrganizationsTable';
 import styles from '@/components/platform/platform.module.css';
+import { subscriptionLabel } from '@/lib/platform/pricingShared';
 
 /** Reads the clock, so outside the component. */
 const serviceSummary = (org: OrganizationRow) => serviceLabel(serviceState(org, new Date()));
@@ -27,7 +28,7 @@ export default async function PlatformOrganizationsPage() {
       <PageHeader
         icon={Building2}
         title="Organizations"
-        description="Every customer company on MatrixIQ. Click an organization to manage its details, sign-in, plan, branding, usage and cost."
+        description="Every customer company on MatrixIQ. Click an organization to manage its details, sign-in, subscription, branding, usage and cost."
         actions={platformCan(viewer, 'manageOrganizations') ? <Link href="/platform/organizations/new" className={styles.primary}><Plus size={16} /> Add organization</Link> : null}
       />
       <StatGrid>
@@ -43,7 +44,7 @@ export default async function PlatformOrganizationsPage() {
           legalName: o.legal_name,
           slug: originalSlug(o),
           status: o.status,
-          plan: o.profile?.plan || '',
+          subscription: o.profile?.plan ? subscriptionLabel(o.profile.plan) : '',
           users: o.user_count,
           loginUrl: orgLoginUrl(o.slug),
           createdAt: o.created_at,

@@ -24,10 +24,10 @@ import notify from '@/components/ui/notify.module.css';
 // Every change is written to the platform audit log by the API.
 
 const SOURCE_HINT: Record<OverrideSource, string> = {
-  assigned: 'Give the module outside the plan (optionally at its own price).',
+  assigned: 'Give the module on top of the subscription (optionally at its own price).',
   promo: 'Temporary access — needs an expiry date.',
   custom: 'A custom module built for this organization.',
-  restriction: 'Take the module away even though the plan includes it.'
+  restriction: 'Take the module away even though the subscription includes it.'
 };
 
 const date = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-IN', { dateStyle: 'medium' }) : '—');
@@ -173,7 +173,7 @@ export default function OrgEntitlementsPanel({
   /** What switching a module off does to the bill. */
   const offEffect = (key: string): string => {
     const m = byModule.get(key);
-    if (m && inPlan(m)) return (prices[key] ?? 0) > 0 ? `bill goes down by ${inr(prices[key] ?? 0)} / month` : 'in their plan, no price set — bill unchanged';
+    if (m && inPlan(m)) return (prices[key] ?? 0) > 0 ? `bill goes down by ${inr(prices[key] ?? 0)} / month` : 'in their subscription, no price set — bill unchanged';
     const charge = live.filter((o) => o.moduleKey === key).reduce((n, o) => n + (o.priceMonthly ?? 0), 0);
     return charge > 0 ? `its ${inr(charge)} / month comes off the bill` : 'had no charge — bill unchanged';
   };
@@ -195,12 +195,12 @@ export default function OrgEntitlementsPanel({
             <ul className={styles.changeList}>
               {change.on.length > 0 && <li><strong>On:</strong> {labels(change.on)}</li>}
               {change.off.length > 0 && <li><strong>Off:</strong> {labels(change.off)}. Their data is kept.</li>}
-              {change.modulesOn.filter((k) => !extraModules.includes(k)).map((k) => <li key={k} className={styles.muted}>{name.get(k) ?? k}: already in their plan or grants</li>)}
+              {change.modulesOn.filter((k) => !extraModules.includes(k)).map((k) => <li key={k} className={styles.muted}>{name.get(k) ?? k}: already in their subscription or grants</li>)}
               {change.modulesOff.map((k) => <li key={k} className={styles.muted}>{name.get(k) ?? k}: {offEffect(k)}</li>)}
             </ul>
             {extraModules.length > 0 && (
               <>
-                <div style={{ fontSize: 13, fontWeight: 600, margin: '4px 0 8px' }}>Not in their plan — price added to the bill, ₹ / month (0 = free)</div>
+                <div style={{ fontSize: 13, fontWeight: 600, margin: '4px 0 8px' }}>Not in their subscription — price added to the bill, ₹ / month (0 = free)</div>
                 {extraModules.map((k) => (
                   <label key={k} className={styles.priceRow}>
                     <span>{name.get(k) ?? k}</span>
@@ -305,11 +305,11 @@ export default function OrgEntitlementsPanel({
         <div className={styles.sectionHead}>
           <div>
             <h2 className={styles.sectionTitle}>Grants and restrictions</h2>
-            <p className={styles.sectionDesc}>Changes made here, on top of the plan. Revoked and expired ones stay listed for the record.</p>
+            <p className={styles.sectionDesc}>Changes made here, on top of the subscription. Revoked and expired ones stay listed for the record.</p>
           </div>
         </div>
         {overrides.length === 0 ? (
-          <p className={styles.muted} style={{ padding: '0 16px 16px' }}>None — this organization has exactly what its plan and add-ons give it.</p>
+          <p className={styles.muted} style={{ padding: '0 16px 16px' }}>None — this organization has exactly what its subscription gives it.</p>
         ) : (
           <div className={styles.tableWrap}>
             <table className={styles.table}>

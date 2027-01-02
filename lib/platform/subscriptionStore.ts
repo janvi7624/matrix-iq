@@ -10,19 +10,17 @@ import { allocateDocumentNumber, billingTransaction, getGstSettings } from './bi
 import { addOnForPricing, CUSTOM_PLAN_ID, orgMonthlyBill, readOrgBilling, type AddOnItem, type OrgAddOn, type PricingModel } from './pricingShared';
 import {
   calculateSubscription,
-  fromPaise,
   lockPrices,
+  roundRupees,
   type BillingCycle,
-  type NegotiatedTerms,
-  type OneTimeCharge,
   type PriceDiscount,
   type PriceLock,
   type PricePlan,
   type PricingRules,
-  type RecurringService,
   type SubscriptionPrice
 } from './subscriptionPricing';
 import type { GstSettings } from './gst';
+import type { ModuleQuote, ModuleQuoteInput } from './moduleQuote';
 
 // Subscription pricing — the server side of lib/platform/subscriptionPricing.ts.
 // Loads the catalog the calculator prices from (plans, add-ons, billing rules,
@@ -40,7 +38,7 @@ async function exec(sql: string, replacements: Record<string, unknown> = {}, tra
 
 /* ---------------------------------- price history ---------------------------------- */
 
-export type PriceEntity = 'plan' | 'addon_catalog' | 'pricing_rules' | 'pricing_model' | 'gst';
+export type PriceEntity = 'plan' | 'addon_catalog' | 'pricing_rules' | 'pricing_model' | 'gst' | 'module_price' | 'module_pricing';
 
 /** Appends one change to the price history. Never throws: history must not block the change it records. */
 export async function recordPriceChange(entity: PriceEntity, entityId: string, before: unknown, after: unknown, by: string, note = ''): Promise<void> {
@@ -115,7 +113,7 @@ export function quoteSelection(
   publicOnly: boolean
 ): SubscriptionPrice {
   const plan = catalog.plans.find((p) => p.id === selection.planId && !p.archived_at && (!publicOnly || (p.is_public && p.is_active)));
-  if (!plan) throw new PricingInputError('That plan is not available.');
+  if (!plan) throw new PricingInputError('That subscription is not available.');
   const byKey = new Map(catalog.addOns.filter((a) => a.active && (!publicOnly || a.kind === 'feature')).map((a) => [a.key, a]));
   const unknown = selection.addOnKeys.filter((k) => !byKey.has(k));
   if (unknown.length) throw new PricingInputError('One of the selected add-ons is not available.');
@@ -288,10 +286,10 @@ export async function previewRenewal(orgId: string): Promise<RenewalPreview | nu
  */
 export async function renewOrganization(orgId: string, by: string, note = ''): Promise<{ before: RenewalPreview; lock: PriceLock }> {
   const preview = await previewRenewal(orgId);
-  if (!preview) throw new PricingInputError('Only an organization on a standard plan can be renewed onto list prices.');
+  if (!preview) throw new PricingInputError('Only an organization on an earlier subscription can be renewed onto list prices.');
   const org = await loadOrgForPricing(orgId);
   const plan = await getPlatformPlan(preview.planId);
-  if (!org || !plan) throw new PricingInputError('Organization or plan not found.');
+  if (!org || !plan) throw new PricingInputError('Organization or subscription not found.');
   const { rules } = await getPricingRules();
   const billing = readOrgBilling(org.profile);
   const lock = lockPrices(pricePlanOf(plan), rules, by);
@@ -336,122 +334,6 @@ export function canMoveQuote(from: QuoteStatus, to: QuoteStatus): boolean {
   return false;
 }
 
-export interface QuoteInput {
-  organizationId: string | null;
-  customerName: string;
-  customerEmail: string;
-  customerPhone: string;
-  planId: string;
-  cycle: BillingCycle;
-  employees: number;
-  addOnKeys: string[];
-  negotiated: NegotiatedTerms;
-  services: RecurringService[];
-  oneTime: OneTimeCharge[];
-  discount: PriceDiscount | null;
-  validUntil: string | null;
-  notes: string;
-}
-
-const money = (v: unknown, label: string): number | null => {
-  if (v === '' || v === null || v === undefined) return null;
-  const n = Number(v);
-  if (!Number.isFinite(n) || n < 0 || n > 100_000_000) throw new PricingInputError(`${label}: enter an amount of 0 or more.`);
-  return Math.round(n * 100) / 100;
-};
-
-/** Validates the quotation builder. Prices typed here are the platform team's agreed prices. Pure. */
-export function parseQuoteInput(raw: Record<string, unknown>): QuoteInput {
-  const s = (k: string, max: number) => (typeof raw[k] === 'string' ? (raw[k] as string).trim().slice(0, max) : '');
-  const customerName = s('customerName', 200);
-  if (!customerName) throw new PricingInputError('Customer name is required.');
-  const customerEmail = s('customerEmail', 255);
-  if (customerEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail)) throw new PricingInputError('Customer email is not valid.');
-  const organizationId = s('organizationId', 36) || null;
-  if (organizationId && !/^[0-9a-f-]{36}$/i.test(organizationId)) throw new PricingInputError('Organization is not valid.');
-  const planId = s('planId', 40);
-  if (!planId) throw new PricingInputError('Pick a plan.');
-  const employees = Number(raw.employees);
-  if (!Number.isInteger(employees) || employees < 1 || employees > 1_000_000) throw new PricingInputError('Employees: a whole number, 1 or more.');
-  const n = (raw.negotiated && typeof raw.negotiated === 'object' ? raw.negotiated : {}) as Record<string, unknown>;
-  const included = n.includedEmployees === '' || n.includedEmployees === null || n.includedEmployees === undefined ? null : Number(n.includedEmployees);
-  if (included !== null && (!Number.isInteger(included) || included < 0)) throw new PricingInputError('Included employees: a whole number.');
-  const multiplier = n.multiplier === '' || n.multiplier === null || n.multiplier === undefined ? null : Number(n.multiplier);
-  if (multiplier !== null && (!Number.isFinite(multiplier) || multiplier <= 0 || multiplier > 100)) throw new PricingInputError('Add-on multiplier: more than 0.');
-  const addOnPrices: Record<string, number> = {};
-  const rawPrices = (n.addOnPrices && typeof n.addOnPrices === 'object' ? n.addOnPrices : {}) as Record<string, unknown>;
-  for (const [k, v] of Object.entries(rawPrices)) {
-    const p = money(v, 'Agreed add-on price');
-    if (p !== null) addOnPrices[k.slice(0, 80)] = p;
-  }
-  const lines = (key: string, label: string) =>
-    (Array.isArray(raw[key]) ? (raw[key] as unknown[]) : []).slice(0, 30).flatMap((value, i) => {
-      const l = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
-      const description = typeof l.description === 'string' ? l.description.trim().slice(0, 300) : '';
-      const amount = money(l.amount, `${label} ${i + 1}`);
-      if (!description && !amount) return [];
-      if (!description) throw new PricingInputError(`${label} ${i + 1}: describe it.`);
-      if (!amount) throw new PricingInputError(`${label} ${i + 1}: enter its amount.`);
-      return [{ key: `${key}-${i + 1}`, description, amount }];
-    });
-  let discount: PriceDiscount | null = null;
-  if (raw.discount && typeof raw.discount === 'object') {
-    const d = raw.discount as Record<string, unknown>;
-    const value = money(d.value, 'Discount');
-    if (value) {
-      const type = d.type === 'amount' ? 'amount' : 'percent';
-      if (type === 'percent' && value > 100) throw new PricingInputError('Discount: at most 100%.');
-      discount = { type, value };
-    }
-  }
-  const validUntil = s('validUntil', 10) || null;
-  if (validUntil && !/^\d{4}-\d{2}-\d{2}$/.test(validUntil)) throw new PricingInputError('Valid until: a date.');
-  const keys = Array.isArray(raw.addOns) ? raw.addOns : [];
-  return {
-    organizationId,
-    customerName,
-    customerEmail,
-    customerPhone: s('customerPhone', 40),
-    planId,
-    cycle: raw.cycle === 'yearly' ? 'yearly' : 'monthly',
-    employees,
-    addOnKeys: [...new Set(keys.filter((k): k is string => typeof k === 'string').map((k) => k.slice(0, 80)))].slice(0, 60),
-    negotiated: {
-      planPrice: money(n.planPrice, 'Agreed plan price'),
-      includedEmployees: included,
-      extraEmployeePrice: money(n.extraEmployeePrice, 'Agreed price per extra employee'),
-      multiplier,
-      addOnPrices
-    },
-    services: lines('services', 'Recurring service').map((l) => ({ ...l, lineKind: 'other' })),
-    oneTime: lines('oneTime', 'One-time charge'),
-    discount,
-    validUntil,
-    notes: s('notes', 2000)
-  };
-}
-
-/** Prices a quotation with the one calculator. Throws PricingInputError for an unknown plan or add-on. */
-export function priceQuote(catalog: PricingCatalog, input: QuoteInput): SubscriptionPrice {
-  const plan = catalog.plans.find((p) => p.id === input.planId && !p.archived_at);
-  if (!plan) throw new PricingInputError('Pick an existing plan.');
-  const byKey = new Map(catalog.addOns.filter((a) => a.active).map((a) => [a.key, a]));
-  const missing = input.addOnKeys.find((k) => !byKey.has(k));
-  if (missing) throw new PricingInputError('One of the selected add-ons is not offered.');
-  return calculateSubscription({
-    plan: pricePlanOf(plan),
-    employees: input.employees,
-    addOns: input.addOnKeys.map((k) => addOnForPricing(byKey.get(k)!)),
-    services: input.services,
-    oneTime: input.oneTime,
-    discount: input.discount,
-    negotiated: input.negotiated,
-    cycle: input.cycle,
-    rules: catalog.rules,
-    gstRate: catalog.gstRate
-  });
-}
-
 export interface QuoteRow {
   id: string;
   number: string;
@@ -461,11 +343,11 @@ export interface QuoteRow {
   customer_email: string;
   customer_phone: string;
   status: QuoteStatus;
+  /** 'modules', or the plan of a quotation made when MatrixIQ was sold as plans. */
   plan_id: string;
   cycle: BillingCycle;
   employees: number;
-  input: QuoteInput;
-  breakdown: SubscriptionPrice;
+  breakdown: ModuleQuote | SubscriptionPrice;
   monthly_subtotal: number;
   discount_total: number;
   gst_rate: number;
@@ -485,7 +367,7 @@ function normalizeQuote(r: QuoteRow): QuoteRow {
   return { ...r, monthly_subtotal: n(r.monthly_subtotal), discount_total: n(r.discount_total), gst_rate: n(r.gst_rate), gst_amount: n(r.gst_amount), total: n(r.total) };
 }
 
-export async function createQuote(input: QuoteInput, price: SubscriptionPrice, by: string): Promise<QuoteRow> {
+export async function createQuote(input: ModuleQuoteInput, price: ModuleQuote, by: string): Promise<QuoteRow> {
   return billingTransaction(async (t) => {
     const number = await allocateDocumentNumber(t, 'platform_quotations', 'number', 'MIQ-Q');
     const [row] = await select<QuoteRow>(
@@ -500,16 +382,16 @@ export async function createQuote(input: QuoteInput, price: SubscriptionPrice, b
         name: input.customerName,
         email: input.customerEmail,
         phone: input.customerPhone,
-        planId: input.planId,
-        cycle: input.cycle,
-        employees: input.employees,
+        planId: 'modules',
+        cycle: price.bill.cycle,
+        employees: price.bill.users.count,
         input: JSON.stringify(input),
         breakdown: JSON.stringify(price),
-        monthly: fromPaise(price.monthlySubtotalPaise),
-        discount: fromPaise(price.due.discountPaise),
-        gstRate: price.gstRate,
-        gst: fromPaise(price.due.gstPaise),
-        total: fromPaise(price.due.totalPaise),
+        monthly: price.monthlySubtotal,
+        discount: roundRupees(price.bill.specialDiscount * price.bill.months + price.yearlyDiscount),
+        gstRate: price.bill.gstRate,
+        gst: price.gst,
+        total: price.total,
         validUntil: input.validUntil,
         notes: input.notes,
         by: by.slice(0, 255)

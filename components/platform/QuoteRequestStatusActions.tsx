@@ -14,12 +14,12 @@ const MOVES: Record<Status, { to: Status; label: string }[]> = {
   closed: [{ to: 'new', label: 'Reopen' }]
 };
 
-// Status of a quotation request from the pricing page (the server accepts any move).
-export default function QuoteRequestStatusActions({ id, status, canEdit }: { id: string; status: Status; canEdit: boolean }) {
+// Status of a subscription request (the server accepts any move).
+export default function QuoteRequestStatusActions({ id, status, canEdit }: { id: string; status: Status | 'active' | 'replaced'; canEdit: boolean }) {
   const router = useRouter();
   const toast = useToast();
   const [busy, setBusy] = useState(false);
-  if (!canEdit) return null;
+  if (!canEdit || status === 'active' || status === 'replaced') return null;
   async function move(to: Status) {
     setBusy(true);
     const response = await fetch(`/api/platform/quote-requests/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: to }) });

@@ -37,9 +37,11 @@ type Bucket = 'all' | 'open' | 'today' | 'overdue' | 'rework' | 'review' | 'done
 
 interface MyTasksViewProps {
   currentUser: { username: string; name: string };
+  /** Set by TasksPageView: the My Tasks | Team Tasks switch, shown first. The page is then titled Tasks. */
+  switcher?: React.ReactNode;
 }
 
-export default function MyTasksView({ currentUser }: MyTasksViewProps) {
+export default function MyTasksView({ currentUser, switcher }: MyTasksViewProps) {
   void currentUser;
   const router = useRouter();
   const [tasks, setTasks] = useState<GeneralTaskRecord[]>([]);
@@ -140,7 +142,8 @@ export default function MyTasksView({ currentUser }: MyTasksViewProps) {
   ];
 
   return (
-    <AppShell fillPage={!(loadFailed && !loaded)} title="My Tasks" subtitle="Tasks assigned to you, from any module.">
+    <AppShell fillPage={!(loadFailed && !loaded)} title={switcher ? 'Tasks' : 'My Tasks'} subtitle={switcher ? 'Tasks assigned to you, and the tasks of the team you manage.' : 'Tasks assigned to you, from any module.'}>
+      {switcher}
       {loadFailed && !loaded ? (
         <ErrorState message="Could not load your tasks — check your connection and try again." onRetry={load} />
       ) : (

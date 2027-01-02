@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import { getPlatformViewerFromCookies, platformCan } from '@/lib/platform/viewer';
 import { getPlatformUsage, type PlatformModuleUsage } from '@/lib/platform/usage';
 import styles from '@/components/platform/platform.module.css';
+import { subscriptionLabel } from '@/lib/platform/pricingShared';
 import DailyBarChart from './DailyBarChart';
 
 const fmt = (n: number) => n.toLocaleString('en-IN');
@@ -96,7 +97,7 @@ export default async function PlatformAnalyticsPage() {
                 <tr key={o.orgId}>
                   <td>
                     <Link href={`/platform/organizations/${o.orgId}`}>{o.name}</Link>
-                    <div className={styles.muted} style={{ textTransform: 'capitalize' }}>{o.plan || 'no plan'} · {o.status.replace('_', ' ')}</div>
+                    <div className={styles.muted} style={{ textTransform: 'capitalize' }}>{subscriptionLabel(o.plan)} · {o.status.replace('_', ' ')}</div>
                   </td>
                   <td>{fmt(o.employees.total)}</td>
                   <td>{fmt(o.employees.active7d)}</td>

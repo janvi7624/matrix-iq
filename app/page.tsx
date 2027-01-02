@@ -7,8 +7,8 @@ import Dashboard from '@/components/Dashboard';
 import { PARTNER_HOME } from '@/lib/partnerRoles';
 import type { Metadata } from 'next';
 import LandingPage from '@/components/landing/LandingPage';
-import { SITE } from '@/lib/landingContent';
-import { INDEXABLE, jsonLdHtml } from '@/lib/seo';
+import { HOME_FAQ, SITE } from '@/lib/landingContent';
+import { INDEXABLE, faqJsonLd, jsonLdHtml } from '@/lib/seo';
 import { BRAND } from '@/lib/branding';
 
 export const metadata: Metadata = {
@@ -64,6 +64,7 @@ export default async function Home() {
       <>
         <LandingPage />
         <script type="application/ld+json" dangerouslySetInnerHTML={jsonLdHtml(organizationJsonLd)} />
+        <script type="application/ld+json" dangerouslySetInnerHTML={jsonLdHtml(faqJsonLd(HOME_FAQ))} />
       </>
     );
   }

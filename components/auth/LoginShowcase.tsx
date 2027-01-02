@@ -32,10 +32,10 @@ const SCENES = [
   { key: 'ai', label: 'AI Reports', icon: Bot, title: 'Your day, summarised.', sub: 'Daily reports and AI insights that tell managers what needs attention.' }
 ] as const;
 
-const SCENE_MS = 2000;
+const SCENE_MS = 5000;
 // A module someone CLICKED stays up a little longer, then auto-rotation
 // carries on at the normal speed.
-const MANUAL_SCENE_MS = 3500;
+const MANUAL_SCENE_MS = 9000;
 
 /** Counts from 0 to `to` once the scene is shown. */
 function useCountUp(to: number, active: boolean, ms = 1100) {

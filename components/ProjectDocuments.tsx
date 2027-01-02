@@ -33,7 +33,7 @@ function iconFor(name: string) {
 const fmt = (iso: string) => (iso ? new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '');
 
 // The TMS project's Attachments tab: one place for EVERY document tied to the
-// project — uploaded here, on its tasks, BOM / procurement, or on the sales
+// project — uploaded here, with the Completion & Handover record, on its tasks, BOM / procurement, or on the sales
 // side before handover (PO, site-visit photos, demo files) — plus the won
 // quotation as a PDF. The server returns only what an assigned member may see.
 export default function ProjectDocuments({
@@ -45,7 +45,7 @@ export default function ProjectDocuments({
   projectId: string;
   uploading: boolean;
   onUpload: (files: FileList | null) => void;
-  refreshKey: number;
+  refreshKey: string | number;
 }) {
   const toast = useToast();
   // The organization's logo/letterhead for the quotation PDF.
@@ -128,7 +128,7 @@ export default function ProjectDocuments({
           <>
             <UploadCloud size={24} />
             <span className={styles.dropMain}><strong>Click to add project files</strong> or drag them here</span>
-            <span className={styles.dropHint}>Files added on tasks, BOM, procurement and the sales side show up here automatically</span>
+            <span className={styles.dropHint}>Files added at handover, on tasks, BOM, procurement and the sales side show up here automatically</span>
           </>
         )}
       </button>
@@ -183,9 +183,9 @@ export default function ProjectDocuments({
           {shown.map((d) => {
             const Icon = iconFor(d.name);
             return (
-              <li key={d.url} className={styles.item}>
+              <li key={d.url} className={`${styles.item} ${docs.row}`}>
                 <span className={styles.fileIcon}><Icon size={18} /></span>
-                <span className={styles.fileMain}>
+                <span className={`${styles.fileMain} ${docs.rowMain}`}>
                   <span className={styles.fileName} title={d.name}>{d.name}</span>
                   <span className={docs.meta}>
                     <span className={docs.sourceTag}>{d.source}</span>
@@ -193,7 +193,7 @@ export default function ProjectDocuments({
                     {d.at && <span>{fmt(d.at)}</span>}
                   </span>
                 </span>
-                <CommonButton variant="secondary" size="sm" leadingIcon={<Eye />} href={d.url} native target="_blank" rel="noreferrer">View</CommonButton>
+                <CommonButton variant="outlined" size="sm" leadingIcon={<Eye />} href={d.url} native target="_blank" rel="noreferrer">View</CommonButton>
                 <CommonButton variant="ghost" size="sm" iconOnly leadingIcon={<Download />} href={d.url} native download={d.name} aria-label={`Download ${d.name}`} title="Download" />
               </li>
             );

@@ -358,7 +358,7 @@ export const WORK_LINK_ID_FIELD: Record<WorkLinkKind, string> = {
 export const RETIRED_TMS_PROJECT_LINK_FIELD = 'linked_tms_project_id';
 export const WORK_LINK_KIND_LABEL: Record<WorkLinkKind, string> = {
   sales_project: 'Sales Project',
-  tms_task: 'TMS Task',
+  tms_task: 'Technical Task',
   marketing_request: 'Marketing Request'
 };
 
@@ -373,7 +373,7 @@ export const WORK_LINK_FIELDS: DailyReportFieldDef[] = [
   { key: 'sales_project_id', label: 'Sales Project', type: 'text', hidden: true, locksRowWhenSet: false, maxLength: 64 },
   // Historical only — see RETIRED_TMS_PROJECT_LINK_FIELD.
   { key: 'linked_tms_project_id', label: 'TMS Project', type: 'text', hidden: true, locksRowWhenSet: false, maxLength: 64 },
-  { key: 'linked_tms_task_id', label: 'TMS Task', type: 'text', hidden: true, locksRowWhenSet: false, maxLength: 64 },
+  { key: 'linked_tms_task_id', label: 'Technical Task', type: 'text', hidden: true, locksRowWhenSet: false, maxLength: 64 },
   { key: 'marketing_request_id', label: 'Marketing Request', type: 'text', hidden: true, locksRowWhenSet: false, maxLength: 64 },
   { key: 'work_link_other', label: 'What was it for?', type: 'text', required: true, maxLength: 255, width: 'md', showWhen: { field: 'work_link', equals: [WORK_LINK_OTHER] } }
 ];
@@ -1277,7 +1277,7 @@ const AI_TEMPLATE: TemplateDefinition = {
   minEntries: 1,
   supportsTmsTaskLink: true,
   autoRowHint:
-    'Linked to a TMS task. These fields mirror the task and are kept in step with it, so they are not edited here — use "Change in TMS" below, or unlink the row to edit it freely. Your own notes for the day go in Notes.',
+    'Linked to a technical task. These fields mirror the task and are kept in step with it, so they are not edited here — use "Change in TMS" below, or unlink the row to edit it freely. Your own notes for the day go in Notes.',
   headerFields: [],
   rowFields: [
     TASK_ID_FIELD,
@@ -1285,7 +1285,7 @@ const AI_TEMPLATE: TemplateDefinition = {
     // (never typed) — see its own doc comment on TemplateDefinition and
     // lib/aiTmsTaskLink.ts, which re-derives every tms_*-prefixed field
     // below from the live TmsTask on every save.
-    { key: 'tms_task_id', label: 'Linked TMS Task', type: 'text', hidden: true },
+    { key: 'tms_task_id', label: 'Linked Technical Task', type: 'text', hidden: true },
     // A standalone row's OWN choice to become a tracked TMS task — set by
     // the SAME bespoke dropdown that now renders in place of the `project`
     // field below (components/TmsNewTaskProjectSelect.tsx; not the generic
@@ -1296,7 +1296,7 @@ const AI_TEMPLATE: TemplateDefinition = {
     // project and replaces this field with tms_task_id — a row never
     // carries both at once. Left empty when the employee's choice was
     // "Other" (project === 'Other'): nothing gets created, by design.
-    { key: 'tms_project_id', label: 'Create TMS Task In Project', type: 'text', hidden: true, locksRowWhenSet: false },
+    { key: 'tms_project_id', label: 'Create Technical Task In Project', type: 'text', hidden: true, locksRowWhenSet: false },
     // A different kind of pick from tms_project_id above — an ongoing SALES
     // Project the employee is a formally assigned technical person on
     // (components/TmsNewTaskProjectSelect.tsx's same dropdown, second

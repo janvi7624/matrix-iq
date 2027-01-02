@@ -3,7 +3,6 @@ import { Blocks as PageGlyph } from 'lucide-react';
 import Link from '@/components/ui/AppLink';
 import { getPlatformViewerFromCookies, platformCan } from '@/lib/platform/viewer';
 import { countOverridesByModule, listModules } from '@/lib/platform/entitlementStore';
-import { listPlatformPlans } from '@/lib/platform/planStore';
 import { listOrganizations } from '@/lib/platform/store';
 import { listOrgModuleLayout } from '@/lib/moduleConfigStore';
 import { NANTA_ORG_ID } from '@/lib/tenant/organizations';
@@ -25,7 +24,7 @@ const MODE_TEXT = {
 export default async function ModulesPage() {
   const viewer = await getPlatformViewerFromCookies();
   if (!viewer) redirect('/platform/login');
-  const [modules, plans, overrides, orgs, layout] = await Promise.all([listModules(), listPlatformPlans(), countOverridesByModule(), listOrganizations(), listOrgModuleLayout(NANTA_ORG_ID)]);
+  const [modules, overrides, orgs, layout] = await Promise.all([listModules(), countOverridesByModule(), listOrganizations(), listOrgModuleLayout(NANTA_ORG_ID)]);
   // Each module's screens by the names the app's sidebar shows them under —
   // a screen added to a module (e.g. HR → Hiring) appears here by name.
   const screenLabel = new Map(layout.map((r) => [r.key, r.label]));
@@ -40,7 +39,7 @@ export default async function ModulesPage() {
           <span className={styles.pageIcon} aria-hidden="true"><PageGlyph size={22} /></span>
           <div>
             <h1 className={styles.title}>Module Master</h1>
-            <p className={styles.sub}>Every module MatrixIQ can sell. Plans include modules; organizations can also be given modules outside their plan, or have one restricted, from their Modules tab.</p>
+            <p className={styles.sub}>Every module MatrixIQ can sell. Organizations have the modules in their subscription; they can also be given more, or have one restricted, from their Modules tab.</p>
           </div>
         </div>
         {canManage && <Link href="/platform/modules/new" className={styles.primary}>+ New module</Link>}
@@ -50,11 +49,10 @@ export default async function ModulesPage() {
         <div className={styles.tableWrap}>
           <table className={styles.table}>
             <thead>
-              <tr><th>Module</th><th>Screens</th><th>Category</th><th>Tier</th><th>Availability</th><th>Status</th><th>Add-on price</th><th>In plans</th><th>Org overrides</th><th className={styles.actionsCell}>Actions</th></tr>
+              <tr><th>Module</th><th>Screens</th><th>Category</th><th>Tier</th><th>Availability</th><th>Status</th><th>Add-on price</th><th>Org overrides</th><th className={styles.actionsCell}>Actions</th></tr>
             </thead>
             <tbody>
               {modules.map((m) => {
-                const inPlans = plans.filter((p) => (p.modules as string[]).includes(m.key) && !p.archived_at);
                 const screens = screensOf(m.navKeys);
                 return (
                   <LinkRow key={m.key} href={`/platform/modules/${encodeURIComponent(m.key)}`} label={`${m.name} module`} canEdit={canManage}>
@@ -71,7 +69,6 @@ export default async function ModulesPage() {
                     </td>
                     <td><span className={`${styles.badge} ${STATUS_BADGE[m.status]}`}>{MODULE_STATUS_LABEL[m.status]}</span></td>
                     <td>{m.priceMonthly === null ? <span className={styles.muted}>—</span> : `₹${m.priceMonthly.toLocaleString('en-IN')}`}</td>
-                    <td title={inPlans.map((p) => p.name).join(', ')}>{inPlans.length ? inPlans.map((p) => p.name).join(', ') : <span className={styles.muted}>None</span>}</td>
                     <td>{overrides[m.key] ?? 0}</td>
                   </LinkRow>
                 );

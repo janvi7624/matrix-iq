@@ -192,7 +192,7 @@ export default function TmsLinkedTaskPanel({
         aria-expanded={open}
       >
         <span className={styles.tmsLinkedPanelHeadMain}>
-          <span className={styles.tmsLinkedPanelTitle}>Linked TMS task</span>
+          <span className={styles.tmsLinkedPanelTitle}>Linked technical task</span>
           {tmsStatusLabel && <span className={styles.tmsLinkedStatus}>{tmsStatusLabel}</span>}
           {progressLabel && <span className={styles.tmsLinkedMeta}>{progressLabel}</span>}
         </span>

@@ -11,7 +11,7 @@ import type { PlatformRole } from './session';
 export const PLATFORM_ROLES: PlatformRole[] = ['owner', 'admin', 'support', 'billing'];
 export const PLATFORM_ROLE_LABEL: Record<PlatformRole, string> = {
   owner: 'Owner — everything, incl. the team',
-  admin: 'Admin — organizations, plans, billing',
+  admin: 'Admin — organizations, subscriptions, billing',
   support: 'Support — view organizations, support access',
   billing: 'Billing — invoices and costs'
 };

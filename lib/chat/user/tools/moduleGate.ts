@@ -36,5 +36,17 @@ export async function openChatModules(viewer: ChatViewer, enabled: Partial<ChatM
   for (const m of TOOL_MODULES) if (enabled[m.switch] && (await mayUseModule(viewer, m.key))) open.push(m.key);
   if (enabled.tasks && (await requireTeamTasksModule(asViewerContext(viewer)))) open.push('team-tasks');
   for (const s of CHAT_SCREEN_KEYS) if (enabled[s] && (await mayOpenScreen(viewer, s))) open.push(s);
+  if (enabled.custom_modules) {
+    const { listCustomModules } = await import('../../../customModuleStore');
+    let any = false;
+    for (const m of await listCustomModules()) if (m.enabled && (await mayUseModule(viewer, `custom:${m.key}`))) {
+      open.push(`custom:${m.key}`);
+      any = true;
+    }
+    if (any) open.push('custom_modules');
+  }
+  // The module guide only names what this person's own menu shows, so it comes
+  // with chat; with nothing else open, chat stays off for them as before.
+  if (open.length) open.push('module-guide');
   return open;
 }

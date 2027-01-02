@@ -16,7 +16,8 @@ export interface OrganizationListRow {
   legalName: string;
   slug: string;
   status: string;
-  plan: string;
+  /** '' = none yet. */
+  subscription: string;
   users: number;
   loginUrl: string;
   createdAt: string;
@@ -43,7 +44,7 @@ export default function OrganizationsTable({ rows, canManage }: { rows: Organiza
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
     return rows
-      .filter((r) => (status === 'all' || r.status === status) && (!q || `${r.name} ${r.legalName} ${r.slug} ${r.plan}`.toLowerCase().includes(q)))
+      .filter((r) => (status === 'all' || r.status === status) && (!q || `${r.name} ${r.legalName} ${r.slug} ${r.subscription}`.toLowerCase().includes(q)))
       // Deleted organizations last, so the ones in use stay on top.
       .sort((a, b) => Number(a.status === 'deleted') - Number(b.status === 'deleted'));
   }, [rows, query, status]);
@@ -52,7 +53,7 @@ export default function OrganizationsTable({ rows, canManage }: { rows: Organiza
     <section className={styles.sectionCard}>
       <div className={styles.sectionHead}>
         <FilterBar className={styles.filterBar}>
-          <SearchInput value={query} onChange={setQuery} placeholder="Search by name, short name or plan" aria-label="Search organizations" />
+          <SearchInput value={query} onChange={setQuery} placeholder="Search by name, short name or subscription" aria-label="Search organizations" />
           <Dropdown
             value={status}
             onChange={(v) => setStatus((v || 'all') as (typeof FILTERS)[number])}
@@ -76,7 +77,7 @@ export default function OrganizationsTable({ rows, canManage }: { rows: Organiza
             <thead>
               <tr>
                 <th>Organization</th>
-                <th>Plan</th>
+                <th>Subscription</th>
                 <th>Status</th>
                 <th className={styles.num}>Employees</th>
                 <th>Sign-in address</th>
@@ -103,7 +104,7 @@ export default function OrganizationsTable({ rows, canManage }: { rows: Organiza
                       </div>
                     </div>
                   </td>
-                  <td>{o.plan ? <span className={styles.chip}>{o.plan}</span> : <span className={styles.muted}>—</span>}</td>
+                  <td>{o.subscription ? <span className={styles.chip}>{o.subscription}</span> : <span className={styles.muted}>—</span>}</td>
                   <td>
                     <div className={styles.statusCell}>
                       <StatusBadge status={o.status} />

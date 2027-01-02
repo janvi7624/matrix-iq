@@ -30,10 +30,22 @@ export async function requireTeamTasksPage(): Promise<TeamTasksPageViewer> {
   const user = await findUserById(session.sub);
   if (!user) redirect('/login');
 
+  const viewer = await teamTasksViewerFor(user);
+  if (!viewer) redirect('/');
+  return viewer;
+}
+
+/**
+ * The Team Tasks viewer for an already signed-in user, or null when the
+ * team-tasks module is not open to them. Used by the merged Tasks page
+ * (app/my-tasks/page.tsx) to decide whether to show the Team tab, with the
+ * same rule as the page above and the /api/team-tasks routes.
+ */
+export async function teamTasksViewerFor(user: { id: string; username: string; name: string; role: UserRole }): Promise<TeamTasksPageViewer | null> {
   const isPrivileged = await resolveIsPrivileged(user.role);
   const isDeptManager = await isUserADepartmentManager(user.username);
 
-  if (!(await isModuleAccessAllowed('team-tasks', { role: user.role, isPrivileged, isDepartmentManager: isDeptManager }))) redirect('/');
+  if (!(await isModuleAccessAllowed('team-tasks', { role: user.role, isPrivileged, isDepartmentManager: isDeptManager }))) return null;
 
   const managedDepartments = isPrivileged ? [] : await departmentsManagedBy(user.username);
   return {

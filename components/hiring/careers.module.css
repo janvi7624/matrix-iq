@@ -23,7 +23,7 @@
 .fact strong { display: block; color: #111827; font-size: 14px; font-weight: 600; margin-top: 2px; }
 .back { font-size: 14px; color: #374151; text-decoration: none; }
 .back:hover { text-decoration: underline; }
-.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
+.grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 14px; }
 @media (max-width: 640px) { .grid2 { grid-template-columns: 1fr; } .hero { flex-direction: column; align-items: flex-start; } }
 .field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #374151; margin-bottom: 12px; }
 .field input, .field textarea, .field select { font: inherit; font-size: 14px; padding: 9px 11px; border: 1px solid #d1d5db; border-radius: 8px; background: #fff; }

@@ -25,7 +25,7 @@ export const OVERRIDE_SOURCES = ['assigned', 'promo', 'custom', 'restriction'] a
 export type OverrideSource = (typeof OVERRIDE_SOURCES)[number];
 
 export const SOURCE_LABEL: Record<GrantSource | 'restriction', string> = {
-  plan: 'Plan',
+  plan: 'Subscription',
   addon: 'Add-on',
   assigned: 'Assigned',
   promo: 'Promotion',

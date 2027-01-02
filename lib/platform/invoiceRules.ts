@@ -158,10 +158,10 @@ export function subscriptionLines(input: {
   const lines: InvoiceLineInput[] = [];
   const { bill } = input;
   if (!bill.quoted && (bill.planPrice ?? 0) > 0) {
-    lines.push({ kind: 'plan', description: `${input.planName} plan`, quantity: 1, unitPrice: bill.planPrice ?? 0, recurring: true, sourceRef: 'plan' });
+    lines.push({ kind: 'plan', description: 'MatrixIQ subscription', quantity: 1, unitPrice: bill.planPrice ?? 0, recurring: true, sourceRef: 'plan' });
   }
   if (!bill.quoted && bill.extraEmployees > 0 && bill.extraEmployeePrice > 0) {
-    lines.push({ kind: 'extra_employees', description: 'Employees above the plan', quantity: bill.extraEmployees, unitPrice: bill.extraEmployeePrice, recurring: true, sourceRef: 'extra-employees' });
+    lines.push({ kind: 'extra_employees', description: 'Users above the agreed number', quantity: bill.extraEmployees, unitPrice: bill.extraEmployeePrice, recurring: true, sourceRef: 'extra-employees' });
   }
   const billedAsAddOn = new Set<string>();
   for (const a of bill.addOns) {

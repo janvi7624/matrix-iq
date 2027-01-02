@@ -1,0 +1,69 @@
+/* Platform → Pricing → Quotations → New (QuoteBuilder). The steps match
+   components/pricing/modulePlan.module.css so the page reads as one form. */
+.step { padding: 20px; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; color: #0f172a; font-size: 14px; }
+.stepHead { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.stepHead h2 { margin: 0; font-size: 17px; font-weight: 700; line-height: 1.3; }
+.stepHead p { margin: 3px 0 0; color: #5b6779; line-height: 1.5; }
+
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 18px; }
+.wide { grid-column: 1 / -1; }
+.field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.field > label, .label { font-size: 13px; font-weight: 700; color: #1e293b; }
+.field input, .field textarea { width: 100%; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 9px; background: #fff; color: inherit; font: inherit; font-size: 14px; }
+.field textarea { resize: vertical; min-height: 84px; line-height: 1.5; }
+.field input:focus, .field textarea:focus, .amount:focus-within { outline: 0; border-color: var(--mx-brand, #dc2626); box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.12); }
+.field input:disabled, .field textarea:disabled { background: #f8fafc; color: #64748b; }
+.hint { color: #5b6779; font-size: 12.5px; line-height: 1.45; }
+.counter { align-self: flex-end; color: #94a3b8; font-size: 12px; }
+
+/* New / existing customer switch */
+.switch { display: inline-flex; padding: 3px; border: 1px solid #e2e8f0; border-radius: 10px; background: #f8fafc; }
+.switch button { padding: 7px 14px; border: 0; border-radius: 8px; background: none; color: #475569; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.switch button[aria-pressed='true'] { background: #fff; color: #0f172a; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12); }
+.switch button:disabled { cursor: default; }
+
+/* Validity shortcuts */
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { padding: 4px 10px; border: 1px solid #e2e8f0; border-radius: 999px; background: #fff; color: #334155; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.chip:hover:not(:disabled) { border-color: #94a3b8; }
+.chipOn { border-color: var(--mx-brand, #dc2626); background: #fffafa; color: var(--mx-brand-text, #b91c1c); }
+
+/* Discount: one box with a % / ₹ switch inside */
+.amount { display: flex; align-items: stretch; border: 1px solid #cbd5e1; border-radius: 9px; background: #fff; overflow: hidden; }
+.amount input { flex: 1; min-width: 0; padding: 10px 12px; border: 0; outline: 0; background: none; color: inherit; font: inherit; font-size: 14px; }
+.amount .unit { display: flex; gap: 2px; padding: 3px; background: #f8fafc; border-left: 1px solid #e2e8f0; }
+.unit button { padding: 0 10px; border: 0; border-radius: 6px; background: none; color: #475569; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.unit button[aria-pressed='true'] { background: #fff; color: #0f172a; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12); }
+.saving { color: #15803d; font-weight: 600; }
+.error { color: #b45309; font-size: 12.5px; }
+
+/* Extra charges */
+.charges { border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden; }
+.chargesHead, .chargeRow, .chargesFoot { display: grid; grid-template-columns: minmax(0, 1fr) 140px 36px; gap: 8px; align-items: center; padding: 8px 10px; }
+.chargesHead { background: #f8fafc; color: #5b6779; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; }
+.chargeRow { border-top: 1px solid #f1f5f9; }
+.chargeRow input { width: 100%; padding: 8px 10px; border: 1px solid #e2e8f0; border-radius: 8px; background: #fff; color: inherit; font: inherit; font-size: 14px; }
+.chargeRow input:focus { outline: 0; border-color: var(--mx-brand, #dc2626); box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.12); }
+.chargeRow input.num, .num { text-align: right; font-variant-numeric: tabular-nums; }
+.remove { display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 8px; background: none; color: #94a3b8; cursor: pointer; }
+.remove:hover:not(:disabled) { background: #fef2f2; color: #dc2626; }
+.chargesFoot { border-top: 1px solid #e2e8f0; background: #fcfcfd; }
+.add { display: inline-flex; align-items: center; gap: 5px; justify-self: start; padding: 5px 8px; border: 0; border-radius: 7px; background: none; color: var(--mx-brand-text, #b91c1c); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.add:hover:not(:disabled) { background: #fef2f2; }
+.add:disabled, .remove:disabled { opacity: 0.5; cursor: default; }
+.empty { padding: 12px 10px; border-top: 1px solid #f1f5f9; color: #94a3b8; font-size: 13px; }
+
+/* Top of the price summary */
+.for { margin-bottom: 14px; padding-bottom: 14px; border-bottom: 1px solid #e2e8f0; }
+.for small { display: block; color: #5b6779; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; }
+.for strong { display: block; margin-top: 2px; font-size: 15px; overflow-wrap: anywhere; }
+.for span { display: block; margin-top: 2px; color: #5b6779; font-size: 12.5px; }
+.forEmpty { color: #94a3b8 !important; font-weight: 500; }
+.cancel { display: block; padding: 9px; border-radius: 9px; color: #475569; font-size: 13.5px; font-weight: 600; text-align: center; text-decoration: none; }
+.cancel:hover { background: #f1f5f9; }
+
+@media (max-width: 640px) {
+  .grid { grid-template-columns: minmax(0, 1fr); }
+  .chargesHead { display: none; }
+  .chargeRow { grid-template-columns: minmax(0, 1fr) 110px 32px; }
+}

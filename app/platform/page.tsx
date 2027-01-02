@@ -33,7 +33,7 @@ const QUICK = [
   { href: '/platform/organizations/new', icon: Plus, title: 'Add organization', text: 'Set up a new customer' },
   { href: '/platform/analytics', icon: BarChart3, title: 'Usage & analytics', text: 'Who uses what' },
   { href: '/platform/costs', icon: IndianRupee, title: 'Costs & margin', text: 'What each customer costs' },
-  { href: '/platform/plans', icon: Tags, title: 'Plans & pricing', text: 'Prices, modules, limits' },
+  { href: '/platform/plans', icon: Tags, title: 'Pricing', text: 'Modules, users, storage, GST' },
   { href: '/platform/billing', icon: CreditCard, title: 'Billing', text: 'Invoices and payments' },
   { href: '/platform/health', icon: HeartPulse, title: 'System health', text: 'Jobs, email, database' }
 ];
@@ -105,7 +105,7 @@ export default async function PlatformDashboardPage() {
 
         <Section title="Recent activity" description="The latest platform actions." actions={<Link href="/platform/audit" className={styles.smallBtn}>View all</Link>} flush>
           {audit.length === 0 ? (
-            <EmptyState title="Nothing yet" text="Platform actions — logins, organizations created, plan changes — appear here." />
+            <EmptyState title="Nothing yet" text="Platform actions — logins, organizations created, subscription changes — appear here." />
           ) : (
             <div className={styles.list}>
               {audit.map((a) => (

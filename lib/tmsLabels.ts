@@ -191,3 +191,21 @@ export function tmsProjectProgress(project: { status?: string; progress_percent?
   if (project.status === 'completed') return 100;
   return Math.max(0, Math.min(100, Number(project.progress_percent) || 0));
 }
+
+// The Edit project form keeps Status and Progress % in step, both ways.
+// Completed and 100% always go together; Not started is always 0%.
+
+/** Status picked: what Progress % becomes. `reopenProgress` is used when moving off Completed. */
+export function progressForStatus(current: { status: TmsProjectStatus; progressPercent: number }, next: TmsProjectStatus, reopenProgress: number): number {
+  if (next === 'completed') return 100;
+  if (next === 'not_started') return 0;
+  return current.status === 'completed' ? reopenProgress : current.progressPercent;
+}
+
+/** Progress typed: what Status becomes. `reopenStatus` is used when dropping below 100%. A cancelled project stays cancelled. */
+export function statusForProgress(current: TmsProjectStatus, progress: number, reopenStatus: TmsProjectStatus): TmsProjectStatus {
+  if (current === 'cancelled') return current;
+  if (progress >= 100) return 'completed';
+  const next = current === 'completed' ? reopenStatus : current;
+  return next === 'not_started' && progress > 0 ? 'in_progress' : next;
+}

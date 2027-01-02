@@ -40,10 +40,10 @@ export interface ModuleEditorValue {
 }
 
 const STATUS_HINT: Record<ModuleStatus, string> = {
-  draft: 'Not released: nobody has it yet, even if a plan includes it.',
+  draft: 'Not released: nobody has it yet, even if a subscription includes it.',
   active: 'Released: organizations entitled to it can use it.',
   deprecated: 'Still works for organizations that have it; do not sell it any more.',
-  archived: 'Withdrawn: nobody has it, whatever their plan says.'
+  archived: 'Withdrawn: nobody has it, whatever their subscription says.'
 };
 
 export default function ModuleEditor({
@@ -72,7 +72,7 @@ export default function ModuleEditor({
 
   async function save(event: FormEvent) {
     event.preventDefault();
-    if (archiving && !(await confirm({ title: `Archive “${v.name}”?`, message: 'Every organization loses it straight away, whatever its plan includes.', confirmLabel: 'Archive module', danger: true }))) return;
+    if (archiving && !(await confirm({ title: `Archive “${v.name}”?`, message: 'Every organization loses it straight away, whatever its subscription includes.', confirmLabel: 'Archive module', danger: true }))) return;
     setBusy(true);
     setError('');
     setSaved(false);
@@ -100,7 +100,7 @@ export default function ModuleEditor({
       <div className={styles.field}>
         <label htmlFor="m-key">Module key</label>
         <input id="m-key" value={v.key} onChange={set('key')} disabled={!isNew || !canEdit} placeholder="assetTracking" />
-        <span className={styles.hint}>Can&apos;t be changed later; plans and grants refer to it.</span>
+        <span className={styles.hint}>Can&apos;t be changed later; subscriptions and grants refer to it.</span>
       </div>
       <div className={styles.field}>
         <label htmlFor="m-name">Display name</label>
@@ -164,7 +164,7 @@ export default function ModuleEditor({
         <label htmlFor="m-price">Add-on price / month (₹)</label>
         <input id="m-price" inputMode="decimal" value={v.priceMonthly} onChange={set('priceMonthly')} disabled={!canEdit} placeholder="Empty = not sold separately" />
         <span className={styles.hint}>
-          With a price, an active module is offered as a monthly add-on on each organization&apos;s plan, starting at this price. Built-in features are priced in Add-ons instead, and a module built for one organization is billed through its customization.
+          With a price, an active module is offered as a monthly addition to an organization&apos;s subscription, starting at this price. Built-in modules are priced in Pricing instead, and a module built for one organization is billed through its customization.
         </span>
       </div>
       <div className={styles.field}>

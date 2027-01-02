@@ -1,8 +1,7 @@
 import { PRICING_FAQ } from '../../components/landing/pricingFaq';
-import { planLines } from '../chat/public/siteGuide';
 import { FEATURE_PAGES, findFeaturePage, type FeaturePageContent } from '../featurePages';
-import { CONTROL, FLOW, HERO, MODULES, SITE } from '../landingContent';
-import type { PublicPricingCatalog } from '../publicPricing';
+import { AUDIENCE, CONTROL, FLOW, HERO, HOME_FAQ, MODULES, SITE } from '../landingContent';
+import { pricingLines, type ModulePricingCatalog } from '../platform/modulePricing';
 import { CATEGORY_PAGE, GUIDE_PAGES, RESOURCES_PAGE } from './guidePages';
 import { INFO_PAGES, type InfoPageContent } from './infoPages';
 
@@ -36,6 +35,10 @@ function home(): string {
     FLOW.steps.map((s, i) => `${i + 1}. **${s.title}**: ${s.body}`).join('\n'),
     `## ${CONTROL.title}`,
     bullets(CONTROL.items),
+    `## ${AUDIENCE.title}`,
+    bullets(AUDIENCE.items),
+    '## Questions',
+    questions(HOME_FAQ),
     '## Pages',
     PAGES_LIST,
     '## Contact',
@@ -64,12 +67,13 @@ function feature(p: FeaturePageContent): string {
   );
 }
 
-function pricing(c: PublicPricingCatalog): string {
+function pricing(c: ModulePricingCatalog | null): string {
   return join(
     '# MatrixIQ pricing',
-    `Monthly prices${c.gstRate ? `, before ${c.gstRate}% GST` : ''}. Paying yearly takes ${c.annualDiscountPct}% off.`,
-    planLines(c),
-    `${link('Price calculator', '/pricing')} for your team size and features.`,
+    'MatrixIQ is priced by module: pick the modules you need, then add users and storage.',
+    ...(c
+      ? [`Monthly prices${c.gstRate ? `, before ${c.gstRate}% GST` : ''}. Paying yearly takes ${c.yearlyDiscountPct}% off.`, pricingLines(c, true), `${link('Price calculator', '/pricing')} for your own selection.`]
+      : [`Prices can't be shown right now. ${link('Ask us for a price', '/request-demo')}.`]),
     '## Questions',
     questions(PRICING_FAQ)
   );
@@ -93,7 +97,7 @@ function info(p: InfoPageContent): string {
 }
 
 /** The Markdown copy of a public page, or null when there is no such page. Prices are read only for /pricing. */
-export async function publicPageMarkdown(path: string, loadCatalog: () => Promise<PublicPricingCatalog>): Promise<string | null> {
+export async function publicPageMarkdown(path: string, loadCatalog: () => Promise<ModulePricingCatalog | null>): Promise<string | null> {
   if (path === '/') return home();
   if (path === '/features') return features();
   if (path === '/pricing') return pricing(await loadCatalog());

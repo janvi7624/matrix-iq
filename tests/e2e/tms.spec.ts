@@ -14,7 +14,7 @@ test.afterAll(async () => {
   await deleteQaUser(engineer.id);
 });
 
-test('TMS Tasks page loads for an engineer with zero console errors', async ({ page }) => {
+test('Technical Tasks page loads for an engineer with zero console errors', async ({ page }) => {
   const errors: string[] = [];
   page.on('console', (msg) => {
     if (msg.type() === 'error') errors.push(msg.text());

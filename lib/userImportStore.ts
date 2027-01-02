@@ -57,7 +57,7 @@ export async function parseEmployeeXlsxBuffer(buffer: ArrayBuffer): Promise<RawE
   return rows;
 }
 
-// The exact 7 columns present in public/EmpDetails.xlsx — nothing else is
+// The exact 7 columns present in docs/source-files/EmpDetails.xlsx — nothing else is
 // assumed. See ExcelJS row.values shape: a hyperlinked cell (several emails
 // in the source file are mailto: links) comes through as { text, hyperlink }
 // rather than a plain string.

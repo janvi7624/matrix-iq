@@ -52,7 +52,7 @@ export default function TmsTaskPicker({
         const response = await fetch(`/api/daily-reports/tms-tasks?${params.toString()}`);
         if (!response.ok) {
           const body = await response.json().catch(() => null);
-          if (!cancelled) setError(body?.error || 'Could not load your TMS tasks.');
+          if (!cancelled) setError(body?.error || 'Could not load your technical tasks.');
           return;
         }
         const body: { tasks: TmsLinkableTask[] } = await response.json();
@@ -86,7 +86,7 @@ export default function TmsTaskPicker({
   const done = filtered.filter((t) => t.status === 'completed');
 
   return (
-    <Modal title="Select a TMS task" ariaLabel="Select an existing TMS task to link" onClose={onClose} size="wide">
+    <Modal title="Select a technical task" ariaLabel="Select an existing technical task to link" onClose={onClose} size="wide">
       <div className={styles.tmsPickerSearch}>
         <SearchInput
           placeholder="Search by task name, project or status…"
@@ -101,7 +101,7 @@ export default function TmsTaskPicker({
       {tasks !== null && !error && filtered.length === 0 && (
         <div className={calcStyles.small}>
           {tasks.length === 0
-            ? 'No open TMS tasks are assigned to you right now.'
+            ? 'No open technical tasks are assigned to you right now.'
             : 'Nothing matches that search.'}
         </div>
       )}

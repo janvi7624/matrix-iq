@@ -160,7 +160,7 @@ async function exportReviewPdf(review: PerformanceReview) {
     ]);
   }
   if (shown.has('tms')) {
-    section('TMS Tasks', [
+    section('Technical Tasks', [
       ['Total Assigned', review.tasks.total],
       ['Completed', review.tasks.completed],
       ['Open', review.tasks.pending]
@@ -336,7 +336,7 @@ function PerformanceReviewPageContent() {
                 which left a technical person's review with nothing of their
                 actual work on it. */}
             {shows('tms') && (
-              <MetricCard title="TMS tasks" icon={Wrench} total={review.tasks.total} items={[
+              <MetricCard title="Technical tasks" icon={Wrench} total={review.tasks.total} items={[
                 { label: 'Completed', value: review.tasks.completed, tone: 'good' },
                 { label: 'Open', value: review.tasks.pending, tone: 'warn' }
               ]} />

@@ -10,6 +10,7 @@ import {
   Hash,
   LayoutGrid,
   PackageCheck,
+  Paperclip,
   Rows3,
   ShieldCheck,
   UserCheck,
@@ -28,6 +29,7 @@ import CommonButton from './ui/CommonButton';
 import { SkeletonTable } from './ui/Skeleton';
 import { ClearFiltersButton, RefreshButton } from './ui/ListControls';
 import { usePersistentFilter } from '@/lib/persistentFilter';
+import { friendlyFileName } from '@/lib/format';
 import { TmsProjectRecord } from '@/lib/types';
 import {
   completedDepartmentOptions,
@@ -365,6 +367,26 @@ function ProjectCard({ row, onOpen }: { row: Row; onOpen: () => void }) {
               <span className={cp.muted}>Not recorded</span>
             )}
           </div>
+
+          {completion.reports.length > 0 && (
+            <div className={cp.block}>
+              <span className={cp.blockLabel}><Paperclip size={12} /> Attachments</span>
+              <ul className={cp.fileList}>
+                {completion.reports.slice(0, 3).map((u) => {
+                  const name = friendlyFileName(u);
+                  return (
+                    <li key={u}>
+                      {/* The whole card is a link; a file opens itself instead. */}
+                      <a href={u} target="_blank" rel="noopener noreferrer" className={cp.fileLink} title={name} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+                        <FileText size={14} /> <span>{name}</span>
+                      </a>
+                    </li>
+                  );
+                })}
+              </ul>
+              {completion.reports.length > 3 && <span className={cp.footMeta}>+{completion.reports.length - 3} more inside the project</span>}
+            </div>
+          )}
 
           <footer className={cp.cardFoot}>
             <span className={cp.footItem} title={handedTo || undefined}>

@@ -8,7 +8,10 @@ import {
   ArrowRight,
   BarChart3,
   Blocks,
+  Bot,
   CalendarCheck,
+  Check,
+  Factory,
   FileText,
   Handshake,
   History,
@@ -16,8 +19,10 @@ import {
   Lock,
   Mail,
   MapPin,
+  MessageCircle,
+  Monitor,
   Phone,
-  Play,
+  Server,
   ShieldCheck,
   Smartphone,
   Sparkles,
@@ -27,15 +32,15 @@ import {
   type LucideIcon
 } from 'lucide-react';
 import { BRAND } from '@/lib/branding';
-import { CHAPTERS, CONNECTED, CONTROL, DEPARTMENTS, FINAL_CTA, FLOW, HERO, MODULES, SITE } from '@/lib/landingContent';
+import { AUDIENCE, CONNECTED, CONTROL, DEPARTMENTS, FINAL_CTA, FLOW, HERO, HOME_FAQ, MODULES, PRICING_TEASER, PRODUCT, SITE, SITE_NAV } from '@/lib/landingContent';
 import styles from './landing.module.css';
-import LandingIntro from './LandingIntro';
+import pricing from './pricing.module.css';
 import ModuleExplorer from './ModuleExplorer';
+import ProductTour from './ProductTour';
 import PublicChat from './PublicChat';
+import SiteHeader from './SiteHeader';
 import WebMcpTools from './WebMcpTools';
 import { AnimatePresence, motion } from 'motion/react';
-
-
 
 // Index of the last pill on the first row of the hero's department cloud.
 // Only used in the stacked fallback below 900px — see HERO_DEPT_POSITIONS.
@@ -78,8 +83,8 @@ function storyKeys(vh: number): Key[] | null {
     const el = document.getElementById(id);
     return el ? el.getBoundingClientRect().top + window.scrollY : null;
   };
-  const c = top('connected'), m = top('modules'), ct = top('control'), d = top('demo');
-  if ([c, m, ct, d].some((v) => v === null)) return null;
+  const c = top('connected'), m = top('modules'), ct = top('control'), p = top('pricing'), d = top('demo');
+  if ([c, m, ct, p, d].some((v) => v === null)) return null;
   // Where the story ENDS — the bottom of the final CTA, i.e. the top of the
   // footer. Needed because the scene layer is position:fixed now
   // (publicScene.module.css) rather than sticky inside the story: without a
@@ -103,10 +108,12 @@ function storyKeys(vh: number): Key[] | null {
     { at: m! - vh, rig: RIG_CONNECTED, op: 0.6 },
     { at: m! - vh * 0.2, rig: RIG_MODULES, op: 0.38 },
     // Second half mirrors the first in reverse: How it flows = Modules
-    // (left), Control = Connected (centre, burst), final CTA = Hero (right).
+    // (left), Control = Connected (centre, burst), pricing to final CTA = Hero (right).
     { at: ct! - vh, rig: RIG_MODULES, op: 0.38 },
     { at: ct! - vh * 0.15, rig: RIG_CONNECTED, op: 0.6 },
-    { at: d! - vh, rig: RIG_CONNECTED, op: 0.6 },
+    { at: p! - vh, rig: RIG_CONNECTED, op: 0.6 },
+    // Right, beside the pricing text and the questions, and on to the CTA.
+    { at: p! - vh * 0.15, rig: RIG_HERO, op: 1 },
     { at: d! - vh * 0.15, rig: RIG_HERO, op: 1 },
     // Hold it at full strength across the CTA — that section is where the
     // network is meant to be, closing the story where it opened — then fade
@@ -136,7 +143,11 @@ const ICONS: Record<string, LucideIcon> = {
   lock: Lock,
   stamp: Stamp,
   blocks: Blocks,
-  phone: Smartphone
+  phone: Smartphone,
+  monitor: Monitor,
+  robot: Bot,
+  factory: Factory,
+  server: Server
 };
 
 const CHAOS_POS = [
@@ -150,10 +161,9 @@ const CHAOS_POS = [
 
 export default function LandingPage() {
   const rootRef = useRef<HTMLDivElement>(null);
-  const [active, setActive] = useState<string>('top');
+  const [active, setActive] = useState('top');
   const [progress, setProgress] = useState(0);
   const [scrolled, setScrolled] = useState(false);
-  const [introReplay, setIntroReplay] = useState(0);
   // Hero 3D: 0 scattered → 1 converging → 2 connected, driven by scroll.
   const [heroPhase, setHeroPhase] = useState(0);
   // Bubbles leave BEFORE the hero pin releases, so they dissolve as the next
@@ -169,7 +179,7 @@ export default function LandingPage() {
     publicScene.setPhase(heroPhase);
   }, [heroPhase]);
 
-  // Scroll progress, header state and the active chapter.
+  // Scroll progress, header state and the menu item of the section on screen.
   useEffect(() => {
     const onScroll = () => {
       const max = document.documentElement.scrollHeight - window.innerHeight;
@@ -179,11 +189,11 @@ export default function LandingPage() {
     onScroll();
     window.addEventListener('scroll', onScroll, { passive: true });
     const io = new IntersectionObserver(
-      (entries) => entries.forEach((e) => e.isIntersecting && setActive(e.target.id)),
+      (entries) => entries.forEach((e) => setActive((now) => (e.isIntersecting ? e.target.id : now === e.target.id ? '' : now))),
       { rootMargin: '-45% 0px -50% 0px' }
     );
-    CHAPTERS.forEach((c) => {
-      const el = document.getElementById(c.id);
+    SITE_NAV.forEach((l) => {
+      const el = l.id && document.getElementById(l.id);
       if (el) io.observe(el);
     });
     return () => {
@@ -261,6 +271,10 @@ export default function LandingPage() {
         });
       }, root);
       root.dataset.motion = 'true';
+      // Opened at a section (/#modules from another page): pinning the hero has
+      // just made the page longer, so go to where the section is now.
+      const target = window.location.hash && document.getElementById(window.location.hash.slice(1));
+      if (target) window.scrollTo({ top: target.getBoundingClientRect().top + window.scrollY, behavior: 'instant' });
     })();
     return () => {
       cancelled = true;
@@ -270,7 +284,7 @@ export default function LandingPage() {
 
   // One 3D network carried down the whole page: right → centre → left over
   // Hero / Connected / Modules, then mirrored back: left (How it flows),
-  // centre (Control), right (final call to action). Recomputed from live section positions every
+  // centre (Control), right (pricing to the final call to action). Recomputed from live section positions every
   // scroll frame, so scrolling back rewinds it and menu jumps land right.
   useEffect(() => {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -327,8 +341,7 @@ export default function LandingPage() {
     };
   }, []);
 
-  const go = (id: string) => (e: React.MouseEvent) => {
-    e.preventDefault();
+  const go = (id: string) => {
     // Home scrolls the window to 0. scrollIntoView on the hero stops early:
     // while GSAP pins it the section is fixed on screen, so the browser thinks
     // it is already in view and halts at the end of the pin — skipping the
@@ -345,39 +358,10 @@ export default function LandingPage() {
 
   return (
     <div ref={rootRef} className={styles.page}>
-      <LandingIntro replayToken={introReplay} />
       <a href="#main" className={styles.skip}>Skip to content</a>
       <div className={styles.progress} style={{ transform: `scaleX(${progress})` }} aria-hidden />
 
-      <header className={`${styles.header} ${scrolled ? styles.headerScrolled : ''}`}>
-        <a href="#top" onClick={go('top')} className={styles.brand} aria-label={`${BRAND.appName} home`}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={BRAND.iconMark} alt="" width={30} height={30} />
-          <span>Matrix<b>IQ</b></span>
-        </a>
-        <nav className={styles.nav} aria-label="Sections">
-          {CHAPTERS.slice(0, 5).map((c) => (
-            <a key={c.id} href={`#${c.id}`} onClick={go(c.id)} className={active === c.id ? styles.navActive : ''}>
-              {c.label}
-            </a>
-          ))}
-          <Link href="/features">Features</Link>
-          <Link href="/pricing">Pricing</Link>
-        </nav>
-        <div className={styles.headerCtas}>
-          <Link href="/login" className={styles.ghostBtn}>Login</Link>
-          <Link href="/request-demo" className={styles.primaryBtn}>Request a demo</Link>
-        </div>
-      </header>
-
-      <nav className={styles.rail} aria-label="Story chapters">
-        {CHAPTERS.map((c) => (
-          <a key={c.id} href={`#${c.id}`} onClick={go(c.id)} aria-current={active === c.id ? 'step' : undefined} className={active === c.id ? styles.railOn : ''}>
-            <span className={styles.railLabel}>{c.label}</span>
-            <span className={styles.railDot} />
-          </a>
-        ))}
-      </nav>
+      <SiteHeader transparent={!scrolled} active={active} onSection={go} />
 
       <main id="main" tabIndex={-1}>
         <div className={styles.story}>
@@ -395,10 +379,8 @@ export default function LandingPage() {
               <p className={styles.heroLead}><strong>{HERO.category}</strong> {HERO.lead}</p>
               <div className={styles.heroCtas}>
                 <Link href="/request-demo" className={styles.primaryBtnLg}>Request a demo <ArrowRight size={18} /></Link>
-                <Link href="/login" className={styles.ghostBtnLg}>Login to MatrixIQ</Link>
-                <button type="button" className={styles.ghostBtnLg} onClick={() => setIntroReplay((n) => n + 1)}>
-                  <Play size={16} /> Watch the intro
-                </button>
+                <Link href="/pricing" className={styles.ghostBtnLg}>See pricing</Link>
+                <Link href="/login" className={styles.textLink}>Login</Link>
               </div>
               <p className={styles.byline}>by {SITE.company}</p>
             </div>
@@ -498,8 +480,20 @@ export default function LandingPage() {
           </div>
         </section>
 
-        {/* 3 — Modules */}
-        <section id="modules" className={styles.section}>
+        {/* 3 — Product screens */}
+        <section id="product" className={styles.section}>
+          <div className={styles.container}>
+            <div className={styles.sectionHead} data-reveal>
+              <span className={styles.eyebrow}>{PRODUCT.eyebrow}</span>
+              <h2 className={styles.h2}>{PRODUCT.title}</h2>
+              <p className={styles.body}>{PRODUCT.body}</p>
+            </div>
+            <div data-reveal><ProductTour /></div>
+          </div>
+        </section>
+
+        {/* 4 — Modules */}
+        <section id="modules" className={`${styles.section} ${styles.sectionLight}`}>
           <div className={styles.container}>
             <div className={styles.sectionHead} data-reveal>
               <span className={styles.eyebrow}>Modules</span>
@@ -511,9 +505,8 @@ export default function LandingPage() {
           </div>
         </section>
 
-
-        {/* 4 — Flow */}
-        <section id="flow" className={`${styles.section} ${styles.sectionLight}`}>
+        {/* 5 — Flow */}
+        <section id="flow" className={styles.section}>
           <div className={styles.container}>
             <div className={styles.sectionHead} data-reveal>
               <span className={styles.eyebrow}>{FLOW.eyebrow}</span>
@@ -535,8 +528,8 @@ export default function LandingPage() {
           </div>
         </section>
 
-        {/* 5 — Control */}
-        <section id="control" className={styles.section}>
+        {/* 6 — Control */}
+        <section id="control" className={`${styles.section} ${styles.sectionLight}`}>
           <div className={styles.container}>
             <div className={styles.sectionHead} data-reveal>
               <span className={styles.eyebrow}>{CONTROL.eyebrow}</span>
@@ -559,7 +552,66 @@ export default function LandingPage() {
           </div>
         </section>
 
-        {/* 6 — Final CTA */}
+        {/* 7 — Who it is for */}
+        <section id="who" className={styles.section}>
+          <div className={styles.container}>
+            <div className={styles.sectionHead} data-reveal>
+              <span className={styles.eyebrow}>{AUDIENCE.eyebrow}</span>
+              <h2 className={styles.h2}>{AUDIENCE.title}</h2>
+            </div>
+            <div className={styles.whoGrid}>
+              {AUDIENCE.items.map((a) => {
+                const Icon = ICONS[a.icon] ?? Blocks;
+                return (
+                  <div key={a.title} data-reveal className={styles.who}>
+                    <Icon size={22} aria-hidden />
+                    <h3>{a.title}</h3>
+                    <p>{a.body}</p>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+
+        {/* 8 — Pricing */}
+        <section id="pricing" className={`${styles.section} ${styles.sectionLight}`}>
+          <div className={styles.container}>
+            <div className={styles.beside} data-reveal>
+              <span className={styles.eyebrow}>{PRICING_TEASER.eyebrow}</span>
+              <h2 className={styles.h2}>{PRICING_TEASER.title}</h2>
+              <p className={styles.body}>{PRICING_TEASER.body}</p>
+              <ul className={styles.ticks}>
+                {PRICING_TEASER.points.map((p) => <li key={p}><Check size={18} aria-hidden /> {p}</li>)}
+              </ul>
+              <Link href="/pricing" className={styles.primaryBtnLg}>{PRICING_TEASER.primary} <ArrowRight size={18} /></Link>
+            </div>
+          </div>
+        </section>
+
+        {/* 9 — Questions */}
+        <section id="faq" className={styles.section}>
+          <div className={styles.container}>
+            <div className={styles.beside}>
+              <h2 className={styles.h2} data-reveal>Common questions</h2>
+              <div className={pricing.faq} data-reveal>
+                {HOME_FAQ.map((item) => (
+                  <details key={item.q} className={pricing.faqItem}>
+                    <summary>{item.q}</summary>
+                    <p>{item.a}</p>
+                  </details>
+                ))}
+              </div>
+              <div className={styles.ask} data-reveal>
+                <span>Something else?</span>
+                <a href={SITE.whatsappUrl} target="_blank" rel="noopener noreferrer" className={styles.ghostBtnLg}><MessageCircle size={18} aria-hidden /> Chat on WhatsApp</a>
+                <a href={SITE.phoneHref} className={styles.textLink}>Call {SITE.phoneDisplay}</a>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* 10 — Final CTA */}
         <section id="demo" className={styles.cta}>
           <div className={styles.glowA} aria-hidden />
           {/* Same split as the hero: copy on the left, the 3D network
@@ -601,6 +653,7 @@ export function SiteFooter() {
         <div>
           <h4>Contact</h4>
           <a href={SITE.phoneHref}><Phone size={15} /> {SITE.phoneDisplay}</a>
+          <a href={SITE.whatsappUrl} target="_blank" rel="noopener noreferrer"><MessageCircle size={15} /> WhatsApp</a>
           <a href={`mailto:${SITE.email}`}><Mail size={15} /> {SITE.email}</a>
           <a href={SITE.mapsUrl} target="_blank" rel="noopener noreferrer" className={styles.address}>
             <MapPin size={15} />
@@ -618,6 +671,7 @@ export function SiteFooter() {
           <Link href="/about">About</Link>
           <Link href="/contact">Contact</Link>
           <Link href="/terms">Terms</Link>
+          <Link href="/privacy">Privacy</Link>
         </div>
       </div>
       <div className={`${styles.container} ${styles.copyright}`}>© {new Date().getFullYear()} {SITE.company}. All rights reserved.</div>

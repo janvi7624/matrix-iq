@@ -8,10 +8,10 @@ import styles from './moduleExplorer.module.css';
 
 // Matched to the login showcase's SCENE_MS (components/auth/LoginShowcase.tsx)
 // so the two auto-rotating sections of the site move at the same pace —
-// they were 6000 here against 2000 there, which read as two different
+// they once were 6000 here against 2000 there, which read as two different
 // products. The tab progress bar derives its duration from this, so the
 // bar and the advance can never drift apart.
-const AUTO_MS = 2000;
+const AUTO_MS = 5000;
 
 /**
  * Home-page "Modules" section as an interactive explorer: a tab list of
@@ -35,8 +35,8 @@ export default function ModuleExplorer({ modules, icons, fallback }: { modules: 
   // Pointer tilt on the detail panel.
   const mx = useMotionValue(0);
   const my = useMotionValue(0);
-  const rx = useSpring(useTransform(my, [-0.5, 0.5], [6, -6]), { stiffness: 140, damping: 16 });
-  const ry = useSpring(useTransform(mx, [-0.5, 0.5], [-8, 8]), { stiffness: 140, damping: 16 });
+  const rx = useSpring(useTransform(my, [-0.5, 0.5], [2, -2]), { stiffness: 140, damping: 16 });
+  const ry = useSpring(useTransform(mx, [-0.5, 0.5], [-2.5, 2.5]), { stiffness: 140, damping: 16 });
 
   const pick = (i: number) => {
     setAuto(false);
@@ -109,7 +109,7 @@ export default function ModuleExplorer({ modules, icons, fallback }: { modules: 
               transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
             >
               <div className={styles.panelHead}>
-                <motion.span className={`${styles.bigIcon} ${m.icon === 'sparkles' ? styles.bigIconAi : ''}`} initial={{ scale: 0.6, rotate: -12 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: 'spring', stiffness: 260, damping: 14 }}>
+                <motion.span className={`${styles.bigIcon} ${m.icon === 'sparkles' ? styles.bigIconAi : ''}`} initial={{ scale: 0.9 }} animate={{ scale: 1 }} transition={{ duration: 0.3, ease: 'easeOut' }}>
                   <Icon size={30} />
                 </motion.span>
                 <span className={styles.count}>{String(index + 1).padStart(2, '0')} / {String(modules.length).padStart(2, '0')}</span>
