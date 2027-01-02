@@ -1,6 +1,5 @@
 import type { Model, ModelStatic, Sequelize } from 'sequelize';
 import { installTenantScoping } from './tenant/scoping';
-import { perfTimingOn, timeDatabase } from './perfTiming';
 import { installDeleteAudit } from './deleteAudit';
 import { registerRequestGate } from './auth';
 import { dedicatedDatabasesEnabled, ensureRoutingSnapshot, resolveBundle } from './infrastructure/databaseRouter';
@@ -33,7 +32,6 @@ function loadDb(): NantaDb {
 }
 
 const rawDb = loadDb();
-if (perfTimingOn()) timeDatabase((rawDb.sequelize as unknown as { connectionManager: { lib: never } }).connectionManager.lib);
 
 declare global {
   var __nantaTenantScopingInstalled: boolean | undefined;

@@ -12,8 +12,6 @@
 // snapshot: no request can be served correctly before it (15 s at most).
 export async function register(): Promise<void> {
   if (process.env.NEXT_RUNTIME !== 'nodejs') return;
-  // Temporary measuring, off unless PERF_TIMING=1 (lib/perfTiming.ts).
-  if (process.env.PERF_TIMING === '1') (await import('./lib/perfTiming')).timeHttpRequests();
   // Dedicated databases (DEDICATED_DATABASES): load which organizations have
   // one before the first request. Until it has loaded, organization queries
   // refuse to run instead of guessing the database. A failure is logged and
