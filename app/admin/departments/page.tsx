@@ -7,6 +7,7 @@ import AppShell from '@/components/AppShell';
 import CommonButton from '@/components/ui/CommonButton';
 import historyStyles from '@/components/quotationHistory.module.css';
 import calcStyles from '@/components/calculator.module.css';
+import { useShellData } from '@/lib/shellDataStore';
 import { useToast } from '@/components/ui/ToastProvider';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
 import pageStyles from './departmentsPage.module.css';
@@ -34,6 +35,10 @@ export default function DepartmentMasterPage() {
   const [rowError, setRowError] = useState<Record<string, string>>({});
   const [users, setUsers] = useState<{ id: string; username: string; name: string }[]>([]);
   const [featuresFor, setFeaturesFor] = useState<DepartmentRecord | null>(null);
+  // Names, status and managers decide who has HR, Accounts and Administration
+  // rights. The server refuses them for everyone else (lib/departmentRules.ts).
+  const viewerRole = useShellData().sidebar?.viewer?.role;
+  const isAdmin = viewerRole === 'admin' || viewerRole === 'superadmin';
   const toast = useToast();
   const confirm = useConfirm();
 
@@ -137,7 +142,7 @@ export default function DepartmentMasterPage() {
     if (!editing || !editState) return;
     setSaving(true);
     try {
-      const ok = await patch(editing.id, { name: editState.name.trim(), description: editState.description.trim(), managerIds: editState.managerIds });
+      const ok = await patch(editing.id, { description: editState.description.trim(), ...(isAdmin && { name: editState.name.trim(), managerIds: editState.managerIds }) });
       if (ok) {
         closeEdit();
         toast.success('Department saved.');
@@ -222,7 +227,7 @@ export default function DepartmentMasterPage() {
 
         {editing && editState && (
           <Modal
-            title="Edit department"
+            title={isAdmin ? 'Edit department' : `Edit ${editing.name}`}
             ariaLabel={`Edit ${editing.name}`}
             size="wide"
             onClose={closeEdit}
@@ -236,10 +241,12 @@ export default function DepartmentMasterPage() {
           >
             <form id="edit-dept-form" className={pageStyles.modalForm} onSubmit={saveEdit}>
               {rowError[editing.id] && <div className={historyStyles.loginError} role="alert">{rowError[editing.id]}</div>}
-              <div className={calcStyles.field}>
-                <label className={calcStyles.label} htmlFor="editDeptName">Department name</label>
-                <input id="editDeptName" className={calcStyles.formControl} value={editState.name} onChange={(e) => setEditState({ ...editState, name: e.target.value })} required />
-              </div>
+              {isAdmin && (
+                <div className={calcStyles.field}>
+                  <label className={calcStyles.label} htmlFor="editDeptName">Department name</label>
+                  <input id="editDeptName" className={calcStyles.formControl} value={editState.name} onChange={(e) => setEditState({ ...editState, name: e.target.value })} required />
+                </div>
+              )}
               <div className={calcStyles.field}>
                 <label className={calcStyles.label} htmlFor="editDeptDesc">Description (optional)</label>
                 <input id="editDeptDesc" className={calcStyles.formControl} value={editState.description} onChange={(e) => setEditState({ ...editState, description: e.target.value })} />
@@ -247,14 +254,18 @@ export default function DepartmentMasterPage() {
               {/* Enter in the people search must not submit the form. */}
               <div className={calcStyles.field} onKeyDown={(e) => { if (e.key === 'Enter' && e.target instanceof HTMLInputElement) e.preventDefault(); }}>
                 <span className={calcStyles.label}>Managers</span>
-                <PersonPicker
-                  multiple
-                  options={users.map((u) => ({ ...u, department: '', role: '' }))}
-                  selectedIds={editState.managerIds}
-                  onChange={(managerIds) => setEditState((prev) => prev && { ...prev, managerIds })}
-                  placeholder="Search people…"
-                  emptyMessage="No users available."
-                />
+                {isAdmin ? (
+                  <PersonPicker
+                    multiple
+                    options={users.map((u) => ({ ...u, department: '', role: '' }))}
+                    selectedIds={editState.managerIds}
+                    onChange={(managerIds) => setEditState((prev) => prev && { ...prev, managerIds })}
+                    placeholder="Search people…"
+                    emptyMessage="No users available."
+                  />
+                ) : (
+                  <span>{editing.managerNames.join(', ') || <span className={pageStyles.mutedNote55}>No manager set</span>}</span>
+                )}
               </div>
             </form>
           </Modal>
@@ -305,7 +316,7 @@ export default function DepartmentMasterPage() {
                         actions={[
                           { key: 'edit', label: 'Edit', icon: <Pencil />, onClick: () => startEdit(d) },
                           { key: 'features', label: 'Features', icon: <LayoutGrid />, onClick: () => setFeaturesFor(d) },
-                          { key: 'status', label: d.status === 'active' ? 'Deactivate' : 'Activate', icon: <Power />, onClick: () => toggleStatus(d) },
+                          { key: 'status', label: d.status === 'active' ? 'Deactivate' : 'Activate', icon: <Power />, hidden: !isAdmin, onClick: () => toggleStatus(d) },
                           { key: 'delete', label: 'Delete', icon: <Trash2 />, destructive: true, onClick: () => handleDelete(d) }
                         ]}
                       />

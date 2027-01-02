@@ -1393,6 +1393,14 @@ export async function isModuleAccessAllowed(
   return config.visibleToRoles.includes(viewer.role);
 }
 
+/**
+ * Modules a manager gets only through the role list, never through isPrivileged
+ * (isPrivilegedHere above): who is on that list is an admin's decision.
+ */
+export function managersNeedTheRole(key: string): boolean {
+  return key.startsWith('tms') || [HR_RESTRICTED_KEYS, ACCOUNTS_RESTRICTED_KEYS, PRODUCT_MANAGER_ADMIN_RESTRICTED_KEYS, AI_RESTRICTED_KEYS].some((keys) => keys.has(key));
+}
+
 export async function updateModuleConfig(id: string, patch: Partial<Omit<ModuleConfigRecord, 'id' | 'key' | 'isCustom'>>): Promise<ModuleConfigRecord | null> {
   if (!isUuid(id)) return null;
   const row = await db.ModuleConfig.findOne({ where: orgWhere(await moduleOrgId(), { id }) });

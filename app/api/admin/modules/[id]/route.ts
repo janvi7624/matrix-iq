@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { listModuleConfigs, updateModuleConfig } from '@/lib/moduleConfigStore';
+import { listModuleConfigs, managersNeedTheRole, updateModuleConfig } from '@/lib/moduleConfigStore';
 import { listDepartments } from '@/lib/departmentStore';
 import { listRoles } from '@/lib/roleStore';
 import { UserRole } from '@/lib/types';
@@ -23,7 +23,17 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     if (typeof body.order === 'number') patch.order = body.order;
     if (Array.isArray(body.visibleToRoles)) {
       const validKeys = new Set((await listRoles()).map((r) => r.key));
-      patch.visibleToRoles = body.visibleToRoles.filter((r: unknown): r is UserRole => validKeys.has(r as string));
+      const next: UserRole[] = body.visibleToRoles.filter((r: unknown): r is UserRole => validKeys.has(r as string));
+      patch.visibleToRoles = next;
+      // HR, Accounts, TMS and AI modules are closed to managers unless their
+      // role is on this list, so a manager must not add it. Unchanged is fine.
+      if (viewer.role !== 'admin' && viewer.role !== 'superadmin') {
+        const current = (await listModuleConfigs()).find((m) => m.id === id);
+        const same = current && next.every((r) => current.visibleToRoles.includes(r)) && current.visibleToRoles.every((r) => next.includes(r) || !validKeys.has(r));
+        if (current && !same && managersNeedTheRole(current.key)) {
+          return NextResponse.json({ error: 'Only an Admin or Super Admin can change which roles see this module' }, { status: 403 });
+        }
+      }
     }
 
     if (Array.isArray(body.visibleToDepartments)) {

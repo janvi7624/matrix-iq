@@ -5,6 +5,7 @@ import { ModuleConfigRecord, ModulePermissionAction, RolePermissions, RoleRecord
 import AppShell from '@/components/AppShell';
 import historyStyles from '@/components/quotationHistory.module.css';
 import calcStyles from '@/components/calculator.module.css';
+import { useShellData } from '@/lib/shellDataStore';
 import { useToast } from '@/components/ui/ToastProvider';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
 import { usePrompt } from '@/components/ui/PromptDialog';
@@ -49,6 +50,9 @@ function blankPermissions(): RolePermissions {
 }
 
 export default function RoleManagementPage() {
+  // Managers may look; the server refuses their changes.
+  const viewerRole = useShellData().sidebar?.viewer?.role;
+  const canEdit = viewerRole === 'admin' || viewerRole === 'superadmin';
   const toast = useToast();
   const confirm = useConfirm();
   const promptText = usePrompt();
@@ -273,7 +277,7 @@ export default function RoleManagementPage() {
     <AppShell fillPage={!selectedRole} title="Role Management" subtitle="Administration › create roles and configure what each one can see and do — no code required.">
         <div className={pageStyles.topBar}>
           <h2 className={`${calcStyles.h2} ${calcStyles.h2Flush}`}>Roles</h2>
-          <CommonButton variant="primary" size="md" leadingIcon={<Plus />} onClick={() => setShowAdd(true)}>Add role</CommonButton>
+          {canEdit && <CommonButton variant="primary" size="md" leadingIcon={<Plus />} onClick={() => setShowAdd(true)}>Add role</CommonButton>}
         </div>
 
         {showAdd && (
@@ -359,7 +363,7 @@ export default function RoleManagementPage() {
                     </td>
                     <td>{r.description || '-'}</td>
                     <td>
-                      <input type="checkbox" checked={r.isPrivileged} onChange={() => togglePrivileged(r)} />
+                      <input type="checkbox" checked={r.isPrivileged} disabled={!canEdit} aria-label={`${r.label} is privileged`} onChange={() => togglePrivileged(r)} />
                     </td>
                     <td>
                       <span className={`${historyStyles.statusPill} ${r.status === 'active' ? historyStyles.statusPillActive : historyStyles.statusPillInactive}`}>
@@ -372,14 +376,14 @@ export default function RoleManagementPage() {
                         actions={[
                           {
                             key: 'permissions',
-                            label: selectedId === r.id ? 'Hide permissions' : 'Configure permissions',
+                            label: selectedId === r.id ? 'Hide permissions' : canEdit ? 'Configure permissions' : 'View permissions',
                             icon: <ShieldCheck />,
                             onClick: () => setSelectedId(r.id === selectedId ? null : r.id)
                           },
-                          { key: 'edit', label: 'Edit', icon: <Pencil />, onClick: () => startEdit(r) },
-                          { key: 'clone', label: 'Clone', icon: <Copy />, onClick: () => handleClone(r) },
-                          { key: 'status', label: r.status === 'active' ? 'Deactivate' : 'Activate', icon: <Power />, onClick: () => toggleStatus(r) },
-                          { key: 'delete', label: 'Delete', icon: <Trash2 />, destructive: true, hidden: r.isSystem, onClick: () => handleDelete(r) }
+                          { key: 'edit', label: 'Edit', icon: <Pencil />, hidden: !canEdit, onClick: () => startEdit(r) },
+                          { key: 'clone', label: 'Clone', icon: <Copy />, hidden: !canEdit, onClick: () => handleClone(r) },
+                          { key: 'status', label: r.status === 'active' ? 'Deactivate' : 'Activate', icon: <Power />, hidden: !canEdit, onClick: () => toggleStatus(r) },
+                          { key: 'delete', label: 'Delete', icon: <Trash2 />, destructive: true, hidden: !canEdit || r.isSystem, onClick: () => handleDelete(r) }
                         ]}
                       />
                     </td>
@@ -396,15 +400,19 @@ export default function RoleManagementPage() {
           <div className={pageStyles.mt24}>
             <h2 className={calcStyles.h2}>Permissions for &ldquo;{selectedRole.label}&rdquo;</h2>
             <div className={`${historyStyles.status} ${calcStyles.mb12}`}>
-              Changes save immediately. Actions left unchecked here fall back to the role&apos;s Privileged flag above for modules that don&apos;t have an explicit permission set yet.
+              {canEdit ? 'Changes save immediately.' : 'Only an Admin or Super Admin can change these.'} Actions left unchecked here fall back to the role&apos;s Privileged flag above for modules that don&apos;t have an explicit permission set yet.
             </div>
 
             <div className={historyStyles.permToolbar}>
               <CommonButton variant="secondary" size="md" onClick={() => setCollapsedGroups(new Set())}>Expand All</CommonButton>
               <CommonButton variant="secondary" size="md" onClick={() => setCollapsedGroups(new Set(modulesBySection.keys()))}>Collapse All</CommonButton>
-              <span className={pageStyles.toolbarDivider} />
-              <CommonButton variant="secondary" size="md" onClick={() => setAllPermissions(selectedRole, true)}>Select All Permissions</CommonButton>
-              <CommonButton variant="secondary" size="md" onClick={() => setAllPermissions(selectedRole, false)}>Clear All Permissions</CommonButton>
+              {canEdit && (
+                <>
+                  <span className={pageStyles.toolbarDivider} />
+                  <CommonButton variant="secondary" size="md" onClick={() => setAllPermissions(selectedRole, true)}>Select All Permissions</CommonButton>
+                  <CommonButton variant="secondary" size="md" onClick={() => setAllPermissions(selectedRole, false)}>Clear All Permissions</CommonButton>
+                </>
+              )}
             </div>
 
             <div className={`${calcStyles.sectionPanel} ${pageStyles.globalCapsPanel}`}>
@@ -415,6 +423,7 @@ export default function RoleManagementPage() {
                     key={cap.key}
                     title={cap.hint}
                     selected={!!selectedRole.permissions[cap.key]}
+                    disabled={!canEdit}
                     onClick={() => toggleGlobalCapability(selectedRole, cap.key)}
                   >
                     {cap.label}
@@ -444,6 +453,7 @@ export default function RoleManagementPage() {
                                   type="button"
                                   className={historyStyles.permColumnHeaderBtn}
                                   title={`Toggle "${a.label}" for every module in ${section}`}
+                                  disabled={!canEdit}
                                   onClick={() => toggleActionColumn(selectedRole, list, a.key)}
                                 >
                                   <input type="checkbox" readOnly checked={list.every((m) => !!(selectedRole.permissions.modules[m.key] || {})[a.key])} />
@@ -461,14 +471,14 @@ export default function RoleManagementPage() {
                               <tr key={m.key}>
                                 <td className={historyStyles.permModuleCell}>
                                   <label className={historyStyles.permRowSelectLabel} title="Select entire row">
-                                    <input type="checkbox" checked={allOn} onChange={() => toggleModuleRow(selectedRole, m.key)} />
+                                    <input type="checkbox" checked={allOn} disabled={!canEdit} onChange={() => toggleModuleRow(selectedRole, m.key)} />
                                     {m.label}
                                   </label>
                                 </td>
                                 {PERMISSION_ACTIONS.map((a) => (
                                   <td key={a.key}>
                                     <label className={historyStyles.permCheckboxLabel}>
-                                      <input type="checkbox" checked={!!set[a.key]} onChange={() => toggleModuleAction(selectedRole, m.key, a.key)} />
+                                      <input type="checkbox" checked={!!set[a.key]} disabled={!canEdit} onChange={() => toggleModuleAction(selectedRole, m.key, a.key)} />
                                     </label>
                                   </td>
                                 ))}

@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getViewerContext } from '@/lib/viewerContext';
 import { requireHrModule, isHrManager } from '@/lib/hrAccess';
 import { canViewRole } from '@/lib/permissions';
-import { findUserById, updateUser } from '@/lib/userStore';
+import { findUserById, isLastTopAdmin, updateUser } from '@/lib/userStore';
 import { listActiveRoles } from '@/lib/roleStore';
+import { hrEmployeeEditRefusal } from '@/lib/employeeAccountRules';
 import { apiErrorResponse } from '@/lib/apiError';
 import { UserRole } from '@/lib/types';
 
@@ -37,12 +38,19 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     const name = typeof body.name === 'string' ? body.name.trim() : '';
     if (!name) return NextResponse.json({ error: 'Name is required' }, { status: 400 });
 
+    const refusal = await hrEmployeeEditRefusal(viewer, existing, body);
+    if (refusal) return NextResponse.json({ error: refusal.error }, { status: refusal.status });
+
     // Same non-privileged role allow-list the create form is restricted to
     // — HR fixing a wrong job-function role still can never hand out an
     // admin/superadmin account from this screen.
     const activeRoles = await listActiveRoles();
     const assignableRoles = activeRoles.filter((r) => !r.isPrivileged);
     const role: UserRole | undefined = assignableRoles.some((r) => r.key === body.role) ? (body.role as UserRole) : undefined;
+
+    if (role && role !== existing.role && (await isLastTopAdmin(existing))) {
+      return NextResponse.json({ error: 'This is the only top admin account left, so its role cannot be changed' }, { status: 400 });
+    }
 
     const updated = await updateUser(id, {
       name,

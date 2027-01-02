@@ -144,7 +144,7 @@ export async function leadVisibilityWhere(viewerUsername: string): Promise<Recor
   return where;
 }
 
-/** Just enough of a lead for isLeadUnattended and the unassigned count. */
+/** Just enough of a lead for isLeadUnattended and the unassigned count. The menu counts these in SQL (lib/menuBadges.ts). */
 const BADGE_ATTRIBUTES = [
   'id',
   'createdAt',
@@ -157,40 +157,12 @@ const BADGE_ATTRIBUTES = [
   'follow_up_actions'
 ];
 
-/**
- * The leads behind the sidebar's Leads badge, and nothing more.
- *
- * GET /api/sidebar runs on EVERY page load, and read every lead the viewer
- * could see — all 45 columns, four user joins — to produce two integers: the
- * viewer's own unattended leads, and the unassigned backlog for whoever
- * routes them.
- *
- * Deliberately not a pair of SQL COUNTs. "Unattended" is lib/followUp.ts's
- * isLeadUnattended, a rule over eight fields with its own tests, and a second
- * copy of it in SQL would be free to drift from the one the Leads screen
- * shows — the badge and the list would then disagree about the same lead.
- * So the rule stays in one place, in JavaScript, and this stops fetching the
- * 36 columns and the joins it never consults.
- *
- * Returns LeadRecord because the shared mapper formats a missing attribute
- * into its empty value, the same convention as every other bulk read here.
- * Only the fields above are populated; nothing but the badge should use it.
- */
-export async function listLeadsForBadges(viewerUsername: string): Promise<LeadRecord[]> {
-  const rows = await db.Lead.findAll({
-    where: (await leadVisibilityWhere(viewerUsername)) as never,
-    attributes: BADGE_ATTRIBUTES
-  });
-  return rows.map((row) => base.toRecord(row));
-}
-
 /** Same fields as BADGE_ATTRIBUTES, plus the two buildSalesTeamSummary also needs. */
 const DASHBOARD_ATTRIBUTES = [...BADGE_ATTRIBUTES, 'created_by', 'source'];
 
 /**
  * REL-PERF-001: the Dashboard's own lead read, scoped to exactly what it
- * consumes — the same four counts/filters GET /api/sidebar's badge already
- * gets from listLeadsForBadges above (now also including the fields
+ * consumes — the fields isLeadUnattended reads (now also including those
  * buildSalesTeamSummary needs for a Sales-leadership viewer: `created_by`
  * and `source`), instead of the full 45-column, four-join read every other
  * list caller needs. Measured at 1306ms of the Dashboard's ~3s load before
@@ -203,8 +175,7 @@ const DASHBOARD_ATTRIBUTES = [...BADGE_ATTRIBUTES, 'created_by', 'source'];
  * needs both of those usernames to key its roster map; the other two were
  * never read by anything this route does.
  *
- * Deliberately NOT a SQL aggregate for the same reason listLeadsForBadges
- * isn't one: isLeadUnattended is a JS rule with its own tests, and
+ * Deliberately NOT a SQL aggregate: isLeadUnattended is a JS rule with its own tests, and
  * buildSalesTeamSummary's per-rep crediting logic is a real loop with real
  * business rules (see its own file) — reimplementing either in SQL risks
  * the two silently drifting from what the Leads screen itself shows. This
