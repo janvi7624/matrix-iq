@@ -993,7 +993,7 @@
 
 .footerGrid {
   display: grid;
-  grid-template-columns: 1.2fr 1.4fr 0.8fr;
+  grid-template-columns: 1.1fr 1.5fr 0.8fr 0.7fr;
   gap: 40px;
 }
 
@@ -1086,9 +1086,17 @@
   }
 
   .heroInner,
-  .split,
-  .footerGrid {
+  .split {
     grid-template-columns: 1fr;
+  }
+
+  .footerGrid {
+    grid-template-columns: 1fr 1fr;
+    gap: 32px 24px;
+  }
+
+  .footerGrid > div:nth-child(-n + 2) {
+    grid-column: 1 / -1;
   }
 
   .heroVisual {
@@ -1279,3 +1287,4 @@
   position: relative;
   z-index: 1;
 }
+

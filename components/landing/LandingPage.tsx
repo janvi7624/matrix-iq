@@ -661,14 +661,17 @@ export function SiteFooter() {
           </a>
         </div>
         <div>
-          <h4>MatrixIQ</h4>
-          <Link href="/request-demo">Request a demo</Link>
-          <Link href="/pricing">Pricing</Link>
-          <Link href="/login">Login</Link>
+          <h4>Product</h4>
           <Link href="/features">Features</Link>
-          <Link href="/business-management-software-india">Business management software for project-based businesses</Link>
-          <Link href="/resources">Resources</Link>
+          <Link href="/pricing">Pricing</Link>
+          <Link href="/business-management-software-india">Business management software</Link>
+          <Link href="/request-demo">Request a demo</Link>
+          <Link href="/login">Login</Link>
+        </div>
+        <div>
+          <h4>Company</h4>
           <Link href="/about">About</Link>
+          <Link href="/resources">Resources</Link>
           <Link href="/contact">Contact</Link>
           <Link href="/terms">Terms</Link>
           <Link href="/privacy">Privacy</Link>
