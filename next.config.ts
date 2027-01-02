@@ -1,4 +1,6 @@
+import fs from 'node:fs';
 import os from 'node:os';
+import path from 'node:path';
 import type { NextConfig } from "next";
 import { cspHeaders, cspMode, scriptNonceEnabled } from "./lib/security/contentSecurityPolicy.js";
 
@@ -85,6 +87,9 @@ const nextConfig: NextConfig = {
   env: {
     MX_CSP_MODE: cspMode(process.env),
     MX_CSP_SCRIPT_NONCE: scriptNonceEnabled(process.env) ? 'on' : 'off',
+    // The migrations this build expects, for /api/health (lib/databaseVersion.ts).
+    // Only that server file may read it.
+    MX_DB_MIGRATIONS: fs.readdirSync(path.join(__dirname, 'db', 'migrations')).filter((f) => f.endsWith('.js')).sort().join(','),
   },
   async headers() {
     return [
