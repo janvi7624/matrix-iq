@@ -4,6 +4,7 @@ import { usePathname } from 'next/navigation';
 import {
   Activity,
   BarChart3,
+  Bell,
   Blocks,
   Building2,
   ClipboardList,
@@ -44,6 +45,7 @@ const GROUPS: { title: string; items: NavItem[] }[] = [
     title: 'Overview',
     items: [
       { href: '/platform', label: 'Dashboard', icon: LayoutDashboard },
+      { href: '/platform/notifications', label: 'Notifications', icon: Bell },
       { href: '/platform/organizations', label: 'Organizations', icon: Building2 },
       { href: '/platform/analytics', label: 'Usage & analytics', icon: BarChart3 },
       { href: '/platform/costs', label: 'Costs & margin', icon: IndianRupee }

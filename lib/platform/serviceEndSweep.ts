@@ -5,6 +5,8 @@ import { SITE } from '../landingContent';
 import { notifyUsers } from '../notificationStore';
 import { runAsOrg, runUnscoped, tenantScopingMode } from '../tenant/context';
 import { NANTA_ORG_ID } from '../tenant/organizations';
+import { serviceNotice } from './notificationRules';
+import { notifyPlatform } from './notifications';
 import { listOrgAdmins } from './orgAdmins';
 import { logPlatformAction } from './store';
 import { readServiceNotice, serviceMessage, serviceState, type ServiceNotice, type ServiceOrg } from './serviceLifecycle';
@@ -79,8 +81,12 @@ export async function runServiceEndSweep(now: Date = new Date()): Promise<Servic
         const stopsOn = afterDue > state.stopsOn ? afterDue : state.stopsOn;
         const notice: ServiceNotice = { endsOn: state.endsOn, stopsOn, lastOn: today };
         if (!(await claim(org, notice, 'lastOn'))) continue;
-        const message = serviceMessage(serviceState({ ...org, profile: { ...org.profile, serviceNotice: notice } }, now), SITE.email);
+        const told = serviceState({ ...org, profile: { ...org.profile, serviceNotice: notice } }, now);
+        const message = serviceMessage(told, SITE.email);
         if (message) await tellAdmins(org, message);
+        // The admins are reminded every day; the Platform hears about it once, on the first.
+        const news = readServiceNotice(org.profile?.serviceNotice)?.endsOn === state.endsOn ? null : serviceNotice(org, told);
+        if (news) await notifyPlatform(news);
         result.reminded.push(org.id);
       } else if (state.phase === 'stopped') {
         const told = readServiceNotice(org.profile?.serviceNotice);
@@ -89,6 +95,8 @@ export async function runServiceEndSweep(now: Date = new Date()): Promise<Servic
         await logPlatformAction({ actorId: null, actorEmail: 'system', organizationId: org.id, action: 'Service stopped', details: { kind: state.kind, endedOn: state.endsOn, stopsOn: state.stopsOn } });
         const message = serviceMessage(state, SITE.email);
         if (message) await tellAdmins(org, message);
+        const news = serviceNotice(org, state);
+        if (news) await notifyPlatform(news);
         result.stopped.push(org.id);
       }
     } catch (error) {

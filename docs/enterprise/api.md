@@ -98,6 +98,18 @@ The Platform UI catches this, shows the code dialog, calls `POST /api/platform/a
 | POST | `/api/platform/customizations/[id]/module` | `manageModules` | `{ action: "register", key }`, `{ action: "link", key }` or `{ action: "publish", version?, notes? }` | `register`: draft `org_specific` module. `publish`: release recorded and module granted to the organization. |
 | POST | `/api/platform/customizations/[id]/invoice` | `manageBilling` | `{ milestoneId?, dueDate? }` | `201`: a one-time `customization` invoice (whole fee or one milestone). Never recurring. |
 
+## Platform: notifications
+
+`lib/platform/notifications.ts`. Raised by subscription requests, an organization's customization requests, messages and decisions, and services that end. Every address on the email list gets each one by email; the list gives no access to the Platform.
+
+| Method | Path | Permission | Body / input | Result |
+|---|---|---|---|---|
+| GET | `/api/platform/notifications` | `viewOrganizations` | `?before=<last id shown>`, `?limit=` (50 at most) | `{ items, next, unread }`, newest first. Read marks are the signed-in person's own. |
+| PATCH | `/api/platform/notifications` | `viewOrganizations` | `{ id }`, or `{ upTo }` for that one and everything older | `{ unread }` |
+| POST | `/api/platform/notifications/emails` | `manageNotificationEmails` | `{ email, name? }` | `201 { email }`. `400` if it is already on the list or the list is full (50). |
+| DELETE | `/api/platform/notifications/emails/[id]` | `manageNotificationEmails` | — | The address gets no more emails |
+| POST | `/api/platform/notifications/emails/[id]/test` | `manageNotificationEmails` | — | Sends a sample. `400` when this server sends no email. |
+
 ## Platform: billing
 
 | Method | Path | Permission | Body / input | Result |

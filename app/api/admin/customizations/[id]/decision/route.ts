@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { customizationClient, ownCustomization } from '@/lib/customizationClient';
 import { decideByClient, listEvents, listMilestones } from '@/lib/platform/customizationStore';
 import { clientView, CustomizationInputError } from '@/lib/platform/customizationRules';
+import { customizationDecisionNotice } from '@/lib/platform/notificationRules';
+import { notifyPlatform } from '@/lib/platform/notifications';
 
 // The client's decision: approve or decline a proposal; accept a delivery or
 // ask for changes. { decision: 'approve' | 'reject', comment }.
@@ -18,6 +20,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   try {
     const updated = await decideByClient(id, ctx.orgId, decision, comment, ctx.actor);
     await ctx.audit(`Customization ${decision === 'approve' ? 'approved' : 'declined'} by organization`, { id, number: r.number, from: r.status, to: updated.status, comment });
+    await notifyPlatform(customizationDecisionNotice(r, decision, ctx.actor.name, comment));
     const [milestones, events] = await Promise.all([listMilestones(id), listEvents(id, true)]);
     return NextResponse.json({ request: clientView(updated, milestones, events) });
   } catch (error) {

@@ -4,11 +4,13 @@ const query = vi.fn();
 const notifyUsers = vi.fn();
 const sendServiceEndingEmail = vi.fn();
 const logPlatformAction = vi.fn();
+const notifyPlatform = vi.fn();
 vi.mock('../../lib/db', () => ({ sequelize: { query: (...a: unknown[]) => query(...a) } }));
 vi.mock('../../lib/tenant/context', () => ({ runUnscoped: (f: () => unknown) => f(), runAsOrg: (_: string, f: () => unknown) => f(), tenantScopingMode: () => 'enforce' }));
 vi.mock('../../lib/notificationStore', () => ({ notifyUsers: (...a: unknown[]) => notifyUsers(...a) }));
 vi.mock('../../lib/email/notifications', () => ({ sendServiceEndingEmail: (...a: unknown[]) => sendServiceEndingEmail(...a) }));
 vi.mock('../../lib/platform/store', () => ({ logPlatformAction: (...a: unknown[]) => logPlatformAction(...a) }));
+vi.mock('../../lib/platform/notifications', () => ({ notifyPlatform: (...a: unknown[]) => notifyPlatform(...a) }));
 vi.mock('../../lib/platform/orgAdmins', () => ({
   listOrgAdmins: async () => [
     { username: 'qa.admin', email: 'qa.admin@example.test', status: 'active' },
@@ -86,7 +88,7 @@ describe('parseServicePeriod', () => {
 });
 
 describe('runServiceEndSweep', () => {
-  beforeEach(() => { for (const f of [query, notifyUsers, sendServiceEndingEmail, logPlatformAction]) f.mockReset(); });
+  beforeEach(() => { for (const f of [query, notifyUsers, sendServiceEndingEmail, logPlatformAction, notifyPlatform]) f.mockReset(); });
   const row = (over = {}) => ({ ...trial(), name: 'QA_TEST_Org', open_due: null, ...over });
   const savedNotice = () => JSON.parse((query.mock.calls[1][1] as { replacements: { notice: string } }).replacements.notice);
 
@@ -117,6 +119,18 @@ describe('runServiceEndSweep', () => {
     query.mockResolvedValueOnce([row({ profile: { serviceNotice: { ...told, stoppedOn: '2026-12-30' } } })]);
     expect((await runServiceEndSweep(at('2026-12-31'))).stopped).toEqual([]);
     expect(query).toHaveBeenCalledTimes(1);
+  });
+  it('tells the Platform on the first day and when service stops, not every day', async () => {
+    query.mockResolvedValueOnce([row()]).mockResolvedValueOnce([{ id: ORG }]);
+    await runServiceEndSweep(at('2026-12-28'));
+    expect(notifyPlatform.mock.calls.map((c) => c[0].kind)).toEqual(['service_ended']);
+    expect(notifyPlatform.mock.calls[0][0]).toMatchObject({ title: 'QA_TEST_Org: free trial ended on 22 Dec 2026', link: `/platform/organizations/${ORG}` });
+    query.mockResolvedValueOnce([row({ profile: { serviceNotice: { ...told, lastOn: '2026-12-27' } } })]).mockResolvedValueOnce([{ id: ORG }]);
+    expect((await runServiceEndSweep(at('2026-12-28'))).reminded).toEqual([ORG]);
+    expect(notifyPlatform).toHaveBeenCalledTimes(1);
+    query.mockResolvedValueOnce([row({ profile: { serviceNotice: told } })]).mockResolvedValueOnce([{ id: ORG }]);
+    await runServiceEndSweep(at('2026-12-30'));
+    expect(notifyPlatform.mock.calls[1][0].kind).toBe('service_stopped');
   });
   it('is off in development unless switched on', () => {
     expect(serviceEndSweepEnabled({})).toBe(true);

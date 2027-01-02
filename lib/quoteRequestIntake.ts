@@ -1,3 +1,5 @@
+import { subscriptionNotice } from './platform/notificationRules';
+import { notifyPlatform } from './platform/notifications';
 import { listTeam } from './platform/team';
 import { createQuoteRequest, type NewQuoteRequest, type QuoteRequestRow } from './platform/quoteRequestStore';
 import { sendEmail } from './email/emailService';
@@ -6,8 +8,8 @@ import { SITE } from './landingContent';
 
 // Subscription requests (from /pricing, or from an organization's own admin) →
 // platform_quote_requests, at the Platform level: NOT a lead in any
-// organization's CRM. Every request is its own row (never merged). Platform owners, admins and billing get an email; the
-// sender gets a confirmation. Emails are fire-and-forget: the request is
+// organization's CRM. Every request is its own row (never merged). Platform owners, admins and billing get an email, and so
+// does every address on Platform → Notifications → Emails; the sender gets a confirmation. Emails are fire-and-forget: the request is
 // already saved, and a mail failure must not fail the submission.
 
 const NOTIFY_ROLES = new Set(['owner', 'admin', 'billing']);
@@ -19,24 +21,17 @@ function appUrl(path: string): string {
 
 export async function ingestQuoteRequest(input: NewQuoteRequest): Promise<QuoteRequestRow> {
   const row = await createQuoteRequest(input);
-  void sendQuoteRequestEmails(row).catch((error) =>
+  const team = await listTeam().catch(() => []);
+  const staff = team.filter((m) => m.status === 'active' && NOTIFY_ROLES.has(m.platform_role) && m.email).map((m) => m.email);
+  void sendQuoteRequestEmails(row, staff).catch((error) =>
     console.error('[quote-request] email failed:', error instanceof Error ? error.message : error)
   );
+  await notifyPlatform(subscriptionNotice(row, requestRows(row)), staff);
   return row;
 }
 
-function rowsTable(rows: [string, string][]): string {
-  return rows
-    .filter(([, v]) => v)
-    .map(([k, v]) => `<tr><td style="padding:4px 12px 4px 0;color:#64748b;white-space:nowrap;vertical-align:top">${escapeHtml(k)}</td><td style="padding:4px 0;color:#0f172a">${escapeHtml(v).replace(/\n/g, '<br>')}</td></tr>`)
-    .join('');
-}
-
-async function sendQuoteRequestEmails(row: QuoteRequestRow) {
-  const team = await listTeam().catch(() => []);
-  const staff = team.filter((m) => m.status === 'active' && NOTIFY_ROLES.has(m.platform_role) && m.email).map((m) => m.email);
-
-  const rows: [string, string][] = [
+function requestRows(row: QuoteRequestRow): [string, string][] {
+  return [
     ['Name', row.name],
     ['Company', row.company],
     ['Designation', row.designation],
@@ -49,6 +44,17 @@ async function sendQuoteRequestEmails(row: QuoteRequestRow) {
     ['Preferred date', row.preferred_date ?? ''],
     ['Message', row.message]
   ];
+}
+
+function rowsTable(rows: [string, string][]): string {
+  return rows
+    .filter(([, v]) => v)
+    .map(([k, v]) => `<tr><td style="padding:4px 12px 4px 0;color:#64748b;white-space:nowrap;vertical-align:top">${escapeHtml(k)}</td><td style="padding:4px 0;color:#0f172a">${escapeHtml(v).replace(/\n/g, '<br>')}</td></tr>`)
+    .join('');
+}
+
+async function sendQuoteRequestEmails(row: QuoteRequestRow, staff: string[]) {
+  const rows = requestRows(row);
   const table = rowsTable(rows);
   const link = appUrl(`/platform/plans/requests/${row.id}`);
 

@@ -7,7 +7,7 @@ import Link from '@/components/ui/AppLink';
 import CommonButton from '@/components/ui/CommonButton';
 import { CommonChipGroup } from '@/components/ui/CommonChip';
 import { useToast } from '@/components/ui/ToastProvider';
-import { Card, Facts, FileList, HistoryList, LongText, MessageComposer, MessageThread, rememberTab, StageTracker, SubTabs, TabPanel, type SubTab } from '@/components/customization/parts';
+import { Card, Facts, FileList, HistoryList, LongText, MessageComposer, MessageThread, rememberTab, StageTracker, SubTabs, TabPanel, useLinkedTab, type SubTab } from '@/components/customization/parts';
 import c from '@/components/customization/customization.module.css';
 import { invoicingAllowed, type CustomizationEvent, type CustomizationMilestone, type CustomizationRecord } from '@/lib/platform/customizationRules';
 import { formatDay, formatInr, isMessage, oneTimeTotals, stoppedReason } from '@/lib/platform/customizationGuide';
@@ -31,6 +31,7 @@ import {
 
 const TABS = ['overview', 'requirements', 'pricing', 'planning', 'invoices', 'module', 'messages', 'files', 'history'] as const;
 type TabKey = (typeof TABS)[number];
+const tabFrom = (tab: string | null | undefined): TabKey => TABS.find((t) => t === tab) ?? 'overview';
 
 interface Props {
   request: CustomizationRecord;
@@ -62,7 +63,8 @@ export default function CustomizationDetail({ request: r, milestones, events, in
   const toast = useToast();
   const base = `/api/platform/customizations/${r.id}`;
   const href = (eventId: string) => `${base}/attachments/${eventId}`;
-  const [tab, setTab] = useState<TabKey>((TABS as readonly string[]).includes(initialTab ?? '') ? (initialTab as TabKey) : 'overview');
+  const [tab, setTab] = useState<TabKey>(tabFrom(initialTab));
+  useLinkedTab((linked) => setTab(tabFrom(linked)));
   const [audience, setAudience] = useState<'client' | 'internal'>('client');
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);

@@ -66,7 +66,9 @@ export const PLATFORM_PERMISSIONS = {
   manageTeam: ['owner'] as PlatformRole[],
   supportAccess: ['owner', 'admin', 'support'] as PlatformRole[],
   manageAnnouncements: ['owner', 'admin'] as PlatformRole[],
-  manageFeatureFlags: ['owner', 'admin'] as PlatformRole[]
+  manageFeatureFlags: ['owner', 'admin'] as PlatformRole[],
+  // Who is emailed about Platform notifications. The addresses themselves get no access.
+  manageNotificationEmails: ['owner', 'admin'] as PlatformRole[]
 };
 
 export function platformCan(viewer: PlatformViewer, permission: keyof typeof PLATFORM_PERMISSIONS): boolean {

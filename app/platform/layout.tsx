@@ -3,6 +3,8 @@ import { getPlatformViewerFromCookies } from '@/lib/platform/viewer';
 import PlatformSidebar from '@/components/platform/PlatformSidebar';
 import { countNewQuoteRequests } from '@/lib/platform/quoteRequestStore';
 import { countNewCustomizations } from '@/lib/platform/customizationStore';
+import { countUnreadNotifications } from '@/lib/platform/notifications';
+import PlatformBell from '@/components/platform/PlatformBell';
 import PlatformLogoutButton from '@/components/platform/PlatformLogoutButton';
 import StepUpDialog from '@/components/platform/StepUpDialog';
 import { Avatar } from '@/components/platform/ui';
@@ -19,12 +21,13 @@ export default async function PlatformLayout({ children }: { children: React.Rea
   if (!viewer) return <>{children}</>;
   const name = viewer.name || viewer.email;
   // Badges on "Subscription requests" and "Customizations": requests nobody has started on (0 if the table is missing).
-  const [quoteRequests, customizations] = await Promise.all([countNewQuoteRequests(), countNewCustomizations()]);
+  const [quoteRequests, customizations, unread] = await Promise.all([countNewQuoteRequests(), countNewCustomizations(), countUnreadNotifications(viewer.id)]);
   return (
     <div className={styles.frame}>
       <PlatformSidebar counts={{ quoteRequests, customizations }} />
       <div className={styles.frameMain}>
         <header className={styles.topStrip}>
+          <PlatformBell initialUnread={unread} />
           <div className={styles.topUser}>
             <Avatar name={name} />
             <div>

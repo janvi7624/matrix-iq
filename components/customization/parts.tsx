@@ -1,6 +1,7 @@
 'use client';
 
 import { FormEvent, KeyboardEvent, ReactNode, useId, useRef, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { Check, CheckCircle2, Clock, Download, FileText, FolderOpen, History, MessageSquare, Paperclip, Send, UserCheck, XCircle, type LucideIcon } from 'lucide-react';
 import CommonButton from '@/components/ui/CommonButton';
 import EmptyState from '@/components/ui/EmptyState';
@@ -91,6 +92,16 @@ export function rememberTab(tab: string): void {
   const params = new URLSearchParams(window.location.search);
   params.set('tab', tab);
   window.history.replaceState(null, '', `?${params.toString()}`);
+}
+
+/** Calls `onTab` when a link changes ?tab= while the page stays open, such as a notification about what is already on screen. */
+export function useLinkedTab(onTab: (tab: string | null) => void): void {
+  const linked = useSearchParams().get('tab');
+  const [seen, setSeen] = useState(linked);
+  if (linked !== seen) {
+    setSeen(linked);
+    onTab(linked);
+  }
 }
 
 export function SubTabs<K extends string>({ id, tabs, value, onChange, label }: { id: string; tabs: SubTab<K>[]; value: K; onChange: (key: K) => void; label: string }) {

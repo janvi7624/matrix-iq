@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { customizationClient, ownCustomization } from '@/lib/customizationClient';
 import { addComment } from '@/lib/platform/customizationStore';
 import { CustomizationInputError } from '@/lib/platform/customizationRules';
+import { customizationMessageNotice, isFirstFile } from '@/lib/platform/notificationRules';
+import { notifyPlatform } from '@/lib/platform/notifications';
 import { readUploadFormData, UploadTooLargeError } from '@/lib/uploadRequest';
 import { UnsupportedFileTypeError } from '@/lib/fileStorage';
 
@@ -16,8 +18,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   try {
     const form = await readUploadFormData(request);
     const file = form.get('file');
-    await addComment(r, { body: String(form.get('body') ?? '').slice(0, 20_000), visibility: 'client', file: file instanceof File ? file : null }, ctx.actor);
+    const message = String(form.get('body') ?? '').slice(0, 20_000);
+    await addComment(r, { body: message, visibility: 'client', file: file instanceof File ? file : null }, ctx.actor);
     await ctx.audit('Customization comment from organization', { id, number: r.number, attachment: file instanceof File && file.size > 0 });
+    if (!isFirstFile(r, message, new Date())) await notifyPlatform(customizationMessageNotice(r, ctx.actor.name, message, file instanceof File && file.size > 0 ? file.name : ''));
     return NextResponse.json({ ok: true }, { status: 201 });
   } catch (error) {
     if (error instanceof CustomizationInputError || error instanceof UnsupportedFileTypeError) return NextResponse.json({ error: error.message }, { status: 400 });

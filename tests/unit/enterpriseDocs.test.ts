@@ -22,6 +22,7 @@ const AREAS = [
   'platform/invoices',
   'platform/payments',
   'platform/modules',
+  'platform/notifications',
   'platform/plans',
   'platform/team',
   'platform/audit/verify',
