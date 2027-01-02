@@ -138,7 +138,7 @@ function getHrTasks(cache: ScoringDataCache): Promise<GeneralTaskRecord[]> {
 }
 
 function getPaymentItems(cache: ScoringDataCache): Promise<PaymentQueueItem[]> {
-  if (!cache.paymentItems) cache.paymentItems = getAllPaymentItems();
+  if (!cache.paymentItems) cache.paymentItems = getAllPaymentItems({ bomRequests: getTmsBomRequests(cache) });
   return cache.paymentItems;
 }
 

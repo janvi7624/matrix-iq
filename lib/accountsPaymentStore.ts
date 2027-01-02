@@ -405,8 +405,8 @@ export async function getOfficeExpenseSheetEntries(sheetKey: string): Promise<Of
   return sheet ? sheet.entries : null;
 }
 
-async function getBomRequestItems(): Promise<PaymentQueueItem[]> {
-  const [all, config] = await Promise.all([tmsBomRequestStore.readAll(), getAppConfig()]);
+async function getBomRequestItems(bomRequests?: ReturnType<typeof tmsBomRequestStore.readAll>): Promise<PaymentQueueItem[]> {
+  const [all, config] = await Promise.all([bomRequests ?? tmsBomRequestStore.readAll(), getAppConfig()]);
   // With no Finance Approver configured, Management approval is the last
   // approval before payment — so an 'admin_approved' request belongs in this
   // queue. Requiring 'finance_approved' exactly kept it out of Accounts'
@@ -522,12 +522,13 @@ async function resolveUserNames(ids: string[]): Promise<Map<string, string>> {
 
 // ---------- Aggregation ----------
 
-export async function getAllPaymentItems(): Promise<PaymentQueueItem[]> {
+/** `loaded`: rows the caller has already read (or is reading), so they are not read twice. */
+export async function getAllPaymentItems(loaded: { bomRequests?: ReturnType<typeof tmsBomRequestStore.readAll> } = {}): Promise<PaymentQueueItem[]> {
   const [sheets, adminExpenses, officeExpenses, bomRequests, travel, procurement, holds] = await Promise.all([
     getReimbursementSheetItems(),
     getAdminExpenseItems(),
     getOfficeExpenseItems(),
-    getBomRequestItems(),
+    getBomRequestItems(loaded.bomRequests),
     getTravelScheduleItems(),
     getProcurementItems(),
     loadActiveHolds()

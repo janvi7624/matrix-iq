@@ -1,7 +1,7 @@
 import { Op } from 'sequelize';
 import { db } from './db';
 import { listDepartmentManagers } from './departmentStore';
-import { approversFor, ManagerRef } from './reportingManagers';
+import { approversFor, approversForMany, ManagerRef } from './reportingManagers';
 import { findUsersByIds } from './userStore';
 
 // Manager-Controlled Demo Approval Sync.
@@ -87,30 +87,16 @@ export async function annotateApprovalSync<T extends { assigned_technical_person
 
   // findUsersByIds, not a raw query: it resolves department through the
   // departments association the way every other call site sees it.
-  const people = await findUsersByIds(ids);
-  const allManagers = await listDepartmentManagers();
+  const [people, allManagers] = await Promise.all([findUsersByIds(ids), listDepartmentManagers()]);
+  const approversByPerson = await approversForMany(people, allManagers);
 
   const byPerson = new Map<string, boolean>();
-  for (const person of people) {
-    const id = person.id;
-    const department = person.department || '';
-    if (!department) {
-      byPerson.set(id, false);
-      continue;
-    }
-    const approvers = await approversFor({ employeeId: id, departmentName: department, allManagers });
-    if (!approvers.length) {
-      byPerson.set(id, false);
-      continue;
-    }
-    const settings = await db.User.findAll({
-      where: { id: { [Op.in]: approvers.map((m) => m.id) } } as never,
-      attributes: ['id', 'demo_approval_sync']
-    });
-    byPerson.set(
-      id,
-      settings.length === approvers.length && settings.every((s) => s.get('demo_approval_sync') === true)
-    );
+  for (const [id, approvers] of approversByPerson) {
+    // Same rule as resolveDemoApprovalSync: on only when there is an approver
+    // and every one of them exists and has it on. An approver listed twice
+    // counts as "not on", exactly as the one-row-per-approver check there does.
+    const listedTwice = new Set(approvers.map((m) => m.id)).size !== approvers.length;
+    byPerson.set(id, approvers.length > 0 && !listedTwice && approvers.every((m) => m.demoApprovalSync === true));
   }
 
   return records.map((r) => ({

@@ -126,6 +126,23 @@ async function readAll(): Promise<MarketingRequestRecord[]> {
   return rows.map(toRecord);
 }
 
+/** The submitted requests this viewer may see. Shared by the list and the menu badge (lib/menuBadges.ts). */
+export function visibleRequestsWhere(userId: string, viewerIsPrivilegedOrReviewer: boolean, draftScope: Record<string | symbol, unknown> = NOT_DRAFT): Record<string | symbol, unknown> {
+  if (viewerIsPrivilegedOrReviewer) return draftScope;
+  return {
+    [Op.and]: [
+      {
+        [Op.or]: [
+          { created_by: userId },
+          { assigned_to_id: userId },
+          { technical_assigned_to_id: userId }
+        ]
+      },
+      draftScope
+    ]
+  };
+}
+
 /**
  * includeDrafts: 'own' adds the viewer's own drafts, 'all' every draft (for
  * admins). Only the list page asks; everything else gets submitted requests.
@@ -139,24 +156,8 @@ async function list(viewerUsername: string, viewerIsPrivilegedOrReviewer: boolea
       ? { [Op.or]: [NOT_DRAFT, { created_by: userId }] }
       : NOT_DRAFT;
 
-  if (viewerIsPrivilegedOrReviewer) {
-    const rows = await db.MarketingRequest.findAll({ where: draftScope as never, include: ALL_INCLUDES, order: [['created_at', 'DESC']] });
-    return rows.map(toRecord);
-  }
-
   const rows = await db.MarketingRequest.findAll({
-    where: {
-      [Op.and]: [
-        {
-          [Op.or]: [
-            { created_by: userId },
-            { assigned_to_id: userId },
-            { technical_assigned_to_id: userId }
-          ]
-        },
-        draftScope
-      ]
-    } as never,
+    where: visibleRequestsWhere(userId, viewerIsPrivilegedOrReviewer, draftScope) as never,
     include: ALL_INCLUDES,
     order: [['created_at', 'DESC']]
   });
