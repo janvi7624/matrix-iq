@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { Model } from 'sequelize';
 import { DepartmentRecord } from './types';
 import { db, isUuid } from './db';
@@ -234,7 +235,28 @@ export async function departmentsManagedBy(username: string): Promise<{ id: stri
 // (active or not, so an admin knows to fix it) is the separate
 // resolveManagerNames() above — deliberately not filtered, since hiding a
 // stale assignment there would look like the assignment was silently gone.
-export async function listDepartmentManagers(): Promise<Record<string, { id: string; username: string; name: string }[]>> {
+export async function listDepartmentManagers(): Promise<DepartmentManagers> {
+  const shared = sharedManagers.getStore();
+  if (!shared) return loadDepartmentManagers();
+  return (shared.managers ??= loadDepartmentManagers());
+}
+
+type DepartmentManagers = Record<string, { id: string; username: string; name: string }[]>;
+
+const sharedManagers = new AsyncLocalStorage<{ managers?: Promise<DepartmentManagers> }>();
+
+/**
+ * Everything `run` does shares ONE read of the department managers. For a
+ * single read-only request that would otherwise repeat the same query (the
+ * menu asked eight times). Nothing is kept after `run` ends and nothing is
+ * shared between requests, so never wrap anything that changes a department
+ * or a user.
+ */
+export function withSharedDepartmentManagers<T>(run: () => Promise<T>): Promise<T> {
+  return sharedManagers.run({}, run);
+}
+
+async function loadDepartmentManagers(): Promise<DepartmentManagers> {
   const departments = await listActiveDepartments();
   const allIds = new Set<string>();
   departments.forEach((d) => d.managerIds.forEach((id) => allIds.add(id)));
