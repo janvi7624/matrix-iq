@@ -32,7 +32,8 @@ export const metadata: Metadata = {
   },
   description: BRAND.description,
   applicationName: BRAND.appName,
-  icons: { icon: BRAND.favicon },
+  // iPhone ignores the manifest icon; it uses this one for Add to Home Screen.
+  icons: { icon: BRAND.favicon, apple: '/apple-touch-icon.png' },
   openGraph: {
     title: BRAND.appName,
     description: BRAND.description,

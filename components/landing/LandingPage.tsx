@@ -32,7 +32,7 @@ import {
   type LucideIcon
 } from 'lucide-react';
 import { BRAND } from '@/lib/branding';
-import { AUDIENCE, CONNECTED, CONTROL, DEPARTMENTS, FINAL_CTA, FLOW, HERO, HOME_FAQ, MODULES, PRICING_TEASER, PRODUCT, SITE, SITE_NAV } from '@/lib/landingContent';
+import { AUDIENCE, CATEGORY_LINK, CONNECTED, CONTROL, DEPARTMENTS, FINAL_CTA, FLOW, HERO, HOME_FAQ, MODULES, PRICING_TEASER, PRODUCT, SITE, SITE_NAV } from '@/lib/landingContent';
 import styles from './landing.module.css';
 import pricing from './pricing.module.css';
 import ModuleExplorer from './ModuleExplorer';
@@ -380,7 +380,6 @@ export default function LandingPage() {
               <div className={styles.heroCtas}>
                 <Link href="/request-demo" className={styles.primaryBtnLg}>Request a demo <ArrowRight size={18} /></Link>
                 <Link href="/pricing" className={styles.ghostBtnLg}>See pricing</Link>
-                <Link href="/login" className={styles.textLink}>Login</Link>
               </div>
               <p className={styles.byline}>by {SITE.company}</p>
             </div>
@@ -571,6 +570,7 @@ export default function LandingPage() {
                 );
               })}
             </div>
+            <p style={{ margin: '20px 0 0' }}><Link href={CATEGORY_LINK.href} className={styles.ghostBtnLg} style={{ height: 'auto', minHeight: 48, paddingBlock: 10, fontSize: 15, whiteSpace: 'normal' }}>{CATEGORY_LINK.label}</Link></p>
           </div>
         </section>
 
@@ -661,14 +661,17 @@ export function SiteFooter() {
           </a>
         </div>
         <div>
-          <h4>MatrixIQ</h4>
-          <Link href="/request-demo">Request a demo</Link>
-          <Link href="/pricing">Pricing</Link>
-          <Link href="/login">Login</Link>
+          <h4>Product</h4>
           <Link href="/features">Features</Link>
-          <Link href="/business-management-software-india">Business management software for project-based businesses</Link>
-          <Link href="/resources">Resources</Link>
+          <Link href="/pricing">Pricing</Link>
+          <Link href="/business-management-software-india">Business management software</Link>
+          <Link href="/request-demo">Request a demo</Link>
+          <Link href="/login">Login</Link>
+        </div>
+        <div>
+          <h4>Company</h4>
           <Link href="/about">About</Link>
+          <Link href="/resources">Resources</Link>
           <Link href="/contact">Contact</Link>
           <Link href="/terms">Terms</Link>
           <Link href="/privacy">Privacy</Link>

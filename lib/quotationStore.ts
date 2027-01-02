@@ -153,10 +153,11 @@ async function nextQuotationNumber(prefix: string, now: Date, transaction?: Tran
   const day = now.getDate();
   const dateOnly = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 
-  // Read first: drawing the sequence locks that day's counter row.
+  // Read before the sequence is claimed: a failed read burns no number, and
+  // claiming it locks that day's counter row.
   const companyPrefix = seriesPrefix(await getAppConfig(), 'quotation');
   const sequence = await nextSequenceForDay(dateOnly, transaction);
-  return formatQuotationNumber(prefix, year, month, day, sequence, companyPrefix);
+  return formatQuotationNumber(companyPrefix, prefix, year, month, day, sequence);
 }
 
 // options.transaction: run the number draw and the insert inside the caller's

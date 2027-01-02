@@ -1,19 +1,35 @@
 import { describe, expect, it } from 'vitest';
-import { cleanNumberSeries, DEFAULT_NUMBER_SERIES, nextInSeries, NUMBER_SERIES, numberPrefixError, resolveNumberSeries, seriesPrefix } from '../../lib/numberSeries';
+import { cleanNumberSeries, DEFAULT_NUMBER_SERIES, defaultPrefix, nextInSeries, NUMBER_SERIES, numberPrefixError, resolveNumberSeries, seriesPrefix } from '../../lib/numberSeries';
 import { formatQuotationNumber, generateDraftQuotationNumber, isDraftQuotationNumber, refreshDraftQuotationNumber } from '../../lib/quotationNumber';
 import { partnerCodePrefix } from '../../lib/partnerCode';
 import { DEFAULT_MODULE_CATALOG, moduleForNavKey } from '../../lib/moduleCatalog';
 import { orgAppConfigSeed, validateNewOrganization } from '../../lib/platform/createOrganization';
 
+const NANTA = { dcNumberPrefix: 'NT-DC-', companyName: 'NANTA' };
+const ARC = { dcNumberPrefix: 'ARCEDI-DC-', companyName: 'Arcedior' };
+
 describe('number series prefixes', () => {
-  it('an organization that changed nothing keeps the prefixes used until now', () => {
-    expect(resolveNumberSeries({})).toEqual({
+  it('NANTA, having changed nothing, keeps the prefixes used until now', () => {
+    expect(resolveNumberSeries({}, NANTA)).toEqual({
       quotation: 'NT-', tmsProject: 'TMS-PRJ-', bomRequest: 'BOM-', procurement: 'PROC-', partner: 'PTR-', supportTicket: 'TKT-',
       travelRequest: 'TR-', jobOpening: 'JOB-', reimbursementSheet: 'REIMB-', officeExpenseVoucher: 'OOE/'
     });
-    expect(resolveNumberSeries(null)).toEqual(DEFAULT_NUMBER_SERIES);
-    expect(seriesPrefix(null, 'quotation')).toBe('NT-');
+    expect(resolveNumberSeries(null, NANTA)).toEqual(DEFAULT_NUMBER_SERIES);
     expect(seriesPrefix({}, 'partner')).toBe('PTR-');
+  });
+  it('an organization with no quotation prefix of its own uses its company code, never NT', () => {
+    expect(resolveNumberSeries({}, ARC).quotation).toBe('ARCEDI-');
+    expect(seriesPrefix(ARC, 'quotation')).toBe('ARCEDI-');
+    expect(seriesPrefix(null, 'quotation')).toBe('QT-');
+    expect(defaultPrefix({ dcNumberPrefix: '', companyName: 'Arcedior' }, 'deliveryChallan')).toBe('ARCEDI-DC-');
+  });
+  it('the prefix set in Number series wins over the company code', () => {
+    expect(resolveNumberSeries({ quotation: 'SALES/' }, ARC).quotation).toBe('SALES/');
+    expect(cleanNumberSeries({ quotation: 'NT-' }, ARC)).toEqual({ quotation: 'NT-' });
+    expect(cleanNumberSeries({ quotation: 'ARCEDI-' }, ARC)).toEqual({});
+  });
+  it('a long company code still gives a prefix that can be saved', () => {
+    expect(numberPrefixError('quotation', defaultPrefix({ dcNumberPrefix: 'ABCDEFGHIJKL' }, 'quotation'))).toBe('');
   });
   it('every series names real screens, or it would never be offered in Settings', () => {
     for (const d of NUMBER_SERIES) for (const screen of d.screens) expect(moduleForNavKey(screen, DEFAULT_MODULE_CATALOG), screen).not.toBeNull();
@@ -22,7 +38,7 @@ describe('number series prefixes', () => {
     for (const d of NUMBER_SERIES) expect(numberPrefixError(d.key, d.defaultPrefix)).toBe('');
   });
   it('stores only known, valid, changed prefixes', () => {
-    expect(cleanNumberSeries({ quotation: ' ACME- ', bomRequest: 'BOM-', procurement: '', partner: 'bad prefix', other: 'X-' })).toEqual({ quotation: 'ACME-' });
+    expect(cleanNumberSeries({ quotation: ' ACME- ', bomRequest: 'BOM-', procurement: '', partner: 'bad prefix', other: 'X-' }, NANTA)).toEqual({ quotation: 'ACME-' });
   });
   it('refuses a prefix that is too long, has odd characters or runs into the number', () => {
     expect(numberPrefixError('tmsProject', 'PRJ2')).not.toBe('');
@@ -49,15 +65,16 @@ describe('number series prefixes', () => {
 
 describe('where the prefix is used', () => {
   it('quotation numbers', () => {
-    expect(formatQuotationNumber('AV', 2026, 7, 21, 1)).toBe('NT-AV-21/07/2026/001');
-    expect(formatQuotationNumber('AV', 2026, 7, 21, 1, 'ACME/')).toBe('ACME/AV-21/07/2026/001');
-    const draft = generateDraftQuotationNumber('GEN', undefined, new Date(2026, 6, 21));
+    expect(formatQuotationNumber('NT-', 'AV', 2026, 7, 21, 1)).toBe('NT-AV-21/07/2026/001');
+    expect(formatQuotationNumber('ACME/', 'AV', 2026, 7, 21, 1)).toBe('ACME/AV-21/07/2026/001');
+    const draft = generateDraftQuotationNumber('NT-', 'GEN', new Date(2026, 6, 21));
     expect(draft).toBe('NT-GEN-21/07/2026/---');
     expect(isDraftQuotationNumber(draft)).toBe(true);
     expect(isDraftQuotationNumber('NT-GEN-21/07/2026/001')).toBe(false);
-    expect(refreshDraftQuotationNumber(draft, 'AV')).toBe('NT-AV-21/07/2026/---');
-    expect(refreshDraftQuotationNumber(draft, 'AV', 'ACME-')).toBe('ACME-AV-21/07/2026/---');
-    expect(refreshDraftQuotationNumber('AC.1/ROBO-21/07/2026/---', 'AI', 'AC.1/')).toBe('AC.1/AI-21/07/2026/---');
+    expect(refreshDraftQuotationNumber(draft, 'NT-', 'AV')).toBe('NT-AV-21/07/2026/---');
+    expect(refreshDraftQuotationNumber(draft, 'ACME-', 'AV')).toBe('ACME-AV-21/07/2026/---');
+    expect(refreshDraftQuotationNumber('AC.1/ROBO-21/07/2026/---', 'AC.1/', 'AI')).toBe('AC.1/AI-21/07/2026/---');
+    expect(refreshDraftQuotationNumber(draft, '', 'AV')).toBe(draft);
   });
   it('partner codes', () => {
     expect(partnerCodePrefix(['ai'], 'DLR-')).toBe('DLR-AI-');

@@ -2,7 +2,7 @@ import { Model, Op } from 'sequelize';
 import { DcLineItem, DeliveryChallanRecord } from './types';
 import { db, isUuid, sequelize } from './db';
 import { getAppConfig } from './appConfigStore';
-import { nextInSeries } from './numberSeries';
+import { defaultPrefix, nextInSeries } from './numberSeries';
 import { resolveVisibilityScope } from './departmentScope';
 
 const FIELDS = [
@@ -131,6 +131,13 @@ async function readAll(): Promise<DeliveryChallanRecord[]> {
 // when viewer.role === 'backoffice', preserving that existing behavior on
 // top of, not instead of, department scoping.
 async function list(viewerUsername: string, _viewerIsPrivileged?: boolean, includeBackofficeTeam?: boolean): Promise<DeliveryChallanRecord[]> {
+  const where = await visibleChallansWhere(viewerUsername, includeBackofficeTeam);
+  const rows = await db.DeliveryChallan.findAll({ where: where as never, include: allIncludes, order: [['created_at', 'DESC']] });
+  return rows.map(toRecord);
+}
+
+/** The challans this viewer may see. Shared by the list and the menu badge (lib/menuBadges.ts). */
+export async function visibleChallansWhere(viewerUsername: string, includeBackofficeTeam?: boolean): Promise<Record<string, unknown>> {
   const scope = await resolveVisibilityScope(viewerUsername);
   let allowedIds = scope.scopedUserIds;
   if (allowedIds && includeBackofficeTeam) {
@@ -140,9 +147,7 @@ async function list(viewerUsername: string, _viewerIsPrivileged?: boolean, inclu
     });
     allowedIds = Array.from(new Set([...allowedIds, ...backofficeUsers.map((u) => u.get('id') as string)]));
   }
-  const where: Record<string, unknown> = allowedIds ? { created_by: { [Op.in]: allowedIds } } : {};
-  const rows = await db.DeliveryChallan.findAll({ where: where as never, include: allIncludes, order: [['created_at', 'DESC']] });
-  return rows.map(toRecord);
+  return allowedIds ? { created_by: { [Op.in]: allowedIds } } : {};
 }
 
 // Strictly "DCs this one user personally issued" — used by admin
@@ -223,7 +228,7 @@ export async function nextDcNumber(): Promise<string> {
   // default findAll (which excludes deleted rows) could recompute a number
   // that collides with one a deleted row still physically holds.
   const [rows, config] = await Promise.all([db.DeliveryChallan.findAll({ attributes: ['dc_number'], paranoid: false }), getAppConfig()]);
-  return nextInSeries(config.dcNumberPrefix || 'NT-DC-', rows.map((r) => r.get('dc_number')));
+  return nextInSeries(config.dcNumberPrefix || defaultPrefix(config, 'deliveryChallan'), rows.map((r) => r.get('dc_number')));
 }
 
 export { readAll as readDeliveryChallans };

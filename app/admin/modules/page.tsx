@@ -193,7 +193,10 @@ export default function ModuleManagerPage() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(body)
         });
-        if (!response.ok) throw new Error(`Could not save "${record.label}"`);
+        if (!response.ok) {
+          const reason = (await response.json().catch(() => null))?.error;
+          throw new Error(`Could not save "${record.label}"${reason ? `: ${reason}` : ''}`);
+        }
       }
 
       for (const section of reorderedSections) {

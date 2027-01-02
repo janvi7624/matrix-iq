@@ -175,33 +175,37 @@ async function resolveProjectNames(records: TravelScheduleRecord[]): Promise<voi
   }
 }
 
+/** The trips a non-privileged viewer may see. Shared by the list and the menu badge (lib/menuBadges.ts). */
+export function ownTripsWhere(userId: string, directReportIds: string[]): Record<string | symbol, unknown> {
+  // Sourced from db.Sequelize (the same copy that actually builds/runs this
+  // query), not a direct `import ... from 'sequelize'` — Hostinger's build
+  // bundles a distinct physical copy of the sequelize package for some
+  // routes, and a Literal/Op value from that other copy fails the query
+  // generator's `instanceof` check with "Invalid value Literal {...}" (the
+  // exact production crash this caused — every non-privileged dashboard
+  // load hit this on every login). See the identical fix already applied
+  // to lib/userStore.ts / lib/departmentStore.ts.
+  const { Op } = db.Sequelize as unknown as { Op: Record<string, symbol> };
+  // A reporting manager (users.reportingManagerId — e.g. Mahendra for Ajay)
+  // approves their direct reports' trips, so they must SEE them here too;
+  // before, the list showed non-privileged users only their own trips and
+  // the manager could approve a request they could not find.
+  return {
+    [Op.or]: [
+      { created_by: userId },
+      ...(directReportIds.length ? [{ created_by: { [Op.in]: directReportIds } }] : []),
+      // Bound, not interpolated: jsonb array containment of the user's id.
+      { companion_ids: { [Op.contains]: [userId] } }
+    ]
+  };
+}
+
 async function list(viewerUsername: string, viewerIsPrivileged: boolean): Promise<TravelScheduleRecord[]> {
   let where: Record<string | symbol, unknown> = {};
   if (!viewerIsPrivileged) {
-    // Sourced from db.Sequelize (the same copy that actually builds/runs this
-    // query), not a direct `import ... from 'sequelize'` — Hostinger's build
-    // bundles a distinct physical copy of the sequelize package for some
-    // routes, and a Literal/Op value from that other copy fails the query
-    // generator's `instanceof` check with "Invalid value Literal {...}" (the
-    // exact production crash this caused — every non-privileged dashboard
-    // load hit this on every login). See the identical fix already applied
-    // to lib/userStore.ts / lib/departmentStore.ts.
-    const { Op } = db.Sequelize as unknown as { Op: Record<string, symbol> };
     const knownId = await userIdByUsername(viewerUsername);
     const userId = knownId ?? '00000000-0000-0000-0000-000000000000';
-    // A reporting manager (users.reportingManagerId — e.g. Mahendra for Ajay)
-    // approves their direct reports' trips, so they must SEE them here too;
-    // before, the list showed non-privileged users only their own trips and
-    // the manager could approve a request they could not find.
-    const directReportIds = await directReportIdsFor(userId);
-    where = {
-      [Op.or]: [
-        { created_by: userId },
-        ...(directReportIds.length ? [{ created_by: { [Op.in]: directReportIds } }] : []),
-        // Bound, not interpolated: jsonb array containment of the user's id.
-        { companion_ids: { [Op.contains]: [userId] } }
-      ]
-    };
+    where = ownTripsWhere(userId, await directReportIdsFor(userId));
   }
   const rows = await db.TravelSchedule.findAll({ where: where as never, include: allIncludes(), order: [['created_at', 'DESC']] });
   const records = rows.map(toRecord);

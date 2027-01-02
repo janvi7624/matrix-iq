@@ -5,6 +5,7 @@ import type { InfoPageContent } from '@/lib/publicSite/infoPages';
 import { SITE } from '@/lib/landingContent';
 import { INDEXABLE, PUBLIC_CONTENT_UPDATED, SHARE_IMAGE, absoluteUrl, breadcrumbJsonLd, jsonLdHtml } from '@/lib/seo';
 import { SiteFooter } from './LandingPage';
+import PublicSceneClaim from './PublicSceneClaim';
 import SiteHeader from './SiteHeader';
 import base from './landing.module.css';
 import feature from './featurePage.module.css';
@@ -30,6 +31,7 @@ export default function InfoPage({ page, parent }: { page: InfoPageContent; pare
     <div className={base.page}>
       <a href="#main" className={base.skip}>Skip to content</a>
       <SiteHeader />
+      <PublicSceneClaim preset="reading" />
       <main id="main" tabIndex={-1} className={feature.hero}>
         <div className={base.glowA} aria-hidden />
         <div className={base.container}>

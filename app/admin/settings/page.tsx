@@ -28,7 +28,7 @@ import { useToast } from '@/components/ui/ToastProvider';
 import calcStyles from '@/components/calculator.module.css';
 import s from './settingsPage.module.css';
 import { fetchCached } from '@/lib/fetchCached';
-import { NUMBER_SERIES, numberPrefixError, type NumberSeriesKey } from '@/lib/numberSeries';
+import { defaultPrefix, NUMBER_SERIES, numberPrefixError, type NumberSeriesKey } from '@/lib/numberSeries';
 
 type SectionKey =
   | 'company'
@@ -273,19 +273,20 @@ export default function ApplicationSettingsPage() {
                 {series.filter((d) => d.group === group).map((d) => {
                   const value = prefixOf(c, d.key);
                   const problem = prefixProblem(c, d.key);
+                  const fallback = defaultPrefix(c, d.key);
                   return (
                     <SettingRow key={d.key} label={d.label} help={d.help} htmlFor={`st-series-${d.key}`}>
                       <input
                         id={`st-series-${d.key}`}
                         className={calcStyles.formControl}
                         value={value}
-                        placeholder={d.defaultPrefix}
+                        placeholder={fallback}
                         aria-invalid={!!problem}
                         aria-describedby={`st-series-${d.key}-note`}
                         onChange={(e) => setPrefix(d.key, e.target.value)}
                       />
                       <div id={`st-series-${d.key}-note`} className={problem ? s.fieldError : s.example}>
-                        {problem || <>Example: <strong>{d.example(value.trim() || d.defaultPrefix, new Date())}</strong></>}
+                        {problem || <>Example: <strong>{d.example(value.trim() || fallback, new Date())}</strong></>}
                       </div>
                     </SettingRow>
                   );

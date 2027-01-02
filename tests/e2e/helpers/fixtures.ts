@@ -1,6 +1,7 @@
 import { Page } from '@playwright/test';
 import { db } from '../../../lib/db';
 import { hashPassword } from '../../../lib/passwords';
+import { NANTA_ORG_ID } from '../../../lib/tenant/organizations';
 
 /**
  * Disposable QA_TEST_-prefixed fixture users for the e2e suite — created
@@ -30,7 +31,7 @@ let counter = 0;
 export async function createQaUser(opts: QaFixtureOptions): Promise<QaFixture> {
   counter += 1;
   const username = `QA_TEST_e2e_${opts.roleKey}_${Date.now()}_${counter}`;
-  const role = await db.Role.findOne({ where: { key: opts.roleKey } as never });
+  const role = await db.Role.findOne({ where: { key: opts.roleKey, organization_id: NANTA_ORG_ID } as never });
   if (!role) throw new Error(`No role with key "${opts.roleKey}" exists — cannot create fixture`);
 
   // Department gating (e.g. TMS's requireTmsPage) resolves the viewer's
@@ -40,7 +41,7 @@ export async function createQaUser(opts: QaFixtureOptions): Promise<QaFixture> {
   // not just the string. Find-or-create it rather than relying on seed data,
   // since a fresh CI database has none.
   const departmentName = opts.department || 'Sales';
-  let departmentRow = await db.Department.findOne({ where: { name: departmentName } as never });
+  let departmentRow = await db.Department.findOne({ where: { name: departmentName, organization_id: NANTA_ORG_ID } as never });
   if (!departmentRow) {
     departmentRow = await db.Department.create({ name: departmentName, status: 'active' } as never);
   }

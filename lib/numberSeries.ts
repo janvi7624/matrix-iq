@@ -7,6 +7,8 @@
 // record. Only the part in front is configurable; dates, department codes and
 // the running number keep their fixed shape.
 
+import { quotationCompanyCode } from './quotationNumber';
+
 export interface NumberSeriesDef {
   key: string;
   /** The screens that hand out this number; the series is offered when the organization has any of them. */
@@ -15,6 +17,7 @@ export interface NumberSeriesDef {
   label: string;
   /** What the number looks like after the prefix, in words. */
   help: string;
+  /** NANTA's own. What an organization that set nothing gets is defaultPrefix() below. */
   defaultPrefix: string;
   /** Longest prefix that still fits the database column with the rest of the number. */
   maxLength: number;
@@ -31,7 +34,7 @@ export const NUMBER_SERIES = [
     screens: ['quotation', 'interior-design'],
     group: 'Sales',
     label: 'Quotation',
-    help: 'Followed by the product code, the date and that day’s running number.',
+    help: 'Followed by the product code, the date and that day’s running number. Left blank, it starts with your company code.',
     defaultPrefix: 'NT-',
     maxLength: 12,
     example: (p, d) => `${p}AV-${two(d.getDate())}/${two(d.getMonth() + 1)}/${d.getFullYear()}/001`
@@ -42,7 +45,7 @@ export const NUMBER_SERIES = [
     screens: ['backoffice'],
     group: 'Back office',
     label: 'Delivery Challan',
-    help: 'Followed by a running number.',
+    help: 'Followed by a running number. Its first part is your company code, which quotations use too while their own prefix is blank.',
     defaultPrefix: 'NT-DC-',
     maxLength: 12,
     example: running
@@ -124,25 +127,38 @@ export function numberPrefixError(key: NumberSeriesKey, value: string): string {
   return '';
 }
 
-/** What to store: known series only, valid, and different from the default. */
-export function cleanNumberSeries(input: unknown): Partial<NumberSeriesPrefixes> {
+/** The settings an organization's own company code is read from. */
+type CompanyCodeConfig = { dcNumberPrefix?: string; companyName?: string };
+
+/**
+ * The prefix in use while the organization has set none. Quotations and challans
+ * carry its own company code, never another company's.
+ */
+export function defaultPrefix(config: CompanyCodeConfig | null | undefined, key: NumberSeriesKey): string {
+  if (key === 'quotation') return `${quotationCompanyCode(config ?? {})}-`;
+  if (key === 'deliveryChallan') return `${quotationCompanyCode(config ?? {})}-DC-`;
+  return DEFAULT_NUMBER_SERIES[key];
+}
+
+/** What to store: known series only, valid, and different from this organization's default. */
+export function cleanNumberSeries(input: unknown, config: CompanyCodeConfig): Partial<NumberSeriesPrefixes> {
   const given = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
   const out: Partial<NumberSeriesPrefixes> = {};
-  for (const { key, defaultPrefix } of STORED_SERIES) {
+  for (const { key } of STORED_SERIES) {
     const value = typeof given[key] === 'string' ? (given[key] as string).trim() : '';
-    if (value && value !== defaultPrefix && !numberPrefixError(key, value)) out[key as StoredNumberSeriesKey] = value;
+    if (value && value !== defaultPrefix(config, key) && !numberPrefixError(key, value)) out[key as StoredNumberSeriesKey] = value;
   }
   return out;
 }
 
 /** The stored overrides over the defaults: every series with the prefix in use. */
-export function resolveNumberSeries(stored: unknown): NumberSeriesPrefixes {
-  return { ...DEFAULT_NUMBER_SERIES, ...cleanNumberSeries(stored) };
+export function resolveNumberSeries(stored: unknown, config: CompanyCodeConfig): NumberSeriesPrefixes {
+  return { ...DEFAULT_NUMBER_SERIES, quotation: defaultPrefix(config, 'quotation'), ...cleanNumberSeries(stored, config) };
 }
 
 /** The prefix in use for one series; the default when the settings are not loaded. */
-export function seriesPrefix(config: { numberSeries?: Partial<NumberSeriesPrefixes> } | null | undefined, key: StoredNumberSeriesKey): string {
-  return config?.numberSeries?.[key] || DEFAULT_NUMBER_SERIES[key];
+export function seriesPrefix(config: (CompanyCodeConfig & { numberSeries?: Partial<NumberSeriesPrefixes> }) | null | undefined, key: StoredNumberSeriesKey): string {
+  return config?.numberSeries?.[key] || defaultPrefix(config, key);
 }
 
 /**

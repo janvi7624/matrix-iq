@@ -216,6 +216,17 @@ export const AUDIENCE = {
   ]
 };
 
+/** The page for people searching by category, not by our name. Same words wherever it is linked. */
+export const CATEGORY_LINK = { label: 'Business management software for project-based businesses', href: '/business-management-software-india' };
+
+/** How a new customer starts. Shown on About and on the category page. */
+export const GETTING_STARTED = [
+  'A 30-minute demo, using your own sales and delivery process as the example.',
+  'A guided trial with the modules you selected, so your team can use real data.',
+  'A review of your product catalog and pricing rules, so the estimators match what you sell.',
+  'Your administrator adds users and decides what each role and department can see.'
+];
+
 export const PRICING_TEASER = {
   eyebrow: 'Pricing',
   title: 'Pay only for the modules you need.',
@@ -228,7 +239,7 @@ export const HOME_FAQ: { q: string; a: string }[] = [
   { q: 'Do we have to take every module?', a: 'No. You choose the modules you want. A few, such as user and role management, come with every organization and cost nothing extra.' },
   { q: 'Can we try it first?', a: `Yes. Every new organization gets a ${TRIAL_DAYS}-day guided trial with the modules it selected, so your team can use real data before the first invoice.` },
   { q: 'Who can see our data?', a: 'Each organization’s records are kept separate. Inside your company, people see only what their role and department allow, and status changes are recorded with who made them and when.' },
-  { q: 'Does it work on a phone?', a: 'Yes. MatrixIQ runs in the browser on a computer, tablet or phone, and can be installed like an app.' },
+  { q: 'Does it work on a phone?', a: 'Yes. MatrixIQ works in any modern browser on desktop, tablet and mobile, with no app store installation required. For quick access, select “Add to Home Screen” from your browser menu to launch MatrixIQ directly from your device.' },
   { q: 'Can it match the way we work?', a: 'Yes. Your administrator can set roles and permissions, and create new modules and fields without code. You can also ask us to build something for your organization.' }
 ];
 

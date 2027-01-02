@@ -60,3 +60,6 @@ next-env.d.ts
 
 # Real-AI test results (scripts/chat-eval)
 /chat-eval-results/
+
+# Written by scripts/list-missing-bills.js --csv: staff names and amounts
+/missing-bills.csv

@@ -78,9 +78,10 @@ export interface CurrentUser {
   role: UserRole;
 }
 
-function defaultDetails(currentUser: CurrentUser, companyPrefix?: string): QuotationDetails {
+// companyPrefix is '' until the organization's settings have loaded.
+function defaultDetails(currentUser: CurrentUser, companyPrefix = ''): QuotationDetails {
   return {
-    quotationNumber: generateDraftQuotationNumber(computeQuotationPrefix([]), companyPrefix),
+    quotationNumber: generateDraftQuotationNumber(companyPrefix, computeQuotationPrefix([])),
     preparedBy: currentUser.name,
     preparedByPhone: currentUser.phone,
     preparedByEmail: currentUser.email,
@@ -156,8 +157,7 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
   const [details, setDetails] = useState<QuotationDetails>(() => {
     const blank = defaultDetails(currentUser);
     if (!restored) return blank;
-    const domains = [...restored.cartItems.map((i) => i.domainKey), ...(restored.domain ? [restored.domain as DomainKey] : [])];
-    return { ...blank, ...restored.details, quotationNumber: generateDraftQuotationNumber(computeQuotationPrefix(domains)) };
+    return { ...blank, ...restored.details, quotationNumber: '' };
   });
   const [cartItems, setCartItems] = useState<CartItem[]>(restored?.cartItems ?? []);
   const [discounts, setDiscounts] = useState<Discount[]>(restored?.discounts ?? []);
@@ -177,8 +177,8 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
   const [savedQuotation, setSavedQuotation] = useState<{ id: string; quotation_number: string } | null>(null);
   const [movingToDemo, setMovingToDemo] = useState(false);
   const [publicConfig, setPublicConfig] = useState<PublicAppConfig | null>(null);
-  // What this organization's quotation numbers start with.
-  const companyPrefix = seriesPrefix(publicConfig, 'quotation');
+  // What this organization's quotation numbers start with; '' until the settings load.
+  const companyPrefix = publicConfig ? seriesPrefix(publicConfig, 'quotation') : '';
   const [overrides, setOverrides] = useState<OverrideMap>(new Map());
   const [overridesLoaded, setOverridesLoaded] = useState(false);
 
@@ -519,13 +519,17 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
 
   function patchQuotationNumberForDomains(domains: DomainKey[]) {
     const prefix = computeQuotationPrefix(domains);
-    setDetails((d) => ({ ...d, quotationNumber: refreshDraftQuotationNumber(d.quotationNumber, prefix, companyPrefix) }));
+    setDetails((d) => ({ ...d, quotationNumber: refreshDraftQuotationNumber(d.quotationNumber, companyPrefix, prefix) }));
   }
 
-  // The number on screen is a draft started before the settings arrived.
+  // The draft number needs the organization's own prefix, so it is filled in
+  // once the settings arrive. A number the server already assigned stays.
   useEffect(() => {
+    if (!companyPrefix) return;
     setDetails((d) =>
-      isDraftQuotationNumber(d.quotationNumber) ? { ...d, quotationNumber: refreshDraftQuotationNumber(d.quotationNumber, computeQuotationPrefix(activeDomains), companyPrefix) } : d
+      !d.quotationNumber.trim() || isDraftQuotationNumber(d.quotationNumber)
+        ? { ...d, quotationNumber: refreshDraftQuotationNumber(d.quotationNumber, companyPrefix, computeQuotationPrefix(activeDomains)) }
+        : d
     );
     // Domain changes go through patchQuotationNumberForDomains.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -769,7 +773,7 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
       // (proposalValue.attachmentUrls) and IS the deliverable. Logging it is
       // the whole job here.
       if (quotationMode === 'proposal') return;
-      const quotationNumber = record?.quotation_number || details.quotationNumber || generateDraftQuotationNumber(computeQuotationPrefix(activeDomains), companyPrefix);
+      const quotationNumber = record?.quotation_number || details.quotationNumber || generateDraftQuotationNumber(seriesPrefix(publicConfig, 'quotation'), computeQuotationPrefix(activeDomains));
       await generateQuotationPdf({
         quotationNumber,
         preparedBy: details.preparedBy,

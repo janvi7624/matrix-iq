@@ -24,7 +24,7 @@ export const PUBLIC_SEO_PAGES = [
  * must be a real edit date, not "now" on every request (search engines learn
  * to ignore a lastmod that always changes).
  */
-export const PUBLIC_CONTENT_UPDATED = '2027-01-01';
+export const PUBLIC_CONTENT_UPDATED = '2027-01-02';
 
 export const INDEXABLE = { index: true, follow: true, googleBot: { index: true, follow: true, 'max-image-preview': 'large' as const, 'max-snippet': -1 } };
 

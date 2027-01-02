@@ -17,7 +17,7 @@ import type { SceneRig } from './IntroScene3D';
  * frame, and scroll handlers write it, so nothing here re-renders React
  * except `active`/`phase`/`variant`, which change rarely.
  */
-export type ScenePreset = 'home' | 'login' | 'pricing' | 'request-demo' | 'platform-login';
+export type ScenePreset = 'home' | 'login' | 'pricing' | 'request-demo' | 'reading' | 'platform-login';
 
 interface PresetDef {
   rig: SceneRig;
@@ -32,7 +32,9 @@ const PRESETS: Record<Exclude<ScenePreset, 'home'>, PresetDef> = {
   // Same treatment for the demo form card.
   'request-demo': { rig: { x: 4.4, y: -0.2, scale: 1.2, burst: 1 }, opacity: 0.5, variant: 'light' },
   // Up beside the headline, clear of the plan cards.
-  pricing: { rig: { x: 6.2, y: 2.3, scale: 0.8, burst: 0.7 }, opacity: 0.45, variant: 'light' },
+  pricing: { rig: { x: 7.4, y: 2.3, scale: 0.7, burst: 0.7 }, opacity: 0.45, variant: 'light' },
+  // Text pages (About, Contact, guides …): beside the column of text.
+  reading: { rig: { x: 7.5, y: 0.5, scale: 0.7, burst: 0.7 }, opacity: 0.45, variant: 'light' },
   // Dark panel: full network behind the centred card.
   'platform-login': { rig: { x: 0, y: 0, scale: 1.35, burst: 1 }, opacity: 0.9, variant: 'dark' }
 };
@@ -99,13 +101,21 @@ function isMobile() {
   return typeof window !== 'undefined' && window.innerWidth < 900;
 }
 
+/** 1, falling to 0 as the footer scrolls up, so the footer never cuts the network in half. */
+export function footerFade() {
+  const footer = document.querySelector('footer');
+  if (!footer) return 1;
+  const at = footer.getBoundingClientRect().top / window.innerHeight;
+  return Math.min(1, Math.max(0, (at - 0.58) / 0.35));
+}
+
 function applyPreset(preset: Exclude<ScenePreset, 'home'>) {
   const p = PRESETS[preset];
   const m = isMobile();
   Object.assign(state.rig, m ? { ...p.rig, x: 0, y: p.rig.y - 1, scale: p.rig.scale * 0.75 } : p.rig);
   publicScene.setVariant(p.variant);
   publicScene.setPhase(2);
-  publicScene.setOpacity(m ? p.opacity * 0.55 : p.opacity);
+  publicScene.setOpacity((m ? p.opacity * (preset === 'reading' ? 0.3 : 0.55) : p.opacity) * footerFade());
 }
 
 /**
@@ -126,10 +136,20 @@ export function usePublicScene(preset: ScenePreset) {
       publicScene.setVariant('light');
     } else {
       applyPreset(preset);
-      const onResize = () => applyPreset(preset);
-      window.addEventListener('resize', onResize);
+      let frame = 0;
+      const update = () => {
+        if (frame) return;
+        frame = window.requestAnimationFrame(() => {
+          frame = 0;
+          applyPreset(preset);
+        });
+      };
+      window.addEventListener('resize', update);
+      window.addEventListener('scroll', update, { passive: true });
       return () => {
-        window.removeEventListener('resize', onResize);
+        window.cancelAnimationFrame(frame);
+        window.removeEventListener('resize', update);
+        window.removeEventListener('scroll', update);
         release();
       };
     }

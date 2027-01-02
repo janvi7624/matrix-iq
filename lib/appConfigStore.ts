@@ -105,7 +105,7 @@ function toRecord(row: Model): AppConfig {
     taxLabel: (plain.taxLabel as string) ?? '',
     quotationTerms: (plain.quotationTerms as string[]) ?? [],
     dcNumberPrefix: (plain.dcNumberPrefix as string) ?? '',
-    numberSeries: resolveNumberSeries(plain.numberSeries),
+    numberSeries: resolveNumberSeries(plain.numberSeries, { dcNumberPrefix: plain.dcNumberPrefix as string, companyName: plain.companyName as string }),
     notificationTemplates: (plain.notificationTemplates as AppConfig['notificationTemplates']) ?? [],
     marketingOwnerId: (plain.marketingOwnerId as string) ?? '',
     marketingOwnerUsername: (plain.marketingOwner as { username?: string } | null)?.username ?? '',
@@ -180,7 +180,10 @@ export async function updateAppConfig(patch: Partial<AppConfig>, updatedBy: stri
     marketingOwnerUsername: _marketingOwnerUsername,
     bomFinanceApproverUsername: _bomFinanceApproverUsername,
     ...attrs
-  } = patch;
+    // Only this screen's own fields. The body comes straight from the request,
+    // and the row also holds aiSettings (provider approvals) and
+    // organization_id, which must never be written from here.
+  } = Object.fromEntries(Object.entries(patch).filter(([key]) => Object.hasOwn(DEFAULT_APP_CONFIG, key))) as Partial<AppConfig>;
   void _updatedAt;
   void _updatedBy;
   void _marketingOwnerUsername;
@@ -189,8 +192,14 @@ export async function updateAppConfig(patch: Partial<AppConfig>, updatedBy: stri
   // every other numeric field in the app is, so a non-numeric value (or a
   // string from a form field) can't reach Postgres raw and crash with a 500.
   if (attrs.defaultTaxPercent !== undefined) attrs.defaultTaxPercent = Number(attrs.defaultTaxPercent) || 0;
-  // Only prefixes that differ from the defaults are stored.
-  if (attrs.numberSeries !== undefined) (attrs as Record<string, unknown>).numberSeries = cleanNumberSeries(attrs.numberSeries);
+  // Only prefixes that differ from the defaults are stored. The quotation
+  // default follows the company code as it will be after this save.
+  if (attrs.numberSeries !== undefined) {
+    (attrs as Record<string, unknown>).numberSeries = cleanNumberSeries(attrs.numberSeries, {
+      dcNumberPrefix: attrs.dcNumberPrefix ?? (row.get('dcNumberPrefix') as string),
+      companyName: attrs.companyName ?? (row.get('companyName') as string)
+    });
+  }
   // marketingOwnerId/bomFinanceApproverId are UUID columns — '' (the "no
   // owner selected" state from the settings dropdown) must become null, not
   // an empty string.

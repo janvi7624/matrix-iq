@@ -50,7 +50,8 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const viewer = await requireAdminAreaViewer(request);
+  // Not managers: whoever edits roles can give themselves any access.
+  const viewer = await requireAdminAreaViewer(request, { adminOnly: 'Only an Admin or Super Admin can change roles' });
   if (viewer instanceof NextResponse) return viewer;
 
   const body = await request.json().catch(() => null);

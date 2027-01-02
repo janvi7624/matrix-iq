@@ -1,3 +1,4 @@
+import { CATEGORY_LINK, GETTING_STARTED } from '@/lib/landingContent';
 import type { InfoPageContent } from './infoPages';
 
 // The category page and the Resources guides: public pages people find before
@@ -9,7 +10,7 @@ import type { InfoPageContent } from './infoPages';
 // or results that we cannot show.
 
 const DEMO = { label: 'Request a demo', href: '/request-demo' };
-const CATEGORY = { label: 'Business management software for project-based businesses', href: '/business-management-software-india' };
+const CATEGORY = CATEGORY_LINK;
 
 export const CATEGORY_PAGE: InfoPageContent = {
   path: '/business-management-software-india',
@@ -65,12 +66,7 @@ export const CATEGORY_PAGE: InfoPageContent = {
     {
       title: 'How you get started',
       steps: true,
-      points: [
-        'A 30-minute demo, using your own sales and delivery process as the example.',
-        'A guided trial with the modules you selected, so your team can use real data.',
-        'A review of your product catalog and pricing rules, so the estimators match what you sell.',
-        'Your administrator adds users and decides what each role and department can see.'
-      ]
+      points: GETTING_STARTED
     },
     {
       title: 'Who can see your data',

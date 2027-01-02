@@ -154,6 +154,7 @@ export const PAGE_ROUTES: readonly string[] = [
   '/platform/modules',
   '/platform/modules/[key]',
   '/platform/modules/new',
+  '/platform/notifications',
   '/platform/organizations',
   '/platform/organizations/[id]',
   '/platform/organizations/new',
