@@ -9,8 +9,9 @@ import { allItems } from './screenPlan';
 import { CUSTOM_PLAN_ID, MODULE_ADDON_PREFIX, type OrgAddOn, type OrgCustomPlan } from './pricingShared';
 import { getPricingRules } from './pricing';
 import { createQuoteRequest, endActiveSubscription, markRequestActive } from './quoteRequestStore';
-import { ModulePricingError, type ModuleBill } from './modulePricing';
-import type { PriceDiscount, PriceLock } from './subscriptionPricing';
+import { agreedInstallation, installedFor, readInstallation } from './installationCharge';
+import { ModulePricingError, storageText, type ModuleBill } from './modulePricing';
+import { formatRupees, type PriceDiscount, type PriceLock } from './subscriptionPricing';
 import { findOrganization } from './store';
 import { recordSubscriptionChange } from './subscriptionStore';
 
@@ -55,6 +56,8 @@ export interface ActivateInput {
   requestId: string | null;
   /** The special discount already counted in the bill. */
   discount?: PriceDiscount | null;
+  /** The organization was just created, so nothing is installed for it yet. */
+  isNew?: boolean;
 }
 
 export async function activateSubscription(input: ActivateInput): Promise<{ from: string | null; on: string[]; off: string[] }> {
@@ -70,7 +73,8 @@ export async function activateSubscription(input: ActivateInput): Promise<{ from
   const moduleKeys = [...new Set(picked.map((m) => items.get(m.key)!.moduleKey as string))];
   const discount = input.discount ?? null;
   const from = typeof org.profile?.plan === 'string' ? org.profile.plan : null;
-  const patch = subscriptionProfile(bill, moduleKeys, { discount, tiers: rules.tiers, by, at: new Date() });
+  const installation = agreedInstallation(bill, input.isNew ? [] : await installedFor(orgId), readInstallation(org.profile?.installation));
+  const patch = { ...subscriptionProfile(bill, moduleKeys, { discount, tiers: rules.tiers, by, at: new Date() }), ...(installation ? { installation } : {}) };
 
   await runUnscoped(() =>
     sequelize.transaction(async (t) => {
@@ -106,7 +110,7 @@ export async function activateSubscription(input: ActivateInput): Promise<{ from
     addOns: patch.addOns as OrgAddOn[],
     discount,
     monthlySubtotal: bill.monthlySubtotal,
-    note: `${picked.length} modules, ${bill.users.count.toLocaleString('en-IN')} users, ${bill.storage.gb.toLocaleString('en-IN')} GB storage.`,
+    note: `${picked.length} modules, ${bill.users.count.toLocaleString('en-IN')} users, ${storageText(bill)}.${bill.installation?.amount ? ` Installation ${formatRupees(bill.installation.amount)} once, before GST.` : ''}`,
     by
   });
 

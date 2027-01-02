@@ -8,7 +8,7 @@ import { useModulePlan } from '@/components/pricing/useModulePlan';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
 import Select from '@/components/ui/Select';
 import { useToast } from '@/components/ui/ToastProvider';
-import type { ModuleBill, ModulePricingCatalog, ModuleSelection } from '@/lib/platform/modulePricing';
+import { payableText, type Hosting, type ModuleBill, type ModulePricingCatalog, type ModuleSelection } from '@/lib/platform/modulePricing';
 import { formatRupees, type PriceDiscount } from '@/lib/platform/subscriptionPricing';
 import styles from './platform.module.css';
 import p from './pricingDashboard.module.css';
@@ -25,6 +25,7 @@ export default function OrgSubscriptionPanel({
   earlier,
   initial,
   initialDiscount,
+  installed,
   adjustments,
   canEdit
 }: {
@@ -38,6 +39,8 @@ export default function OrgSubscriptionPanel({
   earlier: { monthly: number | null } | null;
   initial: Partial<ModuleSelection>;
   initialDiscount: PriceDiscount | null;
+  /** Hostings it already has: their installation isn't charged again. */
+  installed: Hosting[];
   /** Modules turned on or off separately on the Modules tab, and what they add to or take off the bill. */
   adjustments: { label: string; amount: number }[];
   canEdit: boolean;
@@ -62,7 +65,7 @@ export default function OrgSubscriptionPanel({
       {!catalog ? (
         <p className={styles.muted} style={{ margin: 0 }}>Module prices can’t be read right now.</p>
       ) : !canEdit ? null : editing ? (
-        <Editor orgId={orgId} orgName={orgName} catalog={catalog} initial={initial} initialDiscount={initialDiscount} onDone={() => setEditing(false)} />
+        <Editor orgId={orgId} orgName={orgName} catalog={catalog} initial={initial} initialDiscount={initialDiscount} installed={installed} onDone={() => setEditing(false)} />
       ) : (
         <div><button type="button" className={styles.primary} onClick={() => setEditing(true)}>{active ? 'Change subscription' : 'Set module-based subscription'}</button></div>
       )}
@@ -70,20 +73,20 @@ export default function OrgSubscriptionPanel({
   );
 }
 
-function Editor({ orgId, orgName, catalog, initial, initialDiscount, onDone }: { orgId: string; orgName: string; catalog: ModulePricingCatalog; initial: Partial<ModuleSelection>; initialDiscount: PriceDiscount | null; onDone: () => void }) {
+function Editor({ orgId, orgName, catalog, initial, initialDiscount, installed, onDone }: { orgId: string; orgName: string; catalog: ModulePricingCatalog; initial: Partial<ModuleSelection>; initialDiscount: PriceDiscount | null; installed: Hosting[]; onDone: () => void }) {
   const router = useRouter();
   const toast = useToast();
   const confirm = useConfirm();
   const [type, setType] = useState<PriceDiscount['type']>(initialDiscount?.type ?? 'percent');
   const [value, setValue] = useState(initialDiscount ? String(initialDiscount.value) : '');
   const discount = useMemo<PriceDiscount | null>(() => (Number(value) > 0 ? { type, value: Number(value) } : null), [type, value]);
-  const plan = useModulePlan(catalog, initial, discount);
+  const plan = useModulePlan(catalog, initial, discount, installed);
   const [busy, setBusy] = useState(false);
 
   async function save() {
     const ok = await confirm({
       title: 'Save this subscription?',
-      message: `${orgName} will pay ${formatRupees(plan.bill.total)} per ${plan.bill.cycle === 'yearly' ? 'year' : 'month'} including GST. Exactly the selected modules will be on; the others are turned off at once. Their data is kept.`,
+      message: `${orgName} will pay ${payableText(plan.bill)}. Exactly the selected modules will be on; the others are turned off at once. Their data is kept.`,
       confirmLabel: 'Save subscription'
     });
     if (!ok) return;

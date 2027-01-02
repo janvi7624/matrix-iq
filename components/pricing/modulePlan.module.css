@@ -57,6 +57,7 @@
 .cycle strong, .cycle small { display: block; }
 .cycle small { margin-top: 2px; color: var(--mp-muted); font-size: 12.5px; line-height: 1.45; }
 .cycleOn { border-color: var(--mx-brand, #dc2626); background: #fffafa; }
+.cycle .charge { margin-top: 6px; color: var(--mp-ink); font-weight: 600; }
 
 .aside { position: sticky; top: 88px; max-height: calc(100vh - 104px); overflow-y: auto; padding: 20px; border: 1px solid var(--mp-line); border-radius: 12px; background: #fff; scroll-margin-top: 88px; }
 .summary { --mp-line: #e2e8f0; --mp-muted: #5b6779; color: #0f172a; font-size: 14px; }

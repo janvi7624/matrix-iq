@@ -154,7 +154,7 @@ export default function OrgInfraBillingPanel({ orgId, initial, canEdit }: { orgI
 
       <div>
         <strong>Next month’s invoices</strong>
-        <p className={styles.muted} style={{ margin: '4px 0 10px' }}>What “Generate monthly invoices” would draft now, before discount and GST. One-time development and customization fees are invoiced from their request, never here.</p>
+        <p className={styles.muted} style={{ margin: '4px 0 10px' }}>What “Generate monthly invoices” would draft now, before discount and GST. A new organization’s installation is added once, to its first one. One-time development and customization fees are invoiced from their request, never here.</p>
         {previewError && <div className={styles.error} role="alert">{previewError}</div>}
         {!preview && !previewError && <div className={styles.muted}>Working it out…</div>}
         {preview?.problem && <div className={styles.notice}>{preview.problem} Monthly invoices for this organization will be refused until then.</div>}

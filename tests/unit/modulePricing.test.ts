@@ -3,14 +3,17 @@ import type { ScreenSection } from '../../lib/platform/screenPlan';
 import {
   ADMIN_DEPARTMENT,
   adminOffer,
+  amcText,
   billRows,
   buildModuleCatalog,
   DEFAULT_MODULE_PRICING,
   ModulePricingError,
   parseModulePricingSettings,
   parseModuleSelection,
+  payableText,
   pickModules,
   priceModules,
+  pricingLines,
   publicCatalog,
   startingModulePrices,
   type ModulePriceRow,
@@ -19,6 +22,8 @@ import {
 } from '../../lib/platform/modulePricing';
 import { isModuleQuote, parseModuleQuote, priceModuleQuote, quoteOf } from '../../lib/platform/moduleQuote';
 import { commercialPrices } from '../../lib/platform/moduleSeedPrices';
+import { agreedInstallation, installedOn, readInstallation } from '../../lib/platform/installationCharge';
+import { summarizeBill } from '../../lib/platform/quoteRequestStore';
 import { subscriptionProfile } from '../../lib/platform/moduleSubscription';
 import { CUSTOM_PLAN_ID, orgMonthlyBill, readOrgBilling } from '../../lib/platform/pricingShared';
 import { DEFAULT_PRICING_RULES } from '../../lib/platform/subscriptionPricing';
@@ -34,8 +39,10 @@ const prices = (over: Record<string, Partial<ModulePriceRow>> = {}) =>
     Object.entries({ audit: 200, 'lead-rules': 300, leads: 500, quotes: 2000, projects: 1000, leave: 0, 'needs-unpriced': 100 }).map(([k, price]) => [k, { price, status: 'active', ...over[k] }])
   );
 const make = (settings: Partial<ModulePricingSettings> = {}, over: Record<string, Partial<ModulePriceRow>> = {}) =>
-  buildModuleCatalog(SECTIONS, prices(over), { settings: { ...DEFAULT_MODULE_PRICING, ...settings }, yearlyDiscountPct: 10, gstRate: 18 });
-const sel = (over: Partial<ModuleSelection> = {}): ModuleSelection => ({ modules: ['leads'], users: 10, storageGb: 50, cycle: 'monthly', ...over });
+  buildModuleCatalog(SECTIONS, prices(over), { settings: { ...DEFAULT_MODULE_PRICING, installationCloud: 0, installationOnPrem: 0, ...settings }, yearlyDiscountPct: 10, gstRate: 18 });
+/** With the installation charge, as it is sold. */
+const sold = () => make({ installationCloud: DEFAULT_MODULE_PRICING.installationCloud, installationOnPrem: DEFAULT_MODULE_PRICING.installationOnPrem });
+const sel = (over: Partial<ModuleSelection> = {}): ModuleSelection => ({ modules: ['leads'], users: 10, storageGb: 50, cycle: 'monthly', hosting: 'cloud', ...over });
 
 describe('priceModules', () => {
   it('adds modules, users and storage, then GST (the examples of the spec)', () => {
@@ -105,6 +112,100 @@ describe('priceModules', () => {
 
   it('lists the bill in the order it is worked out', () => {
     expect(billRows(priceModules(make(), sel())).at(-1)).toEqual(['Payable per month', '₹2,360']);
+  });
+});
+
+describe('installation and AMC', () => {
+  it('charges ₹25,000 once on the MatrixIQ cloud, with GST, and leaves every later month as it was', () => {
+    const bill = priceModules(sold(), sel());
+    expect(bill.total).toBe(2360);
+    expect(bill.installation).toEqual({ amount: 25000, installed: false, firstGst: 4860, firstTotal: 31860 }); // (2000 + 25000) + 18%
+    expect(bill.amc).toBeNull();
+    expect(payableText(bill)).toBe('₹2,360 per month including GST, plus ₹29,500 once for installation');
+  });
+
+  it('charges ₹75,000 instead with the customer’s own database and storage, and nothing for storage', () => {
+    const bill = priceModules(sold(), sel({ hosting: 'onprem' }));
+    expect(bill.storage).toMatchObject({ gb: 0, chargedGb: 0, total: 0 });
+    expect(bill.monthlySubtotal).toBe(1500);
+    expect(bill.installation).toMatchObject({ amount: 75000, firstTotal: 90270 }); // (1500 + 75000) + 18%
+  });
+
+  it('states an AMC of 20% of that installation, after year 2, without adding it to any total', () => {
+    const bill = priceModules(sold(), sel({ hosting: 'onprem' }));
+    expect(bill.amc).toEqual({ pct: 20, afterYears: 2, amount: 15000 });
+    expect(amcText(bill.amc!)).toBe('20% of the installation charge a year (₹15,000 + GST), after year 2');
+    expect(priceModules(make({ installationOnPrem: 75000, amcPct: 0 }), sel({ hosting: 'onprem' }))).toMatchObject({ amc: null, installation: { firstTotal: bill.installation!.firstTotal } });
+  });
+
+  it('gives no yearly or special discount on it', () => {
+    const bill = priceModules(sold(), sel({ cycle: 'yearly' }), { type: 'percent', value: 50 });
+    expect([bill.taxable, bill.installation!.amount, bill.installation!.firstTotal]).toEqual([10800, 25000, 42244]);
+  });
+
+  it('is not charged again where the organization is already installed, but is when it moves to its own database', () => {
+    expect(priceModules(sold(), sel(), null, ['cloud']).installation).toMatchObject({ amount: 0, installed: true, firstTotal: 2360 });
+    expect(priceModules(sold(), sel({ hosting: 'onprem' }), null, ['cloud']).installation).toMatchObject({ amount: 75000, installed: false });
+  });
+
+  it('takes the choice from the request, never an amount; no choice is the cloud', () => {
+    const { hosting: _none, ...old } = sel();
+    expect(parseModuleSelection(sold(), old).hosting).toBe('cloud');
+    expect(parseModuleSelection(sold(), { ...sel({ hosting: 'onprem' }), storageGb: 'x', installation: 1 })).toEqual(sel({ hosting: 'onprem', storageGb: 0 }));
+    expect(() => parseModuleSelection(sold(), { ...sel(), hosting: 'moon' })).toThrow(ModulePricingError);
+  });
+
+  it('is in the emails, the quotation and the public price list', () => {
+    const rows = Object.fromEntries(summarizeBill(priceModules(sold(), sel({ hosting: 'onprem' }))).rows);
+    expect(rows).toMatchObject({
+      'Database and storage': 'Own database and storage (on-premise)',
+      'Payable per month': '₹1,770',
+      'Installation (one time, before GST)': '₹75,000',
+      'Payable for the first month, with installation and GST': '₹90,270',
+      'Annual maintenance (AMC)': expect.stringContaining('after year 2')
+    });
+    const quote = quoteOf(priceModules(sold(), sel()), [], [{ key: 'a', description: 'Integration', amount: 1000 }]);
+    expect([quote.taxable, quote.total, quote.renewal]).toEqual([28000, 33040, 2360]);
+    expect(pricingLines(sold())).toMatch(/Installation: ₹25,000 once on the MatrixIQ cloud; ₹75,000 once with your own database/);
+  });
+
+  it('keeps settings saved before there was an installation charge, with the standard amounts', () => {
+    const { installationCloud: _a, installationOnPrem: _b, amcPct: _c, amcAfterYears: _d, ...saved } = { ...DEFAULT_MODULE_PRICING, userPrice: 150 };
+    expect(parseModulePricingSettings(saved)).toEqual({ ...DEFAULT_MODULE_PRICING, userPrice: 150 });
+    for (const bad of [{ installationCloud: -1 }, { installationOnPrem: '' }, { amcPct: 101 }, { amcAfterYears: 1.5 }]) expect(() => parseModulePricingSettings(bad)).toThrow(ModulePricingError);
+  });
+});
+
+describe('what an organization already has installed', () => {
+  const agreed = (over = {}) => readInstallation({ hosting: 'cloud', amount: 25000, done: [], ...over });
+
+  it('an organization from before the charge owes nothing for where it runs', () => {
+    expect(installedOn({ agreed: null, charged: [], ownDatabase: false })).toEqual(['cloud']);
+    expect(installedOn({ agreed: null, charged: [], ownDatabase: true })).toEqual(['cloud', 'onprem']);
+  });
+  it('is installed once an invoice carries it, or when nothing was asked for it', () => {
+    expect(installedOn({ agreed: agreed(), charged: [], ownDatabase: false })).toEqual([]);
+    expect(installedOn({ agreed: agreed(), charged: ['cloud'], ownDatabase: false })).toEqual(['cloud']);
+    expect(installedOn({ agreed: agreed({ amount: 0 }), charged: [], ownDatabase: false })).toEqual(['cloud']);
+  });
+  it('a new organization owes it; changing modules later neither drops nor repeats it', () => {
+    const first = agreedInstallation(priceModules(sold(), sel()), [], null);
+    expect(first).toEqual({ hosting: 'cloud', amount: 25000, done: [] });
+    // Changed before the first invoice: still owed.
+    expect(agreedInstallation(priceModules(sold(), sel({ users: 20 }), null, []), [], first)).toEqual(first);
+    // Changed after it: kept, and the invoice line is what stops a second charge.
+    expect(agreedInstallation(priceModules(sold(), sel({ users: 20 }), null, ['cloud']), ['cloud'], first)).toEqual(first);
+  });
+  it('moving to an own database owes the on-premise amount, and remembers the cloud was done', () => {
+    expect(agreedInstallation(priceModules(sold(), sel({ hosting: 'onprem' }), null, ['cloud']), ['cloud'], null)).toEqual({ hosting: 'onprem', amount: 75000, done: ['cloud'] });
+  });
+  it('a request priced before there was a charge changes nothing', () => {
+    const { hosting: _h, installation: _i, ...old } = priceModules(sold(), sel());
+    expect(agreedInstallation(old, ['cloud'], null)).toBeNull();
+  });
+  it('reads a broken record as nothing', () => {
+    for (const raw of [null, 'x', {}, { hosting: 'moon', amount: 5 }]) expect(readInstallation(raw)).toBeNull();
+    expect(readInstallation({ hosting: 'cloud', amount: 'x', done: ['moon', 'onprem'] })).toEqual({ hosting: 'cloud', amount: 0, done: ['onprem'] });
   });
 });
 

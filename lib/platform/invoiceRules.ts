@@ -15,6 +15,9 @@ import { cycleCharges, fromPaise, toPaise, type BillingCycle } from './subscript
 //      definition: normalizeLine() forces recurring=false.
 //   3. The database refuses a recurring one-time line (CHECK
 //      platform_invoice_lines_one_time_check).
+// The installation of a new organization is charged once too: it is added to
+// its next subscription invoice as a line of its own, unless a live invoice
+// already carries that line (lib/platform/installationCharge.ts).
 
 export const INVOICE_KINDS = ['subscription', 'addon', 'customization', 'infrastructure', 'maintenance', 'other'] as const;
 export type InvoiceKind = (typeof INVOICE_KINDS)[number];
@@ -31,6 +34,10 @@ export const LINE_KINDS = ['plan', 'extra_employees', 'addon', 'module', 'custom
 export type LineKind = (typeof LINE_KINDS)[number];
 /** Charged once, never repeated. */
 export const ONE_TIME_LINE_KINDS: readonly LineKind[] = ['customization', 'milestone'];
+
+/** `sourceRef` of an installation line; what shows that it has been charged. */
+export const installationRef = (hosting: string) => `installation:${hosting}`;
+export const isInstallationLine = (line: { sourceRef?: string | null }) => !!line.sourceRef?.startsWith(installationRef(''));
 
 export type InvoiceStatus = 'draft' | 'issued' | 'partially_paid' | 'paid' | 'void';
 export const INVOICE_STATUSES: InvoiceStatus[] = ['draft', 'issued', 'partially_paid', 'paid', 'void'];

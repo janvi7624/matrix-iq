@@ -1,4 +1,4 @@
-import { ModulePricingError, parseModuleSelection, priceModules, type ModuleBill, type ModulePricingCatalog, type ModuleSelection } from './modulePricing';
+import { ModulePricingError, parseModuleSelection, priceModules, type Hosting, type ModuleBill, type ModulePricingCatalog, type ModuleSelection } from './modulePricing';
 import { cycleCharges, fromPaise, gstPaise, parseDiscount, toPaise, type PriceDiscount } from './subscriptionPricing';
 
 // A subscription quotation: a module-based subscription (priced by
@@ -40,7 +40,7 @@ export interface ModuleQuote {
   yearlyDiscount: number;
   taxable: number;
   gst: number;
-  /** First month or year, with the one-time charges and GST. */
+  /** First month or year, with the installation (in `bill`), the one-time charges and GST. */
   total: number;
   /** Every later month or year, with GST. */
   renewal: number;
@@ -50,12 +50,12 @@ export function isModuleQuote(breakdown: unknown): breakdown is ModuleQuote {
   return !!breakdown && typeof breakdown === 'object' && (breakdown as { kind?: unknown }).kind === 'modules';
 }
 
-/** Adds the quotation's own charges to a bill. The yearly discount covers the monthly charges, never the one-time ones. Pure. */
+/** Adds the quotation's own charges to a bill. The yearly discount covers the monthly charges, never the one-time ones or the installation. Pure. */
 export function quoteOf(bill: ModuleBill, services: QuoteCharge[], oneTime: QuoteCharge[]): ModuleQuote {
   const sum = (list: QuoteCharge[]) => list.reduce((n, c) => n + toPaise(c.amount), 0);
   const monthlyP = toPaise(bill.monthlySubtotal) + sum(services);
   const charges = cycleCharges(monthlyP, bill.cycle, bill.yearlyDiscountPct);
-  const taxableP = charges.taxablePaise + sum(oneTime);
+  const taxableP = charges.taxablePaise + toPaise(bill.installation?.amount ?? 0) + sum(oneTime);
   const gstP = gstPaise(taxableP, bill.gstRate);
   return {
     kind: 'modules',
@@ -72,8 +72,9 @@ export function quoteOf(bill: ModuleBill, services: QuoteCharge[], oneTime: Quot
   };
 }
 
-export function priceModuleQuote(catalog: ModulePricingCatalog, input: Pick<ModuleQuoteInput, 'selection' | 'discount' | 'services' | 'oneTime'>): ModuleQuote {
-  return quoteOf(priceModules(catalog, input.selection, input.discount), input.services, input.oneTime);
+/** `installed`: the hostings the quoted organization already has; empty for a new customer. */
+export function priceModuleQuote(catalog: ModulePricingCatalog, input: Pick<ModuleQuoteInput, 'selection' | 'discount' | 'services' | 'oneTime'>, installed: readonly Hosting[] = []): ModuleQuote {
+  return quoteOf(priceModules(catalog, input.selection, input.discount, installed), input.services, input.oneTime);
 }
 
 /** The charge rows of the form. Empty rows are dropped; a half-filled one is refused. Throws ModulePricingError. Pure. */

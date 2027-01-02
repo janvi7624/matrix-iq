@@ -16,6 +16,9 @@ const st = vi.hoisted(() => ({
   resolved: new Map<string, { entitled: boolean; blockedBy: string | null }>(),
   resolveCalls: 0,
   resolveFails: false,
+  chargedReads: 0,
+  /** What another invoice run does while this one waits for the lock. */
+  whileWaiting: null as (() => void) | null,
   // Priced module grants (organization_module_entitlements), by module key and price.
   grants: [] as { moduleKey: string; priceMonthly: number }[]
 }));
@@ -30,8 +33,16 @@ vi.mock('../../lib/db', () => ({
       // A registered seller, so GST is charged (no GSTIN means no GST).
       if (sql.includes('FROM platform_settings')) return [{ value: { sellerName: 'NANTA TECH', sellerGstin: '27AAAAA0000A1Z5', sellerStateCode: '27', defaultRate: 18 } }];
       if (sql.includes('FROM customization_requests')) return [];
-      if (sql.includes('pg_advisory_xact_lock')) return [{}];
+      if (sql.includes('pg_advisory_xact_lock')) {
+        st.whileWaiting?.();
+        return [{}];
+      }
       if (sql.includes('SELECT number FROM platform_invoices WHERE organization_id')) return [];
+      if (sql.includes('SELECT DISTINCT l.source_ref')) {
+        st.chargedReads++;
+        const live = new Set(st.invoices.filter((i) => i.status !== 'void').map((i) => i.id));
+        return st.lines.filter((l) => l.sourceRef === r.sourceRef && live.has(l.invoiceId)).map((l) => ({ source_ref: l.sourceRef }));
+      }
       if (sql.includes('COALESCE(MAX(')) return [{ n: st.invoices.length }];
       if (sql.startsWith('INSERT INTO platform_invoices')) {
         const row = { id: `00000000-0000-4000-8000-${String(st.invoices.length + 1).padStart(12, '0')}`, ...r };
@@ -78,7 +89,59 @@ beforeEach(() => {
   st.resolved = new Map([['fleet', { entitled: true, blockedBy: null }]]);
   st.resolveCalls = 0;
   st.resolveFails = false;
+  st.chargedReads = 0;
+  st.whileWaiting = null;
   st.grants = [{ moduleKey: 'fleet', priceMonthly: 900 }];
+});
+
+describe('the installation charge on the subscription invoice', () => {
+  const installation = { hosting: 'onprem', amount: 75000, done: [] };
+  const refs = (i: number) => linesOf(st.invoices[i].id).map((l) => [l.sourceRef, l.amount, l.recurring]);
+  beforeEach(() => {
+    st.grants = [];
+    st.profile = { plan: 'pro', addOns: [], installation };
+  });
+
+  it('is added once, with GST, and not to the next month', async () => {
+    await billing.generateSubscriptionInvoice(ORG, '2026-12', 'me');
+    await billing.generateSubscriptionInvoice(ORG, '2027-01', 'me');
+    expect(refs(0)).toEqual([['plan', 1000, true], ['installation:onprem', 75000, false]]);
+    expect(st.invoices[0]).toMatchObject({ amount: 76000, total: 89680 });
+    expect(refs(1)).toEqual([['plan', 1000, true]]);
+  });
+
+  it('is not multiplied by 12 or discounted on a yearly invoice', async () => {
+    st.profile = { ...st.profile, billingCycle: 'yearly' };
+    await billing.generateSubscriptionInvoice(ORG, '2026-12', 'me');
+    expect(refs(0)).toEqual([['plan', 12000, true], ['installation:onprem', 75000, false]]);
+    expect(st.invoices[0]).toMatchObject({ discount: 1200, amount: 85800 });
+  });
+
+  it('is due again when the invoice that carried it is voided', async () => {
+    await billing.generateSubscriptionInvoice(ORG, '2026-12', 'me');
+    st.invoices[0].status = 'void';
+    await billing.generateSubscriptionInvoice(ORG, '2027-01', 'me');
+    expect(refs(1)).toContainEqual(['installation:onprem', 75000, false]);
+  });
+
+  it('is left out when another invoice took it while this one waited for the lock', async () => {
+    expect((await billing.previewSubscription(ORG))!.installation).toMatchObject({ amount: 75000, sourceRef: 'installation:onprem' });
+    st.whileWaiting = () => {
+      st.whileWaiting = null; // numbering the invoice takes a lock too
+      st.invoices.push({ id: 'other', status: 'draft' });
+      st.lines.push({ invoiceId: 'other', sourceRef: 'installation:onprem' });
+    };
+    await billing.generateSubscriptionInvoice(ORG, '2027-01', 'me');
+    expect(refs(1)).toEqual([['plan', 1000, true]]);
+  });
+
+  it('organizations from before the charge, or with nothing to pay for it, get no such line', async () => {
+    for (const profile of [{ plan: 'pro', addOns: [] }, { plan: 'pro', addOns: [], installation: { ...installation, amount: 0 } }]) {
+      st.profile = profile;
+      expect((await billing.previewSubscription(ORG))!.installation).toBeNull();
+    }
+    expect(st.chargedReads).toBe(0);
+  });
 });
 
 describe('a Module Master add-on on the monthly invoice', () => {

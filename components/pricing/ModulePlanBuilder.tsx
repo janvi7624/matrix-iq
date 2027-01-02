@@ -2,19 +2,24 @@
 
 import { useMemo, useState, type ReactNode } from 'react';
 import { ChevronDown, Search } from 'lucide-react';
-import { ADMIN_DEPARTMENT, adminOffer, byDepartment, type ModuleDepartment, type PricedModule } from '@/lib/platform/modulePricing';
+import { ADMIN_DEPARTMENT, adminOffer, amcFor, amcText, byDepartment, HOSTINGS, installationPrice, type Hosting, type ModuleDepartment, type PricedModule } from '@/lib/platform/modulePricing';
 import { formatRupees, type BillingCycle } from '@/lib/platform/subscriptionPricing';
 import type { ModuleQuote } from '@/lib/platform/moduleQuote';
 import type { ModulePlan } from './useModulePlan';
 import PriceSummary from './PriceSummary';
 import s from './modulePlan.module.css';
 
-// Build-your-own subscription: modules, Administration, users and storage,
-// billing cycle, with a live price summary. Used on /pricing, by an
+// Build-your-own subscription: modules, Administration, where the database and
+// files are kept, users and storage, billing cycle, with a live price summary. Used on /pricing, by an
 // organization's own admin and by the Platform. Modules, departments and
 // prices all come from the catalog.
 
 const n = (v: number) => v.toLocaleString('en-IN');
+
+const HOSTING_CHOICE: Record<Hosting, [string, string]> = {
+  cloud: ['MatrixIQ cloud', 'We keep your database and files for you.'],
+  onprem: ['Your own database and storage (on-premise)', 'MatrixIQ uses a database and file storage that you own. No monthly storage charge.']
+};
 
 export default function ModulePlanBuilder({
   plan,
@@ -53,6 +58,13 @@ export default function ModulePlanBuilder({
   const departments = useMemo(() => byDepartment(catalog.modules.filter((m) => !m.isAdmin)), [catalog]);
   const admin = useMemo(() => catalog.modules.filter((m) => m.isAdmin), [catalog]);
   const offer = adminOffer(catalog);
+  const hostingStep = firstStep + (admin.length ? 2 : 1);
+  const installationText = (h: Hosting) => {
+    const price = installationPrice(settings, h);
+    return plan.installed.includes(h) ? 'Already installed: no charge' : price ? `Installation ${formatRupees(price)} + GST, one time` : 'No installation charge';
+  };
+  const then = quote ? quote.renewal : bill.total;
+  const first = quote ? quote.total : bill.installation?.amount ? bill.installation.firstTotal : then;
   const q = query.trim().toLowerCase();
   const shown = q
     ? departments
@@ -112,8 +124,28 @@ export default function ModulePlanBuilder({
           </section>
         )}
 
+        <section className={s.step} aria-labelledby="mp-hosting">
+          <header className={s.stepHead}><div><h2 id="mp-hosting">{hostingStep}. Database and storage</h2><p>Where your data is kept.</p></div></header>
+          <div className={s.cycles} role="radiogroup" aria-labelledby="mp-hosting">
+            {HOSTINGS.map((h) => {
+              const amc = amcFor(settings, h);
+              return (
+                <label key={h} className={`${s.cycle} ${selection.hosting === h ? s.cycleOn : ''}`}>
+                  <input type="radio" name="mp-hosting" checked={selection.hosting === h} onChange={() => plan.setHosting(h)} disabled={disabled} />
+                  <span>
+                    <strong>{HOSTING_CHOICE[h][0]}</strong>
+                    <small>{HOSTING_CHOICE[h][1]}</small>
+                    <small className={s.charge}>{installationText(h)}</small>
+                    {amc && <small>Annual maintenance (AMC): {amcText(amc)}</small>}
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        </section>
+
         <section className={s.step} aria-labelledby="mp-size">
-          <header className={s.stepHead}><div><h2 id="mp-size">{firstStep + (admin.length ? 2 : 1)}. Users and storage</h2></div></header>
+          <header className={s.stepHead}><div><h2 id="mp-size">{hostingStep + 1}. Users and storage</h2></div></header>
           <div className={s.fields}>
             <label className={s.field}>
               <span>Number of users</span>
@@ -123,7 +155,9 @@ export default function ModulePlanBuilder({
                 {settings.minUsers > 1 ? ` · at least ${n(settings.minUsers)} users` : ''}
               </small>
             </label>
-            {settings.storageEnabled ? (
+            {selection.hosting === 'onprem' ? (
+              <div className={s.field}><span>Storage</span><strong>Your own storage</strong><small>No charge per GB</small></div>
+            ) : settings.storageEnabled ? (
               <label className={s.field}>
                 <span>Storage (GB)</span>
                 <input type="number" inputMode="numeric" min={settings.includedStorageGb} step={1} value={plan.storageText} onChange={(e) => plan.setStorage(e.target.value)} disabled={disabled} />
@@ -139,7 +173,7 @@ export default function ModulePlanBuilder({
         </section>
 
         <section className={s.step} aria-labelledby="mp-cycle">
-          <header className={s.stepHead}><div><h2 id="mp-cycle">{firstStep + (admin.length ? 3 : 2)}. Billing</h2></div></header>
+          <header className={s.stepHead}><div><h2 id="mp-cycle">{hostingStep + 2}. Billing</h2></div></header>
           <div className={s.cycles} role="radiogroup" aria-labelledby="mp-cycle">
             {(['monthly', 'yearly'] as BillingCycle[]).map((c) => (
               <label key={c} className={`${s.cycle} ${selection.cycle === c ? s.cycleOn : ''}`}>
@@ -168,7 +202,7 @@ export default function ModulePlanBuilder({
       </aside>}
 
       {summary && <a href="#price-summary" className={s.bar}>
-        <span>{formatRupees((quote ?? bill).total)} <small>/ {bill.cycle === 'yearly' ? 'year' : 'month'} incl. GST</small></span>
+        <span>{formatRupees(then)} <small>/ {bill.cycle === 'yearly' ? 'year' : 'month'} incl. GST{first > then ? ` · first ${formatRupees(first)}` : ''}</small></span>
         <span>See summary</span>
       </a>}
     </div>

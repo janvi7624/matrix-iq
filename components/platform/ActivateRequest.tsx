@@ -6,7 +6,6 @@ import Link from '@/components/ui/AppLink';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
 import Select from '@/components/ui/Select';
 import { useToast } from '@/components/ui/ToastProvider';
-import { formatRupees } from '@/lib/platform/subscriptionPricing';
 import styles from './platform.module.css';
 import p from './pricingDashboard.module.css';
 
@@ -14,14 +13,13 @@ import p from './pricingDashboard.module.css';
 // the customer was shown.
 export default function ActivateRequest({
   requestId,
-  total,
-  cycle,
+  payable,
   own,
   organizations
 }: {
   requestId: string;
-  total: number;
-  cycle: 'monthly' | 'yearly';
+  /** What the customer pays, in words (payableText). */
+  payable: string;
   /** The organization that sent it; null for a request from the website. */
   own: { id: string; name: string } | null;
   organizations: { id: string; name: string }[];
@@ -37,7 +35,7 @@ export default function ActivateRequest({
     if (!org) return;
     const ok = await confirm({
       title: `Activate for ${org.name}?`,
-      message: `${org.name} will pay ${formatRupees(total)} per ${cycle === 'yearly' ? 'year' : 'month'} including GST. Exactly the requested modules will be on; the others are turned off at once. Their data is kept.`,
+      message: `${org.name} will pay ${payable}. Exactly the requested modules will be on; the others are turned off at once. Their data is kept.`,
       confirmLabel: 'Activate subscription'
     });
     if (!ok) return;

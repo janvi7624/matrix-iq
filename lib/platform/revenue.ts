@@ -21,7 +21,7 @@ export async function loadRevenueReport(month: string, count: number, today: str
        WHERE i.status IN ('issued', 'partially_paid', 'paid')`
     ),
     select<RevenueLine>(
-      `SELECT l.invoice_id, l.kind, l.amount::float8 AS amount
+      `SELECT l.invoice_id, l.kind, l.amount::float8 AS amount, l.source_ref AS "sourceRef"
        FROM platform_invoice_lines l JOIN platform_invoices i ON i.id = l.invoice_id
        WHERE i.status IN ('issued', 'partially_paid', 'paid')`
     ),

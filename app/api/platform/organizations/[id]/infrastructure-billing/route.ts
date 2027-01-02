@@ -21,10 +21,11 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   if (!preview) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   const { charges, billing } = preview.infrastructure;
   const separate = charges.target === 'separate' ? charges.lines : [];
+  const lines = preview.installation ? [...preview.lines, preview.installation] : preview.lines;
   return NextResponse.json({
     billing,
     preview: {
-      subscription: { lines: preview.lines, breakdown: billBreakdown(preview.lines), notBilled: preview.notBilled },
+      subscription: { lines, breakdown: billBreakdown(lines), notBilled: preview.notBilled },
       separate: { lines: separate, breakdown: billBreakdown(separate) },
       infrastructureIncluded: charges.included,
       problem: charges.problem

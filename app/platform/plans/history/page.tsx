@@ -29,6 +29,10 @@ const SETTING_LABEL: Record<string, string> = {
   adminRuleEnabled: 'Free Administration rule',
   adminThreshold: 'Administration free from',
   adminFee: 'Administration fee',
+  installationCloud: 'Installation, MatrixIQ cloud',
+  installationOnPrem: 'Installation, own database and storage',
+  amcPct: 'AMC %',
+  amcAfterYears: 'AMC starts after (years)',
   yearlyDiscountPct: 'Yearly discount %',
   gstRate: 'GST %'
 };

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { platformRoute } from '@/lib/platform/routeAuth';
 import { isUuid } from '@/lib/db';
 import { ModulePricingError } from '@/lib/platform/modulePricing';
+import { installedFor } from '@/lib/platform/installationCharge';
 import { loadModulePricing } from '@/lib/platform/modulePricingStore';
 import { parseModuleQuote, priceModuleQuote } from '@/lib/platform/moduleQuote';
 import { markRequestQuoted } from '@/lib/platform/quoteRequestStore';
@@ -24,7 +25,7 @@ export async function POST(request: NextRequest) {
     const body = ((await request.json().catch(() => null)) ?? {}) as Record<string, unknown>;
     const catalog = await loadModulePricing();
     const input = parseModuleQuote(catalog, body);
-    const price = priceModuleQuote(catalog, input);
+    const price = priceModuleQuote(catalog, input, input.organizationId ? await installedFor(input.organizationId) : []);
     const quote = await createQuote(input, price, auth.viewer.email);
     // Made from a subscription request: mark it quoted and link it.
     if (typeof body.requestId === 'string' && isUuid(body.requestId)) {

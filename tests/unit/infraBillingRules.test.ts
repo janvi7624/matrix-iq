@@ -105,6 +105,11 @@ describe('infrastructureCharges', () => {
 });
 
 describe('billBreakdown', () => {
+  it('counts an installation line as one-time, in the breakdown and in the revenue report', () => {
+    const line = { kind: 'other' as const, amount: 25000, sourceRef: 'installation:cloud' };
+    expect(billBreakdown([line])).toMatchObject({ one_time: 25000, other: 0, total: 25000 });
+    expect(componentShares({ kind: 'subscription' }, [line])).toEqual({ one_time: 1 });
+  });
   it('sums lines into the brief §12 components', () => {
     const line = (kind: InvoiceLine['kind'], amount: number) => normalizeLine({ kind, description: kind, quantity: 1, unitPrice: amount, recurring: true, sourceRef: kind });
     const b = billBreakdown([line('plan', 1000), line('extra_employees', 200), line('addon', 300), line('module', 50), line('custom_module', 700), line('infrastructure', 3000), line('maintenance', 250), line('customization', 9000)]);

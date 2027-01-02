@@ -5,6 +5,7 @@ import { getPlatformViewerFromCookies, platformCan } from '@/lib/platform/viewer
 import { listOrganizations } from '@/lib/platform/store';
 import { listQuotes, QUOTE_STATUS_LABEL } from '@/lib/platform/subscriptionStore';
 import { publicCatalog } from '@/lib/platform/modulePricing';
+import { installedHostings } from '@/lib/platform/installationCharge';
 import { loadModulePricingOrNull } from '@/lib/platform/modulePricingStore';
 import { isModuleQuote } from '@/lib/platform/moduleQuote';
 import { formatRupees } from '@/lib/platform/subscriptionPricing';
@@ -31,10 +32,11 @@ export default async function QuotesPage({ searchParams }: { searchParams: Promi
   const canCreate = platformCan(viewer, 'manageBilling');
   const sp = await searchParams;
   const creating = canCreate && sp.new === '1';
-  const [quotes, catalog, organizations, request] = await Promise.all([
+  const [quotes, catalog, organizations, installed, request] = await Promise.all([
     listQuotes(),
     creating ? loadModulePricingOrNull() : null,
     creating ? listOrganizations() : [],
+    creating ? installedHostings() : null,
     creating && sp.request && isUuid(sp.request) ? findQuoteRequest(sp.request).catch(() => null) : null
   ]);
   // "Make quotation" on a subscription request: start from what was picked.
@@ -50,7 +52,8 @@ export default async function QuotesPage({ searchParams }: { searchParams: Promi
           modules: request.module_keys ?? [],
           users: request.users ?? request.selection.employees,
           storageGb: request.storage_gb ?? undefined,
-          cycle: request.billing_cycle ?? request.selection.cycle
+          cycle: request.billing_cycle ?? request.selection.cycle,
+          hosting: request.pricing?.hosting
         },
         notes: request.pricing ? '' : [`From the request of ${request.name}, ${request.company}.`, ...request.summary.rows.map(([k, v]) => `${k}: ${v}`)].join('\n')
       }
@@ -74,7 +77,7 @@ export default async function QuotesPage({ searchParams }: { searchParams: Promi
         catalog ? (
           <QuoteBuilder
             catalog={publicCatalog(catalog)}
-            organizations={organizations.filter((o) => o.status !== 'deleted').map((o) => ({ id: o.id, name: o.name }))}
+            organizations={organizations.filter((o) => o.status !== 'deleted').map((o) => ({ id: o.id, name: o.name, installed: installed?.get(o.id) ?? [] }))}
             defaultValidUntil={validUntilDefault()}
             prefill={prefill}
           />

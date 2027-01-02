@@ -1,6 +1,7 @@
 import Link from '@/components/ui/AppLink';
 import { ArrowRight } from 'lucide-react';
 import { adminOffer, type ModulePricingCatalog } from '@/lib/platform/modulePricing';
+import { formatRupees } from '@/lib/platform/subscriptionPricing';
 import PricingBuilder from './PricingBuilder';
 import { SiteFooter } from './LandingPage';
 import SiteHeader from './SiteHeader';
@@ -31,6 +32,7 @@ export default function PricingPage({ catalog }: { catalog: ModulePricingCatalog
             <p className={styles.lead}>
               Choose your modules, users and storage, and see the price at once. All prices are in INR{catalog ? `, before ${catalog.gstRate}% GST` : ''}.
               {catalog && catalog.yearlyDiscountPct > 0 ? ` Pay yearly and save ${catalog.yearlyDiscountPct}%.` : ''}
+              {catalog && catalog.settings.installationCloud > 0 ? ` Installation is ${formatRupees(catalog.settings.installationCloud)}, one time.` : ''}
             </p>
             {offer && <p className={styles.offer}>{offer}</p>}
           </div>

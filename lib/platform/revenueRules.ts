@@ -1,4 +1,4 @@
-import { BILL_COMPONENTS, emptyComponentTotals, LINE_COMPONENT, type BillComponent, type ComponentTotals } from './infraBillingRules';
+import { BILL_COMPONENTS, emptyComponentTotals, lineComponent, type BillComponent, type ComponentTotals } from './infraBillingRules';
 import type { InvoiceKind, InvoiceStatus, LineKind, PaymentStatus } from './invoiceRules';
 
 // Revenue report (docs/enterprise-saas-audit.md §16). Pure — the store reads
@@ -32,6 +32,7 @@ export interface RevenueLine {
   invoice_id: string;
   kind: LineKind;
   amount: number;
+  sourceRef?: string;
 }
 
 export interface RevenuePayment {
@@ -103,12 +104,12 @@ export function agingBucket(dueDate: string | null, today: string): AgingBucket 
 }
 
 /** Each component's share of an invoice's taxable value (shares add up to 1). Pure. */
-export function componentShares(invoice: Pick<RevenueInvoice, 'kind'>, lines: Pick<RevenueLine, 'kind' | 'amount'>[]): Partial<Record<BillComponent, number>> {
+export function componentShares(invoice: Pick<RevenueInvoice, 'kind'>, lines: Pick<RevenueLine, 'kind' | 'amount' | 'sourceRef'>[]): Partial<Record<BillComponent, number>> {
   const subtotal = lines.reduce((n, l) => n + Math.max(0, l.amount), 0);
   if (!(subtotal > 0)) return { [INVOICE_KIND_COMPONENT[invoice.kind] ?? 'other']: 1 };
   const shares: Partial<Record<BillComponent, number>> = {};
   for (const l of lines) {
-    const c = LINE_COMPONENT[l.kind] ?? 'other';
+    const c = lineComponent(l);
     shares[c] = (shares[c] ?? 0) + Math.max(0, l.amount) / subtotal;
   }
   return shares;

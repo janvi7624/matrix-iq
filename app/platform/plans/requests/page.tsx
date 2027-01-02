@@ -3,6 +3,7 @@ import { Inbox } from 'lucide-react';
 import Link from '@/components/ui/AppLink';
 import { getPlatformViewerFromCookies } from '@/lib/platform/viewer';
 import { listQuoteRequests, QUOTE_REQUEST_STATUS_LABEL, type QuoteRequestStatus } from '@/lib/platform/quoteRequestStore';
+import { installationWithGst, storageText } from '@/lib/platform/modulePricing';
 import { formatRupees } from '@/lib/platform/subscriptionPricing';
 import { EmptyState, PageHeader } from '@/components/platform/ui';
 import styles from '@/components/platform/platform.module.css';
@@ -46,10 +47,10 @@ export default async function SubscriptionRequestsPage() {
                   <td>{new Date(r.created_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</td>
                   <td><Link href={`/platform/plans/requests/${r.id}`}><strong>{r.company}</strong></Link><div className={styles.muted}>{r.source === 'organization' ? 'Organization' : 'Website'}</div></td>
                   <td>{r.name}<div className={styles.muted}>{r.email} · {r.mobile}</div></td>
-                  <td>{r.pricing ? <>{r.summary.planName}<div className={styles.muted}>{r.pricing.storage.gb.toLocaleString('en-IN')} GB</div></> : 'Earlier price list'}</td>
+                  <td>{r.pricing ? <>{r.summary.planName}<div className={styles.muted}>{storageText(r.pricing)}</div></> : 'Earlier price list'}</td>
                   <td>{r.selection.employees?.toLocaleString('en-IN') ?? '—'}</td>
                   <td className={styles.num}>{r.estimate_monthly === null ? '—' : formatRupees(r.estimate_monthly)}</td>
-                  <td className={styles.num}>{r.total_amount === null ? '—' : <><strong>{formatRupees(r.total_amount)}</strong><div className={styles.muted}>per {r.billing_cycle === 'yearly' ? 'year' : 'month'}</div></>}</td>
+                  <td className={styles.num}>{r.total_amount === null ? '—' : <><strong>{formatRupees(r.total_amount)}</strong><div className={styles.muted}>per {r.billing_cycle === 'yearly' ? 'year' : 'month'}</div>{!!r.pricing && installationWithGst(r.pricing) > 0 && <div className={styles.muted}>+ {formatRupees(installationWithGst(r.pricing))} installation</div>}</>}</td>
                   <td>
                     <span className={`${styles.badge} ${BADGE[r.status]}`}>{QUOTE_REQUEST_STATUS_LABEL[r.status]}</span>
                     {r.quotation_number ? <div className={styles.muted}>{r.quotation_number}</div> : null}

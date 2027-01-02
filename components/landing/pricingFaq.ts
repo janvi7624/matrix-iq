@@ -14,7 +14,15 @@ export const PRICING_FAQ: { q: string; a: string }[] = [
   },
   {
     q: 'How is the price worked out?',
-    a: 'It is the price of each module you select, plus your number of users times the price per user, plus your storage in GB times the price per GB. Administration modules follow their own rule, shown in the calculator. GST is added at the end.',
+    a: 'It is the price of each module you select, plus your number of users times the price per user, plus your storage in GB times the price per GB. Administration modules follow their own rule, shown in the calculator. A one-time installation charge is added to your first invoice. GST is added at the end.',
+  },
+  {
+    q: 'Is there an installation charge?',
+    a: 'Yes, one time, on your first invoice. The amount depends on where your data is kept: on the MatrixIQ cloud, or in your own database and storage (on-premise). The calculator shows both. Adding users or changing modules later does not charge it again.',
+  },
+  {
+    q: 'Can we use our own database and storage?',
+    a: 'Yes. Choose “Your own database and storage (on-premise)” in the calculator. It has its own installation charge and no monthly storage charge. An annual maintenance charge (AMC) applies as shown there.',
   },
   {
     q: 'When are the Administration modules free?',

@@ -58,7 +58,7 @@ const TOPICS: Topic[] = [
     links: [LINK.pricing, LINK.demo]
   },
   {
-    words: /\b(price|prices|pricing|cost|costs|plan|plans|charges?|fees?|kitna|ketla|kimat|kimmat|bhav|paisa|rate|rates)\b|कीमत|क़ीमत|दाम|प्लान|कितने का|કિંમત|ભાવ|પ્લાન|કેટલા/i,
+    words: /\b(price|prices|pricing|cost|costs|plan|plans|charges?|fees?|kitna|ketla|kimat|kimmat|bhav|paisa|rate|rates|installation|amc|on-?prem(?:ises?)?)\b|कीमत|क़ीमत|दाम|प्लान|कितने का|કિંમત|ભાવ|પ્લાન|કેટલા/i,
     answer: (c) => c ? ({
       en: `You pay only for the modules you choose${c.gstRate ? `, before ${c.gstRate}% GST` : ''}:\n${pricingLines(c)}\n\nPaying yearly takes ${c.yearlyDiscountPct}% off. On the pricing page you can pick modules, users and storage and see your price.`,
       hi: `आप सिर्फ़ अपने चुने हुए मॉड्यूल की कीमत देते हैं${c.gstRate ? `, ${c.gstRate}% GST अलग` : ''}:\n${pricingLines(c)}\n\nसालाना भुगतान पर ${c.yearlyDiscountPct}% की छूट है। प्राइसिंग पेज पर मॉड्यूल, यूज़र और स्टोरेज चुनकर अपनी कीमत देख सकते हैं।`,

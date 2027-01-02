@@ -1,4 +1,4 @@
-import { InvoiceInputError, normalizeLine, type InvoiceLine, type InvoiceLineInput, type LineKind } from './invoiceRules';
+import { InvoiceInputError, isInstallationLine, normalizeLine, type InvoiceLine, type InvoiceLineInput, type LineKind } from './invoiceRules';
 
 // How an organization's infrastructure is charged, and what a month's bill is
 // made of (docs/enterprise-saas-audit.md §16). Pure — safe in client and
@@ -171,7 +171,7 @@ export const BILL_COMPONENT_LABEL: Record<BillComponent, string> = {
   base: 'Base subscription',
   premium: 'Premium modules & add-ons',
   custom: 'Custom module subscription',
-  one_time: 'One-time development / customization',
+  one_time: 'One-time: installation and customization',
   infrastructure: 'Infrastructure',
   maintenance: 'Maintenance',
   other: 'Other'
@@ -190,6 +190,9 @@ export const LINE_COMPONENT: Record<LineKind, BillComponent> = {
   other: 'other'
 };
 
+/** The component a line counts to. Pure. */
+export const lineComponent = (line: { kind: LineKind; sourceRef?: string | null }): BillComponent => (isInstallationLine(line) ? 'one_time' : LINE_COMPONENT[line.kind] ?? 'other');
+
 export type ComponentTotals = Record<BillComponent, number>;
 
 export function emptyComponentTotals(): ComponentTotals {
@@ -197,10 +200,10 @@ export function emptyComponentTotals(): ComponentTotals {
 }
 
 /** Line amounts summed by component (before discount and GST). Pure. */
-export function billBreakdown(lines: Pick<InvoiceLine, 'kind' | 'amount'>[]): ComponentTotals & { total: number } {
+export function billBreakdown(lines: (Pick<InvoiceLine, 'kind' | 'amount'> & { sourceRef?: string })[]): ComponentTotals & { total: number } {
   const totals = emptyComponentTotals();
   for (const l of lines) {
-    const c = LINE_COMPONENT[l.kind] ?? 'other';
+    const c = lineComponent(l);
     totals[c] = round2(totals[c] + l.amount);
   }
   return { ...totals, total: round2(lines.reduce((n, l) => n + l.amount, 0)) };

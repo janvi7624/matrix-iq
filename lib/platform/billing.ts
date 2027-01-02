@@ -35,6 +35,7 @@ import { listModules, listOrgOverrides, resolveOrgEntitlements } from './entitle
 import { overrideIsLive } from '../entitlementRules';
 import { infrastructureCharges, type InfraBilling, type InfraCharges } from './infraBillingRules';
 import { getInfraBilling, infraUsageFor } from './infraBilling';
+import { dueInstallation, keepIfDue } from './installationCharge';
 import { extendServiceForPaidInvoice } from './servicePeriod';
 
 // Billing (docs/enterprise-saas-audit.md §5.2; tables from migrations
@@ -487,6 +488,8 @@ export interface SubscriptionPreview {
   planName: string;
   /** Monthly lines of the subscription invoice — infrastructure ones included unless billed separately. */
   lines: InvoiceLine[];
+  /** Installation still to be charged: added once to the next subscription invoice, after every discount. */
+  installation: InvoiceLine | null;
   /** Negotiated discount for one month, ₹ (taken off before GST). */
   monthlyDiscount: number;
   /** monthly: one month per invoice; yearly: 12 months less the annual discount, once a year. */
@@ -509,7 +512,9 @@ export async function previewSubscription(orgId: string, now = new Date()): Prom
   const [plan, { rules }] = await Promise.all([planId && planId !== CUSTOM_PLAN_ID ? getPlatformPlan(planId) : Promise.resolve(null), getPricingRules()]);
   // The organization's locked prices when it has them (never today's list prices); see lib/platform/subscriptionPricing.ts.
   const bill = orgMonthlyBill({ plan, custom, addOns, employees: org.user_count, lock, discount, tiers: rules.tiers });
-  const [{ items }, grants, customizations, infrastructure] = await Promise.all([getAddOns(), pricedGrants(orgId, now), recurringCustomizationFees(orgId), infrastructureFor(orgId)]);
+  const [{ items }, grants, customizations, infrastructure, installation] = await Promise.all([
+    getAddOns(), pricedGrants(orgId, now), recurringCustomizationFees(orgId), infrastructureFor(orgId), dueInstallation(orgId, profile)
+  ]);
   const planName = custom ? 'Custom' : plan?.name || planId || 'Subscription';
   const addOnNames = new Map(items.map((i) => [i.key, i.name]));
   // A Module Master add-on (§21) or a priced module grant (§23) is charged only
@@ -529,6 +534,7 @@ export async function previewSubscription(orgId: string, now = new Date()): Prom
     planId,
     planName,
     lines,
+    installation,
     monthlyDiscount: bill.discount,
     cycle,
     annualDiscountPct: lock?.annualDiscountPct ?? rules.annualDiscountPct,
@@ -568,7 +574,7 @@ async function draftMonthlyInvoice(
   lines: InvoiceLine[],
   createdBy: string,
   dueDays: number,
-  options: { discount?: number; months?: number; notes?: string } = {}
+  options: { discount?: number; months?: number; notes?: string; installation?: InvoiceLine | null } = {}
 ): Promise<Invoice> {
   const period = cyclePeriod(month, options.months ?? 1);
   const gst = await getGstSettings();
@@ -581,10 +587,12 @@ async function draftMonthlyInvoice(
       t
     );
     if (existing.length) throw new InvoiceInputError(`${existing[0].number} already bills ${month}.`);
+    // Looked up again under the lock: another month's invoice may have taken it meanwhile.
+    const installation = await keepIfDue(orgId, options.installation ?? null, t);
     return insertInvoice(
       {
         organizationId: orgId, kind, periodStart: period.start, periodEnd: period.end, dueDate: dueDateFor(period.start, dueDays), gstRate: gst.defaultRate,
-        discount: options.discount ?? 0, planId, notes: options.notes ?? '', lines
+        discount: options.discount ?? 0, planId, notes: options.notes ?? '', lines: installation ? [...lines, installation] : lines
       },
       createdBy,
       t
@@ -593,9 +601,10 @@ async function draftMonthlyInvoice(
 }
 
 /**
- * Drafts the subscription invoice of `month` (yyyy-mm) for one organization.
+ * Drafts the subscription invoice of `month` (yyyy-mm) for one organization,
+ * with its installation when that hasn't been charged yet.
  * Refused when one already exists for that month (void ones aside), when
- * there is nothing recurring to bill, or when the infrastructure usage charge
+ * there is nothing to bill, or when the infrastructure usage charge
  * can't be worked out (never drafted with a charge silently missing).
  */
 export async function generateSubscriptionInvoice(orgId: string, month: string, createdBy: string, dueDays = 15): Promise<Invoice> {
@@ -603,10 +612,10 @@ export async function generateSubscriptionInvoice(orgId: string, month: string, 
   const preview = await previewSubscription(orgId);
   if (!preview) throw new InvoiceInputError('Organization not found.');
   if (preview.infrastructure.charges.problem) throw new InvoiceInputError(preview.infrastructure.charges.problem);
-  if (!preview.lines.length) throw new InvoiceInputError('Nothing recurring to bill: no agreed price, priced module or agreed recurring fee.');
+  if (!preview.lines.length && !preview.installation) throw new InvoiceInputError('Nothing recurring to bill: no agreed price, priced module or agreed recurring fee.');
   // Monthly, or the year in one invoice: the same cycle rule as every quote (cycleCharges).
   const billed = cycleInvoice(preview.lines, preview.monthlyDiscount, preview.cycle, preview.annualDiscountPct);
-  return draftMonthlyInvoice(orgId, 'subscription', month, preview.planId, billed.lines, createdBy, dueDays, { discount: billed.discount, months: billed.months, notes: billed.note });
+  return draftMonthlyInvoice(orgId, 'subscription', month, preview.planId, billed.lines, createdBy, dueDays, { discount: billed.discount, months: billed.months, notes: billed.note, installation: preview.installation });
 }
 
 /** Drafts the separate infrastructure invoice of `month` — only for an organization whose infrastructure is billed separately. */

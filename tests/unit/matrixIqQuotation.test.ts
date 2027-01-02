@@ -8,11 +8,11 @@ const mod = (key: string, price: number, isAdmin = false): PricedModule => ({
 });
 const catalog: ModulePricingCatalog = {
   modules: [mod('Leads', 1500), mod('Quotations', 999.99), mod('Roles', 0, true)],
-  settings: { ...DEFAULT_MODULE_PRICING, includedStorageGb: 10 },
+  settings: { ...DEFAULT_MODULE_PRICING, includedStorageGb: 10, installationCloud: 0 },
   yearlyDiscountPct: 15,
   gstRate: 18
 };
-const pick = (modules: string[], cycle: 'monthly' | 'yearly', users = 7, storageGb = 23) => priceModules(catalog, { modules, users, storageGb, cycle });
+const pick = (modules: string[], cycle: 'monthly' | 'yearly', users = 7, storageGb = 23) => priceModules(catalog, { modules, users, storageGb, cycle, hosting: 'cloud' });
 
 describe('a MatrixIQ subscription on a sales quotation', () => {
   it('has one line each for modules, Administration, users and storage, before GST', () => {
@@ -33,6 +33,15 @@ describe('a MatrixIQ subscription on a sales quotation', () => {
   it('says Administration is free once the threshold is reached', () => {
     const r = matrixIqResult(pick(['Leads', 'Roles'], 'monthly', 70), 1);
     expect(r.lineItems[1]).toMatchObject({ description: 'MatrixIQ Administration — Roles (free)', amount: 0 });
+  });
+
+  it('adds the installation once, however many months are quoted, and states the AMC for an own database', () => {
+    const withInstallation = { ...catalog, settings: { ...catalog.settings, installationCloud: 25000 } };
+    const at = (hosting: 'cloud' | 'onprem', modules = ['Leads']) => matrixIqResult(priceModules(withInstallation, { modules, users: 7, storageGb: 10, cycle: 'monthly', hosting }), 3);
+    expect(at('cloud').lineItems.at(-1)).toMatchObject({ qty: 1, rate: 25000, amount: 25000, unit: 'One time' });
+    expect(at('cloud').subtotal).toBe(3 * (1500 + 700) + 25000);
+    expect(at('onprem').lineItems.at(-1)).toMatchObject({ amount: 75000, description: expect.stringContaining('20% of the installation charge a year') });
+    expect(at('cloud', []).lineItems).toEqual([]);
   });
 
   it('has no lines until a module is picked', () => {

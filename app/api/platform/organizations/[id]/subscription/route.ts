@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { isUuid } from '@/lib/db';
 import { platformRoute } from '@/lib/platform/routeAuth';
 import { ModulePricingError, parseModuleSelection, priceModules, type ModuleBill } from '@/lib/platform/modulePricing';
+import { installedFor } from '@/lib/platform/installationCharge';
 import { loadModulePricing } from '@/lib/platform/modulePricingStore';
 import { activateSubscription } from '@/lib/platform/moduleSubscription';
 import { findQuoteRequest } from '@/lib/platform/quoteRequestStore';
@@ -70,12 +71,12 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
         throw new ModulePricingError(error instanceof Error ? error.message : 'Check the discount.');
       }
       const catalog = await loadModulePricing();
-      bill = priceModules(catalog, parseModuleSelection(catalog, body?.selection), discount);
+      bill = priceModules(catalog, parseModuleSelection(catalog, body?.selection), discount, await installedFor(id));
     }
     const result = await activateSubscription({ orgId: id, bill, by: auth.viewer.email, requestId, discount });
     await auth.audit('Module subscription activated', id, {
       request: requestId, from: result.from, monthlySubtotal: bill.monthlySubtotal, total: bill.total, cycle: bill.cycle,
-      users: bill.users.count, storageGb: bill.storage.gb, turnedOn: result.on, turnedOff: result.off, discount
+      users: bill.users.count, storageGb: bill.storage.gb, hosting: bill.hosting, installation: bill.installation?.amount, turnedOn: result.on, turnedOff: result.off, discount
     });
     return NextResponse.json({ ok: true, total: bill.total });
   } catch (error) {

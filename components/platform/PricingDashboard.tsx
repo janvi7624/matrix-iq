@@ -1,9 +1,9 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { BadgeCheck, Blocks, Gift, IndianRupee, Percent, ReceiptIndianRupee, Save, Search, Users, HardDrive } from 'lucide-react';
+import { BadgeCheck, Blocks, Gift, IndianRupee, Percent, ReceiptIndianRupee, Save, Search, Users, HardDrive, Wrench } from 'lucide-react';
 import { useToast } from '@/components/ui/ToastProvider';
-import { ADMIN_DEPARTMENT, adminOffer, byDepartment, type ModulePricingCatalog, type ModulePricingSettings, type PricedModule } from '@/lib/platform/modulePricing';
+import { ADMIN_DEPARTMENT, adminOffer, amcFor, amcText, byDepartment, type ModulePricingCatalog, type ModulePricingSettings, type PricedModule } from '@/lib/platform/modulePricing';
 import { formatRupees } from '@/lib/platform/subscriptionPricing';
 import { Section, StatCard, StatGrid } from './ui';
 import styles from './platform.module.css';
@@ -18,6 +18,7 @@ const TABS = [
   ['admin', 'Administration'],
   ['users', 'User pricing'],
   ['storage', 'Storage pricing'],
+  ['installation', 'Installation & AMC'],
   ['billing', 'Billing & tax']
 ] as const;
 type Tab = (typeof TABS)[number][0];
@@ -90,6 +91,8 @@ export default function PricingDashboard({ initial, canEdit, gstRegistered }: { 
       </div>
     </div>
   );
+  const withGst = (v: string) => formatRupees(Math.round((Number(v) || 0) * (100 + catalog.gstRate)) / 100);
+  const amc = amcFor({ ...settings, installationOnPrem: Number(form.installationOnPrem) || 0, amcPct: Number(form.amcPct) || 0, amcAfterYears: Number(form.amcAfterYears) || 0 }, 'onprem');
   const saveButton = (body: unknown, done: string) =>
     canEdit && <div className={p.formActions}><button type="button" className={styles.primary} onClick={() => save(body, done)} disabled={busy}><Save size={16} /> {busy ? 'Saving…' : 'Save'}</button></div>;
 
@@ -101,6 +104,7 @@ export default function PricingDashboard({ initial, canEdit, gstRegistered }: { 
         <StatCard icon={Gift} tone="green" label="Free modules" value={active.filter((m) => m.price === 0).length} hint="Including always-on ones" />
         <StatCard icon={Users} tone="violet" label="Price per user" value={settings.userPricingEnabled ? formatRupees(settings.userPrice) : 'Off'} hint="per month" />
         <StatCard icon={HardDrive} tone="slate" label="Price per GB" value={settings.storageEnabled ? formatRupees(settings.storagePrice) : 'Off'} hint="per month" />
+        <StatCard icon={Wrench} tone="blue" label="Installation" value={formatRupees(settings.installationCloud)} hint={`${formatRupees(settings.installationOnPrem)} on-premise`} />
         <StatCard icon={Percent} tone="amber" label="Yearly discount" value={`${catalog.yearlyDiscountPct}%`} />
         <StatCard icon={ReceiptIndianRupee} tone="slate" label="GST" value={`${catalog.gstRate}%`} />
       </StatGrid></div>
@@ -177,6 +181,19 @@ export default function PricingDashboard({ initial, canEdit, gstRegistered }: { 
           </Section>
         )}
 
+        {tab === 'installation' && (
+          <Section title="Installation & AMC" icon={Wrench} description="Installation is charged once to a new organization, on its first subscription invoice. Organizations that already run are not charged, unless they move to their own database and storage. Enter amounts before GST.">
+            <div className={styles.form}>
+              <div className={styles.field}><label htmlFor="pr-inst">On the MatrixIQ cloud (₹, one time)</label><input id="pr-inst" type="number" min={0} step="0.01" {...field('installationCloud')} /><span className={styles.hint}>{withGst(form.installationCloud)} with {catalog.gstRate}% GST. 0 = no charge.</span></div>
+              <div className={styles.field}><label htmlFor="pr-inst-own">With own database and storage (₹, one time)</label><input id="pr-inst-own" type="number" min={0} step="0.01" {...field('installationOnPrem')} /><span className={styles.hint}>{withGst(form.installationOnPrem)} with {catalog.gstRate}% GST. Charged instead of the cloud amount; the customer then pays no storage.</span></div>
+              <div className={styles.field}><label htmlFor="pr-amc">AMC (% of that installation, per year)</label><input id="pr-amc" type="number" min={0} max={100} step="0.01" {...field('amcPct')} /><span className={styles.hint}>Annual maintenance, only with own database and storage. 0 = none.</span></div>
+              <div className={styles.field}><label htmlFor="pr-amc-years">AMC starts after (years)</label><input id="pr-amc-years" type="number" min={0} max={20} step={1} {...field('amcAfterYears')} /></div>
+            </div>
+            {amc && <p className={p.preview}>Customers read: “Annual maintenance (AMC): {amcText(amc)}”. It is not invoiced automatically: make a Maintenance invoice under Billing &amp; invoices when it is due.</p>}
+            {saveButton({ settings: { installationCloud: form.installationCloud, installationOnPrem: form.installationOnPrem, amcPct: form.amcPct, amcAfterYears: form.amcAfterYears } }, 'Installation and AMC saved.')}
+          </Section>
+        )}
+
         {tab === 'billing' && (
           <Section title="Billing & tax" icon={Percent} description="Also used for invoices. Existing subscriptions keep the yearly discount they were agreed at.">
             <div className={styles.form}>
@@ -206,6 +223,10 @@ function formOf(c: ModulePricingCatalog): Form {
     adminRuleEnabled: s.adminRuleEnabled,
     adminThreshold: String(s.adminThreshold),
     adminFee: String(s.adminFee),
+    installationCloud: String(s.installationCloud),
+    installationOnPrem: String(s.installationOnPrem),
+    amcPct: String(s.amcPct),
+    amcAfterYears: String(s.amcAfterYears),
     yearlyDiscountPct: String(c.yearlyDiscountPct),
     gstRate: String(c.gstRate)
   };

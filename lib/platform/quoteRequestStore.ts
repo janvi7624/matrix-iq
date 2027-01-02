@@ -2,7 +2,7 @@ import { QueryTypes, type Transaction } from 'sequelize';
 import { sequelize } from '../db';
 import { runUnscoped } from '../tenant/context';
 import type { QuoteRequestSelection, QuoteRequestSummary } from '../quoteRequest';
-import { billRows, type ModuleBill } from './modulePricing';
+import { billRows, HOSTING_LABEL, type ModuleBill } from './modulePricing';
 import { formatRupees, type BillingCycle } from './subscriptionPricing';
 
 // Subscription requests (platform_quote_requests): the modules, users and
@@ -88,7 +88,7 @@ export function summarizeBill(bill: ModuleBill): QuoteRequestSummary {
   return {
     planName: `${count} module${count === 1 ? '' : 's'}`,
     custom: true,
-    rows: [['Billing', bill.cycle === 'yearly' ? 'Yearly' : 'Monthly'], ['Selected modules', [...bill.modules, ...bill.admin.modules].map((m) => m.name).join(', ')], ...billRows(bill)],
+    rows: [['Billing', bill.cycle === 'yearly' ? 'Yearly' : 'Monthly'], ['Selected modules', [...bill.modules, ...bill.admin.modules].map((m) => m.name).join(', ')], ...(bill.hosting ? [['Database and storage', HOSTING_LABEL[bill.hosting]] as [string, string]] : []), ...billRows(bill)],
     budget: `${formatRupees(bill.monthlySubtotal)}/month`,
     monthly: bill.monthlySubtotal
   };

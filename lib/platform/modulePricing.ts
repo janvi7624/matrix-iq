@@ -16,6 +16,12 @@ import { cycleCharges, discountPaise, formatRupees, fromPaise, gstPaise, roundRu
 //   monthly    = modules + users + storage + admin fee
 //   yearly     = monthly × 12 − yearly discount
 //   payable    = (monthly or yearly) + GST
+//   first bill = payable + installation + GST on it
+//
+// Installation is charged once per organization, at one of two prices: on the
+// MatrixIQ cloud, or with the customer's own database and storage
+// (on-premise), which then has no storage charge and, after some years, an
+// annual maintenance charge (AMC). The AMC is only stated, never billed here.
 //
 // A module is a sidebar module as Platform → Organization → Modules lists it
 // (lib/platform/screenPlan.ts). Its name and department come from there; only
@@ -44,6 +50,14 @@ export interface ModulePricingSettings {
   adminThreshold: number;
   /** ₹ per month for Administration below the threshold. */
   adminFee: number;
+  /** ₹ once, before GST. 0 = no installation charge. */
+  installationCloud: number;
+  /** ₹ once, before GST, instead of the cloud one. */
+  installationOnPrem: number;
+  /** Annual maintenance with the customer's own database and storage: % of its installation charge. 0 = none. */
+  amcPct: number;
+  /** Years without AMC. */
+  amcAfterYears: number;
 }
 
 export const MODULE_PRICING_KEY = 'module_pricing';
@@ -58,7 +72,11 @@ export const DEFAULT_MODULE_PRICING: ModulePricingSettings = {
   includedStorageGb: 0,
   adminRuleEnabled: true,
   adminThreshold: 7000,
-  adminFee: 1000
+  adminFee: 1000,
+  installationCloud: 25000,
+  installationOnPrem: 75000,
+  amcPct: 20,
+  amcAfterYears: 2
 };
 
 export class ModulePricingError extends Error {}
@@ -96,8 +114,42 @@ export function parseModulePricingSettings(raw: unknown, current: ModulePricingS
     includedStorageGb: whole(src.includedStorageGb, 'Included storage', 0, MAX_STORAGE_GB),
     adminRuleEnabled: src.adminRuleEnabled === true,
     adminThreshold: parsePrice(src.adminThreshold, 'Free Administration from'),
-    adminFee: parsePrice(src.adminFee, 'Administration fee')
+    adminFee: parsePrice(src.adminFee, 'Administration fee'),
+    installationCloud: parsePrice(src.installationCloud, 'Installation on the MatrixIQ cloud'),
+    installationOnPrem: parsePrice(src.installationOnPrem, 'Installation with own database and storage'),
+    amcPct: parsePercent(src.amcPct, 'AMC', 100),
+    amcAfterYears: whole(src.amcAfterYears, 'AMC starts after', 0, 20)
   };
+}
+
+/* ------------------------------------ hosting ------------------------------------ */
+
+/** Where an organization's database and files are kept. */
+export type Hosting = 'cloud' | 'onprem';
+export const HOSTINGS: readonly Hosting[] = ['cloud', 'onprem'];
+export const HOSTING_LABEL: Record<Hosting, string> = { cloud: 'MatrixIQ cloud', onprem: 'Own database and storage (on-premise)' };
+
+/** The installation charge for it, ₹ once before GST. Pure. */
+export const installationPrice = (settings: ModulePricingSettings, hosting: Hosting): number => (hosting === 'onprem' ? settings.installationOnPrem : settings.installationCloud);
+
+/** Annual maintenance for the customer's own database and storage. Amounts in ₹. */
+export interface BillAmc {
+  /** % of the installation charge, a year. */
+  pct: number;
+  afterYears: number;
+  /** Before GST. */
+  amount: number;
+}
+
+/** null = there is none for this hosting. Pure. */
+export function amcFor(settings: ModulePricingSettings, hosting: Hosting): BillAmc | null {
+  const amount = fromPaise(Math.round((toPaise(settings.installationOnPrem) * settings.amcPct) / 100));
+  return hosting === 'onprem' && amount > 0 ? { pct: settings.amcPct, afterYears: settings.amcAfterYears, amount } : null;
+}
+
+/** "20% of the installation charge a year (₹15,000 + GST), after year 2". Pure. */
+export function amcText(amc: BillAmc): string {
+  return `${amc.pct}% of the installation charge a year (${formatRupees(amc.amount)} + GST), ${amc.afterYears ? `after year ${amc.afterYears}` : 'from the first year'}`;
 }
 
 /* ------------------------------------ catalog ------------------------------------ */
@@ -219,6 +271,10 @@ export function pricingLines(catalog: ModulePricingCatalog, detailed = false): s
   ];
   const offer = adminOffer(catalog);
   if (offer) lines.push(`- Administration: ${offer}${settings.adminFee ? ` Below that, one fee of ${formatRupees(settings.adminFee)} a month.` : ''}`);
+  const once = (h: Hosting) => (installationPrice(settings, h) ? `${formatRupees(installationPrice(settings, h))} once` : 'no charge');
+  lines.push(`- Installation: ${once('cloud')} on the MatrixIQ cloud; ${once('onprem')} with your own database and storage (on-premise), which then has no storage charge`);
+  const amc = amcFor(settings, 'onprem');
+  if (amc) lines.push(`- Annual maintenance (AMC), only with your own database and storage: ${amcText(amc)}`);
   if (detailed) {
     for (const d of byDepartment(catalog.modules.filter((m) => !(m.isAdmin && settings.adminRuleEnabled)))) {
       lines.push(`- ${d.name}: ${d.modules.map((m) => `${m.name} (${m.included ? 'included' : m.blocked ? m.blocked.toLowerCase() : m.price ? `${formatRupees(m.price)} a month` : 'free'})`).join(', ')}`);
@@ -235,8 +291,10 @@ export function pricingLines(catalog: ModulePricingCatalog, detailed = false): s
 export interface ModuleSelection {
   modules: string[];
   users: number;
+  /** 0 with the customer's own storage. */
   storageGb: number;
   cycle: BillingCycle;
+  hosting: Hosting;
 }
 
 /** Picks modules (with what they need) or drops them (with what needs them). `also`: the others that changed. Pure. */
@@ -281,12 +339,16 @@ export function parseModuleSelection(catalog: ModulePricingCatalog, raw: unknown
     if (missing) throw new ModulePricingError(`${m.name} needs ${byKey.get(missing)?.name}. Select it too.`);
   }
   if (src.cycle !== 'monthly' && src.cycle !== 'yearly') throw new ModulePricingError('Choose monthly or yearly billing.');
+  // A page opened before there was a choice sends none: that was the MatrixIQ cloud.
+  const hosting = (src.hosting ?? 'cloud') as Hosting;
+  if (!HOSTINGS.includes(hosting)) throw new ModulePricingError('Choose where the database and storage are kept.');
   const { minUsers, storageEnabled, includedStorageGb } = catalog.settings;
   return {
     modules: catalog.modules.filter((m) => picked.has(m.key)).map((m) => m.key),
     users: whole(src.users, 'Users', minUsers, MAX_USERS),
-    storageGb: storageEnabled ? Math.max(includedStorageGb, whole(src.storageGb, 'Storage (GB)', 0, MAX_STORAGE_GB)) : includedStorageGb,
-    cycle: src.cycle
+    storageGb: hosting === 'onprem' ? 0 : storageEnabled ? Math.max(includedStorageGb, whole(src.storageGb, 'Storage (GB)', 0, MAX_STORAGE_GB)) : includedStorageGb,
+    cycle: src.cycle,
+    hosting
   };
 }
 
@@ -298,6 +360,17 @@ export interface BillModule {
   department: string;
   /** List price, ₹ per month. null = covered by the Administration fee. */
   price: number | null;
+}
+
+/** The one-time installation charge of a bill. Amounts in ₹. */
+export interface BillInstallation {
+  /** Before GST; 0 = nothing to charge. */
+  amount: number;
+  /** The organization already has it, so it isn't charged again. */
+  installed: boolean;
+  /** GST and total of the first month or year, with the installation in it. */
+  firstGst: number;
+  firstTotal: number;
 }
 
 /** A priced subscription, kept as a snapshot with every request. Amounts in ₹. */
@@ -335,16 +408,27 @@ export interface ModuleBill {
   taxable: number;
   gstRate: number;
   gst: number;
+  /** Every month or year, with GST. The installation is not in it. */
   total: number;
+  /* The next three are missing on bills saved before there was an installation charge. */
+  hosting?: Hosting;
+  installation?: BillInstallation;
+  amc?: BillAmc | null;
   /** Taxable amount per month (the discounted monthly price when paying yearly). */
   monthlyEquivalent: number;
   /** What paying yearly would save over 12 monthly payments, before GST. */
   yearlySaving: number;
 }
 
-/** What a selection costs. Unknown or blocked modules are ignored here; the server refuses them first. Pure. */
-export function priceModules(catalog: ModulePricingCatalog, selection: ModuleSelection, discount: PriceDiscount | null = null): ModuleBill {
+/**
+ * What a selection costs. Unknown or blocked modules are ignored here; the
+ * server refuses them first. `installed`: the hostings the organization
+ * already has (lib/platform/installationCharge.ts); empty for a new customer. Pure.
+ */
+export function priceModules(catalog: ModulePricingCatalog, selection: ModuleSelection, discount: PriceDiscount | null = null, installed: readonly Hosting[] = []): ModuleBill {
   const { settings } = catalog;
+  const { hosting } = selection;
+  const ownStorage = hosting === 'onprem';
   const wanted = new Set(selection.modules);
   const picked = catalog.modules.filter((m) => wanted.has(m.key) && !m.included && !m.blocked);
   const line = (m: PricedModule): BillModule => ({ key: m.key, name: m.name, department: m.department, price: m.isAdmin && settings.adminRuleEnabled ? null : m.price });
@@ -354,8 +438,9 @@ export function priceModules(catalog: ModulePricingCatalog, selection: ModuleSel
 
   const users = Math.max(settings.minUsers, Math.min(MAX_USERS, Math.floor(selection.users) || 0));
   const userRate = settings.userPricingEnabled ? settings.userPrice : 0;
-  const gb = settings.storageEnabled ? Math.max(settings.includedStorageGb, Math.min(MAX_STORAGE_GB, Math.floor(selection.storageGb) || 0)) : settings.includedStorageGb;
-  const chargedGb = gb - settings.includedStorageGb;
+  const includedGb = ownStorage ? 0 : settings.includedStorageGb;
+  const gb = ownStorage ? 0 : settings.storageEnabled ? Math.max(includedGb, Math.min(MAX_STORAGE_GB, Math.floor(selection.storageGb) || 0)) : includedGb;
+  const chargedGb = gb - includedGb;
 
   const moduleP = sum(modules);
   const userP = users * toPaise(userRate);
@@ -371,6 +456,9 @@ export function priceModules(catalog: ModulePricingCatalog, selection: ModuleSel
   const monthlyP = grossP - specialP;
   const charges = cycleCharges(monthlyP, selection.cycle, catalog.yearlyDiscountPct);
   const taxP = gstPaise(charges.taxablePaise, catalog.gstRate);
+  const isInstalled = installed.includes(hosting);
+  const installationP = isInstalled ? 0 : toPaise(installationPrice(settings, hosting));
+  const firstTaxP = gstPaise(charges.taxablePaise + installationP, catalog.gstRate);
   return {
     version: 1,
     cycle: selection.cycle,
@@ -387,7 +475,7 @@ export function priceModules(catalog: ModulePricingCatalog, selection: ModuleSel
       toFree: settings.adminRuleEnabled && !reached ? fromPaise(thresholdP - qualifyingP) : 0
     },
     users: { count: users, rate: userRate, total: fromPaise(userP) },
-    storage: { gb, includedGb: settings.includedStorageGb, chargedGb, rate: settings.storagePrice, total: fromPaise(storageP) },
+    storage: { gb, includedGb, chargedGb, rate: settings.storagePrice, total: fromPaise(storageP) },
     monthlyGross: fromPaise(grossP),
     specialDiscount: fromPaise(specialP),
     monthlySubtotal: fromPaise(monthlyP),
@@ -399,15 +487,31 @@ export function priceModules(catalog: ModulePricingCatalog, selection: ModuleSel
     gstRate: catalog.gstRate,
     gst: fromPaise(taxP),
     total: fromPaise(charges.taxablePaise + taxP),
+    hosting,
+    installation: { amount: fromPaise(installationP), installed: isInstalled, firstGst: fromPaise(firstTaxP), firstTotal: fromPaise(charges.taxablePaise + installationP + firstTaxP) },
+    amc: amcFor(settings, hosting),
     monthlyEquivalent: fromPaise(Math.round(charges.taxablePaise / charges.months)),
     yearlySaving: fromPaise(cycleCharges(monthlyP, 'yearly', catalog.yearlyDiscountPct).annualDiscountPaise)
   };
 }
 
+/** "50 GB storage", or that the customer uses their own. Pure. */
+export const storageText = (bill: ModuleBill): string => (bill.hosting === 'onprem' ? 'own database and storage' : `${bill.storage.gb.toLocaleString('en-IN')} GB storage`);
+
+/** What the installation adds to the first bill, with GST, ₹. Pure. */
+export const installationWithGst = (bill: ModuleBill): number => (bill.installation?.amount ? fromPaise(toPaise(bill.installation.firstTotal) - toPaise(bill.total)) : 0);
+
+/** "₹2,360 per month including GST, plus ₹29,500 once for installation". Pure. */
+export function payableText(bill: ModuleBill): string {
+  const once = installationWithGst(bill);
+  return `${formatRupees(bill.total)} per ${bill.cycle === 'yearly' ? 'year' : 'month'} including GST${once ? `, plus ${formatRupees(once)} once for installation` : ''}`;
+}
+
 /** Label / value rows of a bill, in the order it is worked out: summaries, emails, review pages. Pure. */
 export function billRows(bill: ModuleBill): [string, string][] {
   const n = (v: number) => v.toLocaleString('en-IN');
-  const { admin, users, storage } = bill;
+  const { admin, users, storage, installation, amc } = bill;
+  const period = bill.cycle === 'yearly' ? 'year' : 'month';
   const adminText =
     admin.mode === 'free'
       ? `FREE (${formatRupees(admin.threshold)} a month reached)`
@@ -417,7 +521,9 @@ export function billRows(bill: ModuleBill): [string, string][] {
   return [
     [`Modules (${n(bill.modules.length)})`, formatRupees(bill.moduleTotal)],
     [`Users (${n(users.count)} × ${formatRupees(users.rate)})`, formatRupees(users.total)],
-    [`Storage (${n(storage.gb)} GB${storage.includedGb ? `, ${n(storage.includedGb)} GB included` : ''} × ${formatRupees(storage.rate)})`, formatRupees(storage.total)],
+    bill.hosting === 'onprem'
+      ? ['Storage', 'Customer’s own, no charge']
+      : [`Storage (${n(storage.gb)} GB${storage.includedGb ? `, ${n(storage.includedGb)} GB included` : ''} × ${formatRupees(storage.rate)})`, formatRupees(storage.total)],
     [`${ADMIN_DEPARTMENT} (${n(admin.modules.length)})`, adminText],
     ...(bill.specialDiscount ? ([['Special discount', `−${formatRupees(bill.specialDiscount)}`]] as [string, string][]) : []),
     ['Monthly subtotal', formatRupees(bill.monthlySubtotal)],
@@ -428,7 +534,14 @@ export function billRows(bill: ModuleBill): [string, string][] {
         ] as [string, string][])
       : []),
     [`GST (${bill.gstRate}%)`, formatRupees(bill.gst)],
-    [`Payable per ${bill.cycle === 'yearly' ? 'year' : 'month'}`, formatRupees(bill.total)]
+    [`Payable per ${period}`, formatRupees(bill.total)],
+    ...(installation?.amount
+      ? ([
+          ['Installation (one time, before GST)', formatRupees(installation.amount)],
+          [`Payable for the first ${period}, with installation and GST`, formatRupees(installation.firstTotal)]
+        ] as [string, string][])
+      : []),
+    ...(amc ? ([['Annual maintenance (AMC)', amcText(amc)]] as [string, string][]) : [])
   ];
 }
 

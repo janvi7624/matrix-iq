@@ -12,6 +12,7 @@ import { loadOrgChat } from '@/lib/platform/orgChat';
 import OrgUsagePanel from '@/components/platform/OrgUsagePanel';
 import OrgCostPanel from '@/components/platform/OrgCostPanel';
 import OrgSubscriptionPanel from '@/components/platform/OrgSubscriptionPanel';
+import { installedFor } from '@/lib/platform/installationCharge';
 import { loadModulePricingOrNull } from '@/lib/platform/modulePricingStore';
 import { activeSubscription } from '@/lib/platform/quoteRequestStore';
 import OrgDetailsCard from '@/components/platform/OrgDetailsCard';
@@ -88,7 +89,7 @@ export default async function OrganizationDetailPage({
   const canViewBilling = platformCan(viewer, 'manageBilling');
   const shortName = originalSlug(org);
 
-  const [allPlans, { rules: pricingRules }, subscriptionHistory, subscription] = await Promise.all([listPlatformPlans(), getPricingRules(), listSubscriptionHistory(id, 20), activeSubscription(id).catch(() => null)]);
+  const [allPlans, { rules: pricingRules }, subscriptionHistory, subscription, installed] = await Promise.all([listPlatformPlans(), getPricingRules(), listSubscriptionHistory(id, 20), activeSubscription(id).catch(() => null), installedFor(id)]);
   // The fixed plan it was sold before module-based pricing, if it is still on one.
   const fixedPlan = allPlans.find((x) => x.id === p.plan) ?? null;
   const billing = readOrgBilling(p);
@@ -100,8 +101,9 @@ export default async function OrganizationDetailPage({
   /** What a change starts from: the agreed subscription, else the modules on today. */
   const currentSelection = async (): Promise<Partial<ModuleSelection>> => {
     const agreed = subscription?.pricing;
-    if (agreed) return { modules: [...agreed.modules, ...agreed.admin.modules].map((m) => m.key), users: agreed.users.count, storageGb: agreed.storage.gb, cycle: agreed.cycle };
-    return { modules: (await loadOrgScreens(org.id)).on, users: Math.max(1, org.user_count), cycle: billing.cycle };
+    const hosting = agreed?.hosting ?? (installed.includes('onprem') ? 'onprem' : 'cloud');
+    if (agreed) return { modules: [...agreed.modules, ...agreed.admin.modules].map((m) => m.key), users: agreed.users.count, storageGb: agreed.storage.gb, cycle: agreed.cycle, hosting };
+    return { modules: (await loadOrgScreens(org.id)).on, users: Math.max(1, org.user_count), cycle: billing.cycle, hosting };
   };
   const serviceEnding = service.phase === 'grace' || service.phase === 'stopped';
 
@@ -206,6 +208,7 @@ export default async function OrganizationDetailPage({
               earlier={p.plan ? { monthly: oldMonthly() } : null}
               initial={await currentSelection()}
               initialDiscount={subscription ? billing.discount : null}
+              installed={installed}
               adjustments={await moduleBillAdjustments(org.id, (billing.custom?.modules ?? fixedPlan?.modules ?? []) as string[])}
               canEdit={canManage}
             />

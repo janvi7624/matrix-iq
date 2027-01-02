@@ -7,7 +7,7 @@ import ModulePlanBuilder from '@/components/pricing/ModulePlanBuilder';
 import { useModulePlan } from '@/components/pricing/useModulePlan';
 import Select from '@/components/ui/Select';
 import { useToast } from '@/components/ui/ToastProvider';
-import type { ModulePricingCatalog, ModuleSelection } from '@/lib/platform/modulePricing';
+import type { Hosting, ModulePricingCatalog, ModuleSelection } from '@/lib/platform/modulePricing';
 import { parseCharges, quoteOf, type QuoteCharge } from '@/lib/platform/moduleQuote';
 import type { PriceDiscount } from '@/lib/platform/subscriptionPricing';
 import Link from '@/components/ui/AppLink';
@@ -51,7 +51,8 @@ export default function QuoteBuilder({
   prefill
 }: {
   catalog: ModulePricingCatalog;
-  organizations: { id: string; name: string }[];
+  /** `installed`: hostings it already has, so their installation isn't quoted again. */
+  organizations: { id: string; name: string; installed: Hosting[] }[];
   /** yyyy-mm-dd, set by the page. */
   defaultValidUntil: string;
   prefill?: QuotePrefill | null;
@@ -67,7 +68,7 @@ export default function QuoteBuilder({
     notes: prefill?.notes ?? ''
   });
   const [services, setServices] = useState<Line[]>([{ description: 'Dedicated support', amount: '' }]);
-  const [oneTime, setOneTime] = useState<Line[]>([{ description: 'Setup & onboarding', amount: '' }, { description: 'Integration', amount: '' }]);
+  const [oneTime, setOneTime] = useState<Line[]>([{ description: 'Integration', amount: '' }]);
   const [type, setType] = useState<PriceDiscount['type']>('percent');
   const [value, setValue] = useState('');
   const [busy, setBusy] = useState(false);
@@ -75,7 +76,7 @@ export default function QuoteBuilder({
   const discountValue = Number(value || 0);
   const discountError = !Number.isFinite(discountValue) || discountValue < 0 ? 'Discount must be 0 or more.' : type === 'percent' && discountValue > 100 ? 'Discount: at most 100%.' : '';
   const discount = useMemo<PriceDiscount | null>(() => (!discountError && discountValue > 0 ? { type, value: discountValue } : null), [type, discountValue, discountError]);
-  const plan = useModulePlan(catalog, prefill?.selection, discount);
+  const plan = useModulePlan(catalog, prefill?.selection, discount, organizations.find((o) => o.id === form.organizationId)?.installed);
   const monthly = useMemo(() => readCharges(services, 'services', 'Monthly charge'), [services]);
   const once = useMemo(() => readCharges(oneTime, 'oneTime', 'One-time charge'), [oneTime]);
   const quote = useMemo(() => quoteOf(plan.bill, monthly.charges, once.charges), [plan.bill, monthly.charges, once.charges]);
@@ -116,7 +117,7 @@ export default function QuoteBuilder({
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   };
   const hasAdmin = catalog.modules.some((m) => m.isAdmin);
-  const extrasStep = 2 + (hasAdmin ? 4 : 3);
+  const extrasStep = 2 + (hasAdmin ? 5 : 4);
   const orgName = organizations.find((o) => o.id === form.organizationId)?.name;
 
   const customerStep = (
@@ -207,7 +208,7 @@ export default function QuoteBuilder({
             ) : (
               <span className={q.hint}>
                 {plan.bill.specialDiscount > 0 && <span className={q.saving}>Saves {formatRupees(plan.bill.specialDiscount)} a month. </span>}
-                Off the modules, users, storage and Administration, not off the charges below.
+                Off the modules, users, storage and Administration, not off the installation or the charges below.
               </span>
             )}
           </div>

@@ -65,9 +65,9 @@ The Platform UI catches this, shows the code dialog, calls `POST /api/platform/a
 | PUT | `/api/platform/modules/[key]` | `manageModules` | Module fields | Updated module |
 | GET | `/api/platform/modules/[key]/releases` | `viewOrganizations` | — | Releases, newest first |
 | POST | `/api/platform/modules/[key]/releases` | `manageModules` | `{ version, notes }` | `201`. The version is unique per module. |
-| GET | `/api/platform/module-pricing` | Any Platform role | — | Every sidebar module with its price and status, and the user, storage, Administration, yearly-discount and GST settings |
+| GET | `/api/platform/module-pricing` | Any Platform role | — | Every sidebar module with its price and status, and the user, storage, Administration, installation, AMC, yearly-discount and GST settings |
 | PUT | `/api/platform/module-pricing` | `managePlans` | `{ modules: [{ key, price, status }] }` and/or `{ settings, yearlyDiscountPct, gstRate }` | The catalog as it is now. Audited. |
-| PUT | `/api/platform/organizations/[id]/subscription` | `manageOrganizations` | `{ requestId }` or `{ selection, discount }` | Turns on a module-based subscription; priced on the server. Audited. |
+| PUT | `/api/platform/organizations/[id]/subscription` | `manageOrganizations` | `{ requestId }` or `{ selection, discount }`; `selection` is `{ modules, users, storageGb, cycle, hosting }`, with `hosting` `cloud` or `onprem` (the customer’s own database and storage) | Turns on a module-based subscription; priced on the server. Audited. |
 | POST | `/api/settings/billing/subscription` | Organization's top admin | `{ selection, message }` | `201`. A request for the Platform; nothing changes until it is activated. |
 | GET | `/api/platform/plans` | Any Platform role | — | Plans, including archived ones |
 | POST | `/api/platform/plans` | `managePlans` | Plan fields (`parsePlanInput`, `lib/platform/planStore.ts`) | `201` |

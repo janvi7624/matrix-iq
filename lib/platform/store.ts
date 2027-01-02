@@ -208,6 +208,8 @@ export interface OrganizationProfile {
   custom?: unknown;
   /** Features paid for on top of the plan (OrgAddOn[]). */
   addOns?: unknown;
+  /** The one-time installation charge that was agreed (lib/platform/installationCharge.ts AgreedInstallation). */
+  installation?: unknown;
   gstin?: string;
   address?: string;
   contactName?: string;

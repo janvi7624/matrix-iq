@@ -5,6 +5,7 @@ import { isUuid } from '@/lib/db';
 import { getPlatformViewerFromCookies, platformCan } from '@/lib/platform/viewer';
 import { findQuoteRequest, QUOTE_REQUEST_STATUS_LABEL } from '@/lib/platform/quoteRequestStore';
 import { listOrganizations } from '@/lib/platform/store';
+import { payableText } from '@/lib/platform/modulePricing';
 import { formatRupees } from '@/lib/platform/subscriptionPricing';
 import ActivateRequest from '@/components/platform/ActivateRequest';
 import QuoteRequestStatusActions from '@/components/platform/QuoteRequestStatusActions';
@@ -85,7 +86,8 @@ export default async function SubscriptionRequestPage({ params }: { params: Prom
           {bill && <section className={styles.card}><PriceSummary bill={bill} title="Price" /></section>}
           {canActivate && bill && (
             <Section title="Activate" description="At the price shown above.">
-              <ActivateRequest requestId={r.id} total={bill.total} cycle={bill.cycle} own={r.organization_id ? { id: r.organization_id, name: r.organization_name ?? r.company } : null} organizations={organizations} />
+              {bill.hosting === 'onprem' && <p className={styles.hint} style={{ marginTop: 0 }}>This customer will use their own database and storage. Connect them on the organization’s Infrastructure tab.</p>}
+              <ActivateRequest requestId={r.id} payable={payableText(bill)} own={r.organization_id ? { id: r.organization_id, name: r.organization_name ?? r.company } : null} organizations={organizations} />
             </Section>
           )}
         </div>

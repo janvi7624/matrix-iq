@@ -181,7 +181,7 @@ export async function createOrganization(
         loginUrl
       });
     });
-    if (bill) await activateSubscription({ orgId, bill, by: actor.email, requestId: input.requestId });
+    if (bill) await activateSubscription({ orgId, bill, by: actor.email, requestId: input.requestId, isNew: true });
     else if (input.screens) await applyNewOrgScreens(orgId, input.screens, actor.email);
   } catch (error) {
     await abandonOrganization(orgId).catch(() => {});
@@ -195,7 +195,7 @@ export async function createOrganization(
     actorEmail: actor.email,
     organizationId: orgId,
     action: 'Organization created',
-    details: { slug: input.slug, name: input.name, ...(bill ? { modules: [...bill.modules, ...bill.admin.modules].map((m) => m.key), users: bill.users.count, storageGb: bill.storage.gb, cycle: bill.cycle, monthlySubtotal: bill.monthlySubtotal, request: input.requestId } : { plan: input.plan, screens: input.screens }), trialDays: input.trialDays, admin: input.adminUsername, adminEmail: input.adminEmail },
+    details: { slug: input.slug, name: input.name, ...(bill ? { modules: [...bill.modules, ...bill.admin.modules].map((m) => m.key), users: bill.users.count, storageGb: bill.storage.gb, hosting: bill.hosting, installation: bill.installation?.amount, cycle: bill.cycle, monthlySubtotal: bill.monthlySubtotal, request: input.requestId } : { plan: input.plan, screens: input.screens }), trialDays: input.trialDays, admin: input.adminUsername, adminEmail: input.adminEmail },
     ip: actor.ip
   });
   return { id: orgId, loginUrl, adminUsername: input.adminUsername, tempPassword };

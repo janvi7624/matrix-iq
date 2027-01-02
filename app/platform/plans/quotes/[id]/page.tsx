@@ -4,6 +4,7 @@ import { isUuid } from '@/lib/db';
 import { getPlatformViewerFromCookies, platformCan } from '@/lib/platform/viewer';
 import { findQuote, QUOTE_STATUS_LABEL } from '@/lib/platform/subscriptionStore';
 import { getGstSettings } from '@/lib/platform/billing';
+import { storageText } from '@/lib/platform/modulePricing';
 import { isModuleQuote } from '@/lib/platform/moduleQuote';
 import { formatRupees, priceToJson } from '@/lib/platform/subscriptionPricing';
 import PlanQuoteBreakdown from '@/components/platform/PlanQuoteBreakdown';
@@ -59,7 +60,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
           <div>
             <div className={styles.muted}>Subscription</div>
             <strong>{old ? 'Earlier price list' : `${picked.length.toLocaleString('en-IN')} modules`}</strong>
-            <div className={styles.muted}>{quote.employees.toLocaleString('en-IN')} users{bill ? ` · ${bill.storage.gb.toLocaleString('en-IN')} GB storage` : ''} · billed {quote.cycle}</div>
+            <div className={styles.muted}>{quote.employees.toLocaleString('en-IN')} users{bill ? ` · ${storageText(bill)}` : ''} · billed {quote.cycle}</div>
             <div className={styles.muted}>Valid until {quote.valid_until ?? '—'}</div>
           </div>
         </div>

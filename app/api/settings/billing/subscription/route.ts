@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { findOrganization } from '@/lib/platform/store';
 import { orgBillingUser } from '@/lib/orgBillingAccess';
 import { ModulePricingError, parseModuleSelection, priceModules, publicCatalog } from '@/lib/platform/modulePricing';
+import { installedFor } from '@/lib/platform/installationCharge';
 import { loadModulePricing } from '@/lib/platform/modulePricingStore';
 import { replaceOpenRequests } from '@/lib/platform/quoteRequestStore';
 import { takeRateLimitSlots } from '@/lib/platform/rateLimits';
@@ -25,7 +26,7 @@ export async function POST(request: NextRequest) {
   const body = await request.json().catch(() => null);
   try {
     const catalog = publicCatalog(await loadModulePricing());
-    const bill = priceModules(catalog, parseModuleSelection(catalog, body?.selection));
+    const bill = priceModules(catalog, parseModuleSelection(catalog, body?.selection), null, await installedFor(orgId));
     const org = await findOrganization(orgId);
     if (!org) return NextResponse.json({ error: 'Not found' }, { status: 404 });
     const row = await ingestQuoteRequest({
