@@ -1,5 +1,6 @@
 import Link from '@/components/ui/AppLink';
 import { ArrowRight } from 'lucide-react';
+import { CATEGORY_LINK } from '@/lib/landingContent';
 import { adminOffer, type ModulePricingCatalog } from '@/lib/platform/modulePricing';
 import PricingBuilder from './PricingBuilder';
 import { SiteFooter } from './LandingPage';
@@ -24,7 +25,8 @@ export default function PricingPage({ catalog }: { catalog: ModulePricingCatalog
       <SiteHeader current="pricing" />
       <PublicSceneClaim preset="pricing" />
 
-      <main id="main" tabIndex={-1}>
+      {/* story: see-through section backgrounds, so the 3D ball is never cut off. */}
+      <main id="main" tabIndex={-1} className={base.story}>
         <section className={styles.hero} aria-labelledby="pricing-title">
           <div className={base.container}>
             <h1 id="pricing-title" className={styles.title}>Pay only for the modules you use</h1>
@@ -59,6 +61,7 @@ export default function PricingPage({ catalog }: { catalog: ModulePricingCatalog
                 </details>
               ))}
             </div>
+            <p style={{ margin: '20px 0 0' }}><Link href={CATEGORY_LINK.href} className={base.textLink} style={{ paddingLeft: 0 }}>{CATEGORY_LINK.label}</Link></p>
           </div>
         </section>
 

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
-import { publicScene, usePublicScene } from './publicScene';
+import { footerFade, publicScene, usePublicScene } from './publicScene';
 
 // The homepage's motion for the /features pages: the shared 3D network
 // connects on load, sits beside the hero, then drifts behind each section as
@@ -96,7 +96,7 @@ export default function FeatureMotion() {
         rig.scale = scale;
       }
       rig.burst = lerp(from.rig.burst, to.rig.burst);
-      publicScene.setOpacity(mobile ? (inHero ? 0.55 : lerp(from.op, to.op) * 0.35) : lerp(from.op, to.op));
+      publicScene.setOpacity((mobile ? (inHero ? 0.55 : lerp(from.op, to.op) * 0.35) : lerp(from.op, to.op)) * footerFade());
     };
     const onScroll = () => {
       if (!frame) frame = window.requestAnimationFrame(update);

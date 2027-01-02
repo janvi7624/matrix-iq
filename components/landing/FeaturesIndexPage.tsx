@@ -1,6 +1,7 @@
 import Link from '@/components/ui/AppLink';
 import { ArrowRight, ChevronRight, Sparkles } from 'lucide-react';
 import { FEATURE_PAGES } from '@/lib/featurePages';
+import { CATEGORY_LINK } from '@/lib/landingContent';
 import { SiteFooter } from './LandingPage';
 import SiteHeader from './SiteHeader';
 import FeatureMotion from './FeatureMotion';
@@ -50,6 +51,7 @@ export default function FeaturesIndexPage() {
                 </Link>
               ))}
             </div>
+            <p style={{ margin: '20px 0 0' }}><Link href={CATEGORY_LINK.href} className={base.textLink} style={{ paddingLeft: 0 }}>{CATEGORY_LINK.label}</Link></p>
           </div>
         </section>
 

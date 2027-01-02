@@ -1,4 +1,4 @@
-import { CONNECTED, CONTROL, HERO, SITE } from '../landingContent';
+import { CATEGORY_LINK, GETTING_STARTED, CONNECTED, CONTROL, HERO, SITE } from '../landingContent';
 
 // The About, Contact, Terms and Privacy pages. One source for the web page
 // (components/landing/InfoPage.tsx) and its Markdown copy (./markdown.ts).
@@ -43,8 +43,9 @@ export const INFO_PAGES: InfoPageContent[] = [
       {
         title: 'Who it is for',
         body: ['Businesses that sell, deliver and support projects, products or solutions, and want sales, delivery, partners and back office on one system.'],
-        links: [{ label: 'Business management software for project-based businesses', href: '/business-management-software-india' }, { label: 'See all features', href: '/features' }, { label: 'See pricing', href: '/pricing' }]
+        links: [CATEGORY_LINK, { label: 'See all features', href: '/features' }, { label: 'See pricing', href: '/pricing' }]
       },
+      { title: 'How you get started', steps: true, points: GETTING_STARTED, links: [{ label: 'Request a demo', href: '/request-demo' }] },
       {
         title: 'How your data is protected',
         points: CONTROL.items.filter((i) => ['shield', 'history', 'lock', 'stamp'].includes(i.icon)).map((i) => `${i.title}: ${i.body}`)

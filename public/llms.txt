@@ -2,7 +2,7 @@
 
 > MatrixIQ is an AI-powered business management platform developed by NANTA TECH LIMITED (Ahmedabad, India). It connects sales, project delivery, people and finance in one web application, so every lead, task, approval and payment is tracked from first lead to final payment.
 
-MatrixIQ is offered to organizations as a hosted, multi-user web application that works on desktop, tablet and phone and can be installed like an app. Access is controlled per role, per department and per tab, and every status change is recorded in an audit trail.
+MatrixIQ is offered to organizations as a hosted, multi-user web application that works in the browser on desktop, tablet and phone. No app store installation is required; users can add it to their home screen from the browser menu for quick access. Access is controlled per role, per department and per tab, and every status change is recorded in an audit trail.
 
 ## Who it is for
 
