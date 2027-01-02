@@ -1,7 +1,8 @@
 import { Model, Op, QueryTypes, Transaction } from 'sequelize';
 import { normalizeTermsChoice } from './quotationTerms';
 import { QuotationEffectiveStatus, QuotationRecord, QuotationStatus } from './types';
-import { computeQuotationPrefix, formatQuotationNumber } from './quotationNumber';
+import { computeQuotationPrefix, formatQuotationNumber, quotationCompanyCode } from './quotationNumber';
+import { getAppConfig } from './appConfigStore';
 import { DomainKey } from './types';
 import { db, isUuid, sequelize } from './db';
 import { sqlOrgId } from './tenant/scoping';
@@ -151,8 +152,10 @@ async function nextQuotationNumber(prefix: string, now: Date, transaction?: Tran
   const day = now.getDate();
   const dateOnly = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 
+  // Read before the sequence is claimed, so a failed read burns no number.
+  const code = quotationCompanyCode(await getAppConfig());
   const sequence = await nextSequenceForDay(dateOnly, transaction);
-  return formatQuotationNumber(prefix, year, month, day, sequence);
+  return formatQuotationNumber(code, prefix, year, month, day, sequence);
 }
 
 // options.transaction: run the number draw and the insert inside the caller's

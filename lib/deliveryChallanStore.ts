@@ -2,6 +2,7 @@ import { Model, Op } from 'sequelize';
 import { DcLineItem, DeliveryChallanRecord } from './types';
 import { db, isUuid, sequelize } from './db';
 import { getAppConfig } from './appConfigStore';
+import { quotationCompanyCode } from './quotationNumber';
 import { resolveVisibilityScope } from './departmentScope';
 
 const FIELDS = [
@@ -222,7 +223,7 @@ export async function nextDcNumber(): Promise<string> {
   // default findAll (which excludes deleted rows) could recompute a number
   // that collides with one a deleted row still physically holds.
   const [rows, config] = await Promise.all([db.DeliveryChallan.findAll({ attributes: ['dc_number'], paranoid: false }), getAppConfig()]);
-  const prefix = config.dcNumberPrefix || 'NT-DC-';
+  const prefix = config.dcNumberPrefix || `${quotationCompanyCode(config)}-DC-`;
   const escapedPrefix = prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const pattern = new RegExp(`^${escapedPrefix}(\\d+)$`);
   const max = rows.reduce((acc, r) => {

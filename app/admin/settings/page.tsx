@@ -24,6 +24,7 @@ import SearchInput from '@/components/ui/SearchInput';
 import Select from '@/components/ui/Select';
 import ErrorState from '@/components/ui/ErrorState';
 import { Skeleton, SkeletonForm } from '@/components/ui/Skeleton';
+import { formatQuotationNumber, quotationCompanyCode } from '@/lib/quotationNumber';
 import { useToast } from '@/components/ui/ToastProvider';
 import calcStyles from '@/components/calculator.module.css';
 import s from './settingsPage.module.css';
@@ -227,9 +228,9 @@ export default function ApplicationSettingsPage() {
       case 'numbering':
         return (
           <div className={s.group}>
-            <TextSetting id="st-dc" label="Delivery Challan prefix" help="Added in front of every new Delivery Challan number." value={c.dcNumberPrefix} onChange={(v) => set('dcNumberPrefix', v)} />
+            <TextSetting id="st-dc" label="Delivery Challan prefix" help="Added in front of every new Delivery Challan number. Its first part is your company code, which quotation numbers use too." value={c.dcNumberPrefix} onChange={(v) => set('dcNumberPrefix', v)} />
             <div className={s.note}>
-              Quotation numbers keep their fixed NT-&lt;domain&gt;-DD/MM/YYYY/### format for now — changing that format touches active parsing logic across the calculator and isn&apos;t safe to make config-driven yet.
+              New quotations are numbered {quotationCompanyCode(c)}-&lt;domain&gt;-DD/MM/YYYY/###, for example <strong>{formatQuotationNumber(quotationCompanyCode(c), 'GEN', 2027, 1, 15, 1)}</strong>. Quotations already saved keep their numbers.
             </div>
           </div>
         );

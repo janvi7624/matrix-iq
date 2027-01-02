@@ -8,7 +8,7 @@ import Link from '@/components/ui/AppLink';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { composeQuote } from '@/lib/calculations';
 import { generateQuotationPdf } from '@/lib/pdf';
-import { computeQuotationPrefix, generateDraftQuotationNumber, refreshDraftQuotationNumber } from '@/lib/quotationNumber';
+import { computeQuotationPrefix, generateDraftQuotationNumber, quotationCompanyCode, refreshDraftQuotationNumber } from '@/lib/quotationNumber';
 import { AvProjectType, CartItem, CostInputs, CustomProduct, Discount, DomainKey, DomainResult, LineItem, ProjectRecord, PublicAppConfig, QuotationDetails, QuotationRecord, UserRole } from '@/lib/types';
 import { getRoomSuggestions } from '@/lib/roomSuggestions';
 import { selectAllOnFocus } from '@/lib/numberInputHelpers';
@@ -77,9 +77,10 @@ export interface CurrentUser {
   role: UserRole;
 }
 
-function defaultDetails(currentUser: CurrentUser): QuotationDetails {
+// companyCode is '' until the organization's settings have loaded.
+function defaultDetails(currentUser: CurrentUser, companyCode = ''): QuotationDetails {
   return {
-    quotationNumber: generateDraftQuotationNumber(computeQuotationPrefix([])),
+    quotationNumber: generateDraftQuotationNumber(companyCode, computeQuotationPrefix([])),
     preparedBy: currentUser.name,
     preparedByPhone: currentUser.phone,
     preparedByEmail: currentUser.email,
@@ -155,8 +156,7 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
   const [details, setDetails] = useState<QuotationDetails>(() => {
     const blank = defaultDetails(currentUser);
     if (!restored) return blank;
-    const domains = [...restored.cartItems.map((i) => i.domainKey), ...(restored.domain ? [restored.domain as DomainKey] : [])];
-    return { ...blank, ...restored.details, quotationNumber: generateDraftQuotationNumber(computeQuotationPrefix(domains)) };
+    return { ...blank, ...restored.details, quotationNumber: '' };
   });
   const [cartItems, setCartItems] = useState<CartItem[]>(restored?.cartItems ?? []);
   const [discounts, setDiscounts] = useState<Discount[]>(restored?.discounts ?? []);
@@ -176,6 +176,7 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
   const [savedQuotation, setSavedQuotation] = useState<{ id: string; quotation_number: string } | null>(null);
   const [movingToDemo, setMovingToDemo] = useState(false);
   const [publicConfig, setPublicConfig] = useState<PublicAppConfig | null>(null);
+  const companyCode = publicConfig ? quotationCompanyCode(publicConfig) : '';
   const [overrides, setOverrides] = useState<OverrideMap>(new Map());
   const [overridesLoaded, setOverridesLoaded] = useState(false);
 
@@ -516,8 +517,15 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
 
   function patchQuotationNumberForDomains(domains: DomainKey[]) {
     const prefix = computeQuotationPrefix(domains);
-    setDetails((d) => ({ ...d, quotationNumber: refreshDraftQuotationNumber(d.quotationNumber, prefix) }));
+    setDetails((d) => ({ ...d, quotationNumber: refreshDraftQuotationNumber(d.quotationNumber, companyCode, prefix) }));
   }
+
+  // The draft number needs the organization's own code, so it is filled in once
+  // the settings arrive.
+  useEffect(() => {
+    if (companyCode) patchQuotationNumberForDomains(activeDomains);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [companyCode]);
 
   function handleDomainChange(next: DomainKey | '') {
     setDomain(next);
@@ -757,7 +765,7 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
       // (proposalValue.attachmentUrls) and IS the deliverable. Logging it is
       // the whole job here.
       if (quotationMode === 'proposal') return;
-      const quotationNumber = record?.quotation_number || details.quotationNumber || generateDraftQuotationNumber(computeQuotationPrefix(activeDomains));
+      const quotationNumber = record?.quotation_number || details.quotationNumber || generateDraftQuotationNumber(companyCode || 'QT', computeQuotationPrefix(activeDomains));
       await generateQuotationPdf({
         quotationNumber,
         preparedBy: details.preparedBy,
@@ -805,7 +813,7 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
     const keptPreparedBy = revisingFrom
       ? { preparedBy: details.preparedBy, preparedByPhone: details.preparedByPhone, preparedByEmail: details.preparedByEmail, preparedByUserId: details.preparedByUserId }
       : projectOwner ? preparedByFields(projectOwner) : {};
-    setDetails({ ...defaultDetails(currentUser), ...keptPreparedBy });
+    setDetails({ ...defaultDetails(currentUser, companyCode), ...keptPreparedBy });
     setCartItems([]);
     setDiscounts([]);
     setCustomProducts([]);
