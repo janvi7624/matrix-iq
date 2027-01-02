@@ -9,6 +9,8 @@
 
 export interface NumberSeriesDef {
   key: string;
+  /** The screens that hand out this number; the series is offered when the organization has any of them. */
+  screens: readonly string[];
   group: string;
   label: string;
   /** What the number looks like after the prefix, in words. */
@@ -26,6 +28,7 @@ const running = (prefix: string) => `${prefix}0001`;
 export const NUMBER_SERIES = [
   {
     key: 'quotation',
+    screens: ['quotation', 'interior-design'],
     group: 'Sales',
     label: 'Quotation',
     help: 'Followed by the product code, the date and that day’s running number.',
@@ -36,6 +39,7 @@ export const NUMBER_SERIES = [
   {
     // Stored in its own older column, app_config.dcNumberPrefix.
     key: 'deliveryChallan',
+    screens: ['backoffice'],
     group: 'Back office',
     label: 'Delivery Challan',
     help: 'Followed by a running number.',
@@ -43,11 +47,12 @@ export const NUMBER_SERIES = [
     maxLength: 12,
     example: running
   },
-  { key: 'tmsProject', group: 'TMS', label: 'Project', help: 'Followed by a running number.', defaultPrefix: 'TMS-PRJ-', maxLength: 12, example: running },
-  { key: 'bomRequest', group: 'TMS', label: 'BOM request', help: 'Followed by a running number.', defaultPrefix: 'BOM-', maxLength: 12, example: running },
-  { key: 'procurement', group: 'TMS', label: 'Procurement', help: 'Followed by a running number.', defaultPrefix: 'PROC-', maxLength: 12, example: running },
+  { key: 'tmsProject', screens: ['tms-projects'], group: 'TMS', label: 'Project', help: 'Followed by a running number.', defaultPrefix: 'TMS-PRJ-', maxLength: 12, example: running },
+  { key: 'bomRequest', screens: ['tms-bom-requests'], group: 'TMS', label: 'BOM request', help: 'Followed by a running number.', defaultPrefix: 'BOM-', maxLength: 12, example: running },
+  { key: 'procurement', screens: ['tms-procurement'], group: 'TMS', label: 'Procurement', help: 'Followed by a running number.', defaultPrefix: 'PROC-', maxLength: 12, example: running },
   {
     key: 'partner',
+    screens: ['partners', 'partner-workspace'],
     group: 'Partners & support',
     label: 'Partner code',
     help: 'Followed by the department (AI, ROB, AV or ALL) when there is one, then a running number.',
@@ -57,6 +62,7 @@ export const NUMBER_SERIES = [
   },
   {
     key: 'supportTicket',
+    screens: ['support-tickets', 'partner-support'],
     group: 'Partners & support',
     label: 'Support ticket',
     help: 'Followed by the year and a running number that restarts every year.',
@@ -64,9 +70,10 @@ export const NUMBER_SERIES = [
     maxLength: 12,
     example: (p, d) => `${p}${d.getFullYear()}-0001`
   },
-  { key: 'travelRequest', group: 'HR & accounts', label: 'Travel request', help: 'Followed by a running number.', defaultPrefix: 'TR-', maxLength: 12, example: running },
+  { key: 'travelRequest', screens: ['travel-schedule'], group: 'HR & accounts', label: 'Travel request', help: 'Followed by a running number.', defaultPrefix: 'TR-', maxLength: 12, example: running },
   {
     key: 'jobOpening',
+    screens: ['hr-hiring'],
     group: 'HR & accounts',
     label: 'Job opening',
     help: 'Followed by a running number, which carries on when the prefix changes.',
@@ -76,6 +83,7 @@ export const NUMBER_SERIES = [
   },
   {
     key: 'reimbursementSheet',
+    screens: ['reimbursement'],
     group: 'HR & accounts',
     label: 'Reimbursement sheet',
     help: 'Followed by the employee ID, the year and the month.',
@@ -85,6 +93,7 @@ export const NUMBER_SERIES = [
   },
   {
     key: 'officeExpenseVoucher',
+    screens: ['office-operation-expenses'],
     group: 'HR & accounts',
     label: 'Office expense voucher',
     help: 'Followed by the year and month. Worked out at each export, so older months also show the new prefix.',

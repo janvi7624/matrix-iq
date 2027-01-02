@@ -3,14 +3,16 @@ import { getAppConfig, updateAppConfig } from '@/lib/appConfigStore';
 import { apiErrorResponse } from '@/lib/apiError';
 import { requireAdminAreaViewer } from '@/lib/adminRouteViewer';
 import { NUMBER_SERIES, numberPrefixError } from '@/lib/numberSeries';
+import { listOrgScreensOn } from '@/lib/moduleConfigStore';
 
 // Base auth + admin/superadmin/manager gating happens in proxy.ts (matcher: /api/admin/:path*).
 export async function GET(request: NextRequest) {
   const viewer = await requireAdminAreaViewer(request);
   if (viewer instanceof NextResponse) return viewer;
   try {
-    const config = await getAppConfig();
-    return NextResponse.json(config);
+    // screens: which modules the organization has, so the page shows only their settings.
+    const [config, screens] = await Promise.all([getAppConfig(), listOrgScreensOn()]);
+    return NextResponse.json({ ...config, screens });
   } catch (error) {
     return apiErrorResponse(error);
   }

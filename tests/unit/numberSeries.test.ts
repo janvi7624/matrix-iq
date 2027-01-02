@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { cleanNumberSeries, DEFAULT_NUMBER_SERIES, nextInSeries, NUMBER_SERIES, numberPrefixError, resolveNumberSeries, seriesPrefix } from '../../lib/numberSeries';
 import { formatQuotationNumber, generateDraftQuotationNumber, isDraftQuotationNumber, refreshDraftQuotationNumber } from '../../lib/quotationNumber';
 import { partnerCodePrefix } from '../../lib/partnerCode';
+import { DEFAULT_MODULE_CATALOG, moduleForNavKey } from '../../lib/moduleCatalog';
 import { orgAppConfigSeed, validateNewOrganization } from '../../lib/platform/createOrganization';
 
 describe('number series prefixes', () => {
@@ -13,6 +14,9 @@ describe('number series prefixes', () => {
     expect(resolveNumberSeries(null)).toEqual(DEFAULT_NUMBER_SERIES);
     expect(seriesPrefix(null, 'quotation')).toBe('NT-');
     expect(seriesPrefix({}, 'partner')).toBe('PTR-');
+  });
+  it('every series names real screens, or it would never be offered in Settings', () => {
+    for (const d of NUMBER_SERIES) for (const screen of d.screens) expect(moduleForNavKey(screen, DEFAULT_MODULE_CATALOG), screen).not.toBeNull();
   });
   it('every default passes its own rules', () => {
     for (const d of NUMBER_SERIES) expect(numberPrefixError(d.key, d.defaultPrefix)).toBe('');

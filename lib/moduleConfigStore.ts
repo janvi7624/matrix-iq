@@ -1151,6 +1151,16 @@ export async function listModuleConfigs(): Promise<ModuleConfigRecord[]> {
   });
 }
 
+/**
+ * The screens the current organization has, whoever is asking: its plan or an
+ * add-on includes the module and the screen is switched on — the same answer
+ * Platform → Organization → Modules shows.
+ */
+export async function listOrgScreensOn(): Promise<string[]> {
+  const enabled = (await listModuleConfigs()).filter((m) => m.enabled);
+  return (await filterEntitledTiles(enabled)).map((m) => m.key);
+}
+
 // What Dashboard actually renders — enabled modules visible to this role AND
 // (for the handful of department-gated modules, e.g. TMS) this department.
 // `department` is optional so every pre-Section-TMS call site keeps

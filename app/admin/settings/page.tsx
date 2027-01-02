@@ -42,22 +42,32 @@ type SectionKey =
   | 'reimbursement'
   | 'notifications';
 
-const SECTIONS: { key: SectionKey; title: string; description: string; icon: LucideIcon }[] = [
+/** The module screens each message template is about; a template not listed here is always shown. */
+const TEMPLATE_SCREENS: Record<string, readonly string[]> = {
+  demo_approval_pending: ['demo-schedule'],
+  dc_generated: ['backoffice'],
+  material_return_pending: ['backoffice']
+};
+
+/**
+ * `screens`: the module screens a section is about. It is listed only when the
+ * organization has one of them; a section without `screens` is always listed.
+ */
+const SECTIONS: { key: SectionKey; title: string; description: string; icon: LucideIcon; screens?: readonly string[] }[] = [
   { key: 'company', title: 'Company', description: 'Name, registration and contact details', icon: Building2 },
   { key: 'bank', title: 'Bank details', description: 'Printed on quotations and invoices', icon: Landmark },
   { key: 'tax', title: 'Currency & tax', description: 'Currency, tax label and default rate', icon: Percent },
-  { key: 'terms', title: 'Quotation terms', description: 'Terms & conditions on every PDF', icon: FileText },
-  { key: 'numbering', title: 'Number series', description: 'Prefixes for every document number', icon: Hash },
-  { key: 'marketing', title: 'Marketing', description: 'Who new requests are assigned to', icon: Megaphone },
-  { key: 'tms', title: 'TMS', description: 'BOM finance approval', icon: Wrench },
-  { key: 'partners', title: 'Partners', description: 'Who can create partner accounts', icon: Handshake },
-  { key: 'reimbursement', title: 'Reimbursement', description: 'Monthly submission deadline', icon: Receipt },
-  { key: 'notifications', title: 'Notifications', description: 'Message templates', icon: Bell }
+  { key: 'terms', title: 'Quotation terms', description: 'Terms & conditions on every PDF', icon: FileText, screens: ['quotation', 'interior-design'] },
+  { key: 'numbering', title: 'Number series', description: 'Prefixes for every document number', icon: Hash, screens: NUMBER_SERIES.flatMap((d) => [...d.screens]) },
+  { key: 'marketing', title: 'Marketing', description: 'Who new requests are assigned to', icon: Megaphone, screens: ['marketing-requests'] },
+  { key: 'tms', title: 'TMS', description: 'BOM finance approval', icon: Wrench, screens: ['tms-bom-requests'] },
+  { key: 'partners', title: 'Partners', description: 'Who can create partner accounts', icon: Handshake, screens: ['partners', 'partner-workspace'] },
+  { key: 'reimbursement', title: 'Reimbursement', description: 'Monthly submission deadline', icon: Receipt, screens: ['reimbursement'] },
+  { key: 'notifications', title: 'Notifications', description: 'Message templates', icon: Bell, screens: Object.values(TEMPLATE_SCREENS).flat() }
 ];
 
 type User = { id: string; username: string; name: string };
 
-const SERIES_GROUPS = [...new Set(NUMBER_SERIES.map((d) => d.group))];
 const prefixOf = (c: AppConfig, key: NumberSeriesKey) => (key === 'deliveryChallan' ? c.dcNumberPrefix : c.numberSeries[key]);
 
 /** One setting: what it is (and why) on the left, the control on the right. */
@@ -89,6 +99,8 @@ export default function ApplicationSettingsPage() {
   const [termsText, setTermsText] = useState('');
   // The last loaded/saved version — what "Discard" goes back to and what "unsaved changes" compares against.
   const [saved, setSaved] = useState<{ config: AppConfig; terms: string } | null>(null);
+  // The organization's screens; empty until loaded, so a section never shows and then disappears.
+  const [screens, setScreens] = useState<ReadonlySet<string>>(new Set());
   const [loadError, setLoadError] = useState('');
   const [saving, setSaving] = useState(false);
   const [users, setUsers] = useState<User[]>([]);
@@ -104,11 +116,12 @@ export default function ApplicationSettingsPage() {
     try {
       const response = await fetch('/api/admin/settings');
       if (!response.ok) throw new Error(String(response.status));
-      const data: AppConfig = await response.json();
+      const { screens: on, ...data }: AppConfig & { screens: string[] } = await response.json();
       const terms = data.quotationTerms.join('\n');
       setConfig(data);
       setTermsText(terms);
       setSaved({ config: data, terms });
+      setScreens(new Set(on));
     } catch {
       setLoadError('Could not load settings.');
     }
@@ -182,6 +195,9 @@ export default function ApplicationSettingsPage() {
     }
   }
 
+  const hasAny = (keys: readonly string[]) => keys.some((k) => screens.has(k));
+  const sections = SECTIONS.filter((x) => !x.screens || hasAny(x.screens));
+  const series = NUMBER_SERIES.filter((d) => hasAny(d.screens));
   const active = SECTIONS.find((x) => x.key === section)!;
   const userLabel = (u: User) => `${u.name || u.username} (${u.username})`;
   const matchingUsers = users.filter((u) => `${u.name} ${u.username}`.toLowerCase().includes(creatorSearch.trim().toLowerCase()));
@@ -251,10 +267,10 @@ export default function ApplicationSettingsPage() {
             <div className={s.note}>
               The prefix goes in front of every new number. Numbers already given out never change, and a running number starts again from 0001 under a new prefix unless noted. Leave a box blank to go back to the default.
             </div>
-            {SERIES_GROUPS.map((group) => (
+            {[...new Set(series.map((d) => d.group))].map((group) => (
               <div key={group} className={s.group}>
                 <h3 className={s.groupTitle}>{group}</h3>
-                {NUMBER_SERIES.filter((d) => d.group === group).map((d) => {
+                {series.filter((d) => d.group === group).map((d) => {
                   const value = prefixOf(c, d.key);
                   const problem = prefixProblem(c, d.key);
                   return (
@@ -395,7 +411,8 @@ export default function ApplicationSettingsPage() {
             <div className={s.note}>
               Text templates only — no email/SMS is sent yet, since there&apos;s no messaging integration in the app. They&apos;re here so the content is ready once that&apos;s wired up.
             </div>
-            {c.notificationTemplates.map((t, i) => (
+            {/* Hidden ones stay in the list: setTemplate goes by position, and saving sends them back unchanged. */}
+            {c.notificationTemplates.map((t, i) => (TEMPLATE_SCREENS[t.key] && !hasAny(TEMPLATE_SCREENS[t.key])) ? null : (
               <div key={t.key} className={s.group}>
                 <h3 className={s.groupTitle}>{t.label}</h3>
                 <TextSetting id={`st-tpl-${t.key}-subject`} label="Subject" value={t.subject} onChange={(v) => setTemplate(i, { subject: v })} />
@@ -418,7 +435,7 @@ export default function ApplicationSettingsPage() {
         <div className={s.layout}>
           {/* Left: every settings area. A column on desktop, a scrollable strip on smaller screens. */}
           <nav className={s.nav} aria-label="Settings sections">
-            {SECTIONS.map(({ key, title, description, icon: Icon }) => (
+            {sections.map(({ key, title, description, icon: Icon }) => (
               <button
                 key={key}
                 type="button"
