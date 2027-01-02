@@ -12,6 +12,7 @@ import { Plus, Pencil, Search, Send, Trash2, X } from 'lucide-react';
 import CommonButton from './ui/CommonButton';
 import { OfficeOperationExpenseRecord } from '@/lib/types';
 import { exportOfficeOperationExpensesXlsx } from '@/lib/officeOperationExpenseXlsx';
+import { seriesPrefix } from '@/lib/numberSeries';
 import { useOrgBranding } from '@/lib/shellDataStore';
 import historyStyles from './quotationHistory.module.css';
 import styles from './officeOperationExpenses.module.css';
@@ -194,7 +195,9 @@ export default function OfficeOperationExpensesView({ currentUser }: OfficeOpera
   async function handleExport() {
     if (!records.length) { toast.error('Nothing to export for this period'); return; }
     try {
+      const config = await fetch('/api/config/public').then((r) => (r.ok ? r.json() : null)).catch(() => null);
       await exportOfficeOperationExpensesXlsx({
+        voucherPrefix: seriesPrefix(config, 'officeExpenseVoucher'),
         records, total, totalInWords, year, month,
         // Equal to year/month on a single month, which the sheet treats as
         // exactly the month export it has always produced.

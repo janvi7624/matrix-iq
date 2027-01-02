@@ -8,7 +8,8 @@ import Link from '@/components/ui/AppLink';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { composeQuote } from '@/lib/calculations';
 import { generateQuotationPdf } from '@/lib/pdf';
-import { computeQuotationPrefix, generateDraftQuotationNumber, refreshDraftQuotationNumber } from '@/lib/quotationNumber';
+import { computeQuotationPrefix, generateDraftQuotationNumber, isDraftQuotationNumber, refreshDraftQuotationNumber } from '@/lib/quotationNumber';
+import { seriesPrefix } from '@/lib/numberSeries';
 import { AvProjectType, CartItem, CostInputs, CustomProduct, Discount, DomainKey, DomainResult, LineItem, ProjectRecord, PublicAppConfig, QuotationDetails, QuotationRecord, UserRole } from '@/lib/types';
 import { getRoomSuggestions } from '@/lib/roomSuggestions';
 import { selectAllOnFocus } from '@/lib/numberInputHelpers';
@@ -76,9 +77,9 @@ export interface CurrentUser {
   role: UserRole;
 }
 
-function defaultDetails(currentUser: CurrentUser): QuotationDetails {
+function defaultDetails(currentUser: CurrentUser, companyPrefix?: string): QuotationDetails {
   return {
-    quotationNumber: generateDraftQuotationNumber(computeQuotationPrefix([])),
+    quotationNumber: generateDraftQuotationNumber(computeQuotationPrefix([]), companyPrefix),
     preparedBy: currentUser.name,
     preparedByPhone: currentUser.phone,
     preparedByEmail: currentUser.email,
@@ -175,6 +176,8 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
   const [savedQuotation, setSavedQuotation] = useState<{ id: string; quotation_number: string } | null>(null);
   const [movingToDemo, setMovingToDemo] = useState(false);
   const [publicConfig, setPublicConfig] = useState<PublicAppConfig | null>(null);
+  // What this organization's quotation numbers start with.
+  const companyPrefix = seriesPrefix(publicConfig, 'quotation');
   const [overrides, setOverrides] = useState<OverrideMap>(new Map());
   const [overridesLoaded, setOverridesLoaded] = useState(false);
 
@@ -515,8 +518,17 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
 
   function patchQuotationNumberForDomains(domains: DomainKey[]) {
     const prefix = computeQuotationPrefix(domains);
-    setDetails((d) => ({ ...d, quotationNumber: refreshDraftQuotationNumber(d.quotationNumber, prefix) }));
+    setDetails((d) => ({ ...d, quotationNumber: refreshDraftQuotationNumber(d.quotationNumber, prefix, companyPrefix) }));
   }
+
+  // The number on screen is a draft started before the settings arrived.
+  useEffect(() => {
+    setDetails((d) =>
+      isDraftQuotationNumber(d.quotationNumber) ? { ...d, quotationNumber: refreshDraftQuotationNumber(d.quotationNumber, computeQuotationPrefix(activeDomains), companyPrefix) } : d
+    );
+    // Domain changes go through patchQuotationNumberForDomains.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [companyPrefix]);
 
   function handleDomainChange(next: DomainKey | '') {
     setDomain(next);
@@ -756,7 +768,7 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
       // (proposalValue.attachmentUrls) and IS the deliverable. Logging it is
       // the whole job here.
       if (quotationMode === 'proposal') return;
-      const quotationNumber = record?.quotation_number || details.quotationNumber || generateDraftQuotationNumber(computeQuotationPrefix(activeDomains));
+      const quotationNumber = record?.quotation_number || details.quotationNumber || generateDraftQuotationNumber(computeQuotationPrefix(activeDomains), companyPrefix);
       await generateQuotationPdf({
         quotationNumber,
         preparedBy: details.preparedBy,
@@ -804,7 +816,7 @@ function QuotationCalculatorContent({ currentUser, canEditPricing, isPrivileged,
     const keptPreparedBy = revisingFrom
       ? { preparedBy: details.preparedBy, preparedByPhone: details.preparedByPhone, preparedByEmail: details.preparedByEmail, preparedByUserId: details.preparedByUserId }
       : projectOwner ? preparedByFields(projectOwner) : {};
-    setDetails({ ...defaultDetails(currentUser), ...keptPreparedBy });
+    setDetails({ ...defaultDetails(currentUser, companyPrefix), ...keptPreparedBy });
     setCartItems([]);
     setDiscounts([]);
     setCustomProducts([]);

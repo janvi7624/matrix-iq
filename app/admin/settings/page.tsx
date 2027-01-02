@@ -28,6 +28,7 @@ import { useToast } from '@/components/ui/ToastProvider';
 import calcStyles from '@/components/calculator.module.css';
 import s from './settingsPage.module.css';
 import { fetchCached } from '@/lib/fetchCached';
+import { NUMBER_SERIES, numberPrefixError, type NumberSeriesKey } from '@/lib/numberSeries';
 
 type SectionKey =
   | 'company'
@@ -46,7 +47,7 @@ const SECTIONS: { key: SectionKey; title: string; description: string; icon: Luc
   { key: 'bank', title: 'Bank details', description: 'Printed on quotations and invoices', icon: Landmark },
   { key: 'tax', title: 'Currency & tax', description: 'Currency, tax label and default rate', icon: Percent },
   { key: 'terms', title: 'Quotation terms', description: 'Terms & conditions on every PDF', icon: FileText },
-  { key: 'numbering', title: 'Number series', description: 'Document number prefixes', icon: Hash },
+  { key: 'numbering', title: 'Number series', description: 'Prefixes for every document number', icon: Hash },
   { key: 'marketing', title: 'Marketing', description: 'Who new requests are assigned to', icon: Megaphone },
   { key: 'tms', title: 'TMS', description: 'BOM finance approval', icon: Wrench },
   { key: 'partners', title: 'Partners', description: 'Who can create partner accounts', icon: Handshake },
@@ -55,6 +56,9 @@ const SECTIONS: { key: SectionKey; title: string; description: string; icon: Luc
 ];
 
 type User = { id: string; username: string; name: string };
+
+const SERIES_GROUPS = [...new Set(NUMBER_SERIES.map((d) => d.group))];
+const prefixOf = (c: AppConfig, key: NumberSeriesKey) => (key === 'deliveryChallan' ? c.dcNumberPrefix : c.numberSeries[key]);
 
 /** One setting: what it is (and why) on the left, the control on the right. */
 function SettingRow({ label, help, htmlFor, stack, children }: { label: string; help?: ReactNode; htmlFor?: string; stack?: boolean; children: ReactNode }) {
@@ -137,8 +141,25 @@ export default function ApplicationSettingsPage() {
     setTermsText(saved.terms);
   }
 
+  function setPrefix(key: NumberSeriesKey, value: string) {
+    if (key === 'deliveryChallan') set('dcNumberPrefix', value);
+    else setConfig((prev) => (prev ? { ...prev, numberSeries: { ...prev.numberSeries, [key]: value } } : prev));
+  }
+
+  /** Only a prefix being changed is checked: one already in use stays usable. */
+  function prefixProblem(c: AppConfig, key: NumberSeriesKey): string {
+    const value = prefixOf(c, key);
+    return saved && value === prefixOf(saved.config, key) ? '' : numberPrefixError(key, value);
+  }
+
   async function handleSave() {
     if (!config) return;
+    const badSeries = NUMBER_SERIES.find((d) => prefixProblem(config, d.key));
+    if (badSeries) {
+      setSection('numbering');
+      toast.error(`${badSeries.label} prefix: ${prefixProblem(config, badSeries.key)}`);
+      return;
+    }
     setSaving(true);
     try {
       const payload = { ...config, quotationTerms: termsText.split('\n').map((t) => t.trim()).filter(Boolean) };
@@ -226,12 +247,36 @@ export default function ApplicationSettingsPage() {
         );
       case 'numbering':
         return (
-          <div className={s.group}>
-            <TextSetting id="st-dc" label="Delivery Challan prefix" help="Added in front of every new Delivery Challan number." value={c.dcNumberPrefix} onChange={(v) => set('dcNumberPrefix', v)} />
+          <>
             <div className={s.note}>
-              Quotation numbers keep their fixed NT-&lt;domain&gt;-DD/MM/YYYY/### format for now — changing that format touches active parsing logic across the calculator and isn&apos;t safe to make config-driven yet.
+              The prefix goes in front of every new number. Numbers already given out never change, and a running number starts again from 0001 under a new prefix unless noted. Leave a box blank to go back to the default.
             </div>
-          </div>
+            {SERIES_GROUPS.map((group) => (
+              <div key={group} className={s.group}>
+                <h3 className={s.groupTitle}>{group}</h3>
+                {NUMBER_SERIES.filter((d) => d.group === group).map((d) => {
+                  const value = prefixOf(c, d.key);
+                  const problem = prefixProblem(c, d.key);
+                  return (
+                    <SettingRow key={d.key} label={d.label} help={d.help} htmlFor={`st-series-${d.key}`}>
+                      <input
+                        id={`st-series-${d.key}`}
+                        className={calcStyles.formControl}
+                        value={value}
+                        placeholder={d.defaultPrefix}
+                        aria-invalid={!!problem}
+                        aria-describedby={`st-series-${d.key}-note`}
+                        onChange={(e) => setPrefix(d.key, e.target.value)}
+                      />
+                      <div id={`st-series-${d.key}-note`} className={problem ? s.fieldError : s.example}>
+                        {problem || <>Example: <strong>{d.example(value.trim() || d.defaultPrefix, new Date())}</strong></>}
+                      </div>
+                    </SettingRow>
+                  );
+                })}
+              </div>
+            ))}
+          </>
         );
       case 'marketing':
         return (

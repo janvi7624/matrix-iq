@@ -4,6 +4,7 @@ import { db } from './db';
 import { cached, invalidateCache } from './memoCache';
 import { configOrgId } from './tenant/configOrg';
 import { NANTA_ORG_ID } from './tenant/organizations';
+import { cleanNumberSeries, DEFAULT_NUMBER_SERIES, resolveNumberSeries } from './numberSeries';
 
 // One singleton row, read on nearly every quotation/DC/PDF/pricing
 // calculation (tax rate, company details) but written only from the rare
@@ -52,6 +53,7 @@ export const DEFAULT_APP_CONFIG: AppConfig = {
     'SITC (Supply, Installation, Testing & Commissioning) is included in the above scope unless mentioned otherwise.'
   ],
   dcNumberPrefix: 'NT-DC-',
+  numberSeries: DEFAULT_NUMBER_SERIES,
   marketingOwnerId: '',
   marketingOwnerUsername: '',
   bomFinanceApproverId: '',
@@ -103,6 +105,7 @@ function toRecord(row: Model): AppConfig {
     taxLabel: (plain.taxLabel as string) ?? '',
     quotationTerms: (plain.quotationTerms as string[]) ?? [],
     dcNumberPrefix: (plain.dcNumberPrefix as string) ?? '',
+    numberSeries: resolveNumberSeries(plain.numberSeries),
     notificationTemplates: (plain.notificationTemplates as AppConfig['notificationTemplates']) ?? [],
     marketingOwnerId: (plain.marketingOwnerId as string) ?? '',
     marketingOwnerUsername: (plain.marketingOwner as { username?: string } | null)?.username ?? '',
@@ -143,7 +146,7 @@ async function getOrCreateRow() {
   // The default quotation terms are NANTA's own, so no other organization's
   // row may start with them.
   const quotationTerms = orgId === NANTA_ORG_ID ? defaults.quotationTerms : [];
-  const row = await db.AppConfig.create({ ...defaults, quotationTerms, organization_id: orgId, marketingOwnerId: null, bomFinanceApproverId: null } as never);
+  const row = await db.AppConfig.create({ ...defaults, quotationTerms, numberSeries: {}, organization_id: orgId, marketingOwnerId: null, bomFinanceApproverId: null } as never);
   return (await db.AppConfig.findByPk(row.get('id') as string, { include: includes })) as NonNullable<typeof row>;
 }
 
@@ -186,6 +189,8 @@ export async function updateAppConfig(patch: Partial<AppConfig>, updatedBy: stri
   // every other numeric field in the app is, so a non-numeric value (or a
   // string from a form field) can't reach Postgres raw and crash with a 500.
   if (attrs.defaultTaxPercent !== undefined) attrs.defaultTaxPercent = Number(attrs.defaultTaxPercent) || 0;
+  // Only prefixes that differ from the defaults are stored.
+  if (attrs.numberSeries !== undefined) (attrs as Record<string, unknown>).numberSeries = cleanNumberSeries(attrs.numberSeries);
   // marketingOwnerId/bomFinanceApproverId are UUID columns — '' (the "no
   // owner selected" state from the settings dropdown) must become null, not
   // an empty string.

@@ -1,4 +1,5 @@
 import type { QuotationTermsChoice } from './quotationTerms';
+import type { NumberSeriesPrefixes } from './numberSeries';
 import type { ProposalDetails } from './quotationProposal';
 // Type-only, so this stays a types file with no runtime dependency. The
 // lead-origin list lives beside its labels in lib/leadSources.ts because the
@@ -1513,6 +1514,8 @@ export interface AppConfig {
   taxLabel: string;
   quotationTerms: string[];
   dcNumberPrefix: string;
+  /** The prefix in use for every other number series (lib/numberSeries.ts). */
+  numberSeries: NumberSeriesPrefixes;
   notificationTemplates: NotificationTemplate[];
   // The default person new Marketing Requests are assigned to — set in
   // Administration > Application Settings > Marketing Settings. Empty

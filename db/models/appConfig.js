@@ -25,6 +25,8 @@ module.exports = (sequelize, DataTypes) => {
     taxLabel: { type: DataTypes.STRING },
     quotationTerms: { type: DataTypes.JSONB, allowNull: false, defaultValue: [] },
     dcNumberPrefix: { type: DataTypes.STRING },
+    // Prefixes changed from their defaults, by series — see lib/numberSeries.ts.
+    numberSeries: { type: DataTypes.JSONB, allowNull: false, defaultValue: {} },
     notificationTemplates: { type: DataTypes.JSONB, allowNull: false, defaultValue: [] },
     // The default person new Marketing Requests route to — distinct from
     // the role-level "approve" capability (lib/permissions.ts), which

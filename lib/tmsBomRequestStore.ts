@@ -2,6 +2,8 @@ import { Model, Op } from 'sequelize';
 import { TmsBomRequestRecord } from './types';
 import { db, isUuid, sequelize } from './db';
 import { nextTmsProcurementCode } from './tmsProcurementStore';
+import { getAppConfig } from './appConfigStore';
+import { nextInSeries, seriesPrefix } from './numberSeries';
 import { TmsViewer, isTmsAdminTier, canManageAllTmsBomRequests, tmsTeamDepartmentIds } from './tmsAccess';
 
 const FIELDS = [
@@ -365,16 +367,9 @@ async function remove(id: string, viewerIsPrivilegedOrManages: boolean): Promise
 
 export const tmsBomRequestStore = { list, readAll, findById, create, update, submit, decide, adminDecide, financeDecide, markPaymentDone, markReceived, sendToProcurement, remove };
 
-// BOM-<seq> — same "read everything, find the max sequence, +1" approach as
+// BOM-<seq> (the prefix is the organization's setting) — same "read everything, find the max sequence, +1" approach as
 // lib/deliveryChallanStore.ts's nextDcNumber().
 export async function nextTmsBomRequestCode(): Promise<string> {
-  const rows = await db.TmsBomRequest.findAll({ attributes: ['bom_request_code'], paranoid: false });
-  const prefix = 'BOM-';
-  const pattern = /^BOM-(\d+)$/;
-  const max = rows.reduce((acc, r) => {
-    const code = r.get('bom_request_code') as string;
-    const match = code ? code.match(pattern) : null;
-    return match ? Math.max(acc, parseInt(match[1], 10)) : acc;
-  }, 0);
-  return `${prefix}${String(max + 1).padStart(4, '0')}`;
+  const [rows, config] = await Promise.all([db.TmsBomRequest.findAll({ attributes: ['bom_request_code'], paranoid: false }), getAppConfig()]);
+  return nextInSeries(seriesPrefix(config, 'bomRequest'), rows.map((r) => r.get('bom_request_code')));
 }

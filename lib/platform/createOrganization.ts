@@ -8,6 +8,7 @@ import { listModuleConfigs } from '../moduleConfigStore';
 import { applyNewOrgScreens } from './orgScreens';
 import { createUser } from '../userStore';
 import { updateAppConfig } from '../appConfigStore';
+import { DEFAULT_NUMBER_SERIES } from '../numberSeries';
 import { generateTempPassword } from '../passwords';
 import { getPlatformPlan } from './planStore';
 import { abandonOrganization, insertOrganization, logPlatformAction, organizationSlugTaken } from './store';
@@ -78,6 +79,7 @@ export function validateNewOrganization(raw: Record<string, unknown>): NewOrgani
 export function orgAppConfigSeed(input: NewOrganizationInput) {
   const addressLines = input.address.split(/\r?\n|,\s*/).map((l) => l.trim()).filter(Boolean);
   const name = input.name;
+  const code = input.slug.replace(/-/g, '').slice(0, 6).toUpperCase();
   return {
     companyName: name,
     companyLegalName: (input.legalName || name).toUpperCase(),
@@ -92,7 +94,9 @@ export function orgAppConfigSeed(input: NewOrganizationInput) {
     // None: NANTA's terms are NANTA's. The new organization writes its own in
     // Application Configuration → Quotation terms.
     quotationTerms: [] as string[],
-    dcNumberPrefix: `${input.slug.replace(/-/g, '').slice(0, 6).toUpperCase()}-DC-`
+    // The default quotation and challan prefixes carry NANTA's own code (NT).
+    dcNumberPrefix: `${code}-DC-`,
+    numberSeries: { ...DEFAULT_NUMBER_SERIES, quotation: `${code}-` }
   };
 }
 

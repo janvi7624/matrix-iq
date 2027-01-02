@@ -2,6 +2,8 @@ import { Model, UniqueConstraintError } from 'sequelize';
 import { PartnerRecord, PartnerStatus, PartnerFinancialDetailsScope } from './types';
 import { db, isUuid } from './db';
 import { partnerCodePrefix } from './partnerCode';
+import { getAppConfig } from './appConfigStore';
+import { nextInSeries, seriesPrefix } from './numberSeries';
 
 // Partner company master. Phase 0 scope: the reads the access layer needs
 // (resolve a partner, decide whether it may be used) plus code generation.
@@ -254,13 +256,6 @@ export async function setPartnerStatus(id: string, status: PartnerStatus, update
  * deliberately included (paranoid: false) for exactly that reason.
  */
 export async function nextPartnerCode(departments: readonly string[] = []): Promise<string> {
-  const prefix = partnerCodePrefix(departments);
-  const pattern = new RegExp(`^${prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(\\d+)$`);
-  const rows = await db.Partner.findAll({ attributes: ['partner_code'], paranoid: false });
-  let max = 0;
-  for (const row of rows) {
-    const match = pattern.exec((row.get('partner_code') as string) || '');
-    if (match) max = Math.max(max, Number(match[1]));
-  }
-  return `${prefix}${String(max + 1).padStart(4, '0')}`;
+  const [rows, config] = await Promise.all([db.Partner.findAll({ attributes: ['partner_code'], paranoid: false }), getAppConfig()]);
+  return nextInSeries(partnerCodePrefix(departments, seriesPrefix(config, 'partner')), rows.map((r) => r.get('partner_code')));
 }

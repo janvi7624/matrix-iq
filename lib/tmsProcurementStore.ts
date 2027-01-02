@@ -3,6 +3,8 @@ import { TmsProcurementRecord } from './types';
 import { db, isUuid } from './db';
 import { TmsViewer, isTmsAdminTier } from './tmsAccess';
 import { tmsProjectStore } from './tmsProjectStore';
+import { getAppConfig } from './appConfigStore';
+import { nextInSeries, seriesPrefix } from './numberSeries';
 
 const FIELDS = [
   { name: 'procurement_code' },
@@ -198,16 +200,9 @@ async function markPaid(
 
 export const tmsProcurementStore = { list, readAll, findById, create, update, remove, markPaid };
 
-// PROC-<seq> — same "read everything, find the max sequence, +1" approach as
+// PROC-<seq> (the prefix is the organization's setting) — same "read everything, find the max sequence, +1" approach as
 // lib/deliveryChallanStore.ts's nextDcNumber().
 export async function nextTmsProcurementCode(): Promise<string> {
-  const rows = await db.TmsProcurement.findAll({ attributes: ['procurement_code'], paranoid: false });
-  const prefix = 'PROC-';
-  const pattern = /^PROC-(\d+)$/;
-  const max = rows.reduce((acc, r) => {
-    const code = r.get('procurement_code') as string;
-    const match = code ? code.match(pattern) : null;
-    return match ? Math.max(acc, parseInt(match[1], 10)) : acc;
-  }, 0);
-  return `${prefix}${String(max + 1).padStart(4, '0')}`;
+  const [rows, config] = await Promise.all([db.TmsProcurement.findAll({ attributes: ['procurement_code'], paranoid: false }), getAppConfig()]);
+  return nextInSeries(seriesPrefix(config, 'procurement'), rows.map((r) => r.get('procurement_code')));
 }

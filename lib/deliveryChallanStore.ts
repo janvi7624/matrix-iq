@@ -2,6 +2,7 @@ import { Model, Op } from 'sequelize';
 import { DcLineItem, DeliveryChallanRecord } from './types';
 import { db, isUuid, sequelize } from './db';
 import { getAppConfig } from './appConfigStore';
+import { nextInSeries } from './numberSeries';
 import { resolveVisibilityScope } from './departmentScope';
 
 const FIELDS = [
@@ -222,15 +223,7 @@ export async function nextDcNumber(): Promise<string> {
   // default findAll (which excludes deleted rows) could recompute a number
   // that collides with one a deleted row still physically holds.
   const [rows, config] = await Promise.all([db.DeliveryChallan.findAll({ attributes: ['dc_number'], paranoid: false }), getAppConfig()]);
-  const prefix = config.dcNumberPrefix || 'NT-DC-';
-  const escapedPrefix = prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const pattern = new RegExp(`^${escapedPrefix}(\\d+)$`);
-  const max = rows.reduce((acc, r) => {
-    const num = r.get('dc_number') as string;
-    const match = num ? num.match(pattern) : null;
-    return match ? Math.max(acc, parseInt(match[1], 10)) : acc;
-  }, 0);
-  return `${prefix}${String(max + 1).padStart(4, '0')}`;
+  return nextInSeries(config.dcNumberPrefix || 'NT-DC-', rows.map((r) => r.get('dc_number')));
 }
 
 export { readAll as readDeliveryChallans };

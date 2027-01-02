@@ -2,6 +2,8 @@ import { Model, Op } from 'sequelize';
 import { ReimbursementSheetRecord, ReimbursementSheetStatus } from './types';
 import { db, isUuid, sequelize } from './db';
 import { numberToIndianWords } from './numberToWords';
+import { getAppConfig } from './appConfigStore';
+import { seriesPrefix } from './numberSeries';
 
 const MONTH_NAMES = ['', 'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December'];
@@ -157,7 +159,7 @@ async function findOrCreate(userId: string, year: number, month: number): Promis
   if (!user) throw new Error('User not found');
   const up = user.get({ plain: true }) as Record<string, unknown>;
   const empId = (up.employeeId as string) || 'NA';
-  const code = `REIMB-${empId}-${year}${String(month).padStart(2, '0')}`;
+  const code = `${seriesPrefix(await getAppConfig(), 'reimbursementSheet')}${empId}-${year}${String(month).padStart(2, '0')}`;
 
   const row = await db.ReimbursementSheet.create({
     created_by: userId,

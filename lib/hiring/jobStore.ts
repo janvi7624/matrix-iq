@@ -1,6 +1,8 @@
 import { randomBytes } from 'crypto';
 import { sqlOrgId } from '../tenant/scoping';
 import { findDepartmentById } from '../departmentStore';
+import { getAppConfig } from '../appConfigStore';
+import { seriesPrefix } from '../numberSeries';
 import { select, HiringError, isUniqueViolation, iso, num, str, arr, isId } from './db';
 import { jobScopeSql, scopeReplacements, type HiringAccess } from './access';
 import {
@@ -285,6 +287,7 @@ export async function createJob(input: JobInput, userId: string): Promise<JobRec
   const org = await sqlOrgId('hiring job create');
   const dept = await departmentName(input.department_id);
   await assertUser(org, input.hiring_manager_id);
+  const prefix = seriesPrefix(await getAppConfig(), 'jobOpening');
   for (let attempt = 0; attempt < 4; attempt++) {
     const [{ next }] = await select<{ next: number }>('SELECT COALESCE(MAX(job_seq), 0) + 1 AS next FROM hiring_jobs WHERE organization_id = :org', { org });
     const seq = Number(next);
@@ -303,7 +306,7 @@ export async function createJob(input: JobInput, userId: string): Promise<JobRec
         {
           org,
           seq,
-          code: `JOB-${String(seq).padStart(4, '0')}`,
+          code: `${prefix}${String(seq).padStart(4, '0')}`,
           slug,
           dept,
           userId,

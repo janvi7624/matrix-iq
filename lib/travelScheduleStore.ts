@@ -2,6 +2,8 @@ import { userIdByUsername } from './userIdLookup';
 import { Model } from 'sequelize';
 import { TravelScheduleRecord, TravelScheduleStatus, TravelCoTraveller, TravelHotelRequest } from './types';
 import { db, isUuid } from './db';
+import { getAppConfig } from './appConfigStore';
+import { nextInSeries, seriesPrefix } from './numberSeries';
 import { directReportIdsFor } from './reportingManagers';
 
 // Shared shape-sanitizers for the 3 new structured fields — used by both
@@ -469,14 +471,8 @@ export const travelScheduleStore = {
   remove
 };
 
-// TR-<seq> code generation
+// TR-<seq> code generation (the prefix is the organization's setting)
 export async function nextTravelRequestCode(): Promise<string> {
-  const rows = await db.TravelSchedule.findAll({ attributes: ['request_code'], paranoid: false });
-  const pattern = /^TR-(\d+)$/;
-  const max = rows.reduce((acc: number, r: Model) => {
-    const code = r.get('request_code') as string;
-    const match = code ? code.match(pattern) : null;
-    return match ? Math.max(acc, parseInt(match[1], 10)) : acc;
-  }, 0);
-  return `TR-${String(max + 1).padStart(4, '0')}`;
+  const [rows, config] = await Promise.all([db.TravelSchedule.findAll({ attributes: ['request_code'], paranoid: false }), getAppConfig()]);
+  return nextInSeries(seriesPrefix(config, 'travelRequest'), rows.map((r) => r.get('request_code')));
 }

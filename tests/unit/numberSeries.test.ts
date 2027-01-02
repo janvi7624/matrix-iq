@@ -1,0 +1,68 @@
+import { describe, expect, it } from 'vitest';
+import { cleanNumberSeries, DEFAULT_NUMBER_SERIES, nextInSeries, NUMBER_SERIES, numberPrefixError, resolveNumberSeries, seriesPrefix } from '../../lib/numberSeries';
+import { formatQuotationNumber, generateDraftQuotationNumber, isDraftQuotationNumber, refreshDraftQuotationNumber } from '../../lib/quotationNumber';
+import { partnerCodePrefix } from '../../lib/partnerCode';
+import { orgAppConfigSeed, validateNewOrganization } from '../../lib/platform/createOrganization';
+
+describe('number series prefixes', () => {
+  it('an organization that changed nothing keeps the prefixes used until now', () => {
+    expect(resolveNumberSeries({})).toEqual({
+      quotation: 'NT-', tmsProject: 'TMS-PRJ-', bomRequest: 'BOM-', procurement: 'PROC-', partner: 'PTR-', supportTicket: 'TKT-',
+      travelRequest: 'TR-', jobOpening: 'JOB-', reimbursementSheet: 'REIMB-', officeExpenseVoucher: 'OOE/'
+    });
+    expect(resolveNumberSeries(null)).toEqual(DEFAULT_NUMBER_SERIES);
+    expect(seriesPrefix(null, 'quotation')).toBe('NT-');
+    expect(seriesPrefix({}, 'partner')).toBe('PTR-');
+  });
+  it('every default passes its own rules', () => {
+    for (const d of NUMBER_SERIES) expect(numberPrefixError(d.key, d.defaultPrefix)).toBe('');
+  });
+  it('stores only known, valid, changed prefixes', () => {
+    expect(cleanNumberSeries({ quotation: ' ACME- ', bomRequest: 'BOM-', procurement: '', partner: 'bad prefix', other: 'X-' })).toEqual({ quotation: 'ACME-' });
+  });
+  it('refuses a prefix that is too long, has odd characters or runs into the number', () => {
+    expect(numberPrefixError('tmsProject', 'PRJ2')).not.toBe('');
+    expect(numberPrefixError('tmsProject', 'PRJ 2-')).not.toBe('');
+    expect(numberPrefixError('tmsProject', 'ABCDEFGHIJKLM')).not.toBe('');
+    expect(numberPrefixError('tmsProject', 'PRJ/26-27/')).toBe('');
+    expect(numberPrefixError('tmsProject', '')).toBe('');
+  });
+  it('the longest allowed prefix still fits the shortest columns', () => {
+    const max = (key: string) => NUMBER_SERIES.find((d) => d.key === key)!.maxLength;
+    expect(max('travelRequest') + 6).toBeLessThanOrEqual(20); // travel_schedules.request_code
+    expect(max('jobOpening') + 6).toBeLessThanOrEqual(20); // hiring_jobs.job_code
+    expect(max('supportTicket') + 11).toBeLessThanOrEqual(32); // support_tickets.ticket_number
+    expect(max('partner') + 10).toBeLessThanOrEqual(32); // partners.partner_code
+  });
+  it('numbers from the highest existing one, within the prefix only', () => {
+    expect(nextInSeries('BOM-', [])).toBe('BOM-0001');
+    expect(nextInSeries('BOM-', ['BOM-0002', 'BOM-0009', 'XBOM-0050', 'BOM-X-0100', null, ''])).toBe('BOM-0010');
+    expect(nextInSeries('A.B/', ['AxB/0007', 'A.B/0003'])).toBe('A.B/0004');
+    expect(nextInSeries('NEW-', ['BOM-0009'])).toBe('NEW-0001');
+    expect(nextInSeries('BOM-', ['BOM-9999'])).toBe('BOM-10000');
+  });
+});
+
+describe('where the prefix is used', () => {
+  it('quotation numbers', () => {
+    expect(formatQuotationNumber('AV', 2026, 7, 21, 1)).toBe('NT-AV-21/07/2026/001');
+    expect(formatQuotationNumber('AV', 2026, 7, 21, 1, 'ACME/')).toBe('ACME/AV-21/07/2026/001');
+    const draft = generateDraftQuotationNumber('GEN', undefined, new Date(2026, 6, 21));
+    expect(draft).toBe('NT-GEN-21/07/2026/---');
+    expect(isDraftQuotationNumber(draft)).toBe(true);
+    expect(isDraftQuotationNumber('NT-GEN-21/07/2026/001')).toBe(false);
+    expect(refreshDraftQuotationNumber(draft, 'AV')).toBe('NT-AV-21/07/2026/---');
+    expect(refreshDraftQuotationNumber(draft, 'AV', 'ACME-')).toBe('ACME-AV-21/07/2026/---');
+    expect(refreshDraftQuotationNumber('AC.1/ROBO-21/07/2026/---', 'AI', 'AC.1/')).toBe('AC.1/AI-21/07/2026/---');
+  });
+  it('partner codes', () => {
+    expect(partnerCodePrefix(['ai'], 'DLR-')).toBe('DLR-AI-');
+    expect(partnerCodePrefix([], 'DLR-')).toBe('DLR-');
+  });
+  it("a new organization's numbers carry its own code, not NANTA's", () => {
+    const seed = orgAppConfigSeed(validateNewOrganization({ name: 'Acme Systems', slug: 'acme-systems', plan: 'basic', adminName: 'Asha', adminEmail: 'asha@acme.test', adminUsername: 'asha' }));
+    expect(seed.dcNumberPrefix).toBe('ACMESY-DC-');
+    expect(seed.numberSeries.quotation).toBe('ACMESY-');
+    expect(numberPrefixError('quotation', seed.numberSeries.quotation)).toBe('');
+  });
+});

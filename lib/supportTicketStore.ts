@@ -2,6 +2,8 @@ import { Model, Op } from 'sequelize';
 import { listActiveDepartments, listDepartmentManagers } from './departmentStore';
 import { db, isUuid, sequelize } from './db';
 import { isValidDateOnly } from './tmsTaskStore';
+import { getAppConfig } from './appConfigStore';
+import { nextInSeries, seriesPrefix } from './numberSeries';
 import {
   SupportActor,
   SupportTicketStatus,
@@ -212,23 +214,18 @@ async function slaFor(plain: Record<string, unknown>): Promise<SlaAssessment | n
 }
 
 /**
- * TKT-YYYY-NNNN, derived from the highest existing number in the current
+ * TKT-YYYY-NNNN (TKT- is the organization's setting), derived from the highest existing number in the current
  * year rather than a count — deleting a ticket must never cause the next one
  * to reuse a retired reference, which customers quote back at us.
  */
 export async function nextTicketNumber(now: Date = new Date()): Promise<string> {
-  const year = now.getFullYear();
+  const prefix = `${seriesPrefix(await getAppConfig(), 'supportTicket')}${now.getFullYear()}-`;
   const rows = await db.SupportTicket.findAll({
-    where: { ticket_number: { [Op.like]: `TKT-${year}-%` } } as never,
+    where: { ticket_number: { [Op.like]: `${prefix}%` } } as never,
     attributes: ['ticket_number'],
     paranoid: false
   });
-  let max = 0;
-  for (const row of rows) {
-    const match = new RegExp(`^TKT-${year}-(\\d+)$`).exec((row.get('ticket_number') as string) || '');
-    if (match) max = Math.max(max, Number(match[1]));
-  }
-  return `TKT-${year}-${String(max + 1).padStart(4, '0')}`;
+  return nextInSeries(prefix, rows.map((r) => r.get('ticket_number')));
 }
 
 export interface CreateTicketInput {

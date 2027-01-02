@@ -1,6 +1,8 @@
 import { Model, Op, UniqueConstraintError } from 'sequelize';
 import { TmsProjectRecord } from './types';
 import { db, isUuid } from './db';
+import { getAppConfig } from './appConfigStore';
+import { nextInSeries, seriesPrefix } from './numberSeries';
 import { isTmsAdminTier, isTmsManagerTier, tmsTeamDepartmentIds, TmsViewer } from './tmsAccess';
 
 const FIELDS = [
@@ -392,16 +394,9 @@ export async function computeTaskDerivedProgress(tmsProjectId: string): Promise<
 
 export const tmsProjectStore = { list, readAll, findById, listForMember, create, update, remove };
 
-// TMS-PRJ-<seq> — same "read everything, find the max sequence, +1" approach
+// TMS-PRJ-<seq> (the prefix is the organization's setting) — same "read everything, find the max sequence, +1" approach
 // as lib/deliveryChallanStore.ts's nextDcNumber().
 export async function nextTmsProjectCode(): Promise<string> {
-  const rows = await db.TmsProject.findAll({ attributes: ['project_code'], paranoid: false });
-  const prefix = 'TMS-PRJ-';
-  const pattern = /^TMS-PRJ-(\d+)$/;
-  const max = rows.reduce((acc, r) => {
-    const code = r.get('project_code') as string;
-    const match = code ? code.match(pattern) : null;
-    return match ? Math.max(acc, parseInt(match[1], 10)) : acc;
-  }, 0);
-  return `${prefix}${String(max + 1).padStart(4, '0')}`;
+  const [rows, config] = await Promise.all([db.TmsProject.findAll({ attributes: ['project_code'], paranoid: false }), getAppConfig()]);
+  return nextInSeries(seriesPrefix(config, 'tmsProject'), rows.map((r) => r.get('project_code')));
 }

@@ -3,6 +3,7 @@ import { OfficeOperationExpenseRecord } from './types';
 import { fetchLogo } from './demoSummaryExport';
 import { POWERED_BY, docCreator, fitLogo } from './documentBranding';
 import type { OrgBranding } from './orgBrandingShared';
+import { DEFAULT_NUMBER_SERIES } from './numberSeries';
 import { NANTA_ORG_ID } from './tenant/organizations';
 
 // Office Operation Expense sheet — styling conventions originally borrowed
@@ -122,8 +123,8 @@ function isRange(p: ExportPeriod): boolean {
 }
 
 /** `OOE/2026/10`, or `OOE/2026/08-2026/10` across a range. */
-function voucherNo(p: ExportPeriod): string {
-  const head = `OOE/${p.year}/${String(p.month).padStart(2, '0')}`;
+function voucherNo(p: ExportPeriod, prefix: string): string {
+  const head = `${prefix}${p.year}/${String(p.month).padStart(2, '0')}`;
   return isRange(p) ? `${head}-${p.toYear}/${String(p.toMonth).padStart(2, '0')}` : head;
 }
 
@@ -157,6 +158,8 @@ export async function exportOfficeOperationExpensesXlsx(data: {
   toYear?: number;
   toMonth?: number;
   preparedBy?: string;
+  /** The organization's voucher number prefix (Application Configuration → Number series). */
+  voucherPrefix?: string;
   /** The organization's branding (its logo); NANTA's when absent. */
   branding?: OrgBranding | null;
 }): Promise<void> {
@@ -233,7 +236,7 @@ export async function exportOfficeOperationExpensesXlsx(data: {
   // ── HEADER INFO ── spans derived so the block re-flows with the column count.
   const MID = Math.max(2, Math.floor(LAST_COL / 2));
   const headerRows: [string, string, string, string][] = [
-    ['Voucher No.', voucherNo(data), 'Expense Period', periodLabel(data)],
+    ['Voucher No.', voucherNo(data, data.voucherPrefix || DEFAULT_NUMBER_SERIES.officeExpenseVoucher), 'Expense Period', periodLabel(data)],
     ['Department', DEPARTMENT, 'Total Entries', String(data.records.length)],
     ['Prepared By', data.preparedBy || '', 'Approved By', !data.branding || data.branding.orgId === NANTA_ORG_ID ? NANTA_APPROVED_BY : '']
   ];

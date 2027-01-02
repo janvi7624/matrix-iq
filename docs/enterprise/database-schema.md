@@ -44,6 +44,7 @@ The last migration is the **expected schema version** (`EXPECTED_SCHEMA_VERSION`
 | `20270108100000-office-room-assets.js` | HR → Asset Management: `asset_rooms` (the office rooms) and `room_assets` (tables, chairs, ACs, racks, lights and other items in a room, with their count), both with organization_id | Drops both tables: rooms and their items are lost. Employee assets, the Asset Master and handlers stay. |
 | `20270110100000-room-change-requests.js` | HR → Asset Management → Office: `room_change_requests` — renames, item edits/deletes and deletes of rooms with items filed by asset handlers, waiting for an admin or the HR manager, with organization_id | Drops the table: pending and decided office change requests are lost. Rooms and items stay as they are. |
 | `20270111100000-reimbursement-submitted-at.js` | Reimbursement: `reimbursement_sheets.submitted_at` — when a sheet was last submitted, backfilled from audit_logs submit entries | Drops the column: the submitted date disappears from the Accounts and reimbursement timelines; nothing else changes. |
+| `20270113100000-number-series.js` | Application Configuration → Number series: `app_config.numberSeries` — the prefixes an organization changed from the defaults (quotation, TMS, partner, ticket, travel, job, reimbursement, office expense) | Drops the column: new numbers go back to the default prefixes. Numbers already given out stay as they are. |
 
 Read [operations.md § Rollback](operations.md#rollback) before running any `down()` in an environment with real data.
 

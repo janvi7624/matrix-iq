@@ -1,6 +1,6 @@
 'use client';
 
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import AppShell from './AppShell';
 import CommonButton from './ui/CommonButton';
@@ -9,7 +9,8 @@ import BackTitle from './ui/BackTitle';
 import StateCitySelect from './ui/StateCitySelect';
 import { useToast } from './ui/ToastProvider';
 import { PROJECT_DEPARTMENTS, PROJECT_DEPARTMENT_LABEL, ProjectDepartment } from '@/lib/projectDepartmentOptions';
-import { partnerCodePrefix } from '@/lib/partnerCode';
+import { partnerCodePrefix, partnerCodeSegment } from '@/lib/partnerCode';
+import { seriesPrefix } from '@/lib/numberSeries';
 import historyStyles from './quotationHistory.module.css';
 import calcStyles from './calculator.module.css';
 import styles from './partnerWorkspace.module.css';
@@ -42,6 +43,14 @@ export default function PartnerCreateView() {
   // lib/partnerCode.ts) — not asked for anywhere else on this deliberately
   // minimal form, so it has to be collected here.
   const [departments, setDepartments] = useState<ProjectDepartment[]>([]);
+  // The organization's own prefix, for the preview under the departments.
+  const [codeBase, setCodeBase] = useState(seriesPrefix(null, 'partner'));
+  useEffect(() => {
+    fetch('/api/config/public')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((config) => setCodeBase(seriesPrefix(config, 'partner')))
+      .catch(() => {});
+  }, []);
   // Who will fill in PAN, bank details and website: checked lets the partner
   // do it themselves later on their own portal login; unchecked (default)
   // keeps it admin/RM-only, entered on the partner's page after creation —
@@ -150,8 +159,8 @@ export default function PartnerCreateView() {
             ))}
           </div>
           <span className={calcStyles.small}>
-            Partner code will start <strong>{partnerCodePrefix(departments)}</strong>
-            {partnerCodePrefix(departments) === 'PTR-' ? ' (no department, or more than one without all three)' : ''}.
+            Partner code will start <strong>{partnerCodePrefix(departments, codeBase)}</strong>
+            {!partnerCodeSegment(departments) ? ' (no department, or more than one without all three)' : ''}.
           </span>
         </div>
 
