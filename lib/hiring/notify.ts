@@ -3,6 +3,7 @@ import { sendHiringCandidateEmail } from '../email/notifications';
 import { notifyUsers } from '../notificationStore';
 import { listDepartmentManagers, findHrManagers } from '../departmentStore';
 import { select, str } from './db';
+import { resolveHiringAccess } from './access';
 import { logActivity, applicationSummary } from './applicationStore';
 import { BAND_LABEL, EMAIL_KIND_LABEL, INTERVIEW_MODE_LABEL, type Band, type CandidateEmailKind, type InterviewMode } from './pipeline';
 
@@ -87,17 +88,31 @@ export async function sendCandidateEmail(
   return { status: result.status, error: result.error };
 }
 
-/** HR-role users, the HR department's managers, and the job's hiring manager — by username. */
+/**
+ * HR-role users, the HR department's managers, and the job's hiring manager —
+ * by username. Any employee can be picked as a job's hiring manager, and being
+ * picked does not open Hiring to them, so they are alerted only when they can
+ * open every candidate of that job (lib/hiring/access.ts). An interviewer sees
+ * only their own interviews and is told about those by notifyInterviewers.
+ */
 async function hiringTeamUsernames(hiringManagerId: string | null): Promise<string[]> {
   const org = await sqlOrgId('hiring team');
-  const rows = await select<{ username: string }>(
-    `SELECT u.username FROM users u LEFT JOIN roles r ON r.id = u."roleId"
+  const rows = await select<{ id: string; username: string; role: string | null }>(
+    `SELECT u.id, u.username, r.key AS role FROM users u LEFT JOIN roles r ON r.id = u."roleId"
       WHERE u.organization_id = :org AND u.status = 'active' AND u."deletedAt" IS NULL
         AND (r.key = 'hr' OR u.id = :hm)`,
     { org, hm: hiringManagerId || '00000000-0000-0000-0000-000000000000' }
   );
+  const team: string[] = [];
+  for (const u of rows) {
+    if (u.role !== 'hr') {
+      const access = await resolveHiringAccess({ userId: u.id, username: u.username, role: u.role ?? '' });
+      if (!access || access.level === 'interviewer') continue;
+    }
+    team.push(u.username);
+  }
   const hrManagers = findHrManagers(await listDepartmentManagers()).map((m) => m.username);
-  return [...new Set([...rows.map((r) => r.username), ...hrManagers])];
+  return [...new Set([...team, ...hrManagers])];
 }
 
 /** In-app alert to the hiring team once a new application has been processed. */
