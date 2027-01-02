@@ -1,7 +1,7 @@
 // Server only — reached through lib/builtinCatalog.ts, never from a client file.
 import type { AiBundle } from '../aiBundles';
 
-// Source: docs/source-files/NTRA_Bundle_Pricing_Gujarat_OneSheet.xlsx, "2. BUNDLE PRICING"
+// Source: the NTRA bundle price sheet (not in this repository), "2. BUNDLE PRICING"
 // (FY 2026–27, Gujarat / West India). GPU cloud pricing deliberately NOT used.
 export const aiBundles: AiBundle[] = [
   {

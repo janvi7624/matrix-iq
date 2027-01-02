@@ -7,7 +7,7 @@ import { generateTempPassword } from './passwords';
 import { PublicUser } from './types';
 
 // Maps a normalized header (lowercased, periods/hyphens stripped) to the
-// RawEmployeeRow field it fills — matches the real EmpDetails.xlsx headers
+// RawEmployeeRow field it fills — matches the HR employee sheet headers
 // ("Emp. ID", "Emp. Name", "E-mail", ...) while tolerating minor variations
 // in any future re-upload.
 const HEADER_MAP: Record<string, keyof Omit<RawEmployeeRow, 'rowNumber'>> = {
@@ -57,7 +57,7 @@ export async function parseEmployeeXlsxBuffer(buffer: ArrayBuffer): Promise<RawE
   return rows;
 }
 
-// The exact 7 columns present in docs/source-files/EmpDetails.xlsx — nothing else is
+// The exact 7 columns in the HR employee sheet — nothing else is
 // assumed. See ExcelJS row.values shape: a hyperlinked cell (several emails
 // in the source file are mailto: links) comes through as { text, hyperlink }
 // rather than a plain string.

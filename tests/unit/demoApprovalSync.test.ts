@@ -19,7 +19,11 @@ vi.mock('../../lib/db', () => ({
 }));
 
 const approversFor = vi.fn();
-vi.mock('../../lib/reportingManagers', () => ({ approversFor: (...a: unknown[]) => approversFor(...a) }));
+const approversForMany = vi.fn();
+vi.mock('../../lib/reportingManagers', () => ({
+  approversFor: (...a: unknown[]) => approversFor(...a),
+  approversForMany: (...a: unknown[]) => approversForMany(...a)
+}));
 
 const listDepartmentManagers = vi.fn(async () => ({}));
 vi.mock('../../lib/departmentStore', () => ({ listDepartmentManagers: () => listDepartmentManagers() }));
@@ -43,6 +47,7 @@ beforeEach(() => {
   findAll.mockReset();
   update.mockReset();
   approversFor.mockReset();
+  approversForMany.mockReset();
   findUsersByIds.mockReset();
 });
 
@@ -139,21 +144,20 @@ describe('annotateApprovalSync', () => {
 
   it('resolves once per distinct assignee, not once per demo', async () => {
     findUsersByIds.mockResolvedValue([{ id: 'e1', department: 'Technical' }]);
-    approversFor.mockResolvedValue([{ id: 'm1' }]);
-    findAll.mockResolvedValue([row({ id: 'm1', demo_approval_sync: true })]);
+    approversForMany.mockResolvedValue(new Map([['e1', [{ id: 'm1', demoApprovalSync: true }]]]));
 
     const out = await annotateApprovalSync([
       { assigned_technical_person_id: 'e1' },
       { assigned_technical_person_id: 'e1' }
     ]);
     expect(out.map((r) => (r as { approval_sync: boolean }).approval_sync)).toEqual([true, true]);
-    expect(approversFor).toHaveBeenCalledTimes(1);
+    expect(approversForMany).toHaveBeenCalledTimes(1);
     expect(findUsersByIds).toHaveBeenCalledWith(['e1']);
   });
 
   it('is false for an assignee whose department has no manager', async () => {
     findUsersByIds.mockResolvedValue([{ id: 'e1', department: 'Technical' }]);
-    approversFor.mockResolvedValue([]);
+    approversForMany.mockResolvedValue(new Map([['e1', []]]));
     const out = await annotateApprovalSync([{ assigned_technical_person_id: 'e1' }]);
     expect(out[0]).toMatchObject({ approval_sync: false });
   });

@@ -3,6 +3,7 @@ import { getViewerContext } from '@/lib/viewerContext';
 import { resolveDepartmentOnlyScope } from '@/lib/departmentScope';
 import { deleteUser, findUserById, isLastTopAdmin } from '@/lib/userStore';
 import { getAssignedWorkSummary, openItemCount } from '@/lib/employeeExitStore';
+import { employeeExitRefusal } from '@/lib/employeeAccountRules';
 import { apiErrorResponse } from '@/lib/apiError';
 import { logAudit } from '@/lib/auditLogStore';
 import { getClientIp } from '@/lib/requestIp';
@@ -45,6 +46,9 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
     if (target.username === viewer.username) {
       return NextResponse.json({ error: 'You cannot delete your own account.' }, { status: 400 });
     }
+
+    const refusal = await employeeExitRefusal(viewer, target);
+    if (refusal) return NextResponse.json({ error: refusal.error }, { status: refusal.status });
 
     // The exit has to have happened first. This is the whole premise of the
     // button: it replaces "they are sitting here inactive forever", not the
