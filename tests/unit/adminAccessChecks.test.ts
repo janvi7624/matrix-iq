@@ -45,7 +45,7 @@ vi.mock('@/lib/productStore', () => productStore);
 vi.mock('@/lib/quotationXlsx', () => ({ buildQuotationsXlsxBuffer: vi.fn(async () => Buffer.from('x')) }));
 vi.mock('@/lib/productXlsx', () => ({ buildProductsXlsxBuffer: vi.fn(async () => Buffer.from('x')) }));
 vi.mock('@/lib/safeOrgBranding', () => ({ safeCurrentOrgBranding: vi.fn(async () => null) }));
-vi.mock('@/lib/moduleConfigStore', () => ({ listModuleConfigs: vi.fn(async () => []) }));
+vi.mock('@/lib/moduleConfigStore', () => ({ listModuleConfigs: vi.fn(async () => []), listEntitledModuleConfigs: vi.fn(async () => []) }));
 const others = vi.hoisted(() => ({
   listLight: vi.fn(async () => []),
   leadList: vi.fn(async () => []),

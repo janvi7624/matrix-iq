@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { ModuleConfigRecord, ModulePermissionAction, RolePermissions, RoleRecord } from '@/lib/types';
+import { setAllModulePermissions } from '@/lib/rolePermissionEdits';
 import AppShell from '@/components/AppShell';
 import historyStyles from '@/components/quotationHistory.module.css';
 import calcStyles from '@/components/calculator.module.css';
@@ -251,13 +252,8 @@ export default function RoleManagementPage() {
   }
 
   async function setAllPermissions(r: RoleRecord, value: boolean) {
-    const modulesMap: RolePermissions['modules'] = {};
-    modules.forEach((m) => {
-      const set: RolePermissions['modules'][string] = {};
-      PERMISSION_ACTIONS.forEach((a) => { set[a.key] = value; });
-      modulesMap[m.key] = set;
-    });
-    await patch(r.id, { permissions: { modules: modulesMap, manageSettings: value, manageUsers: value, manageRoles: value, manageDepartments: value } });
+    const modulesMap = setAllModulePermissions(r.permissions.modules, modules.map((m) => m.key), PERMISSION_ACTIONS.map((a) => a.key), value);
+    await patch(r.id, { permissions: { modules: modulesMap, manageSettings: value, manageUsers: value, manageRoles: value, manageDepartments: value, viewAllDepartments: value } });
   }
 
   function toggleGroup(section: string) {

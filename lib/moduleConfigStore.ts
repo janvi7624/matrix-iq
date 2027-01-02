@@ -1152,13 +1152,17 @@ export async function listModuleConfigs(): Promise<ModuleConfigRecord[]> {
 }
 
 /**
- * The screens the current organization has, whoever is asking: its plan or an
- * add-on includes the module and the screen is switched on — the same answer
- * Platform → Organization → Modules shows.
+ * The screens of the modules the current organization has (its plan, an add-on
+ * or a grant), plus the core ones everybody has — switched on or off, so what
+ * Module Manager turned off can be turned on again there.
  */
+export async function listEntitledModuleConfigs(): Promise<ModuleConfigRecord[]> {
+  return filterEntitledTiles(await listModuleConfigs());
+}
+
+/** Those of them that are switched on — the same answer Platform → Organization → Modules shows. */
 export async function listOrgScreensOn(): Promise<string[]> {
-  const enabled = (await listModuleConfigs()).filter((m) => m.enabled);
-  return (await filterEntitledTiles(enabled)).map((m) => m.key);
+  return (await listEntitledModuleConfigs()).filter((m) => m.enabled).map((m) => m.key);
 }
 
 // What Dashboard actually renders — enabled modules visible to this role AND
@@ -1436,29 +1440,33 @@ export async function renameDepartmentInModules(oldName: string, newName: string
 /**
  * Department Master → "Features": which modules this department's people
  * may see. Per module:
- *   - chosen, and the module is limited to other departments → add this one;
- *   - not chosen, and the module is open to every department → limit it to
+ *   - show, and the module is limited to other departments → add this one;
+ *   - hide, and the module is open to every department → limit it to
  *     every OTHER department (allDepartments minus this one);
- *   - not chosen, and the module lists this department → remove it. If that
+ *   - hide, and the module lists this department → remove it. If that
  *     empties the list, the module would read as "every department" again,
  *     so it is left out of the change and reported instead.
+ * A module named in neither list (turned off, or not one the organization
+ * has, so the dialog didn't show it) is left as it is.
  * Roles still apply on top; admins see everything regardless.
  */
 export async function setDepartmentModules(
   department: string,
-  allowedKeys: string[],
+  choice: { show: string[]; hide: string[] },
   allDepartments: string[]
 ): Promise<{ updated: number; onlyThisDepartment: string[] }> {
   const orgId = await moduleOrgId();
-  const allow = new Set(allowedKeys);
+  const show = new Set(choice.show);
+  const hide = new Set(choice.hide);
   const others = allDepartments.filter((d) => d !== department);
   const rows = await db.ModuleConfig.findAll({ where: orgWhere(orgId) });
   let updated = 0;
   const onlyThisDepartment: string[] = [];
   for (const row of rows) {
     const key = row.get('key') as string;
+    if (!show.has(key) && !hide.has(key)) continue;
     const list = (row.get('visibleToDepartments') as string[] | null) ?? [];
-    const next = nextDepartmentList(list, department, allow.has(key), others);
+    const next = nextDepartmentList(list, department, show.has(key), others);
     if (next === 'only-this') onlyThisDepartment.push(row.get('label') as string);
     else if (next) {
       await row.update({ visibleToDepartments: next } as never);

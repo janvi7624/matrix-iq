@@ -1,15 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { findDepartmentById, listDepartments } from '@/lib/departmentStore';
-import { listModuleConfigs, setDepartmentModules } from '@/lib/moduleConfigStore';
+import { listEntitledModuleConfigs, setDepartmentModules } from '@/lib/moduleConfigStore';
 import { apiErrorResponse } from '@/lib/apiError';
 import { logAudit } from '@/lib/auditLogStore';
 import { getClientIp } from '@/lib/requestIp';
 import { requireAdminAreaViewer } from '@/lib/adminRouteViewer';
 
-// Department Master → "Features": which modules this department's employees
-// can see. The same visibleToDepartments list Module Manager edits per
+// Department Master → "Features": which of the organization's modules this
+// department's employees can see. The same visibleToDepartments list Module Manager edits per
 // module, seen from the department's side. Base auth + admin-area gating
 // happens in proxy.ts (matcher: /api/admin/:path*).
+
+const isKeyList = (value: unknown): value is string[] => Array.isArray(value) && value.every((k) => typeof k === 'string');
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const viewer = await requireAdminAreaViewer(request);
@@ -18,7 +20,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   try {
     const department = await findDepartmentById(id);
     if (!department) return NextResponse.json({ error: 'Department not found' }, { status: 404 });
-    const modules = (await listModuleConfigs()).map((m) => ({
+    const modules = (await listEntitledModuleConfigs()).map((m) => ({
       key: m.key,
       label: m.label,
       section: m.section,
@@ -37,22 +39,22 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   if (viewer instanceof NextResponse) return viewer;
   const { id } = await params;
   const body = await request.json().catch(() => null);
-  if (!body || !Array.isArray(body.keys) || !body.keys.every((k: unknown) => typeof k === 'string')) {
-    return NextResponse.json({ error: 'keys must be a list of module keys' }, { status: 400 });
+  // Both lists are spelled out so a module the dialog didn't show is never changed.
+  if (!isKeyList(body?.show) || !isKeyList(body?.hide)) {
+    return NextResponse.json({ error: 'Could not read the chosen features. Reload the page and try again.' }, { status: 400 });
   }
+  const { show, hide } = body as { show: string[]; hide: string[] };
   try {
     const department = await findDepartmentById(id);
     if (!department) return NextResponse.json({ error: 'Department not found' }, { status: 404 });
-    const known = new Set((await listModuleConfigs()).map((m) => m.key));
-    const keys = (body.keys as string[]).filter((k) => known.has(k));
     const allDepartments = (await listDepartments()).map((d) => d.name);
-    const result = await setDepartmentModules(department.name, keys, allDepartments);
+    const result = await setDepartmentModules(department.name, { show, hide }, allDepartments);
     await logAudit({
       by: viewer.username,
       role: viewer.role,
       entityType: 'department',
       entityId: department.id,
-      action: `Features for ${department.name} updated (${keys.length} visible)`,
+      action: `Features for ${department.name} updated (${show.length} visible, ${hide.length} hidden)`,
       previousStatus: '',
       newStatus: '',
       ip: getClientIp(request)

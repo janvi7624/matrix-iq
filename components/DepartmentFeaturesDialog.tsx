@@ -26,8 +26,6 @@ interface FeatureRow {
 export default function DepartmentFeaturesDialog({ departmentId, departmentName, onClose }: { departmentId: string; departmentName: string; onClose: () => void }) {
   const toast = useToast();
   const [rows, setRows] = useState<FeatureRow[] | null>(null);
-  // Turned-off modules this department can see today — not listed, but kept as they are on save.
-  const [hiddenKept, setHiddenKept] = useState<string[]>([]);
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -43,9 +41,7 @@ export default function DepartmentFeaturesDialog({ departmentId, departmentName,
           setError(body.error || 'Could not load features.');
           return;
         }
-        const all = body.modules as FeatureRow[];
-        const list = all.filter((m) => m.enabled);
-        setHiddenKept(all.filter((m) => !m.enabled && m.visible).map((m) => m.key));
+        const list = (body.modules as FeatureRow[]).filter((m) => m.enabled);
         setRows(list);
         setChosen(new Set(list.filter((m) => m.visible).map((m) => m.key)));
       })
@@ -92,7 +88,8 @@ export default function DepartmentFeaturesDialog({ departmentId, departmentName,
       const res = await fetch(`/api/admin/departments/${departmentId}/modules`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ keys: [...chosen, ...hiddenKept] })
+        // Only what was listed: modules not named here keep their setting.
+        body: JSON.stringify({ show: [...chosen], hide: rows.filter((r) => !chosen.has(r.key)).map((r) => r.key) })
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error || 'Could not save.');
@@ -132,7 +129,7 @@ export default function DepartmentFeaturesDialog({ departmentId, departmentName,
       <div className={styles.featuresBody}>
         <p className={styles.featuresHint}>
           Tick what employees in <strong>{departmentName}</strong> can see. Their role still decides the rest (Module Manager).
-          Admins always see everything. Turned-off modules aren&apos;t listed.
+          Admins always see everything. Modules that are turned off or not in your plan aren&apos;t listed.
         </p>
         {error && <div className={styles.featuresError}>{error}</div>}
         {!rows && !error && <p className={styles.featuresHint}>Loading…</p>}

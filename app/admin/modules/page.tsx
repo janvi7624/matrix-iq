@@ -259,7 +259,7 @@ export default function ModuleManagerPage() {
       </div>
 
       <p className={pageStyles.hint}>
-        Turning a module off hides it for everyone (its data is kept). The role columns choose who sees it while it&apos;s on, and <strong>Departments</strong> narrows it to employees of those departments (none chosen = every department). Admins and Super Admins always see everything. Nothing is applied until you press <strong>Save changes</strong>.
+        Only the modules your organization has are listed. Turning a module off hides it for everyone (its data is kept). The role columns choose who sees it while it&apos;s on, and <strong>Departments</strong> narrows it to employees of those departments (none chosen = every department). Admins and Super Admins always see everything. Nothing is applied until you press <strong>Save changes</strong>.
       </p>
 
       {status === 'Loading...' && <SkeletonTable rows={8} columns={5} />}

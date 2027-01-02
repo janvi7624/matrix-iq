@@ -1,21 +1,21 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { listDepartments } from '@/lib/departmentStore';
-import { listModuleConfigs } from '@/lib/moduleConfigStore';
+import { listOrgScreensOn } from '@/lib/moduleConfigStore';
 import { suggestDepartments } from '@/lib/departmentSuggestions';
 import { requireAdminAreaViewer } from '@/lib/adminRouteViewer';
 import { apiErrorResponse } from '@/lib/apiError';
 import { db } from '@/lib/db';
 
-// Departments this organization probably needs (from its switched-on
-// modules) and the ones it has that nobody uses. Read-only: adding and
+// Departments this organization probably needs (from the modules it has and
+// has switched on) and the ones it has that nobody uses. Read-only: adding and
 // removing go through the normal department routes, so their checks apply.
 export async function GET(request: NextRequest) {
   const viewer = await requireAdminAreaViewer(request);
   if (viewer instanceof NextResponse) return viewer;
   try {
-    const [departments, modules, users] = await Promise.all([
+    const [departments, enabledModules, users] = await Promise.all([
       listDepartments(),
-      listModuleConfigs(),
+      listOrgScreensOn(),
       db.User.findAll({ attributes: ['department'] })
     ]);
     const userCounts = new Map<string, number>();
@@ -25,7 +25,7 @@ export async function GET(request: NextRequest) {
     }
     return NextResponse.json(
       suggestDepartments({
-        enabledModules: modules.filter((m) => m.enabled).map((m) => m.key),
+        enabledModules,
         departments: departments.map((d) => ({ id: d.id, name: d.name, managerIds: d.managerIds })),
         userCounts
       })
