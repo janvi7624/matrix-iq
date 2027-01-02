@@ -1,0 +1,36 @@
+name: Database update
+
+# A pull request that adds or changes a file in db/migrations fails here until
+# the migration has been run and the label `migration-applied` is added. A later
+# push that adds or changes a migration removes the label again
+# (scripts/migration-check.js). No `concurrency` group on purpose: a skipped run
+# could miss the push that has to remove the label.
+
+on:
+  pull_request:
+    branches: [dev, main]
+    types: [opened, reopened, synchronize, edited, labeled, unlabeled]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  database-update:
+    name: Database update needed
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Look for new migrations
+        run: node scripts/migration-check.js
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
