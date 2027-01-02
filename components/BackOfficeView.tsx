@@ -42,6 +42,9 @@ import { usePersistentFilter } from '@/lib/persistentFilter';
 
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const DC_STATUS_LABEL: Record<DcStatus, string> = { prepared: 'Prepared', dispatched: 'Dispatched', returned: 'Returned', closed: 'Closed' };
+/** Status-filter value for demo requests Back Office has not approved yet — they have no challan, so no DcStatus. */
+const PENDING_APPROVAL = 'pending_approval';
+const PENDING_APPROVAL_LABEL = 'Pending approval';
 const DC_STATUS_TONE: Record<DcStatus, StatusTone> = {
   prepared: 'pending',
   dispatched: 'confirmed',
@@ -1457,6 +1460,7 @@ function BackOfficeContent({ canManage }: { canManage: boolean }) {
 
   const [dcs, setDcs] = useState<DeliveryChallanRecord[]>([]);
   const [demos, setDemos] = useState<DemoScheduleRecord[]>([]);
+  const [demosLoaded, setDemosLoaded] = useState(false);
   const [projects, setProjects] = useState<ProjectRecord[]>([]);
   const [employees, setEmployees] = useState<ActiveEmployeeOption[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -1474,6 +1478,7 @@ function BackOfficeContent({ canManage }: { canManage: boolean }) {
       const dcData: DeliveryChallanRecord[] = await dcRes.json();
       setDcs(dcData);
       setDemos(demoRes.ok ? await demoRes.json() : []);
+      setDemosLoaded(demoRes.ok);
       setStatus(dcData.length ? `${dcData.length} Delivery Challan${dcData.length === 1 ? '' : 's'} found.` : '');
       setLoaded(true);
     } catch {
@@ -1626,6 +1631,51 @@ function BackOfficeContent({ canManage }: { canManage: boolean }) {
 
   const dcPager = usePagination(filteredDcs, 25);
 
+  // "Pending approval" swaps the table to the demo requests themselves: they
+  // have no challan yet, so they cannot be rows of the challan list.
+  const [showPending, setShowPending] = useState(false);
+
+  function showStatuses(next: string[]) {
+    const pendingPicked = next.includes(PENDING_APPROVAL) && !showPending;
+    setShowPending(pendingPicked);
+    setDcStatusFilter(pendingPicked ? [] : next.filter((s) => s !== PENDING_APPROVAL));
+  }
+
+  const isOnly = (s: DcStatus) => !showPending && dcStatusFilter.length === 1 && dcStatusFilter[0] === s;
+
+  const filteredRequests = useMemo(() => {
+    const q = dcSearch.trim().toLowerCase();
+    return demosAwaitingDc
+      .filter(
+        (d) =>
+          !q ||
+          [d.client_name, d.company, d.created_by_name, d.created_by, d.assigned_rep, ...d.products_required.map((p) => p.product)].some((v) =>
+            (v || '').toLowerCase().includes(q)
+          )
+      )
+      .sort((a, b) => (a.scheduled_at || '').localeCompare(b.scheduled_at || ''));
+  }, [demosAwaitingDc, dcSearch]);
+
+  const requestPager = usePagination(filteredRequests, 25);
+
+  const requestColumns: TableColumn<DemoScheduleRecord>[] = [
+    { key: 'client', header: 'Client', render: (d) => `${d.client_name}${d.company ? ` (${d.company})` : ''}` },
+    { key: 'products', header: 'Products', render: (d) => d.products_required.map((p) => `${p.product} ×${p.quantity}`).join(', ') || '-' },
+    { key: 'requestedBy', header: 'Requested By', render: (d) => d.assigned_rep || d.created_by_name || d.created_by || '-' },
+    { key: 'demoDate', header: 'Demo Date', render: (d) => formatDateTime(d.scheduled_at) },
+    { key: 'status', header: 'Status', render: () => <StatusBadge tone="pending" label={PENDING_APPROVAL_LABEL} /> },
+    {
+      key: 'actions',
+      header: '',
+      render: (d) =>
+        canManage ? (
+          <CommonButton variant="link" size="sm" href={`/backoffice?demoId=${d.id}`}>
+            Review
+          </CommonButton>
+        ) : null
+    }
+  ];
+
   const dcCounts = useMemo(
     () => ({
       prepared: dcs.filter((d) => d.status === 'prepared').length,
@@ -1663,7 +1713,7 @@ function BackOfficeContent({ canManage }: { canManage: boolean }) {
         <ChallansWrap stacked={showingForm}>
           {/* Demos still waiting for a DC — a compact strip, so the table
               keeps the screen. Each one links straight to Generate DC. */}
-          {!demoForGenerate && !linkedDc && demosAwaitingDc.length > 0 && (
+          {!showPending && !demoForGenerate && !linkedDc && demosAwaitingDc.length > 0 && (
             <div className={styles.awaitingStrip}>
               <span className={styles.awaitingLabel}>
                 <Truck size={15} aria-hidden="true" />
@@ -1682,7 +1732,10 @@ function BackOfficeContent({ canManage }: { canManage: boolean }) {
           {demoForGenerate && (
             <GenerateDcPanel
               demo={demoForGenerate}
-              onGenerated={(dc) => { setDcs((prev) => [dc, ...prev]); }}
+              onGenerated={(dc) => {
+                setDcs((prev) => [dc, ...prev]);
+                setDemos((prev) => prev.map((d) => (d.id === dc.demo_id ? { ...d, status: 'dc_generated' } : d)));
+              }}
               onRejected={(rejected) => {
                 setDemos((prev) => prev.map((d) => (d.id === rejected.id ? { ...d, status: 'cancelled' } : d)));
                 router.replace('/backoffice');
@@ -1700,23 +1753,28 @@ function BackOfficeContent({ canManage }: { canManage: boolean }) {
           )}
 
           <div className={styles.boStatRow}>
-            <StatTile value={dcCounts.prepared} label="Prepared" tone={dcCounts.prepared ? 'warning' : 'default'} onClick={() => setDcStatusFilter(['prepared'])} active={dcStatusFilter.length === 1 && dcStatusFilter[0] === 'prepared'} />
-            <StatTile value={dcCounts.dispatched} label="Dispatched (out)" tone={dcCounts.dispatched ? 'info' : 'default'} onClick={() => setDcStatusFilter(['dispatched'])} active={dcStatusFilter.length === 1 && dcStatusFilter[0] === 'dispatched'} />
-            <StatTile value={dcCounts.returned} label="Returned" tone="success" onClick={() => setDcStatusFilter(['returned'])} active={dcStatusFilter.length === 1 && dcStatusFilter[0] === 'returned'} />
-            <StatTile value={dcCounts.closed} label="Closed" onClick={() => setDcStatusFilter(['closed'])} active={dcStatusFilter.length === 1 && dcStatusFilter[0] === 'closed'} />
+            <StatTile value={demosLoaded ? demosAwaitingDc.length : '—'} label={PENDING_APPROVAL_LABEL} tone={demosAwaitingDc.length ? 'warning' : 'default'} onClick={() => showStatuses([PENDING_APPROVAL])} active={showPending} />
+            <StatTile value={dcCounts.prepared} label="Prepared" tone={dcCounts.prepared ? 'warning' : 'default'} onClick={() => showStatuses(['prepared'])} active={isOnly('prepared')} />
+            <StatTile value={dcCounts.dispatched} label="Dispatched (out)" tone={dcCounts.dispatched ? 'info' : 'default'} onClick={() => showStatuses(['dispatched'])} active={isOnly('dispatched')} />
+            <StatTile value={dcCounts.returned} label="Returned" tone="success" onClick={() => showStatuses(['returned'])} active={isOnly('returned')} />
+            <StatTile value={dcCounts.closed} label="Closed" onClick={() => showStatuses(['closed'])} active={isOnly('closed')} />
           </div>
 
           <FilterBar>
-            <SearchInput value={dcSearch} onChange={(v) => setDcSearch(v)} placeholder="Search DC number, project, client, requester…" />
+            <SearchInput value={dcSearch} onChange={(v) => setDcSearch(v)} placeholder={showPending ? 'Search client, product, requester…' : 'Search DC number, project, client, requester…'} />
             <Dropdown
               multiselect
-              value={dcStatusFilter}
-              onChange={setDcStatusFilter}
-              options={(Object.keys(DC_STATUS_LABEL) as DcStatus[]).map((s) => ({ value: s, label: DC_STATUS_LABEL[s] }))}
+              value={showPending ? [PENDING_APPROVAL] : dcStatusFilter}
+              onChange={showStatuses}
+              options={[
+                { value: PENDING_APPROVAL, label: PENDING_APPROVAL_LABEL },
+                ...(Object.keys(DC_STATUS_LABEL) as DcStatus[]).map((s) => ({ value: s as string, label: DC_STATUS_LABEL[s] }))
+              ]}
               placeholder="All statuses"
               label="Status"
             />
-            <Dropdown multiselect value={dcMonthFilter} onChange={setDcMonthFilter} options={dcMonthOptions} placeholder="All months" label="Month" />
+            {/* Month is the challan's issue month, which a request does not have yet. */}
+            {!showPending && <Dropdown multiselect value={dcMonthFilter} onChange={setDcMonthFilter} options={dcMonthOptions} placeholder="All months" label="Month" />}
             <RefreshButton onRefresh={load} loading={!loaded} pushRight />
             {canManage && !showManualDc && (
               <CommonButton variant="primary" leadingIcon={<Plus />} onClick={() => setShowManualDc(true)}>
@@ -1729,6 +1787,25 @@ function BackOfficeContent({ canManage }: { canManage: boolean }) {
             <SkeletonTable columns={8} rows={6} />
           ) : !loaded ? (
             <ErrorState message={status} onRetry={load} />
+          ) : showPending && !demosLoaded ? (
+            <ErrorState message="Could not load the pending requests." onRetry={load} />
+          ) : showPending ? (
+            <>
+              <Table
+                columns={requestColumns}
+                rows={requestPager.rows}
+                rowKey={(d) => d.id}
+                onRowClick={canManage ? (d) => router.push(`/backoffice?demoId=${d.id}`) : undefined}
+                empty={
+                  <EmptyState
+                    icon={Package}
+                    title={demosAwaitingDc.length === 0 ? 'No requests pending approval' : 'No requests match'}
+                    message={demosAwaitingDc.length === 0 ? 'Demo requests appear here once the manager has approved them.' : 'Try a different search.'}
+                  />
+                }
+              />
+              <TablePager {...requestPager.props} noun="requests" />
+            </>
           ) : (
             <>
               <Table
