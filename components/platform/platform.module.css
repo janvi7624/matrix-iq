@@ -141,6 +141,10 @@
 .statValue { font-size: 26px; font-weight: 800; letter-spacing: -0.01em; line-height: 1.15; color: var(--pf-ink, #0f172a); font-variant-numeric: tabular-nums; }
 .statLabel { font-size: 13px; color: var(--pf-muted, #64748b); font-weight: 600; }
 .statHint { font-size: 12px; color: var(--pf-muted, #64748b); margin-top: 4px; }
+/* A stat card that opens its list. */
+.statLink { display: grid; color: inherit; text-decoration: none; border-radius: var(--pf-radius, 14px); }
+.statLink:hover .stat { border-color: #c2cad8; }
+.statLink:focus-visible { outline: 2px solid var(--mx-brand); outline-offset: 2px; }
 
 /* ---------- Tables ---------- */
 .tableWrap { overflow-x: auto; }
@@ -447,19 +451,6 @@ a.listRow:hover { background: #fafbfd; }
 .computedValue { font-size: 20px; font-weight: 800; color: #0f172a; padding: 6px 0; font-variant-numeric: tabular-nums; }
 
 /* ---------- Customizations & invoices (Phase 3) ---------- */
-.timeline { display: flex; flex-direction: column; gap: 0; }
-.timelineItem { display: grid; grid-template-columns: 14px 1fr; gap: 12px; padding: 12px 20px; border-bottom: 1px solid #eef1f5; }
-.timelineItem:last-child { border-bottom: none; }
-.timelineDot { width: 10px; height: 10px; border-radius: 50%; background: #cbd5e1; margin-top: 5px; }
-.timelineDotClient { background: var(--mx-brand, #2563eb); }
-.timelineMeta { font-size: 12.5px; color: var(--pf-muted, #64748b); display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-.timelineBody { font-size: 14px; line-height: 1.5; white-space: pre-wrap; margin-top: 2px; overflow-wrap: anywhere; }
-.internalTag { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; background: #fef3c7; color: #92400e; border-radius: 6px; padding: 1px 6px; }
-.clientTag { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; background: #dbeafe; color: #1e40af; border-radius: 6px; padding: 1px 6px; }
-.steps { display: flex; flex-wrap: wrap; gap: 6px; }
-.step { font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: #f1f5f9; color: #64748b; }
-.stepDone { background: #dcfce7; color: #166534; }
-.stepNow { background: var(--mx-brand, #2563eb); color: #fff; }
 .lineTable td input, .lineTable td select { width: 100%; }
 .moneyRow { display: flex; justify-content: space-between; gap: 16px; padding: 6px 0; font-size: 14px; }
 .moneyTotal { font-weight: 800; font-size: 16px; border-top: 1px solid #e2e8f0; padding-top: 10px; margin-top: 4px; }

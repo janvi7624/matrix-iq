@@ -11,10 +11,11 @@ import Link from '@/components/ui/AppLink';
 import styles from '@/components/platform/platform.module.css';
 import PageBackButton from '@/components/ui/PageBackButton';
 
-export default async function CustomizationPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function CustomizationPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string | string[] }> }) {
   const viewer = await getPlatformViewerFromCookies();
   if (!viewer) redirect('/platform/login');
   const { id } = await params;
+  const { tab } = await searchParams;
   const r = isUuid(id) ? await getCustomization(id) : null;
   if (!r) notFound();
   const [milestones, events, invoices, modules] = await Promise.all([listMilestones(id), listEvents(id), listInvoices({ customizationId: id }), listModules()]);
@@ -31,12 +32,14 @@ export default async function CustomizationPage({ params }: { params: Promise<{ 
           <div>
             <h1 className={styles.title}>{r.title}</h1>
             <p className={styles.sub}>
-              {r.number} · <Link href={`/platform/organizations/${r.organizationId}`}>{r.organizationName}</Link> · <CustomizationStatusBadge status={r.status} />
+              <Link href={`/platform/organizations/${r.organizationId}`}>{r.organizationName}</Link> · {r.number}
             </p>
           </div>
         </div>
+        <CustomizationStatusBadge status={r.status} />
       </div>
       <CustomizationDetail
+        initialTab={typeof tab === 'string' ? tab : null}
         request={r}
         milestones={milestones}
         events={events}

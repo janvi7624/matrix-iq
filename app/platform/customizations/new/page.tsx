@@ -19,7 +19,7 @@ export default async function NewCustomizationPage({ searchParams }: { searchPar
         <span className={styles.pageIcon} aria-hidden="true"><PageGlyph size={22} /></span>
         <div>
           <h1 className={styles.title}>New customization request</h1>
-          <p className={styles.sub}>Record what a client asked for. Pricing, milestones and the team are set on the request afterwards.</p>
+          <p className={styles.sub}>Record what a client asked for by email or on a call. You set the price, dates and team afterwards.</p>
         </div>
       </div>
       <NewCustomizationForm organizations={orgs.map((o) => ({ id: o.id, name: o.name }))} initialOrg={org && orgs.some((o) => o.id === org) ? org : ''} />

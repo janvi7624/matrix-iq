@@ -1,82 +1,74 @@
 import { redirect } from 'next/navigation';
-import { ClipboardList as PageGlyph } from 'lucide-react';
+import { CheckCircle2, ClipboardList, Hammer, Inbox, Plus, UserCheck } from 'lucide-react';
 import Link from '@/components/ui/AppLink';
 import { getPlatformViewerFromCookies, platformCan } from '@/lib/platform/viewer';
 import { listCustomizations } from '@/lib/platform/customizationStore';
-import { CUSTOMIZATION_STATUS_LABEL, CUSTOMIZATION_STATUSES, netOneTimeFee, type CustomizationStatus } from '@/lib/platform/customizationRules';
-import LinkRow from '@/components/platform/LinkRow';
-import { CustomizationStatusBadge } from '@/components/platform/CustomizationStatusBadge';
+import { oneTimeTotals, PLATFORM_GROUPS, type PlatformGroup } from '@/lib/platform/customizationGuide';
+import CustomizationsTable from '@/components/platform/CustomizationsTable';
+import { PageHeader, StatCard, StatGrid, type StatTone } from '@/components/platform/ui';
 import styles from '@/components/platform/platform.module.css';
-
-const inr = (n: number) => `₹${n.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
-const OPEN: CustomizationStatus[] = ['REQUESTED', 'UNDER_REVIEW', 'ESTIMATION', 'PROPOSAL_SENT', 'APPROVED', 'IN_DEVELOPMENT', 'TESTING', 'CLIENT_APPROVAL', 'DEPLOYED'];
 
 // Customization Management (docs/enterprise-saas-audit.md §5.2): client
 // requests for NANTA-built functionality, from request to delivery.
-export default async function CustomizationsPage({ searchParams }: { searchParams: Promise<{ status?: string; org?: string }> }) {
+export default async function CustomizationsPage({ searchParams }: { searchParams: Promise<{ status?: string | string[]; org?: string | string[] }> }) {
   const viewer = await getPlatformViewerFromCookies();
   if (!viewer) redirect('/platform/login');
+  const canManage = platformCan(viewer, 'manageCustomizations');
   const sp = await searchParams;
-  const all = await listCustomizations();
-  const filter = sp.status && (CUSTOMIZATION_STATUSES as readonly string[]).includes(sp.status) ? (sp.status as CustomizationStatus) : sp.status === 'all' ? 'all' : 'open';
-  const shown = all.filter((r) => (filter === 'all' ? true : filter === 'open' ? OPEN.includes(r.status) : r.status === filter)).filter((r) => !sp.org || r.organizationId === sp.org);
-  const waitingOnClient = all.filter((r) => r.status === 'PROPOSAL_SENT' || r.status === 'CLIENT_APPROVAL').length;
-  const newOnes = all.filter((r) => r.status === 'REQUESTED').length;
-  const inBuild = all.filter((r) => ['APPROVED', 'IN_DEVELOPMENT', 'TESTING'].includes(r.status)).length;
-  const tab = (value: string, label: string, count?: number) => (
-    <Link href={`/platform/customizations?status=${value}${sp.org ? `&org=${sp.org}` : ''}`} className={`${styles.tab} ${filter === value ? styles.tabActive : ''}`}>
-      {label}{count !== undefined ? ` (${count})` : ''}
-    </Link>
-  );
+  const org = typeof sp.org === 'string' ? sp.org : '';
+  // Counts follow the organization filter, so a tab never promises rows it doesn't show.
+  const all = (await listCustomizations()).filter((r) => !org || r.organizationId === org);
+  const group = PLATFORM_GROUPS.find((g) => g.key === sp.status) ?? PLATFORM_GROUPS[0];
+  const inGroup = (key: PlatformGroup) => all.filter((r) => PLATFORM_GROUPS.find((g) => g.key === key)!.statuses.includes(r.status));
+  const href = (key: PlatformGroup) => `/platform/customizations?status=${key}${org ? `&org=${encodeURIComponent(org)}` : ''}`;
+  const cards: { key: PlatformGroup; label: string; hint: string; icon: typeof Inbox; tone: StatTone }[] = [
+    { key: 'new', label: 'New requests', hint: 'Read them and start the review', icon: Inbox, tone: 'amber' },
+    { key: 'client', label: 'Waiting for the client', hint: 'Their approval or check is needed', icon: UserCheck, tone: 'blue' },
+    { key: 'build', label: 'In development', hint: 'Approved, being built or tested', icon: Hammer, tone: 'violet' },
+    { key: 'delivered', label: 'Delivered', hint: 'Live for the client', icon: CheckCircle2, tone: 'green' }
+  ];
   return (
     <>
-      <div className={styles.pageHead}>
-        <div className={styles.pageHeadMain}>
-          <span className={styles.pageIcon} aria-hidden="true"><PageGlyph size={22} /></span>
-          <div>
-            <h1 className={styles.title}>Customizations</h1>
-            <p className={styles.sub}>Functionality built for one client: scope, estimate, a one-time fee, client approval, development and delivery. Recurring charges apply only when agreed in the proposal.</p>
-          </div>
-        </div>
-        {platformCan(viewer, 'manageCustomizations') && <Link href="/platform/customizations/new" className={styles.primary}>+ New request</Link>}
-      </div>
-      <div className={styles.stats}>
-        <div className={styles.stat}><div className={styles.statValue}>{newOnes}</div><div className={styles.statLabel}>New requests</div></div>
-        <div className={styles.stat}><div className={styles.statValue}>{waitingOnClient}</div><div className={styles.statLabel}>Waiting on the client</div></div>
-        <div className={styles.stat}><div className={styles.statValue}>{inBuild}</div><div className={styles.statLabel}>Approved / in development</div></div>
-        <div className={styles.stat}><div className={styles.statValue}>{all.filter((r) => r.status === 'COMPLETED').length}</div><div className={styles.statLabel}>Completed</div></div>
-      </div>
-      <section className={styles.card}>
-        <div className={styles.tabs}>
-          {tab('open', 'Open', all.filter((r) => OPEN.includes(r.status)).length)}
-          {tab('REQUESTED', 'Requested')}
-          {tab('PROPOSAL_SENT', 'Proposal sent')}
-          {tab('IN_DEVELOPMENT', 'In development')}
-          {tab('CLIENT_APPROVAL', 'Client approval')}
-          {tab('COMPLETED', 'Completed')}
-          {tab('all', 'All', all.length)}
-        </div>
-        <div className={styles.tableWrap}>
-          <table className={styles.table}>
-            <thead><tr><th>Request</th><th>Organization</th><th>Status</th><th>One-time fee</th><th>Recurring</th><th>Delivery</th><th>Updated</th><th className={styles.actionsCell}>Actions</th></tr></thead>
-            <tbody>
-              {shown.length === 0 && <tr><td colSpan={8} className={styles.muted}>No requests here.</td></tr>}
-              {shown.map((r) => (
-                <LinkRow key={r.id} href={`/platform/customizations/${r.id}`} label={`${r.number} ${r.title}`} canEdit>
-                  <td><strong>{r.title}</strong><div className={styles.muted}>{r.number}{r.category ? ` · ${r.category}` : ''}{r.requestedVia === 'organization' ? ' · from the client' : ''}</div></td>
-                  <td>{r.organizationName}</td>
-                  <td><CustomizationStatusBadge status={r.status} /></td>
-                  <td>{r.pricing.oneTimeFee === null ? <span className={styles.muted}>Not set</span> : inr(netOneTimeFee(r.pricing))}</td>
-                  <td>{r.pricing.recurringFee + r.pricing.maintenanceFee > 0 ? `${inr(r.pricing.recurringFee + r.pricing.maintenanceFee)}/mo` : <span className={styles.muted}>None</span>}</td>
-                  <td>{r.eta || <span className={styles.muted}>—</span>}</td>
-                  <td className={styles.muted}>{r.updatedAt.slice(0, 10)}</td>
-                </LinkRow>
-              ))}
-            </tbody>
-          </table>
-        </div>
+      <PageHeader
+        icon={ClipboardList}
+        title="Customizations"
+        description="What organizations asked us to build. Open a request to review it, send a price, and follow it until it is delivered."
+        actions={canManage && <Link href="/platform/customizations/new" className={styles.primary}><Plus size={16} aria-hidden="true" /> New request</Link>}
+      />
+      <StatGrid>
+        {cards.map((card) => (
+          <Link key={card.key} href={href(card.key)} className={styles.statLink} aria-label={`${card.label}: ${inGroup(card.key).length}. Show them`}>
+            <StatCard icon={card.icon} tone={card.tone} label={card.label} hint={card.hint} value={inGroup(card.key).length} />
+          </Link>
+        ))}
+      </StatGrid>
+      <section className={styles.sectionCard}>
+        <nav className={styles.tabs} aria-label="Show requests">
+          {PLATFORM_GROUPS.map((g) => (
+            <Link key={g.key} href={href(g.key)} className={`${styles.tab} ${group.key === g.key ? styles.tabActive : ''}`} aria-current={group.key === g.key ? 'page' : undefined}>
+              {g.label} ({inGroup(g.key).length})
+            </Link>
+          ))}
+        </nav>
+        <CustomizationsTable
+          key={group.key}
+          canManage={canManage}
+          rows={inGroup(group.key).map((r) => ({
+            id: r.id,
+            number: r.number,
+            title: r.title,
+            category: r.category,
+            organizationName: r.organizationName,
+            fromClient: r.requestedVia === 'organization',
+            priority: r.priority,
+            status: r.status,
+            price: r.pricing.oneTimeFee === null ? null : oneTimeTotals(r.pricing).total,
+            monthly: r.pricing.recurringFee + r.pricing.maintenanceFee,
+            eta: r.eta,
+            updatedAt: r.updatedAt
+          }))}
+        />
       </section>
-      <p className={styles.muted} style={{ fontSize: 12.5 }}>Status names: {CUSTOMIZATION_STATUSES.map((s) => CUSTOMIZATION_STATUS_LABEL[s]).join(' → ')}.</p>
     </>
   );
 }

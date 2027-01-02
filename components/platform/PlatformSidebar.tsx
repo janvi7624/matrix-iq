@@ -55,7 +55,7 @@ const GROUPS: { title: string; items: NavItem[] }[] = [
       { href: '/platform/plans/requests', label: 'Subscription requests', icon: FileQuestion, count: 'quoteRequests' },
       { href: '/platform/plans', label: 'Pricing', icon: Tags },
       { href: '/platform/modules', label: 'Module Master', icon: Blocks },
-      { href: '/platform/customizations', label: 'Customizations', icon: ClipboardList },
+      { href: '/platform/customizations', label: 'Customizations', icon: ClipboardList, count: 'customizations' },
       { href: '/platform/billing', label: 'Billing & invoices', icon: CreditCard },
       { href: '/platform/revenue', label: 'Revenue', icon: TrendingUp }
     ]

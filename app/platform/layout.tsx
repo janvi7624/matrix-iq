@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { getPlatformViewerFromCookies } from '@/lib/platform/viewer';
 import PlatformSidebar from '@/components/platform/PlatformSidebar';
 import { countNewQuoteRequests } from '@/lib/platform/quoteRequestStore';
+import { countNewCustomizations } from '@/lib/platform/customizationStore';
 import PlatformLogoutButton from '@/components/platform/PlatformLogoutButton';
 import StepUpDialog from '@/components/platform/StepUpDialog';
 import { Avatar } from '@/components/platform/ui';
@@ -17,11 +18,11 @@ export default async function PlatformLayout({ children }: { children: React.Rea
   const viewer = await getPlatformViewerFromCookies();
   if (!viewer) return <>{children}</>;
   const name = viewer.name || viewer.email;
-  // Badge on "Subscription requests": requests still marked New (0 if the table is missing).
-  const newQuoteRequests = await countNewQuoteRequests();
+  // Badges on "Subscription requests" and "Customizations": requests nobody has started on (0 if the table is missing).
+  const [quoteRequests, customizations] = await Promise.all([countNewQuoteRequests(), countNewCustomizations()]);
   return (
     <div className={styles.frame}>
-      <PlatformSidebar counts={{ quoteRequests: newQuoteRequests }} />
+      <PlatformSidebar counts={{ quoteRequests, customizations }} />
       <div className={styles.frameMain}>
         <header className={styles.topStrip}>
           <div className={styles.topUser}>

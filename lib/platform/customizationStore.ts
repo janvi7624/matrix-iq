@@ -134,6 +134,16 @@ export async function listCustomizations(filter: { organizationId?: string; stat
   return rows.map(toRecord);
 }
 
+/** Requests nobody has started on: the badge on Platform → Customizations. 0 when they can't be counted. */
+export async function countNewCustomizations(): Promise<number> {
+  try {
+    const [row] = await select<{ n: number }>(`SELECT COUNT(*)::int AS n FROM customization_requests WHERE status = 'REQUESTED'`);
+    return row?.n ?? 0;
+  } catch {
+    return 0;
+  }
+}
+
 /** One request; with `orgId`, only if it belongs to that organization. */
 export async function getCustomization(id: string, orgId?: string, t?: Transaction, forUpdate = false): Promise<CustomizationRecord | null> {
   const rows = await select<Row>(
